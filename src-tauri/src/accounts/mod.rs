@@ -814,6 +814,23 @@ impl Accounts {
         self.chat_deletion()
     }
 
+    /// A found folder's sign-in, read the way account rows read theirs; only for folders the scan found.
+    pub fn found_status(&self, config_dir: &Path) -> Result<AuthStatus, AccountsError> {
+        if !self
+            .candidates()?
+            .iter()
+            .any(|c| same_dir(&c.config_dir, config_dir))
+        {
+            return Err(AccountsError::NoSuchDir(shown(config_dir)));
+        }
+        let claude = Finder::from_env().find("claude");
+        Ok(status::read(
+            claude.as_deref(),
+            env_dir(&self.home, config_dir.to_path_buf()).as_deref(),
+            STATUS_TIMEOUT,
+        ))
+    }
+
     pub fn status(&self, id: AccountId) -> Result<AuthStatus, AccountsError> {
         let config_dir = self.claude_config_dir(Some(id))?;
         let claude = Finder::from_env().find("claude");
@@ -1586,6 +1603,18 @@ mod tests {
                 ("test2", Some("u-1@example.com · Pro"), Some(0)),
             ]
         );
+    }
+
+    #[test]
+    fn a_status_is_read_only_for_a_folder_the_scan_found() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        let elsewhere = home.path().join("projects-not-claude");
+        fs::create_dir_all(&elsewhere).unwrap();
+
+        let refused = accounts.found_status(&elsewhere);
+
+        assert!(matches!(refused, Err(AccountsError::NoSuchDir(_))));
     }
 
     #[test]

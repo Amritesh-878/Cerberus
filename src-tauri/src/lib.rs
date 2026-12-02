@@ -178,6 +178,7 @@ pub fn run() {
             commands::remove_account,
             commands::account_logins,
             commands::account_sign_in,
+            commands::found_status,
             commands::same_login_account,
             commands::use_account_folder,
             commands::chat_deletion,

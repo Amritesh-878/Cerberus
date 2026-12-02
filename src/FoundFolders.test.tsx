@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import type { Candidate, Profiles } from "./accounts";
 import { FoundFolders } from "./FoundFolders";
+import { field } from "./harness";
 
 const PROFILES: Profiles = {
   accounts: [
@@ -99,6 +100,22 @@ test("found folders say what Import keeps and show each folder's login", () => {
     "Already use Claude Code? Import its folder to keep its chats and settings.",
   );
   expect(rowOf("test2").textContent).toContain("user@example.com · Pro");
+  expect(rowOf("spare").textContent).toContain("not signed in");
+});
+
+test("a found folder shows its plan once Claude Code reports it, as account rows do", async () => {
+  mount({
+    found_status: (args) =>
+      field(args, "configDir") === CHATS.configDir
+        ? { state: "loggedIn", summary: "user@example.com · Team · Example" }
+        : { state: "loggedOut", summary: "signed out" },
+  });
+  await settled();
+  await settled();
+
+  expect(rowOf("test2").textContent).toContain(
+    "user@example.com · Team · Example",
+  );
   expect(rowOf("spare").textContent).toContain("not signed in");
 });
 

@@ -638,6 +638,15 @@ pub async fn account_sign_in(
     blocking(move || app.state::<Accounts>().sign_in(id)).await
 }
 
+/// The email, plan and organization of a folder under Found on this computer.
+#[tauri::command]
+pub async fn found_status(
+    app: AppHandle,
+    config_dir: PathBuf,
+) -> Result<AuthStatus, AccountsError> {
+    blocking(move || app.state::<Accounts>().found_status(&config_dir)).await
+}
+
 /// The account already on the login of a folder that Add or Import refused.
 #[tauri::command]
 pub async fn same_login_account(

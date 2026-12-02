@@ -1,10 +1,11 @@
-import { createSignal, For, Show } from "solid-js";
+import { createResource, createSignal, For, Show } from "solid-js";
 
 import {
   type Account,
   type AccountId,
   addAccount,
   type Candidate,
+  foundStatus,
   type Profiles,
   sameLoginAccount,
   setAccountFolder,
@@ -51,6 +52,32 @@ export function SameLoginOffer(props: {
           </span>
         )}
       </Show>
+    </span>
+  );
+}
+
+// The file's email shows at once; Claude Code's own status then adds the plan, as on account rows.
+function FoundLogin(props: { candidate: Candidate }) {
+  const [status] = createResource(
+    () => props.candidate.configDir,
+    (dir) =>
+      foundStatus(dir).catch((error: unknown) => {
+        console.error("found folder status unknown:", error);
+        return undefined;
+      }),
+  );
+  const text = () => {
+    const now = status.loading ? undefined : status();
+    if (now?.state === "loggedIn") return now.summary;
+    if (now?.state === "loggedOut") return "not signed in";
+    return props.candidate.login ?? "not signed in";
+  };
+  return (
+    <span
+      class="account-status"
+      classList={{ out: text() === "not signed in" }}
+    >
+      {text()}
     </span>
   );
 }
@@ -117,9 +144,7 @@ export function FoundFolders(props: {
               <span class="account-text">
                 <span class="account-line">
                   <strong>{candidate.name}</strong>
-                  <span class="account-status">
-                    {candidate.login ?? "not signed in"}
-                  </span>
+                  <FoundLogin candidate={candidate} />
                 </span>
                 <Show when={nameOf(candidate.sameAs)}>
                   {(name) => (
