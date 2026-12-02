@@ -3889,3 +3889,8 @@ button.card-row:focus-visible,
   gap: 6px;
   align-items: center;
 }
+
+/* The offer sits in a refusal's red line but is an action, not part of the error. */
+.same-login-offer button {
+  color: var(--text);
+}
