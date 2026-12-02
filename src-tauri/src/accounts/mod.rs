@@ -652,7 +652,8 @@ impl Accounts {
         for candidate in &mut found {
             if let Some(login) = login::read(&self.config_file(&candidate.config_dir)) {
                 candidate.same_as = twin_of(&logins, &login);
-                candidate.login = login.shown;
+                // Only the file is read: a folder not added yet gets no program run in it.
+                candidate.login = Some(login.email.unwrap_or_else(|| "signed in".to_owned()));
             }
         }
         Ok(found)
@@ -682,7 +683,7 @@ impl Accounts {
         Ok(
             login::read(&self.config_file(&account.config_dir)).map(|login| SignIn {
                 mark: login.mark(),
-                shown: login.shown,
+                shown: login.shown(),
             }),
         )
     }
@@ -812,23 +813,6 @@ impl Accounts {
         }
         keeping::keep(&folder.join("settings.json"))?;
         self.chat_deletion()
-    }
-
-    /// A found folder's sign-in, read the way account rows read theirs; only for folders the scan found.
-    pub fn found_status(&self, config_dir: &Path) -> Result<AuthStatus, AccountsError> {
-        if !self
-            .candidates()?
-            .iter()
-            .any(|c| same_dir(&c.config_dir, config_dir))
-        {
-            return Err(AccountsError::NoSuchDir(shown(config_dir)));
-        }
-        let claude = Finder::from_env().find("claude");
-        Ok(status::read(
-            claude.as_deref(),
-            env_dir(&self.home, config_dir.to_path_buf()).as_deref(),
-            STATUS_TIMEOUT,
-        ))
     }
 
     pub fn status(&self, id: AccountId) -> Result<AuthStatus, AccountsError> {
@@ -1588,9 +1572,17 @@ mod tests {
         signed_in(&home, ".claude-test2", "u-1");
         signed_in(&home, ".claude-other", "u-2");
         fs::create_dir_all(home.path().join(".claude-empty").join("projects")).unwrap();
+        let bare = home.path().join(".claude-bare");
+        fs::create_dir_all(&bare).unwrap();
+        fs::write(
+            bare.join(".claude.json"),
+            r#"{"oauthAccount":{"accountUuid":"u-3"}}"#,
+        )
+        .unwrap();
 
         let found = accounts.candidates().unwrap();
 
+        // The email only, from the file: a found folder gets no `claude` run in it.
         let rows: Vec<_> = found
             .iter()
             .map(|c| (c.name.as_str(), c.login.as_deref(), c.same_as))
@@ -1598,23 +1590,12 @@ mod tests {
         assert_eq!(
             rows,
             [
+                ("bare", Some("signed in"), None),
                 ("empty", None, None),
-                ("other", Some("u-2@example.com · Pro"), None),
-                ("test2", Some("u-1@example.com · Pro"), Some(0)),
+                ("other", Some("u-2@example.com"), None),
+                ("test2", Some("u-1@example.com"), Some(0)),
             ]
         );
-    }
-
-    #[test]
-    fn a_status_is_read_only_for_a_folder_the_scan_found() {
-        let home = TestDir::new();
-        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
-        let elsewhere = home.path().join("projects-not-claude");
-        fs::create_dir_all(&elsewhere).unwrap();
-
-        let refused = accounts.found_status(&elsewhere);
-
-        assert!(matches!(refused, Err(AccountsError::NoSuchDir(_))));
     }
 
     #[test]

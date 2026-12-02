@@ -32,8 +32,9 @@ struct Config {
 pub struct Login {
     pub account: String,
     pub organization: Option<String>,
-    /// "email · Plan", for display only; `None` when Claude Code saved neither.
-    pub shown: Option<String>,
+    /// For display only, as Claude Code saved them.
+    pub email: Option<String>,
+    pub plan: Option<String>,
 }
 
 impl Login {
@@ -43,21 +44,27 @@ impl Login {
         (&self.account, &self.organization).hash(&mut hasher);
         format!("{:016x}", hasher.finish())
     }
+
+    /// "email · Plan"; `None` when Claude Code saved neither.
+    pub fn shown(&self) -> Option<String> {
+        let parts: Vec<&str> = [self.email.as_deref(), self.plan.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
 }
 
 /// Read from the account's `.claude.json`; a missing or unreadable file is a folder never signed in.
 pub fn read(config_file: &Path) -> Option<Login> {
     let config: Config = serde_json::from_slice(&fs::read(config_file).ok()?).ok()?;
     let signed_in = config.signed_in?;
-    let shown: Vec<String> = [signed_in.email, signed_in.plan]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.trim().is_empty())
-        .collect();
+    let shown = |text: Option<String>| text.filter(|t| !t.trim().is_empty());
     Some(Login {
         account: signed_in.account.filter(|a| !a.is_empty())?,
         organization: signed_in.organization.filter(|o| !o.is_empty()),
-        shown: (!shown.is_empty()).then(|| shown.join(" · ")),
+        email: shown(signed_in.email),
+        plan: shown(signed_in.plan),
     })
 }
 
@@ -117,7 +124,8 @@ mod tests {
         Some(Login {
             account: account.to_owned(),
             organization: Some(organization.to_owned()),
-            shown: None,
+            email: None,
+            plan: None,
         })
     }
 
@@ -143,9 +151,14 @@ mod tests {
         let missing = read(&std::env::temp_dir().join("cerberus-login-absent.json"));
 
         let expected = Login {
-            shown: Some("x@example.com · Team".to_owned()),
+            email: Some("x@example.com".to_owned()),
+            plan: Some("Team".to_owned()),
             ..login("a1", "o1").unwrap()
         };
+        assert_eq!(
+            signed.as_ref().and_then(Login::shown).as_deref(),
+            Some("x@example.com · Team")
+        );
         assert_eq!(signed, Some(expected));
         assert_eq!(never, None);
         assert_eq!(missing, None);
@@ -160,17 +173,17 @@ mod tests {
         let neither = read_text("neither", r#"{"oauthAccount":{"accountUuid":"a1"}}"#);
 
         assert_eq!(
-            only_email.and_then(|l| l.shown).as_deref(),
+            only_email.and_then(|l| l.shown()).as_deref(),
             Some("x@example.com")
         );
-        assert_eq!(neither.and_then(|l| l.shown), None);
+        assert_eq!(neither.and_then(|l| l.shown()), None);
     }
 
     #[test]
     fn the_mark_changes_with_the_login_or_organization_only() {
         let a = login("a1", "o1").unwrap();
         let shown = Login {
-            shown: Some("x@example.com".to_owned()),
+            email: Some("x@example.com".to_owned()),
             ..a.clone()
         };
 

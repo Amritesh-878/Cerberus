@@ -4,7 +4,6 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import type { Candidate, Profiles } from "./accounts";
 import { FoundFolders } from "./FoundFolders";
-import { field } from "./harness";
 
 const PROFILES: Profiles = {
   accounts: [
@@ -36,7 +35,7 @@ const PROFILES: Profiles = {
 const CHATS: Candidate = {
   name: "test2",
   configDir: String.raw`C:\h\.claude-test2`,
-  login: "user@example.com · Pro",
+  login: "user@example.com",
   sameAs: 2,
 };
 const EMPTY_FOLDER: Candidate = {
@@ -93,46 +92,22 @@ function button(root: ParentNode, text: string): HTMLButtonElement {
   return found;
 }
 
-test("found folders say what Import keeps and show each folder's login", () => {
+test("found folders say what Import keeps and show each folder's login email", () => {
   mount({});
 
   expect(document.body.textContent).toContain(
     "Already use Claude Code? Import its folder to keep its chats and settings.",
   );
-  expect(rowOf("test2").textContent).toContain("user@example.com · Pro");
-  expect(rowOf("spare").textContent).toContain("checking…");
-});
-
-test("a folder whose check fails says its status is unknown, not that it is signed out", async () => {
-  mount({
-    found_status: (args) => {
-      if (field(args, "configDir") === CHATS.configDir)
-        throw new Error("Claude Code did not answer in 10 s");
-      return { state: "unknown", summary: "Claude Code is not installed" };
-    },
-  });
-  await settled();
-  await settled();
-
-  expect(rowOf("test2").textContent).toContain("user@example.com · Pro");
-  expect(rowOf("spare").textContent).toContain("status unknown");
-  expect(rowOf("spare").textContent).not.toContain("not signed in");
-});
-
-test("a found folder shows its plan once Claude Code reports it, as account rows do", async () => {
-  mount({
-    found_status: (args) =>
-      field(args, "configDir") === CHATS.configDir
-        ? { state: "loggedIn", summary: "user@example.com · Team · Example" }
-        : { state: "loggedOut", summary: "signed out" },
-  });
-  await settled();
-  await settled();
-
-  expect(rowOf("test2").textContent).toContain(
-    "user@example.com · Team · Example",
-  );
+  expect(rowOf("test2").textContent).toContain("user@example.com");
   expect(rowOf("spare").textContent).toContain("not signed in");
+});
+
+test("showing found folders runs nothing in them and asks the core for nothing", async () => {
+  const { calls } = mount({});
+  await settled();
+  await settled();
+
+  expect(calls).toEqual([]);
 });
 
 test("a folder on an account's login says so; one with no login does not", () => {

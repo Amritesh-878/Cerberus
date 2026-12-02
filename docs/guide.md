@@ -11,9 +11,10 @@ The first launch opens a short walkthrough:
    run: press Enter to install.
 2. **Accounts.** Each account keeps its own sign-in, settings and chats, in its own folder.
    **Found on this computer** lists `~/.claude` (the default) and any `~/.claude-<name>` folder
-   Claude Code has used, each with the login it holds ("user@example.com · Pro", or "not signed
-   in"), read from the folder's `.claude.json` and `claude auth status`; it is shown here only and
-   never sent anywhere. **Import** keeps a folder's chats and settings, so a folder you already use belongs there.
+   Claude Code has used, each with the email of the login it holds (or "not signed in"), read from
+   the folder's `.claude.json` only; it is shown here and never sent anywhere. Cerberus runs nothing
+   in a found folder, so its plan and organization show once it is an account. **Import** keeps a
+   folder's chats and settings, so a folder you already use belongs there.
    **Add** makes a new, empty folder: it needs only a name, its folder is `~/.claude-<name>` unless
    you pick another with **Change…**, and it opens Claude Code under the new account, whose own
    first run signs it in. Each account shows its email and plan, read from `claude auth status`.

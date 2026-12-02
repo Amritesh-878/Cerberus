@@ -82,7 +82,7 @@ export function isNewer(
 export interface Candidate {
   name: string;
   configDir: string;
-  /** "email · Plan" of the folder's login; `null` for a folder never signed in. */
+  /** The login's email from the folder's file ("signed in" when none was saved); `null` for a folder never signed in. */
   login: string | null;
   /** The account already on the same login. */
   sameAs: AccountId | null;
@@ -175,11 +175,6 @@ export interface SignIn {
 /** `null` until the account's folder holds a login. */
 export function accountSignIn(id: AccountId): Promise<SignIn | null> {
   return invoke<SignIn | null>("account_sign_in", { id });
-}
-
-/** A found folder's sign-in, read as account rows read theirs. */
-export function foundStatus(configDir: string): Promise<AuthStatus> {
-  return invoke<AuthStatus>("found_status", { configDir });
 }
 
 /** The account already on the login of a folder that Add or Import refused. */
