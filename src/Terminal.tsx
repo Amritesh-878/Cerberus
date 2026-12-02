@@ -32,7 +32,9 @@ import {
   type SpawnSpec,
 } from "./pty";
 import { endedScreen } from "./endedScreen";
+import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
+import { attachWheel } from "./wheel";
 
 const FIT_INTERVAL_MS = 30;
 // Quiet time before the program hears of a new size; each resize makes Claude Code redraw its screen.
@@ -43,9 +45,6 @@ const MISSING_NOTICE_MS = 10_000;
 const RESUMING = "Resuming chat…";
 const MISSING = "The saved chat is gone. This is a new one.";
 const ENDED = "The chat ended. Resume chat is in the tab's menu.";
-// Mouse and focus reports, bracketed paste and a hidden cursor, which a stopped program may leave on; the screen stays.
-const PROGRAM_MODES_OFF =
-  "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[0m";
 
 /** The rows on screen as text, top to bottom. */
 function visibleLines(term: Terminal): string[] {
@@ -190,6 +189,13 @@ export function TerminalView(props: {
       run(term, action);
       return false;
     });
+    attachWheel(
+      term,
+      () => kind,
+      (keys) => {
+        session?.write(keys);
+      },
+    );
 
     // Read once: a pane keeps its tab for its whole life.
     const tab = props.tab;
