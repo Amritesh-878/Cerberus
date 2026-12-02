@@ -22,6 +22,7 @@ open Antigravity CLI and Codex CLI tabs when they are installed.
 - From Claude Code's status line and hooks it keeps only named fields, such as context, usage and written file paths ([live cards](docs/guide.md#live-cards)).
 - Transcripts are read in memory only: a limit's reset time ([board](docs/guide.md#the-session-board-and-alerts)) and Find a chat while it is open ([search](docs/guide.md#finding-a-tab-or-a-chat)).
 - `history.jsonl` and `.credentials.json` are never read ([file pane](docs/guide.md#the-file-pane)).
+- From each account folder's `.claude.json` it reads only skill counts, the login's account and organization ids, and its email and plan; the email and plan are shown on Accounts and never sent anywhere ([accounts](docs/guide.md#first-run-and-accounts)).
 - Your settings files are only read, never written ([live cards](docs/guide.md#live-cards)).
 - Moving a chat copies its transcript, and its subagent chats, to the other account's folder and changes nothing else; the copy never reads them ([move](docs/guide.md#moving-a-chat-to-another-account)).
 

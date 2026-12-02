@@ -12,7 +12,8 @@ The first launch opens a short walkthrough:
 2. **Accounts.** Each account keeps its own sign-in, settings and chats, in its own folder.
    **Found on this computer** lists `~/.claude` (the default) and any `~/.claude-<name>` folder
    Claude Code has used, each with the login it holds ("user@example.com · Pro", or "not signed
-   in"). **Import** keeps a folder's chats and settings, so a folder you already use belongs there.
+   in"), read from the folder's `.claude.json` and `claude auth status`; it is shown here only and
+   never sent anywhere. **Import** keeps a folder's chats and settings, so a folder you already use belongs there.
    **Add** makes a new, empty folder: it needs only a name, its folder is `~/.claude-<name>` unless
    you pick another with **Change…**, and it opens Claude Code under the new account, whose own
    first run signs it in. Each account shows its email and plan, read from `claude auth status`.
@@ -352,8 +353,9 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   from claude.ai (named `anthropic-skills:<skill>`, marked "claude.ai") and the skills of each
   enabled plugin (named `<plugin>:<skill>`, marked "plugin"), with each skill's description. The
   ones the account uses most come first (Claude Code's own count, from the account's
-  `.claude.json`, from which only skill names and counts and the signed-in organization and account
-  ids are read). The star on a row pins it to the
+  `.claude.json`, from which Cerberus reads only skill names and counts, the signed-in account and
+  organization ids, and the login's email and plan; the email and plan are shown on Accounts and
+  never sent anywhere). The star on a row pins it to the
   top for that account. **Shift-click** a skill (or Shift+Enter on it) to type `/<skill>` into the
   chat's input; nothing is sent until you press Enter, and shell tabs get nothing. Skills built
   into Claude Code are not listed. Synced skills come from the folder of the organization and
