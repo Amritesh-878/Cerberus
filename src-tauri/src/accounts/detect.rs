@@ -3,11 +3,28 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::AccountId;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     pub name: String,
     pub config_dir: PathBuf,
+    /// The folder's login as "email · Plan", so a folder with chats is known by whose they are.
+    pub login: Option<String>,
+    /// The account already signed in to the same login, which this folder could serve instead.
+    pub same_as: Option<AccountId>,
+}
+
+impl Candidate {
+    fn new(name: String, config_dir: PathBuf) -> Self {
+        Self {
+            name,
+            config_dir,
+            login: None,
+            same_as: None,
+        }
+    }
 }
 
 // Files Claude Code writes into a config dir; credentials are deliberately not among them.
@@ -18,10 +35,7 @@ pub fn candidates(home: &Path) -> Vec<Candidate> {
     let default = home.join(".claude");
     // The default account keeps its `.claude.json` in the home folder, beside the dir.
     if default.is_dir() && (home.join(".claude.json").is_file() || used_by_claude(&default)) {
-        found.push(Candidate {
-            name: "default".to_owned(),
-            config_dir: default,
-        });
+        found.push(Candidate::new("default".to_owned(), default));
     }
     let Ok(entries) = fs::read_dir(home) else {
         return found;
@@ -32,10 +46,8 @@ pub fn candidates(home: &Path) -> Vec<Candidate> {
             let file_name = entry.file_name();
             let name = file_name.to_str()?.strip_prefix(".claude-")?;
             let dir = entry.path();
-            (!name.is_empty() && dir.is_dir() && used_by_claude(&dir)).then(|| Candidate {
-                name: name.to_owned(),
-                config_dir: dir,
-            })
+            (!name.is_empty() && dir.is_dir() && used_by_claude(&dir))
+                .then(|| Candidate::new(name.to_owned(), dir))
         })
         .collect();
     others.sort_by(|a, b| a.name.cmp(&b.name));

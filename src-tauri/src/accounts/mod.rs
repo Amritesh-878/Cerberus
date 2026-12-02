@@ -66,6 +66,10 @@ pub enum AccountsError {
     DuplicateDir(String),
     #[error("Same login as {0}. Use that account.")]
     SameLogin(String),
+    #[error("Close or move {0}'s tabs first.")]
+    TabsOpen(String),
+    #[error("That folder isn't signed in to {0}'s login.")]
+    OtherLogin(String),
     #[error("folder not found: {0}")]
     NoSuchDir(String),
     #[error("no account {0}")]
@@ -95,6 +99,14 @@ pub struct Account {
     /// A palette name; `None` keeps the colour the account's id gave it before colours were saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+}
+
+/// What a sign-in tab shows of its account's login; the mark only tells one login from another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignIn {
+    pub mark: String,
+    pub shown: Option<String>,
 }
 
 /// One usage window as last reported: percent used and when it resets, in Unix seconds.
@@ -281,6 +293,26 @@ impl Profiles {
         Ok(())
     }
 
+    pub fn set_folder(&mut self, id: AccountId, config_dir: PathBuf) -> Result<(), AccountsError> {
+        if !config_dir.is_absolute() {
+            return Err(AccountsError::RelativeDir(shown(&config_dir)));
+        }
+        if let Some(twin) = self
+            .accounts
+            .iter()
+            .find(|a| a.id != id && same_dir(&a.config_dir, &config_dir))
+        {
+            return Err(AccountsError::DuplicateDir(twin.name.clone()));
+        }
+        let account = self
+            .accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or(AccountsError::NoAccount(id))?;
+        account.config_dir = config_dir;
+        Ok(())
+    }
+
     pub fn set_color(&mut self, id: AccountId, color: &str) -> Result<(), AccountsError> {
         if !palette::is_known(color) {
             return Err(AccountsError::UnknownColor(color.to_owned()));
@@ -436,15 +468,11 @@ impl Accounts {
     /// Creates the account's folder when it is new, so `claude` starts there on first login.
     pub fn add(&self, name: &str, config_dir: PathBuf) -> Result<Profiles, AccountsError> {
         // A folder signed in to a login already added is a second door to the same chats' owner.
-        if let Some(login) = login::read(&self.config_file(&config_dir)) {
+        if let Some(twin) = self.same_login_as(&config_dir)? {
             let profiles = self.load()?;
-            let twin = profiles.accounts.iter().find(|a| {
-                login::read(&self.config_file(&a.config_dir))
-                    .is_some_and(|l| l.account == login.account)
-            });
-            if let Some(twin) = twin {
-                return Err(AccountsError::SameLogin(twin.name.clone()));
-            }
+            return Err(AccountsError::SameLogin(
+                profiles.account(twin)?.name.clone(),
+            ));
         }
         self.update(|p| {
             p.add(name, config_dir.clone())?;
@@ -620,7 +648,70 @@ impl Accounts {
                 .iter()
                 .any(|a| same_dir(&a.config_dir, &c.config_dir))
         });
+        let logins = self.account_logins(&profiles);
+        for candidate in &mut found {
+            if let Some(login) = login::read(&self.config_file(&candidate.config_dir)) {
+                candidate.same_as = twin_of(&logins, &login);
+                candidate.login = login.shown;
+            }
+        }
         Ok(found)
+    }
+
+    fn account_logins(&self, profiles: &Profiles) -> Vec<(AccountId, Option<login::Login>)> {
+        profiles
+            .accounts
+            .iter()
+            .map(|a| (a.id, login::read(&self.config_file(&a.config_dir))))
+            .collect()
+    }
+
+    /// The account already signed in to the login of the folder given, if any.
+    pub fn same_login_as(&self, config_dir: &Path) -> Result<Option<AccountId>, AccountsError> {
+        let Some(login) = login::read(&self.config_file(config_dir)) else {
+            return Ok(None);
+        };
+        let profiles = self.load()?;
+        Ok(twin_of(&self.account_logins(&profiles), &login))
+    }
+
+    /// The account's login as a sign-in tab watches it: a mark that changes with the login, and what to show.
+    pub fn sign_in(&self, id: AccountId) -> Result<Option<SignIn>, AccountsError> {
+        let profiles = self.load()?;
+        let account = profiles.account(id)?;
+        Ok(
+            login::read(&self.config_file(&account.config_dir)).map(|login| SignIn {
+                mark: login.mark(),
+                shown: login.shown,
+            }),
+        )
+    }
+
+    /// Points the account at another folder on its own login; both folders are left exactly as they are.
+    pub fn use_folder(
+        &self,
+        id: AccountId,
+        config_dir: PathBuf,
+        tabs_on: impl FnOnce(AccountId) -> Vec<String>,
+    ) -> Result<Profiles, AccountsError> {
+        let profiles = self.load()?;
+        let account = profiles.account(id)?;
+        // A running tab keeps the old folder until it restarts, so its chat would split across two folders.
+        if !tabs_on(id).is_empty() {
+            return Err(AccountsError::TabsOpen(account.name.clone()));
+        }
+        let current = login::read(&self.config_file(&account.config_dir));
+        let offered = login::read(&self.config_file(&config_dir));
+        if !current
+            .zip(offered)
+            .is_some_and(|(c, o)| c.account == o.account)
+        {
+            return Err(AccountsError::OtherLogin(account.name.clone()));
+        }
+        self.update(|p| {
+            p.set_folder(id, config_dir.clone())?;
+            p.validate()
+        })
     }
 
     pub fn suggested_dir(&self, name: &str) -> PathBuf {
@@ -755,6 +846,17 @@ fn env_dir(home: &Path, dir: PathBuf) -> Option<PathBuf> {
 
 fn same_dir(a: &Path, b: &Path) -> bool {
     dir_key(a) == dir_key(b)
+}
+
+/// The first account signed in to `login`, by its account id alone.
+fn twin_of(
+    logins: &[(AccountId, Option<login::Login>)],
+    login: &login::Login,
+) -> Option<AccountId> {
+    logins
+        .iter()
+        .find(|(_, other)| other.as_ref().is_some_and(|o| o.account == login.account))
+        .map(|(id, _)| *id)
 }
 
 // Windows paths ignore case, accept either slash, and reach one folder through `..` or a short name.
@@ -1445,6 +1547,128 @@ mod tests {
             facts.iter().map(|f| f.same_as).collect::<Vec<_>>(),
             [None, None]
         );
+    }
+
+    // A folder Claude Code signed in, with the email and plan it saves beside the ids.
+    fn signed_in(home: &TestDir, dir: &str, login: &str) -> PathBuf {
+        let folder = home.path().join(dir);
+        fs::create_dir_all(&folder).unwrap();
+        let config = format!(
+            r#"{{"oauthAccount":{{"accountUuid":"{login}","organizationUuid":"o-1",
+                "emailAddress":"{login}@example.com","planDisplayName":"Pro"}}}}"#
+        );
+        fs::write(folder.join(".claude.json"), config).unwrap();
+        folder
+    }
+
+    #[test]
+    fn found_folders_show_their_login_and_the_account_on_the_same_one() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        accounts
+            .add("Work", signed_in(&home, ".claude-work", "u-1"))
+            .unwrap();
+        signed_in(&home, ".claude-test2", "u-1");
+        signed_in(&home, ".claude-other", "u-2");
+        fs::create_dir_all(home.path().join(".claude-empty").join("projects")).unwrap();
+
+        let found = accounts.candidates().unwrap();
+
+        let rows: Vec<_> = found
+            .iter()
+            .map(|c| (c.name.as_str(), c.login.as_deref(), c.same_as))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("empty", None, None),
+                ("other", Some("u-2@example.com · Pro"), None),
+                ("test2", Some("u-1@example.com · Pro"), Some(0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_account_takes_a_folder_on_its_login_and_leaves_both_folders_as_they_were() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        let old = signed_in(&home, ".claude-work", "u-1");
+        accounts
+            .add("Main", signed_in(&home, ".claude-main", "u-9"))
+            .unwrap();
+        accounts.add("Work", old.clone()).unwrap();
+        let chats = signed_in(&home, ".claude-test2", "u-1");
+        let before = (
+            fs::read(old.join(".claude.json")).unwrap(),
+            fs::read(chats.join(".claude.json")).unwrap(),
+        );
+        let refused = accounts.add("test2", chats.clone());
+        assert_eq!(accounts.same_login_as(&chats).unwrap(), Some(1));
+
+        let profiles = accounts
+            .use_folder(1, chats.clone(), |_| Vec::new())
+            .unwrap();
+
+        assert!(refused.is_err());
+        assert!(same_dir(&profiles.account(1).unwrap().config_dir, &chats));
+        let after = (
+            fs::read(old.join(".claude.json")).unwrap(),
+            fs::read(chats.join(".claude.json")).unwrap(),
+        );
+        assert_eq!(after, before);
+        let found = accounts.candidates().unwrap();
+        assert_eq!(
+            found.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["work"]
+        );
+        assert_eq!(found[0].same_as, Some(1));
+    }
+
+    #[test]
+    fn an_account_keeps_its_folder_while_a_tab_uses_it_or_the_login_differs() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        accounts
+            .add("Work", signed_in(&home, ".claude-work", "u-1"))
+            .unwrap();
+        let same = signed_in(&home, ".claude-test2", "u-1");
+        let other = signed_in(&home, ".claude-other", "u-2");
+
+        let open = accounts.use_folder(0, same, |_| vec!["App / Planner".to_owned()]);
+        let mismatch = accounts.use_folder(0, other, |_| Vec::new());
+
+        assert_eq!(
+            open.unwrap_err().to_string(),
+            "Close or move Work's tabs first."
+        );
+        assert_eq!(
+            mismatch.unwrap_err().to_string(),
+            "That folder isn't signed in to Work's login."
+        );
+        let kept = accounts.load().unwrap();
+        assert!(same_dir(
+            &kept.account(0).unwrap().config_dir,
+            &home.path().join(".claude-work")
+        ));
+    }
+
+    #[test]
+    fn a_sign_in_shows_nothing_until_the_folder_holds_a_login_and_then_its_email() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        accounts
+            .add("Work", home.path().join(".claude-work"))
+            .unwrap();
+        let before = accounts.sign_in(0).unwrap();
+
+        signed_in(&home, ".claude-work", "u-1");
+        let after = accounts.sign_in(0).unwrap().unwrap();
+        signed_in(&home, ".claude-work", "u-2");
+        let changed = accounts.sign_in(0).unwrap().unwrap();
+
+        assert_eq!(before, None);
+        assert_eq!(after.shown.as_deref(), Some("u-1@example.com · Pro"));
+        assert_ne!(after.mark, changed.mark);
     }
 
     #[test]

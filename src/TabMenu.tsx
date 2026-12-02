@@ -83,6 +83,9 @@ export function TabMenu(props: {
   ended: boolean;
   onContinue: (account: Account) => void;
   onResume: () => void;
+  /** A program other than Claude Code is down in the tab, so the menu offers to start it again. */
+  startable?: boolean;
+  onStartAgain?: () => void;
   /** Set for a coder tab under a planner: send its handoff, or choose the file first. */
   handoff?: { label: string; run: () => void };
   /** Set for a Claude tab in a project, which can open a task's coder tab under its planner. */
@@ -187,6 +190,21 @@ export function TabMenu(props: {
                     <div class="menu-sep" role="separator" />
                   </>
                 )}
+              </Show>
+              <Show when={props.startable}>
+                <button
+                  type="button"
+                  class="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    props.onStartAgain?.();
+                  }}
+                >
+                  <span class="menu-text">Start again</span>
+                </button>
+                <Show when={props.targets.length > 0}>
+                  <div class="menu-sep" role="separator" />
+                </Show>
               </Show>
               <Show when={props.ended}>
                 <button

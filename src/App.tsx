@@ -76,6 +76,8 @@ import { AccountDot, MenuIcon, PanelIcon, ProgramIcon } from "./icons";
 import { shortcutFor } from "./keys";
 import { type Launch, NewTab } from "./NewTab";
 import { NoticePopup } from "./NoticePopup";
+import { SignInBar } from "./SignIn";
+import { ExitBar } from "./ExitBar";
 import {
   createMessaging,
   decide,
@@ -96,7 +98,7 @@ import { followOpenRequests } from "./open";
 import { Panel } from "./Panel";
 import { cleanMergedNow, CREATE_PR } from "./panelData";
 import { createPanelState } from "./panelPrefs";
-import { listPrograms, type ProgramChoice } from "./pty";
+import { listPrograms, type ProgramChoice, type SpawnSpec } from "./pty";
 import {
   fromSaved,
   loadTree,
@@ -153,6 +155,7 @@ import {
   tabOrder,
   type TabId,
   type Tree,
+  type TreeTab,
 } from "./tree";
 import { Walkthrough } from "./Walkthrough";
 
@@ -405,6 +408,17 @@ export function App() {
     const id = shown();
     return id === undefined ? undefined : tabById(id);
   };
+  // Claude tabs keep their own ending: an ended chat runs the shell and offers Resume chat.
+  const restartLabelOf = (tab: TreeTab) =>
+    tab.launch.program === "claude" ? undefined : tab.launch.label;
+  const stoppedTab = () => {
+    const tab = shownTab();
+    return tab && programDown(tab.id) ? tab : undefined;
+  };
+  // Every sign-in tab, shown or not, so each one watches its account from the start.
+  const signInTabs = createMemo(() =>
+    tree().tabs.filter((t) => t.launch.signIn),
+  );
   const shownProject = () => {
     const id = shownTab()?.projectId;
     return id == null ? undefined : tree().projects.find((p) => p.id === id);
@@ -583,6 +597,32 @@ export function App() {
     !onRemoved(id) &&
     !ended().has(id) &&
     markOf(board(), id)?.kind !== "done";
+  // A program other than Claude Code that exited; its pane offers to start it again.
+  const programDown = (id: TabId) =>
+    started().has(id) &&
+    runOf(id) !== 0 &&
+    !onRemoved(id) &&
+    tabById(id)?.launch.program !== "claude" &&
+    markOf(board(), id)?.kind === "done";
+  // Arguments for a tab's next start only, such as Antigravity CLI's `--continue`.
+  const [startArgs, setStartArgs] = createSignal<
+    ReadonlyMap<TabId, readonly string[]>
+  >(new Map());
+  const specOf = (tab: TreeTab): SpawnSpec => {
+    const extra = startArgs().get(tab.id) ?? [];
+    const spec = tab.launch.spec;
+    return extra.length === 0
+      ? spec
+      : { ...spec, args: [...spec.args, ...extra] };
+  };
+  // Same program, folder and account in the same pane, so what it showed stays above.
+  const startAgain = (id: TabId, args: readonly string[] = []) => {
+    batch(() => {
+      setStartArgs((all) => new Map(all).set(id, args));
+      setBoard((b) => cleared(b, id));
+      setRun(id, runOf(id) + 1);
+    });
+  };
 
   const select = (id: TabId) => {
     if (untrack(inSetup)) {
@@ -1521,6 +1561,10 @@ export function App() {
               }}
               handoffAction={handoffAction}
               onResume={resume}
+              canStartAgain={programDown}
+              onStartAgain={(id) => {
+                startAgain(id);
+              }}
               onSelect={select}
               onClose={close}
               onRename={(id, title) => setTree(renameTab(tree(), id, title))}
@@ -1753,24 +1797,32 @@ export function App() {
                   </button>
                 </Show>
               </header>
-              <Show when={shownTab()?.launch.signIn && shownTab()}>
+              <Show when={stoppedTab()}>
                 {(tab) => (
-                  <div class="sign-in-bar">
-                    <span>
-                      Signing in to {tab().launch.account?.name}. Close this tab
-                      when done.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        close(tab().id);
-                      }}
-                    >
-                      Done
-                    </button>
-                  </div>
+                  <ExitBar
+                    label={tab().launch.label}
+                    canContinue={tab().launch.program === "agy"}
+                    onStart={(args) => {
+                      startAgain(tab().id, args);
+                    }}
+                  />
                 )}
               </Show>
+              <For each={signInTabs()}>
+                {(tab) => (
+                  <Show when={tab.launch.account}>
+                    {(account) => (
+                      <SignInBar
+                        account={account()}
+                        shown={shown() === tab.id}
+                        onDone={() => {
+                          close(tab.id);
+                        }}
+                      />
+                    )}
+                  </Show>
+                )}
+              </For>
               <Show
                 when={(() => {
                   const id = shown();
@@ -1943,8 +1995,13 @@ export function App() {
                           >
                             <TerminalView
                               tab={id}
-                              spec={tab().launch.spec}
+                              spec={specOf(tab())}
                               run={runOf(id)}
+                              // A call, not a ternary: the pane reads it from its exit callback, which has no owner.
+                              restartLabel={restartLabelOf(tab())}
+                              onRestart={() => {
+                                startAgain(id);
+                              }}
                               paused={moving().has(id)}
                               note={`Moving to ${moving().get(id) ?? ""}…`}
                               kind={tabKind(
@@ -2451,6 +2508,11 @@ export function App() {
                     onResume={() => {
                       setPillMenu(undefined);
                       resume(open.tab);
+                    }}
+                    startable={programDown(open.tab)}
+                    onStartAgain={() => {
+                      setPillMenu(undefined);
+                      startAgain(open.tab);
                     }}
                     handoff={handoffAction(open.tab)}
                     onStartTask={startTaskFrom(open.tab)}

@@ -22,6 +22,12 @@ import {
   swatchOf,
 } from "./accounts";
 import { ColorPicker } from "./ColorPicker";
+import {
+  FoundFolders,
+  type Offer,
+  offerFor,
+  SameLoginOffer,
+} from "./FoundFolders";
 import { AccountDot } from "./icons";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
@@ -37,7 +43,13 @@ export function AccountsStep(props: {
   onMoveTabs?: (from: AccountId, to: Account) => Promise<void>;
 }) {
   const [error, setError] = createSignal<string>();
+  // Set when Add is refused for a login an account already has.
+  const [addOffer, setAddOffer] = createSignal<Offer>();
   const [detected] = createResource(() => props.profiles, detectAccounts);
+  const foundFolders = () => {
+    const found = detected();
+    return found?.length ? found : undefined;
+  };
   // Read again with every change, since a removal or sign-in changes who shares a login.
   const [logins] = createResource(() => props.profiles, accountLogins);
   const twinOf = (account: Account) => {
@@ -403,33 +415,18 @@ export function AccountsStep(props: {
           )}
         </For>
       </ul>
-      <Show when={detected()?.length}>
-        <h3>Found on this computer</h3>
-        <ul class="accounts">
-          <For each={detected()}>
-            {(candidate) => (
-              <li>
-                <span class="account-text">
-                  <strong>{candidate.name}</strong>
-                  <span class="program">{candidate.configDir}</span>
-                </span>
-                <span class="actions">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      change(
-                        addAccount(candidate.name, candidate.configDir),
-                        added,
-                      );
-                    }}
-                  >
-                    Import
-                  </button>
-                </span>
-              </li>
-            )}
-          </For>
-        </ul>
+      <Show when={foundFolders()}>
+        {(found) => (
+          <FoundFolders
+            found={found()}
+            profiles={props.profiles}
+            onProfiles={(profiles) => {
+              setError(undefined);
+              props.onProfiles(profiles);
+              added(profiles);
+            }}
+          />
+        )}
       </Show>
       <h3>Add an account</h3>
       <form
@@ -442,17 +439,37 @@ export function AccountsStep(props: {
           // Enter can beat the suggestion, so an empty folder asks for it here.
           const folder =
             dir === "" ? suggestConfigDir(name) : Promise.resolve(dir);
-          change(
-            folder.then((configDir) => addAccount(name, configDir)),
-            (profiles) => {
-              setNewName("");
-              setNewDir("");
-              setDirPicked(false);
-              added(profiles);
-              const fresh = profiles.accounts.find((a) => !before.has(a.id));
-              if (fresh) signIn(fresh);
-            },
-          );
+          setAddOffer(undefined);
+          folder
+            .then((configDir) =>
+              addAccount(name, configDir).catch(async (e: unknown) => {
+                // A folder picked by hand may already be signed in to an account's login.
+                setAddOffer(
+                  await offerFor(configDir, props.profiles).catch(
+                    (check: unknown) => {
+                      console.error("same login not checked:", check);
+                      return undefined;
+                    },
+                  ),
+                );
+                throw e;
+              }),
+            )
+            .then(
+              (profiles) => {
+                setError(undefined);
+                props.onProfiles(profiles);
+                setNewName("");
+                setNewDir("");
+                setDirPicked(false);
+                added(profiles);
+                const fresh = profiles.accounts.find((a) => !before.has(a.id));
+                if (fresh) signIn(fresh);
+              },
+              (e: unknown) => {
+                setError(String(e));
+              },
+            );
         }}
       >
         <input
@@ -482,10 +499,25 @@ export function AccountsStep(props: {
         )}
       </Show>
       <p class="hint">
-        Add opens Claude Code to sign in. Close the tab when done.
+        Add makes a new, empty folder and opens Claude Code to sign in.
       </p>
       <Show when={error()}>
-        <p class="error">{error()}</p>
+        <p class="error">
+          {error()}{" "}
+          <Show when={addOffer()}>
+            {(offer) => (
+              <SameLoginOffer
+                offer={offer()}
+                onProfiles={(profiles) => {
+                  setError(undefined);
+                  setAddOffer(undefined);
+                  props.onProfiles(profiles);
+                  added(profiles);
+                }}
+              />
+            )}
+          </Show>
+        </p>
       </Show>
     </section>
   );

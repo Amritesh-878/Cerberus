@@ -70,6 +70,9 @@ export function Sidebar(props: {
   /** A coder tab's menu item for its handoff, when it has a planner to send it to. */
   handoffAction?: (id: TabId) => { label: string; run: () => void } | undefined;
   onResume: (id: TabId) => void;
+  /** A program other than Claude Code is down in the tab, so its menu offers Start again. */
+  canStartAgain: (id: TabId) => boolean;
+  onStartAgain: (id: TabId) => void;
   onSelect: (id: TabId) => void;
   onClose: (id: TabId) => void;
   onRename: (id: TabId, title: string) => void;
@@ -247,6 +250,7 @@ export function Sidebar(props: {
                         if (
                           targetsOf(row.tab).length > 0 ||
                           resumable(row.tab.id) ||
+                          props.canStartAgain(row.tab.id) ||
                           props.handoffAction?.(row.tab.id) !== undefined
                         )
                           setMenu({ tab: row.tab, at });
@@ -285,6 +289,12 @@ export function Sidebar(props: {
             running={props.running(open().tab.id)}
             busy={props.movingTo(open().tab.id) !== undefined}
             ended={resumable(open().tab.id)}
+            startable={props.canStartAgain(open().tab.id)}
+            onStartAgain={() => {
+              const id = open().tab.id;
+              setMenu(undefined);
+              props.onStartAgain(id);
+            }}
             onResume={() => {
               const id = open().tab.id;
               setMenu(undefined);
