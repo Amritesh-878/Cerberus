@@ -45,6 +45,12 @@ export function AccountsStep(props: {
   const [error, setError] = createSignal<string>();
   // Set when Add is refused for a login an account already has.
   const [addOffer, setAddOffer] = createSignal<Offer>();
+  // Counts edits of the Add form, so a check started before one cannot offer a folder no longer shown.
+  let addAttempt = 0;
+  const formChanged = () => {
+    addAttempt += 1;
+    setAddOffer(undefined);
+  };
   const [detected] = createResource(() => props.profiles, detectAccounts);
   const foundFolders = () => {
     const found = detected();
@@ -179,6 +185,7 @@ export function AccountsStep(props: {
         if (dir === null) return;
         setNewDir(dir);
         setDirPicked(true);
+        formChanged();
       })
       .catch((e: unknown) => {
         setError(String(e));
@@ -439,19 +446,20 @@ export function AccountsStep(props: {
           // Enter can beat the suggestion, so an empty folder asks for it here.
           const folder =
             dir === "" ? suggestConfigDir(name) : Promise.resolve(dir);
-          setAddOffer(undefined);
+          formChanged();
+          const attempt = addAttempt;
           folder
             .then((configDir) =>
               addAccount(name, configDir).catch(async (e: unknown) => {
                 // A folder picked by hand may already be signed in to an account's login.
-                setAddOffer(
-                  await offerFor(configDir, props.profiles).catch(
-                    (check: unknown) => {
-                      console.error("same login not checked:", check);
-                      return undefined;
-                    },
-                  ),
+                const offer = await offerFor(configDir, props.profiles).catch(
+                  (check: unknown) => {
+                    console.error("same login not checked:", check);
+                    return undefined;
+                  },
                 );
+                // The form changed while the check ran, so the offer would name a folder no longer shown.
+                if (attempt === addAttempt) setAddOffer(offer);
                 throw e;
               }),
             )
@@ -479,6 +487,7 @@ export function AccountsStep(props: {
           onInput={(event) => {
             const name = event.currentTarget.value;
             setNewName(name);
+            formChanged();
             // A folder suggested for the old name must not be submitted with the new one.
             if (!dirPicked()) setNewDir("");
             if (name.trim() !== "") suggest(name);

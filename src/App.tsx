@@ -77,6 +77,7 @@ import { shortcutFor } from "./keys";
 import { type Launch, NewTab } from "./NewTab";
 import { NoticePopup } from "./NoticePopup";
 import { SignInBar } from "./SignIn";
+import { createStartArgs } from "./startArgs";
 import { ExitBar } from "./ExitBar";
 import {
   createMessaging,
@@ -565,9 +566,12 @@ export function App() {
   // Each start of a tab's program; 0 holds it stopped, and a new number starts it again.
   const [runs, setRuns] = createSignal<ReadonlyMap<TabId, number>>(new Map());
   const runOf = (id: TabId) => runs().get(id) ?? 1;
+  // Arguments asked for one start only, such as Antigravity CLI's `--continue`.
+  const startArgs = createStartArgs();
   const setRun = (id: TabId, run: number) => {
     // A new run is a new chat, which has drawn nothing yet.
     lastState.delete(id);
+    startArgs.ran(id, run);
     setRuns((all) => new Map(all).set(id, run));
   };
   const [alerts, setAlerts] = createSignal<ReadonlyMap<TabId, string>>(
@@ -604,23 +608,15 @@ export function App() {
     !onRemoved(id) &&
     tabById(id)?.launch.program !== "claude" &&
     markOf(board(), id)?.kind === "done";
-  // Arguments for a tab's next start only, such as Antigravity CLI's `--continue`.
-  const [startArgs, setStartArgs] = createSignal<
-    ReadonlyMap<TabId, readonly string[]>
-  >(new Map());
-  const specOf = (tab: TreeTab): SpawnSpec => {
-    const extra = startArgs().get(tab.id) ?? [];
-    const spec = tab.launch.spec;
-    return extra.length === 0
-      ? spec
-      : { ...spec, args: [...spec.args, ...extra] };
-  };
+  const specOf = (tab: TreeTab): SpawnSpec =>
+    startArgs.specFor(tab.id, tab.launch.spec, runOf(tab.id));
   // Same program, folder and account in the same pane, so what it showed stays above.
   const startAgain = (id: TabId, args: readonly string[] = []) => {
+    const run = runOf(id) + 1;
     batch(() => {
-      setStartArgs((all) => new Map(all).set(id, args));
+      startArgs.ask(id, run, args);
       setBoard((b) => cleared(b, id));
-      setRun(id, runOf(id) + 1);
+      setRun(id, run);
     });
   };
 

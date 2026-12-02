@@ -60,8 +60,9 @@ whether alerts and shell suggestions are on.
   "Same login as Work" on its row. When Import (or Add with that folder) is refused for it,
   **Use this folder for Work** points Work at that folder, so Work's tabs use its chats from then on.
   It works only while no tab uses Work ("Close or move Work's tabs first."). Nothing in either
-  folder is copied or changed, and Work's old folder stays on disk and shows under **Found on this
-  computer**.
+  folder is copied or changed. Work's old folder stays on disk; when it is `~/.claude` or a
+  `~/.claude-<name>` folder it shows under **Found on this computer**, and a folder elsewhere is not
+  listed.
 - **Removing an account** only forgets it; its folder stays on disk. When tabs use it, Cerberus
   names them and asks where they go (**Move them to**, the **New tabs use** account first). **Move
   and remove** moves each chat there, starts each shell there, then removes the account. The last

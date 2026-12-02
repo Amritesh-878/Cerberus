@@ -100,7 +100,23 @@ test("found folders say what Import keeps and show each folder's login", () => {
     "Already use Claude Code? Import its folder to keep its chats and settings.",
   );
   expect(rowOf("test2").textContent).toContain("user@example.com · Pro");
-  expect(rowOf("spare").textContent).toContain("not signed in");
+  expect(rowOf("spare").textContent).toContain("checking…");
+});
+
+test("a folder whose check fails says its status is unknown, not that it is signed out", async () => {
+  mount({
+    found_status: (args) => {
+      if (field(args, "configDir") === CHATS.configDir)
+        throw new Error("Claude Code did not answer in 10 s");
+      return { state: "unknown", summary: "Claude Code is not installed" };
+    },
+  });
+  await settled();
+  await settled();
+
+  expect(rowOf("test2").textContent).toContain("user@example.com · Pro");
+  expect(rowOf("spare").textContent).toContain("status unknown");
+  expect(rowOf("spare").textContent).not.toContain("not signed in");
 });
 
 test("a found folder shows its plan once Claude Code reports it, as account rows do", async () => {

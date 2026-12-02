@@ -66,16 +66,19 @@ function FoundLogin(props: { candidate: Candidate }) {
         return undefined;
       }),
   );
+  const now = () => (status.loading ? undefined : status());
+  // "not signed in" only once Claude Code says so; a check that failed is not a sign-out.
   const text = () => {
-    const now = status.loading ? undefined : status();
-    if (now?.state === "loggedIn") return now.summary;
-    if (now?.state === "loggedOut") return "not signed in";
-    return props.candidate.login ?? "not signed in";
+    const checked = now();
+    if (checked?.state === "loggedIn") return checked.summary;
+    if (checked?.state === "loggedOut") return "not signed in";
+    if (props.candidate.login !== null) return props.candidate.login;
+    return status.loading ? "checking…" : "status unknown";
   };
   return (
     <span
       class="account-status"
-      classList={{ out: text() === "not signed in" }}
+      classList={{ out: now()?.state === "loggedOut" }}
     >
       {text()}
     </span>
