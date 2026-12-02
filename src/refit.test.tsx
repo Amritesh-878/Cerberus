@@ -85,8 +85,13 @@ test("folding the sidebar refits the terminal and resizes its program", async ()
   observers.forEach((changed) => {
     changed();
   });
-  // The program hears of a size only once it has held still.
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  // The program hears of a size only once it has held still, after the fit and settle timers.
+  await vi.waitFor(
+    () => {
+      expect(resized).toHaveLength(1);
+    },
+    { timeout: 2000 },
+  );
 
   expect([field(request, "cols"), field(request, "rows")]).toEqual([100, 30]);
   expect(root.querySelector("nav.rail")).not.toBeNull();

@@ -66,6 +66,13 @@ describe("createWheel", () => {
     expect(keys).toBe(PAGE_UP.repeat(2));
   });
 
+  it("keeps what has built up through a sideways turn", () => {
+    const wheel = createWheel();
+    expect(wheel(view(), { deltaY: -60, deltaMode: 0 })).toBe("");
+    expect(wheel(view(), { deltaY: 0, deltaMode: 0 })).toBe("");
+    expect(wheel(view(), { deltaY: -40, deltaMode: 0 })).toBe(PAGE_UP);
+  });
+
   it("starts afresh when the turn changes direction", () => {
     const wheel = createWheel();
     expect(wheel(view(), { deltaY: -90, deltaMode: 0 })).toBe("");

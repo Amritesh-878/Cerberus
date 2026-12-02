@@ -42,6 +42,8 @@ export function createWheel(): (
       return null;
     }
     const moved = pixels(turn);
+    // A sideways turn moves nothing up or down, so it keeps what has built up.
+    if (moved === 0) return "";
     // A turn the other way starts afresh, so the first notch back always scrolls.
     if (Math.sign(moved) !== Math.sign(carry)) carry = 0;
     carry += moved;
