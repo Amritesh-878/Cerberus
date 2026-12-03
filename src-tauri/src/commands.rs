@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::accounts::{
     AccountId, Accounts, AccountsError, AuthState, AuthStatus, Candidate, Deletes, LoginFacts,
-    PanelPrefs, Profiles, Removal, SetupStep,
+    PanelPrefs, Profiles, Removal, SetupStep, SignIn,
 };
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
@@ -625,6 +625,39 @@ pub async fn set_account_color(
     blocking(move || {
         let accounts = app.state::<Accounts>();
         accounts.update(|p| p.set_color(id, &color))
+    })
+    .await
+}
+
+/// What a sign-in tab watches: `None` until the account's folder holds a login.
+#[tauri::command]
+pub async fn account_sign_in(
+    app: AppHandle,
+    id: AccountId,
+) -> Result<Option<SignIn>, AccountsError> {
+    blocking(move || app.state::<Accounts>().sign_in(id)).await
+}
+
+/// The account already on the login of a folder that Add or Import refused.
+#[tauri::command]
+pub async fn same_login_account(
+    app: AppHandle,
+    config_dir: PathBuf,
+) -> Result<Option<AccountId>, AccountsError> {
+    blocking(move || app.state::<Accounts>().same_login_as(&config_dir)).await
+}
+
+/// Points an account at another folder on its login, while none of its tabs is open.
+#[tauri::command]
+pub async fn use_account_folder(
+    app: AppHandle,
+    id: AccountId,
+    config_dir: PathBuf,
+) -> Result<Profiles, AccountsError> {
+    blocking(move || {
+        let accounts = app.state::<Accounts>();
+        let saved = app.state::<Saved>();
+        accounts.use_folder(id, config_dir, |account| saved.tabs_on(account))
     })
     .await
 }

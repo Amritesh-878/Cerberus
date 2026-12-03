@@ -1,0 +1,203 @@
+import { afterEach, expect, test } from "vitest";
+
+import {
+  CHOICES,
+  cleanup,
+  click,
+  emit,
+  field,
+  open,
+  ptyCore,
+  renderApp,
+  row,
+  SAVED,
+  settle,
+} from "./harness";
+import type { ProgramChoice } from "./pty";
+import type { SavedTree } from "./saved";
+
+afterEach(cleanup);
+
+const AGY: ProgramChoice = {
+  id: "agy",
+  label: "Antigravity CLI",
+  program: String.raw`C:\npm\agy.cmd`,
+  args: [],
+  imagePasteKey: null,
+  isShell: false,
+  installCommand: null,
+  installShell: null,
+  searched: null,
+};
+
+const TREE: SavedTree = {
+  projects: [{ id: 1, name: "alpha", folder: String.raw`C:\code\p1` }],
+  tabs: [
+    {
+      id: 2,
+      projectId: 1,
+      parentId: null,
+      title: "agent",
+      program: "agy",
+      cwd: String.raw`C:\code\p1`,
+      account: null,
+    },
+    {
+      id: 3,
+      projectId: 1,
+      parentId: null,
+      title: "shell",
+      program: "powershell",
+      cwd: String.raw`C:\code\p1`,
+      account: 1,
+    },
+    {
+      id: 4,
+      projectId: 1,
+      parentId: null,
+      title: "chat",
+      program: "claude",
+      cwd: String.raw`C:\code\p1`,
+      account: 1,
+    },
+  ],
+  nextId: 5,
+};
+
+async function app() {
+  const pty = ptyCore();
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    list_programs: () => [...CHOICES, AGY],
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  return { root, spawned: pty.spawned };
+}
+
+// What a start asked the core for, without the pane's size.
+function started(args: unknown) {
+  const request = field(args, "request");
+  return {
+    program: field(request, "program"),
+    args: field(request, "args"),
+    cwd: field(request, "cwd"),
+    account: field(args, "account"),
+  };
+}
+
+function paneText(root: HTMLElement): string {
+  return root.querySelector(".tab-view.shown .xterm-rows")?.textContent ?? "";
+}
+
+async function openMenu(root: HTMLElement, title: string): Promise<string[]> {
+  row(root, title).dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 40 }),
+  );
+  await settle();
+  return [...root.querySelectorAll(".tab-menu [role=menuitem]")].map((b) =>
+    b.textContent.trim(),
+  );
+}
+
+function exitBar(root: HTMLElement): HTMLElement | null {
+  return root.querySelector(".exit-bar");
+}
+
+test("an exited Antigravity CLI says how to start again, and Start again runs it as before", async () => {
+  const { root, spawned } = await app();
+  await open(root, "agent");
+  expect(exitBar(root)).toBeNull();
+
+  emit(spawned, 0, { exitCode: 0 });
+  await settle();
+
+  expect(paneText(root)).toContain(
+    "Antigravity CLI exited (code 0). Press Enter to start it again.",
+  );
+  expect(exitBar(root)?.textContent).toContain("Antigravity CLI exited.");
+  click(exitBar(root) as HTMLElement, "Start again");
+  await settle();
+
+  expect(spawned).toHaveLength(2);
+  expect(started(spawned[1])).toEqual(started(spawned[0]));
+  expect(exitBar(root)).toBeNull();
+});
+
+test("Continue last chat starts Antigravity CLI with --continue, once", async () => {
+  const { root, spawned } = await app();
+  await open(root, "agent");
+  emit(spawned, 0, { exitCode: 0 });
+  await settle();
+
+  click(exitBar(root) as HTMLElement, "Continue last chat");
+  await settle();
+  expect(started(spawned[1]).args).toEqual(["--continue"]);
+
+  emit(spawned, 1, { exitCode: 0 });
+  await settle();
+  click(exitBar(root) as HTMLElement, "Start again");
+  await settle();
+  expect(started(spawned[2]).args).toEqual([]);
+});
+
+test("Enter in an exited pane starts its program again; other keys do nothing", async () => {
+  const { root, spawned } = await app();
+  await open(root, "agent");
+  emit(spawned, 0, { exitCode: 0 });
+  await settle();
+  const input = root.querySelector<HTMLTextAreaElement>(
+    ".tab-view.shown .xterm-helper-textarea",
+  );
+  if (!input) throw new Error("no terminal input");
+
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "a", keyCode: 65, bubbles: true }),
+  );
+  await settle();
+  expect(spawned).toHaveLength(1);
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true }),
+  );
+  await settle();
+
+  expect(spawned).toHaveLength(2);
+  expect(started(spawned[1])).toEqual(started(spawned[0]));
+});
+
+test("an exited shell offers Start again in its menu and bar, with no chat to continue", async () => {
+  const { root, spawned } = await app();
+  await open(root, "shell");
+  // A running shell has nothing in its menu, so the menu does not open.
+  expect(await openMenu(root, "shell")).toEqual([]);
+
+  emit(spawned, 0, { exitCode: 1 });
+  await settle();
+
+  expect(paneText(root)).toContain("PowerShell exited (code 1).");
+  expect(exitBar(root)?.textContent).toBe("PowerShell exited.Start again");
+  expect(await openMenu(root, "shell")).toContain("Start again");
+  click(root.querySelector(".tab-menu") as HTMLElement, "Start again");
+  await settle();
+
+  expect(spawned).toHaveLength(2);
+  expect(started(spawned[1])).toEqual({
+    program: String.raw`C:\ps\powershell.exe`,
+    args: ["-NoLogo"],
+    cwd: String.raw`C:\code\p1`,
+    account: 1,
+  });
+});
+
+test("a Claude tab's exit keeps its own line and offers no Start again", async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+
+  emit(spawned, 0, { exitCode: 2, ended: false });
+  await settle();
+
+  expect(paneText(root)).toContain("[exited with code 2]");
+  expect(paneText(root)).not.toContain("Press Enter");
+  expect(exitBar(root)).toBeNull();
+  expect(await openMenu(root, "chat")).not.toContain("Start again");
+});

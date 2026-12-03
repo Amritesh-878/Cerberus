@@ -291,3 +291,45 @@ test("an account that keeps its chats shows no deletion line", async () => {
 
   expect(root.querySelector(".account-deletes")).toBeNull();
 });
+
+test("an Add refused for an account's login offers the folder, and any edit of the form takes the offer back", async () => {
+  const chats = String.raw`D:\chats`;
+  const { root, name, form } = await renderStep({
+    profiles: ONE,
+    picked: chats,
+  });
+  mockIPC((cmd, args) => {
+    switch (cmd) {
+      case "suggest_config_dir":
+        return String.raw`C:\h\.claude-` + field(args, "name");
+      case "plugin:dialog|open":
+        return chats;
+      case "add_account":
+        throw new Error("Same login as personal. Use that account.");
+      case "same_login_account":
+        return field(args, "configDir") === chats ? 0 : null;
+      case "detect_accounts":
+      case "chat_deletion":
+        return [];
+      default:
+        return null;
+    }
+  });
+  const offer = () =>
+    [...root.querySelectorAll("button")].find((b) =>
+      b.textContent.startsWith("Use this folder for"),
+    );
+
+  type(name, "twin");
+  await settled();
+  button(root, "Change…").click();
+  await settled();
+  form.requestSubmit();
+  await settled();
+  await settled();
+  expect(offer()?.textContent).toBe("Use this folder for personal");
+
+  type(name, "twin2");
+  await settled();
+  expect(offer()).toBeUndefined();
+});

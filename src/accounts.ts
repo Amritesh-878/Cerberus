@@ -82,6 +82,10 @@ export function isNewer(
 export interface Candidate {
   name: string;
   configDir: string;
+  /** The login's email from the folder's file ("signed in" when none was saved); `null` for a folder never signed in. */
+  login: string | null;
+  /** The account already on the same login. */
+  sameAs: AccountId | null;
 }
 
 export interface AuthStatus {
@@ -159,6 +163,31 @@ export interface LoginFacts {
 
 export function accountLogins(): Promise<LoginFacts[]> {
   return invoke<LoginFacts[]>("account_logins");
+}
+
+/** An account's login as a sign-in tab sees it: `mark` changes only with the login itself. */
+export interface SignIn {
+  mark: string;
+  /** "email · Plan"; `null` when Claude Code saved neither. */
+  shown: string | null;
+}
+
+/** `null` until the account's folder holds a login. */
+export function accountSignIn(id: AccountId): Promise<SignIn | null> {
+  return invoke<SignIn | null>("account_sign_in", { id });
+}
+
+/** The account already on the login of a folder that Add or Import refused. */
+export function sameLoginAccount(configDir: string): Promise<AccountId | null> {
+  return invoke<AccountId | null>("same_login_account", { configDir });
+}
+
+/** Points the account at a folder on its own login; refused while one of its tabs is open. */
+export function setAccountFolder(
+  id: AccountId,
+  configDir: string,
+): Promise<Profiles> {
+  return invoke<Profiles>("use_account_folder", { id, configDir });
 }
 
 /** An account whose chats Claude Code deletes, `days` after their last use. */

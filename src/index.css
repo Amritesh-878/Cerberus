@@ -634,6 +634,13 @@ button {
   border-radius: 4px;
 }
 
+.sign-in-bar .go {
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 /* A chat started by hand in a shell tab: it can't send messages until it reopens as a Claude tab. */
 .hand-bar {
   display: flex;
@@ -3881,4 +3888,9 @@ button.card-row:focus-visible,
   display: inline-flex;
   gap: 6px;
   align-items: center;
+}
+
+/* The offer sits in a refusal's red line but is an action, not part of the error. */
+.same-login-offer button {
+  color: var(--text);
 }

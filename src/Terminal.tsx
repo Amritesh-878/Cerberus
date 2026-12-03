@@ -139,6 +139,9 @@ export function TerminalView(props: {
   focused?: boolean;
   onState: (state: LiveState) => void;
   onExit: () => void;
+  /** Set for a program other than Claude Code: its exit offers Enter to start it again under this name. */
+  restartLabel?: string;
+  onRestart?: () => void;
   /** The chat ended by itself, so this pane now runs the shell. */
   onEnded: () => void;
   /** A `claude` the user started in this pane's shell started or ended. */
@@ -215,6 +218,8 @@ export function TerminalView(props: {
     const resizer = settledResize((size) => {
       session?.resize(size);
     }, PTY_RESIZE_SETTLE_MS);
+    // The program exited and the pane offers to start it again.
+    let down = false;
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
       const size = { cols: term.cols, rows: term.rows };
@@ -244,9 +249,16 @@ export function TerminalView(props: {
               });
               return;
             }
-            term.write(
-              `\r\n\x1b[2m[exited with code ${code === null ? "unknown" : String(code)}]\x1b[0m\r\n`,
-            );
+            const shown = code === null ? "unknown" : String(code);
+            const label = untrack(() => props.restartLabel);
+            if (label === undefined) {
+              term.write(`\r\n\x1b[2m[exited with code ${shown}]\x1b[0m\r\n`);
+            } else {
+              down = true;
+              term.write(
+                `\r\n\x1b[2m${label} exited (code ${shown}). Press Enter to start it again.\x1b[0m\r\n`,
+              );
+            }
             props.onExit();
           },
           state: (state) => {
@@ -321,6 +333,7 @@ export function TerminalView(props: {
           paused = pause;
           if (pause) return;
           typed = false;
+          down = false;
           term.write(PROGRAM_MODES_OFF);
           session = start(untrack(() => props.input));
         },
@@ -330,6 +343,11 @@ export function TerminalView(props: {
 
     const subscriptions = [
       term.onData((data) => {
+        // Nothing runs to read keys; Enter asks for the program again, which starts it rather than typing into it.
+        if (down) {
+          if (data === "\r") untrack(() => props.onRestart)?.();
+          return;
+        }
         typed = holdsText(typed, data);
         if (typed) untrack(() => props.onTyping)?.();
         session?.write(data);

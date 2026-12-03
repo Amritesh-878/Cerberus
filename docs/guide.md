@@ -10,10 +10,20 @@ The first launch opens a short walkthrough:
    can open it in a shell tab (PowerShell on Windows, your login shell on macOS), typed but not
    run: press Enter to install.
 2. **Accounts.** Each account keeps its own sign-in, settings and chats, in its own folder.
-   `~/.claude` (the default) and any `~/.claude-<name>` folder Claude Code has used are offered
-   for import. A new account needs only a name; its folder is `~/.claude-<name>` unless you pick
-   another with **Change…**. **Add** opens Claude Code under the new account, and its own first run
-   signs it in. Each account shows its email and plan, read from `claude auth status`.
+   **Found on this computer** lists `~/.claude` (the default) and any `~/.claude-<name>` folder
+   Claude Code has used, each with the email of the login it holds (or "not signed in"), read from
+   the folder's `.claude.json` only; it is shown here and never sent anywhere. Cerberus runs nothing
+   in a found folder, so its plan and organization show once it is an account. **Import** keeps a
+   folder's chats and settings, so a folder you already use belongs there.
+   **Add** makes a new, empty folder: it needs only a name, its folder is `~/.claude-<name>` unless
+   you pick another with **Change…**, and it opens Claude Code under the new account, whose own
+   first run signs it in. Each account shows its email and plan, read from `claude auth status`.
+
+   While a sign-in tab is open, Cerberus watches the account's folder. When a login appears there
+   (or changes to another one), a popup says "Signed in to Work as user@example.com · Team":
+   **Done** closes the tab, and **Keep the tab open** (or Escape) leaves it. It shows once per
+   sign-in tab. Claude Code's own welcome screens after the sign-in can be skipped. A sign-in tab
+   closed before its login appears asks nothing, and the account stays signed out.
 3. **New tabs use.** The one account new tabs and Start a task start on.
 
 Setup ends with **Finish**, once there is an account, or with **Skip setup** at its top right.
@@ -47,6 +57,13 @@ whether alerts and shell suggestions are on.
   that account." An account added before this check shows "Same login as `<name>`" on its row;
   remove it when you're ready. An older accounts file with two accounts on one folder keeps the
   first, and their tabs go to it.
+- **Using a found folder for an account.** A found folder on the same login as an account says
+  "Same login as Work" on its row. When Import (or Add with that folder) is refused for it,
+  **Use this folder for Work** points Work at that folder, so Work's tabs use its chats from then on.
+  It works only while no tab uses Work ("Close or move Work's tabs first."). Nothing in either
+  folder is copied or changed. Work's old folder stays on disk; when it is `~/.claude` or a
+  `~/.claude-<name>` folder it shows under **Found on this computer**, and a folder elsewhere is not
+  listed.
 - **Removing an account** only forgets it; its folder stays on disk. When tabs use it, Cerberus
   names them and asks where they go (**Move them to**, the **New tabs use** account first). **Move
   and remove** moves each chat there, starts each shell there, then removes the account. The last
@@ -144,6 +161,13 @@ right panel shows only **Environment** (folder and branch) and **Changes**.
 - **A restart** starts the program again, fresh, in the same folder. Neither CLI can resume one
   tab's own chat without its history, so pick it inside the CLI with `/resume`, or reopen the
   folder's newest chat by hand with `agy --continue` or `codex resume --last`.
+- **When the program exits** (Ctrl+C quits `agy`, for example), the tab says "Antigravity CLI
+  exited (code 0). Press Enter to start it again." Enter, **Start again** in the bar above the tab,
+  or **Start again** in the tab's menu starts the same program with the same arguments, folder and
+  account in the same pane, below what it showed. For Antigravity CLI the bar also has **Continue
+  last chat**, which starts `agy --continue` to reopen the folder's newest chat. A shell tab whose
+  shell exits works the same way. Claude Code tabs are different: an ended chat becomes a shell
+  and its menu offers **Resume chat**.
 
 Claude, Antigravity and Codex names and marks belong to Anthropic, Google and OpenAI; Cerberus uses
 them only to show which CLI a tab runs, and is not affiliated with or endorsed by them.
@@ -331,8 +355,9 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   from claude.ai (named `anthropic-skills:<skill>`, marked "claude.ai") and the skills of each
   enabled plugin (named `<plugin>:<skill>`, marked "plugin"), with each skill's description. The
   ones the account uses most come first (Claude Code's own count, from the account's
-  `.claude.json`, from which only skill names and counts and the signed-in organization and account
-  ids are read). The star on a row pins it to the
+  `.claude.json`, from which Cerberus reads only skill names and counts, the signed-in account and
+  organization ids, and the login's email and plan; the email and plan are shown on Accounts and
+  never sent anywhere). The star on a row pins it to the
   top for that account. **Shift-click** a skill (or Shift+Enter on it) to type `/<skill>` into the
   chat's input; nothing is sent until you press Enter, and shell tabs get nothing. Skills built
   into Claude Code are not listed. Synced skills come from the folder of the organization and
