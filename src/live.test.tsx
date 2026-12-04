@@ -26,6 +26,7 @@ import {
   warningText,
 } from "./live";
 import type { SavedTree } from "./saved";
+import { resetShort } from "./usageRows";
 
 const desktop = vi.hoisted(() => ({ sent: [] as unknown[] }));
 vi.mock("@tauri-apps/plugin-notification", async (original) => ({
@@ -203,20 +204,40 @@ function bars(root: HTMLElement): HTMLElement[][] {
   ]);
 }
 
-const detail = (root: HTMLElement) =>
-  card(root, "Usage").querySelector(".pool-detail")?.textContent;
+/** Each account's row under the bars, by account name. */
+function usageRows(root: HTMLElement): Map<string, HTMLElement> {
+  const rows = card(root, "Usage").querySelectorAll<HTMLElement>(
+    ".usage-row:not(.usage-row-head)",
+  );
+  return new Map(
+    [...rows].map((r) => [
+      r.querySelector(".usage-account")?.textContent ?? "",
+      r,
+    ]),
+  );
+}
 
-test("each window is one bar with a segment per account, and a tap says its account, use and reset", async () => {
+function cells(row: HTMLElement | undefined): string[] {
+  return [
+    ...(row?.querySelectorAll(".usage-use, .usage-reset, .usage-why") ?? []),
+  ].map((c) => c.textContent);
+}
+
+test("each window is one labelled bar with a segment per account, and a row per account says its use and reset", async () => {
   const live = liveCore();
   const root = await renderApp(live.profiles, live.core);
   await open(root, "planner");
   await emitEvent("live", VIEW);
   await settle();
 
+  const usage = card(root, "Usage");
+  expect(
+    [...usage.querySelectorAll(".usage-name")].map((l) => l.textContent),
+  ).toEqual(["5-hour", "Weekly"]);
   const [five, seven] = bars(root);
   expect(five).toHaveLength(2);
   expect(seven).toHaveLength(2);
-  // 87% is past the 85% warning, so its 5-hour segment turns amber; the 7-day keeps the account's colour.
+  // 87% is past the 85% warning, so its 5-hour segment turns amber; the weekly keeps the account's colour.
   expect(five?.[0]?.classList.contains("warn")).toBe(true);
   expect(seven?.[0]?.classList.contains("warn")).toBe(false);
   expect(
@@ -225,17 +246,76 @@ test("each window is one bar with a segment per account, and a tap says its acco
   expect(five?.[1]?.classList.contains("unread")).toBe(true);
   expect(five?.[1]?.getAttribute("title")).toBe("personal: no reading yet");
 
-  five?.[0]?.click();
-  await settle();
-  expect(detail(root)).toMatch(
-    new RegExp(
-      `^5-hour · work: 87% · resets ${resetWhen(RESET, Math.floor(Date.now() / 1000))}, in \\d+d \\d+h$`,
-    ),
+  const rows = usageRows(root);
+  expect([...rows.keys()]).toEqual(["personal", "work"]);
+  const nowS = Math.floor(Date.now() / 1000);
+  expect(cells(rows.get("work"))).toEqual([
+    "87%",
+    "41%",
+    resetShort(RESET, nowS),
+  ]);
+  expect(
+    rows.get("work")?.querySelector(".usage-use")?.classList.contains("warn"),
+  ).toBe(true);
+  expect(cells(rows.get("personal"))).toEqual(["no reading yet"]);
+  expect(rows.get("work")?.getAttribute("title")).toMatch(
+    /^work\n5-hour: 87% · resets .+, in \d+d \d+h\nWeekly: 41% · resets .+$/,
   );
-  expect(five?.[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(usage.querySelector(".usage-kept")).toBeNull();
+});
+
+test("hovering a segment marks its account's row, hovering a row marks its segments, and a click changes nothing", async () => {
+  const live = liveCore();
+  const root = await renderApp(live.profiles, live.core);
+  await open(root, "planner");
+  await emitEvent("live", VIEW);
+  await settle();
+
+  const [five, seven] = bars(root);
+  const linkedRows = () =>
+    [...usageRows(root)]
+      .filter(([, r]) => r.classList.contains("linked"))
+      .map(([n]) => n);
+  const linkedSegments = () =>
+    [...(five ?? []), ...(seven ?? [])].map((s) =>
+      s.classList.contains("linked"),
+    );
+
+  five?.[0]?.dispatchEvent(new Event("pointerenter"));
+  await settle();
+  expect(linkedRows()).toEqual(["work"]);
+  expect(linkedSegments()).toEqual([true, false, true, false]);
+  five?.[0]?.dispatchEvent(new Event("pointerleave"));
+  await settle();
+  expect(linkedRows()).toEqual([]);
+
+  usageRows(root).get("personal")?.dispatchEvent(new Event("pointerenter"));
+  await settle();
+  expect(linkedSegments()).toEqual([false, true, false, true]);
+  expect(linkedRows()).toEqual(["personal"]);
+  usageRows(root).get("personal")?.dispatchEvent(new Event("pointerleave"));
+  await settle();
+
+  // Keyboard focus links the same way; a click is not a button press and leaves the card as it was.
+  seven?.[1]?.focus();
+  await settle();
+  expect(linkedRows()).toEqual(["personal"]);
+  // The pointer passing over another account and leaving hands the mark back to the focused one.
+  five?.[0]?.dispatchEvent(new Event("pointerenter"));
+  await settle();
+  expect(linkedRows()).toEqual(["work"]);
+  five?.[0]?.dispatchEvent(new Event("pointerleave"));
+  await settle();
+  expect(linkedRows()).toEqual(["personal"]);
+  seven?.[1]?.blur();
+  await settle();
+  expect(linkedRows()).toEqual([]);
+  const before = card(root, "Usage").innerHTML;
   five?.[0]?.click();
   await settle();
-  expect(detail(root)).toBe("Tap a segment for its account, use and reset.");
+  expect(card(root, "Usage").innerHTML).toBe(before);
+  expect(five?.[0]?.tabIndex).toBe(0);
+  expect(usageRows(root).get("work")?.tabIndex).toBe(0);
 });
 
 test("a silent plan, a reading kept from before a restart and a window with no reading since each say so", async () => {
@@ -264,15 +344,32 @@ test("a silent plan, a reading kept from before a restart and a window with no r
   expect(five?.[1]?.getAttribute("title")).toBe(
     "personal: this plan doesn't report usage",
   );
-  seven?.[0]?.click();
-  await settle();
-  expect(detail(root)).toBe(`7-day · work: no reading since ${at}`);
+  expect(seven?.[0]?.getAttribute("title")).toBe(
+    `work: no reading since ${at}`,
+  );
+
+  const rows = usageRows(root);
+  expect(cells(rows.get("personal"))).toEqual(["doesn't report usage"]);
+  // The weekly window has no reading, so the row shows "none" there and the 5-hour reset.
+  const nowS = Math.floor(Date.now() / 1000);
+  expect(cells(rows.get("work"))).toEqual([
+    "30%",
+    "none",
+    resetShort(RESET, nowS),
+  ]);
+  expect(rows.get("work")?.classList.contains("kept")).toBe(true);
+  expect(rows.get("work")?.getAttribute("title")).toMatch(
+    new RegExp(`\\nWeekly: no reading\\nas of ${at}$`),
+  );
+  expect(card(root, "Usage").querySelector(".usage-kept")?.textContent).toBe(
+    `Dimmed: as of ${at}`,
+  );
   expect(
     card(root, "Usage").querySelector(".card-title")?.getAttribute("title"),
   ).toContain("an account updates after a reply in one of its tabs");
 });
 
-test("a reading past its reset reads as no reading since it came, in the text and the bar", async () => {
+test("a reading past its reset reads as no reading since it came, in the text, the bar and the row", async () => {
   const live = liveCore();
   const root = await renderApp(live.profiles, live.core);
   await open(root, "planner");
@@ -285,18 +382,21 @@ test("a reading past its reset reads as no reading since it came, in the text an
   });
   await emitEvent("live", {
     ...VIEW,
-    pool: { fiveHour: [past, segment(0, {})], sevenDay: VIEW.pool.sevenDay },
+    pool: {
+      fiveHour: [past, segment(0, {})],
+      sevenDay: [segment(1, { lastReading: readAt }), segment(0, {})],
+    },
   });
   await settle();
 
   const [five] = bars(root);
+  const since = `no reading since ${resetText(Math.floor(readAt / 1000))}`;
   expect(five?.[0]?.classList.contains("unread")).toBe(true);
   expect(five?.[0]?.querySelector<HTMLElement>(".pool-fill")?.style.width).toBe(
     "0%",
   );
-  expect(five?.[0]?.getAttribute("title")).toBe(
-    `work: no reading since ${resetText(Math.floor(readAt / 1000))}`,
-  );
+  expect(five?.[0]?.getAttribute("title")).toBe(`work: ${since}`);
+  expect(cells(usageRows(root).get("work"))).toEqual([since]);
   expect(currentUse(past, nowS)).toBeNull();
 });
 

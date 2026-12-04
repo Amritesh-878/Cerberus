@@ -1,0 +1,147 @@
+import type { AccountId } from "./accounts";
+import { resetText } from "./board";
+import {
+  currentUse,
+  meterLevel,
+  type Pool,
+  percentText,
+  resetWhen,
+  type Segment,
+  untilText,
+} from "./live";
+
+/** One window's use in an account's row: its percent and colour, or `null` with no reading. */
+export interface UseCell {
+  text: string;
+  level: "ok" | "warn" | "full";
+}
+
+/** What an account's row under the bars shows. */
+export type UsageRow =
+  | { kind: "silent" }
+  | { kind: "unread"; text: string }
+  | {
+      kind: "read";
+      fiveHour: UseCell | null;
+      weekly: UseCell | null;
+      /** The sooner of the two resets: its clock time, or only its weekday when a day or more away. */
+      resets: string;
+      /** "as of 9:54 pm" for a reading kept from before a restart. */
+      asOf: string | null;
+    };
+
+function cell(
+  segment: Segment | undefined,
+  nowS: number,
+  warnAt: number,
+): UseCell | null {
+  const used = segment ? currentUse(segment, nowS) : null;
+  return used === null
+    ? null
+    : { text: percentText(used), level: meterLevel(used, warnAt) };
+}
+
+/** "6:40 pm" within a day, else the weekday alone ("Thu"), so the row stays one short line. */
+export function resetShort(
+  resetsAt: number,
+  nowS: number,
+  locale?: string,
+): string {
+  if (resetsAt - nowS < 86_400) return resetText(resetsAt, locale);
+  return new Date(resetsAt * 1000).toLocaleDateString(locale, {
+    weekday: "short",
+  });
+}
+
+function clockOf(ms: number): string {
+  return resetText(Math.floor(ms / 1000));
+}
+
+/** An account's row from its two segments: both percents and the sooner reset, or why there is none. */
+export function usageRow(
+  fiveHour: Segment | undefined,
+  weekly: Segment | undefined,
+  nowS: number,
+  warnAt: number,
+): UsageRow {
+  const both = [fiveHour, weekly].filter((s) => s !== undefined);
+  if (both.some((s) => s.silent)) return { kind: "silent" };
+  const read = both.filter((s) => currentUse(s, nowS) !== null);
+  if (read.length === 0) {
+    const last = Math.max(0, ...both.map((s) => s.lastReading ?? 0));
+    return {
+      kind: "unread",
+      text: last === 0 ? "no reading yet" : `no reading since ${clockOf(last)}`,
+    };
+  }
+  const soonest = Math.min(...read.map((s) => s.resetsAt ?? Infinity));
+  const kept = read.find((s) => s.asOf !== null)?.asOf ?? null;
+  return {
+    kind: "read",
+    fiveHour: cell(fiveHour, nowS, warnAt),
+    weekly: cell(weekly, nowS, warnAt),
+    resets: resetShort(soonest, nowS),
+    asOf: kept === null ? null : `as of ${clockOf(kept)}`,
+  };
+}
+
+/** One window's line in a row's title: "5-hour: 24% · resets 6:40 pm, in 2h 10m". */
+function windowLine(
+  label: string,
+  segment: Segment | undefined,
+  nowS: number,
+): string {
+  const used = segment ? currentUse(segment, nowS) : null;
+  if (!segment || used === null || segment.resetsAt === null) {
+    return `${label}: no reading`;
+  }
+  return `${label}: ${percentText(used)} · resets ${resetWhen(segment.resetsAt, nowS)}, ${untilText(segment.resetsAt, nowS)}`;
+}
+
+/** The row's hover text: the account, then each window's use and reset in full. */
+export function usageRowTitle(
+  name: string,
+  fiveHour: Segment | undefined,
+  weekly: Segment | undefined,
+  nowS: number,
+): string {
+  const row = usageRow(fiveHour, weekly, nowS, 100);
+  if (row.kind === "silent") return `${name}: this plan doesn't report usage`;
+  if (row.kind === "unread") return `${name}: ${row.text}`;
+  const lines = [
+    name,
+    windowLine("5-hour", fiveHour, nowS),
+    windowLine("Weekly", weekly, nowS),
+  ];
+  return row.asOf === null ? lines.join("\n") : [...lines, row.asOf].join("\n");
+}
+
+/** Each window's segment for an account, found by id. */
+export function segmentsOf(
+  pool: Pool,
+  account: AccountId,
+): { fiveHour: Segment | undefined; weekly: Segment | undefined } {
+  return {
+    fiveHour: pool.fiveHour.find((s) => s.account === account),
+    weekly: pool.sevenDay.find((s) => s.account === account),
+  };
+}
+
+/** The line under the rows while any shows a reading from before a restart: its time when they share one. */
+export function keptNote(
+  accounts: readonly { id: AccountId }[],
+  pool: Pool,
+  nowS: number,
+): string | undefined {
+  const times = new Set<string>();
+  for (const account of accounts) {
+    const { fiveHour, weekly } = segmentsOf(pool, account.id);
+    const row = usageRow(fiveHour, weekly, nowS, 100);
+    if (row.kind === "read" && row.asOf !== null) times.add(row.asOf);
+  }
+  if (times.size === 0) return undefined;
+  const [only] = times;
+  return times.size === 1 && only !== undefined
+    ? `Dimmed: ${only}`
+    : "Dimmed: from before a restart";
+}
