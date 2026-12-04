@@ -47,23 +47,23 @@ function createClock() {
 /** The account a pointer or focus is on, shared by its segments and its row. */
 interface Linked {
   account: () => AccountId | undefined;
-  enter: (account: AccountId) => void;
-  leave: (account: AccountId) => void;
+  point: (account: AccountId | undefined) => void;
+  focus: (account: AccountId | undefined) => void;
 }
 
 function linkHandlers(linked: Linked, account: () => AccountId) {
   return {
     onPointerEnter: () => {
-      linked.enter(account());
+      linked.point(account());
     },
     onPointerLeave: () => {
-      linked.leave(account());
+      linked.point(undefined);
     },
     onFocus: () => {
-      linked.enter(account());
+      linked.focus(account());
     },
     onBlur: () => {
-      linked.leave(account());
+      linked.focus(undefined);
     },
   };
 }
@@ -249,13 +249,13 @@ export function UsageCard(props: {
   state: PanelState;
 }) {
   const now = createClock();
-  const [hovered, setHovered] = createSignal<AccountId>();
+  // Kept apart, so the pointer leaving a focused segment still leaves its row marked.
+  const [pointed, setPointed] = createSignal<AccountId>();
+  const [focused, setFocused] = createSignal<AccountId>();
   const linked: Linked = {
-    account: hovered,
-    enter: setHovered,
-    leave: (account) => {
-      if (hovered() === account) setHovered(undefined);
-    },
+    account: () => pointed() ?? focused(),
+    point: setPointed,
+    focus: setFocused,
   };
   return (
     <Card

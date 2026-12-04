@@ -300,7 +300,16 @@ test("hovering a segment marks its account's row, hovering a row marks its segme
   seven?.[1]?.focus();
   await settle();
   expect(linkedRows()).toEqual(["personal"]);
+  // The pointer passing over another account and leaving hands the mark back to the focused one.
+  five?.[0]?.dispatchEvent(new Event("pointerenter"));
+  await settle();
+  expect(linkedRows()).toEqual(["work"]);
+  five?.[0]?.dispatchEvent(new Event("pointerleave"));
+  await settle();
+  expect(linkedRows()).toEqual(["personal"]);
   seven?.[1]?.blur();
+  await settle();
+  expect(linkedRows()).toEqual([]);
   const before = card(root, "Usage").innerHTML;
   five?.[0]?.click();
   await settle();

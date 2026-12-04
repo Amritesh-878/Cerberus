@@ -3468,7 +3468,9 @@ button.card-row:focus-visible,
 }
 
 .token-name {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .token-model {
@@ -3490,6 +3492,7 @@ button.card-row:focus-visible,
 }
 
 .token-cost {
+  flex: none;
   margin-left: auto;
   font-size: 12px;
   color: var(--dim);

@@ -67,7 +67,12 @@ const COUNTS: AccountTokens[] = [
     week: [model("Opus 5.5", 9_000_000, 22.4)],
     month: [model("Opus 5.5", 30_000_000, 80)],
   },
-  { account: 0, today: [], week: [], month: [model("Haiku 5.5", 900, 0.004)] },
+  {
+    account: 0,
+    today: [],
+    week: [model("claude-opus-4-5", 7, null)],
+    month: [model("Haiku 5.5", 900, 0.004)],
+  },
 ];
 
 function tokensCard(root: HTMLElement): HTMLElement {
@@ -152,6 +157,17 @@ test("the Usage card lists tokens per account and model for the picked range, pr
     "in 30M · out 34K · cache 8.6M",
     "in 900 · out 34K · cache 8.6M",
   ]);
+
+  // A lone model with no price says so, rather than a $0.00 total.
+  [...section.querySelectorAll("button")]
+    .find((b) => b.textContent === "7 days")
+    ?.click();
+  await settle();
+  expect(
+    [...section.querySelectorAll(".token-account-head")].map(
+      (h) => h.textContent,
+    ),
+  ).toEqual(["workOpus 5.5$22.40", "personalclaude-opus-4-5no price"]);
 });
 
 test("a first count that fails says why and doesn't claim to be counting", async () => {

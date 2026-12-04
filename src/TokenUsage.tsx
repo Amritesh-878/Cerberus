@@ -84,6 +84,11 @@ export function TokenUsage(props: { profiles: Profiles }) {
           {(account) => {
             const rows = () => account[range()];
             const only = () => (rows().length === 1 ? rows()[0] : undefined);
+            // One model's own cost, so an unpriced one still says "no price".
+            const headCost = () => {
+              const one = only();
+              return one ? one.cost : totalCost(rows());
+            };
             return (
               <div class="token-account">
                 <div class="token-account-head">
@@ -95,7 +100,7 @@ export function TokenUsage(props: { profiles: Profiles }) {
                   <Show when={only()}>
                     {(row) => <span class="token-model">{row().model}</span>}
                   </Show>
-                  <span class="token-cost">{costText(totalCost(rows()))}</span>
+                  <span class="token-cost">{costText(headCost())}</span>
                 </div>
                 <Show
                   when={only()}
