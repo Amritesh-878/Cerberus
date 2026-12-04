@@ -239,6 +239,8 @@ export function TerminalView(props: {
           },
           exit: (code, ended) => {
             if (!heard(current)) return;
+            // A resume that failed as it started must not still say it is resuming.
+            if (notice() === RESUMING) setNotice(undefined);
             if (ended) {
               props.onEnded();
               // Read once the chat's last bytes are drawn, and start the shell after, so its prompt is never cleared.

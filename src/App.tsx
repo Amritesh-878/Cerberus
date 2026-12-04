@@ -409,9 +409,9 @@ export function App() {
     const id = shown();
     return id === undefined ? undefined : tabById(id);
   };
-  // Claude tabs keep their own ending: an ended chat runs the shell and offers Resume chat.
+  // An ended chat runs the shell and offers Resume chat; a `claude` that exits without ending its chat starts again like any program.
   const restartLabelOf = (tab: TreeTab) =>
-    tab.launch.program === "claude" ? undefined : tab.launch.label;
+    ended().has(tab.id) ? undefined : tab.launch.label;
   const stoppedTab = () => {
     const tab = shownTab();
     return tab && programDown(tab.id) ? tab : undefined;
@@ -601,12 +601,12 @@ export function App() {
     !onRemoved(id) &&
     !ended().has(id) &&
     markOf(board(), id)?.kind !== "done";
-  // A program other than Claude Code that exited; its pane offers to start it again.
+  // The tab's program exited without ending a chat; its pane offers to start it again.
   const programDown = (id: TabId) =>
     started().has(id) &&
     runOf(id) !== 0 &&
     !onRemoved(id) &&
-    tabById(id)?.launch.program !== "claude" &&
+    !ended().has(id) &&
     markOf(board(), id)?.kind === "done";
   const specOf = (tab: TreeTab): SpawnSpec =>
     startArgs.specFor(tab.id, tab.launch.spec, runOf(tab.id));

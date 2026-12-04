@@ -167,7 +167,8 @@ right panel shows only **Environment** (folder and branch) and **Changes**.
   account in the same pane, below what it showed. For Antigravity CLI the bar also has **Continue
   last chat**, which starts `agy --continue` to reopen the folder's newest chat. A shell tab whose
   shell exits works the same way. Claude Code tabs are different: an ended chat becomes a shell
-  and its menu offers **Resume chat**.
+  and its menu offers **Resume chat**. A `claude` that exits before its chat starts, for example
+  with an error as it opens, ends nothing: the tab offers **Start again**, which resumes its chat.
 
 Claude, Antigravity and Codex names and marks belong to Anthropic, Google and OpenAI; Cerberus uses
 them only to show which CLI a tab runs, and is not affiliated with or endorsed by them.
@@ -251,8 +252,10 @@ says so. Shell tabs start fresh in their folder.
 **Ended chats.** When a chat ends by itself, for example with `/exit`, its tab becomes a shell in
 the same folder and account, with Claude Code's "Resume this session with" line still above the
 prompt. It stays a shell after a restart. **Resume chat** in its right-click menu brings the chat
-back. Closing Cerberus, a crash, or moving the chat never counts as ended. Resuming, a move, and
-any other restart of an open tab keep its terminal: what it showed stays above, in its scrollback.
+back. Closing Cerberus, a crash, or moving the chat never counts as ended, for a chat started in a
+shell tab too, and neither does a `claude` that exits before its chat starts. A tab with no saved
+chat says "No chat saved for this tab" instead of resuming. Resuming, a move, and any other restart
+of an open tab keep its terminal: what it showed stays above, in its scrollback.
 
 **`claude` typed in a shell tab.** Run `claude` (or `claude --resume <id>`) in a shell tab, or in
 the shell of an ended chat, and within a second or two the tab becomes a Claude Code tab: its icon,

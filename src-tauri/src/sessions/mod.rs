@@ -226,8 +226,9 @@ pub enum Resume {
 }
 
 /// A Claude chat ends only when `claude` exits by itself; Cerberus stopping it, to close, reload or move, never counts.
-pub fn chat_ended(runs_claude: bool, exit: Exit) -> bool {
-    runs_claude && exit.by_itself
+/// `ran`: its session file was seen, so a `claude` that failed as it started has no chat to end.
+pub fn chat_ended(runs_claude: bool, exit: Exit, ran: bool) -> bool {
+    runs_claude && exit.by_itself && ran
 }
 
 pub fn plan_resume(
@@ -513,9 +514,19 @@ mod tests {
             by_itself: false,
         };
 
-        assert!(chat_ended(true, by_itself));
-        assert!(!chat_ended(true, stopped));
-        assert!(!chat_ended(false, by_itself));
+        assert!(chat_ended(true, by_itself, true));
+        assert!(!chat_ended(true, stopped, true));
+        assert!(!chat_ended(false, by_itself, true));
+    }
+
+    #[test]
+    fn a_claude_that_fails_as_it_starts_ends_no_chat() {
+        let by_itself = Exit {
+            code: Some(1),
+            by_itself: true,
+        };
+
+        assert!(!chat_ended(true, by_itself, false));
     }
 
     #[test]

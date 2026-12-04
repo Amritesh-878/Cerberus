@@ -189,15 +189,49 @@ test("an exited shell offers Start again in its menu and bar, with no chat to co
   });
 });
 
-test("a Claude tab's exit keeps its own line and offers no Start again", async () => {
+test("a Claude tab whose claude exits without ending its chat offers Start again, which runs it as before", async () => {
   const { root, spawned } = await app();
   await open(root, "chat");
 
   emit(spawned, 0, { exitCode: 2, ended: false });
   await settle();
 
-  expect(paneText(root)).toContain("[exited with code 2]");
-  expect(paneText(root)).not.toContain("Press Enter");
+  expect(paneText(root)).toContain(
+    "Claude Code exited (code 2). Press Enter to start it again.",
+  );
+  expect(exitBar(root)?.textContent).toBe("Claude Code exited.Start again");
+  expect(await openMenu(root, "chat")).toContain("Start again");
+  click(root.querySelector(".tab-menu") as HTMLElement, "Start again");
+  await settle();
+
+  expect(spawned).toHaveLength(2);
+  expect(started(spawned[1])).toEqual(started(spawned[0]));
+});
+
+test("the shell an ended chat left behind exits with its own line, not as Claude Code", async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+  emit(spawned, 0, { exitCode: 0, ended: true });
+  await settle();
+  await settle();
+
+  emit(spawned, 1, { exitCode: 0, ended: false });
+  await settle();
+
+  expect(paneText(root)).toContain("[exited with code 0]");
+  expect(paneText(root)).not.toContain("Claude Code exited");
   expect(exitBar(root)).toBeNull();
-  expect(await openMenu(root, "chat")).not.toContain("Start again");
+});
+
+test("an ended chat offers Resume chat, not Start again", async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+
+  emit(spawned, 0, { exitCode: 0, ended: true });
+  await settle();
+
+  expect(exitBar(root)).toBeNull();
+  const menu = await openMenu(root, "chat");
+  expect(menu).toContain("Resume chat");
+  expect(menu).not.toContain("Start again");
 });
