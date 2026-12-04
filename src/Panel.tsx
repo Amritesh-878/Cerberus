@@ -51,11 +51,12 @@ import type { PanelState } from "./panelPrefs";
 import { type PrActions, PrList } from "./PrList";
 import { type MenuItem, RowMenu } from "./RowMenu";
 import type { LiveView } from "./live";
-import { ContextCard, UsageCard } from "./LiveCards";
+import { ContextCard } from "./LiveCards";
 import { PanelEdge } from "./SidebarEdge";
 import type { Statuses } from "./statuses";
 import { isOtherCli } from "./tab";
 import { folderName, type TabId, type TreeTab } from "./tree";
+import { UsageCard } from "./UsageCard";
 import { OutputsCard, TasksCard } from "./WorkCards";
 import { type TabKind, type WorktreeActions, WorktreeList } from "./Worktrees";
 

@@ -5,9 +5,11 @@ import { Note } from "./Cards";
 import { AccountDot } from "./icons";
 import {
   type AccountTokens,
+  cacheText,
   costText,
   type Range,
   RANGES,
+  type Tokens,
   tokensText,
   totalCost,
   usageTokens,
@@ -15,6 +17,14 @@ import {
 
 /** Read again this often while shown, since chats keep writing. */
 export const TOKENS_EVERY_MS = 5 * 60_000;
+
+function TokensLine(props: { tokens: Tokens }) {
+  return (
+    <div class="token-detail" title={cacheText(props.tokens)}>
+      {tokensText(props.tokens)}
+    </div>
+  );
+}
 
 /** Tokens per account and model for today, 7 or 30 days, with an API price estimate. */
 export function TokenUsage(props: { profiles: Profiles }) {
@@ -51,7 +61,7 @@ export function TokenUsage(props: { profiles: Profiles }) {
             {(choice) => (
               <button
                 type="button"
-                class="row-button"
+                class="token-range"
                 aria-pressed={range() === choice.id}
                 onClick={() => setRange(choice.id)}
               >
@@ -71,29 +81,43 @@ export function TokenUsage(props: { profiles: Profiles }) {
         }
       >
         <For each={used()} fallback={<Note>No replies in this range</Note>}>
-          {(account) => (
-            <div class="token-account">
-              <div class="token-account-head">
-                <AccountDot
-                  id={account.account}
-                  color={savedColor(props.profiles, account.account)}
-                />
-                <span class="row-main">{nameOf(account.account)}</span>
-                <span class="token-cost">
-                  {costText(totalCost(account[range()]))}
-                </span>
+          {(account) => {
+            const rows = () => account[range()];
+            const only = () => (rows().length === 1 ? rows()[0] : undefined);
+            return (
+              <div class="token-account">
+                <div class="token-account-head">
+                  <AccountDot
+                    id={account.account}
+                    color={savedColor(props.profiles, account.account)}
+                  />
+                  <span class="token-name">{nameOf(account.account)}</span>
+                  <Show when={only()}>
+                    {(row) => <span class="token-model">{row().model}</span>}
+                  </Show>
+                  <span class="token-cost">{costText(totalCost(rows()))}</span>
+                </div>
+                <Show
+                  when={only()}
+                  fallback={
+                    <For each={rows()}>
+                      {(row) => (
+                        <>
+                          <div class="token-row">
+                            <span class="token-model">{row.model}</span>
+                            <span class="token-cost">{costText(row.cost)}</span>
+                          </div>
+                          <TokensLine tokens={row.tokens} />
+                        </>
+                      )}
+                    </For>
+                  }
+                >
+                  {(row) => <TokensLine tokens={row().tokens} />}
+                </Show>
               </div>
-              <For each={account[range()]}>
-                {(row) => (
-                  <div class="token-row">
-                    <span class="token-model">{row.model}</span>
-                    <span class="token-cost">{costText(row.cost)}</span>
-                    <span class="token-detail">{tokensText(row.tokens)}</span>
-                  </div>
-                )}
-              </For>
-            </div>
-          )}
+            );
+          }}
         </For>
         <p class="token-note">API price estimate, not your bill</p>
       </Show>

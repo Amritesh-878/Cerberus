@@ -52,13 +52,18 @@ export function costText(cost: number | null): string {
   return `$${cost.toFixed(2)}`;
 }
 
+/** "in 54 · out 14K · cache 2.1M", short enough for one line in the side panel. */
 export function tokensText(tokens: Tokens): string {
   return [
-    `${countText(tokens.input)} in`,
-    `${countText(tokens.output)} out`,
-    `${countText(tokens.cacheRead)} cache read`,
-    `${countText(tokens.cacheWrite)} cache write`,
+    `in ${countText(tokens.input)}`,
+    `out ${countText(tokens.output)}`,
+    `cache ${countText(tokens.cacheRead + tokens.cacheWrite)}`,
   ].join(" · ");
+}
+
+/** The cache split the short line folds together, for its hover text. */
+export function cacheText(tokens: Tokens): string {
+  return `cache read ${countText(tokens.cacheRead)} · cache write ${countText(tokens.cacheWrite)}`;
 }
 
 /** An account's total over its rows; models with no price count as nothing. */

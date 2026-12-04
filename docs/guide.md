@@ -39,6 +39,10 @@ saves each chat in the folder of the account it ran on, so a chat id resumes onl
 remembers which account has each chat: Find chat, `claude --resume <id>` in a shell tab, and a
 restart all open a chat on its own account.
 
+Accounts are for one person's own use: a plan's limits assume ordinary individual use, and Cerberus
+is not a way to share, pool or rotate subscriptions. It never signs in for you and never switches
+accounts by itself; a chat moves to another account only when you click.
+
 **Move to `<account>`** copies a chat into another account's folder and resumes it there, for
 example when one account hits its limit. The copy left behind is never deleted. Between accounts of
 two organizations, Claude can't reuse the chat's earlier thinking, so it rereads the chat and the
@@ -318,19 +322,25 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   kind, and how long it ran (counted from when Cerberus first saw it, since Claude Code gives no start
   time). A click types `/tasks` into the chat for you to send, where Claude Code shows the output.
   There is no stop button: Claude Code offers no way to stop one from outside the chat.
-- **Usage:** each window, 5-hour and 7-day, is one bar with a segment per account in the account's
-  colour, the soonest reset first, from the newest reply of any tab on that account. A segment turns
-  amber at the warning percentage and red at 100%. Hover or tap a segment for its account, its use and
-  its reset ("work: 62% · resets 6:40 pm, in 2h 10m"). The last numbers are kept in the profiles file
-  (numbers and times only), so after a restart a segment shows dimmed with "as of" and the time they
-  came, until a new reply. An account with no reading for the window now running is a grey segment:
-  "no reading since 3:10 pm", or "no reading yet" until a tab on it has had a reply. An account
-  signed in with an API key never reports one, and after a few replies its segment says the plan
-  doesn't report usage.
-- **Tokens,** under the bars: for **Today**, **7 days** or **30 days**, each account's input,
-  output, cache read and cache write tokens per model, with what they would cost at API list prices
-  ("API price estimate, not your bill"; a subscription is billed by its plan). A model Cerberus has
-  no price for shows its tokens with "no price". The counts come from the usage numbers in each
+- **Usage:** two bars, **5-hour** and **Weekly**, each with a segment per account in the account's
+  colour, the soonest reset first, from the newest reply of any tab on that account. Under the bars,
+  one row per account gives its 5-hour and weekly use and its sooner reset ("6:40 pm", or the day when
+  it is a day or more away). A segment and a percentage turn amber at the warning percentage and red
+  at 100%. Hover a segment to mark its account's row, or a row to mark its segments; keyboard focus
+  does the same, and a row's tooltip gives both windows in full ("5-hour: 62% · resets 6:40 pm, in
+  2h 10m"). The last numbers are kept in the profiles file (numbers and times only), so after a
+  restart an account's segments and row show dimmed, with "Dimmed: as of" and the time they came
+  under the rows, until a new reply. An account with no reading for the window now running is a grey
+  segment and "none" in its row; with neither window read, the row says "no reading since 3:10 pm",
+  or "no reading yet" until a tab on it has had a reply. An account signed in with an API key never
+  reports one, and after a few replies its row says it doesn't report usage.
+- **Tokens,** under the rows: for **Today**, **7 days** or **30 days** (the buttons beside the
+  heading), one row per account with what its tokens would cost at API list prices ("API price
+  estimate, not your bill"; a subscription is billed by its plan), then its tokens on one line: "in
+  54 · out 14K · cache 2.1M", where cache is cache read and cache write together (hover the line for
+  each). An account that used one model in the range names it after the account; one that used more
+  gets a line per model with its cost and tokens. A model Cerberus has no price for shows "no price".
+  The counts come from the usage numbers in each
   account's chat files and its subagents' files, read in memory. A chat copied to another account by
   a move counts once, on the account that had it first. Each reply's counts, time and model are kept
   in `usage.db` for 90 days, so totals outlive chats Claude Code deletes; no message text is kept,

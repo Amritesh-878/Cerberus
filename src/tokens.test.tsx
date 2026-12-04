@@ -13,6 +13,7 @@ import {
 import type { SavedTree } from "./saved";
 import {
   type AccountTokens,
+  cacheText,
   costText,
   countText,
   type ModelRow,
@@ -86,7 +87,10 @@ test("tokens and their numbers read plainly", () => {
   expect(costText(0)).toBe("$0.00");
   expect(costText(null)).toBe("no price");
   expect(tokensText(model("x", 1_200_000, null).tokens)).toBe(
-    "1.2M in · 34K out · 8.1M cache read · 450K cache write",
+    "in 1.2M · out 34K · cache 8.6M",
+  );
+  expect(cacheText(model("x", 1, null).tokens)).toBe(
+    "cache read 8.1M · cache write 450K",
   );
   expect(totalCost([model("a", 1, 1.5), model("b", 1, null)])).toBe(1.5);
 });
@@ -113,14 +117,23 @@ test("the Usage card lists tokens per account and model for the picked range, pr
   expect(asked[0]).toBe(-new Date().getTimezoneOffset());
   const rows = () =>
     [...section.querySelectorAll(".token-row")].map((r) => r.textContent);
-  expect(rows()).toEqual([
-    "Opus 5.5$3.101.2M in · 34K out · 8.1M cache read · 450K cache write",
-    "claude-opus-4-5no price5 in · 34K out · 8.1M cache read · 450K cache write",
+  const lines = () =>
+    [...section.querySelectorAll(".token-detail")].map((l) => [
+      l.textContent,
+      l.getAttribute("title"),
+    ]);
+  // Two models today: a line for each, its cost, and its tokens with the cache split on hover.
+  expect(rows()).toEqual(["Opus 5.5$3.10", "claude-opus-4-5no price"]);
+  expect(lines()).toEqual([
+    ["in 1.2M · out 34K · cache 8.6M", "cache read 8.1M · cache write 450K"],
+    ["in 5 · out 34K · cache 8.6M", "cache read 8.1M · cache write 450K"],
   ]);
   expect(section.querySelector(".token-account-head")?.textContent).toBe(
     "work$3.10",
   );
-  expect(section.textContent).toContain("API price estimate, not your bill");
+  expect(
+    section.textContent.match(/API price estimate, not your bill/g),
+  ).toHaveLength(1);
 
   const month = [...section.querySelectorAll("button")].find(
     (b) => b.textContent === "30 days",
@@ -128,8 +141,17 @@ test("the Usage card lists tokens per account and model for the picked range, pr
   month?.click();
   await settle();
   expect(month?.getAttribute("aria-pressed")).toBe("true");
-  expect(section.querySelectorAll(".token-account")).toHaveLength(2);
-  expect(rows()[1]).toMatch(/^Haiku 5\.5<\$0\.01900 in/);
+  // One model each: no model lines, the model named small after the account, and the cost once.
+  expect(rows()).toEqual([]);
+  expect(
+    [...section.querySelectorAll(".token-account-head")].map(
+      (h) => h.textContent,
+    ),
+  ).toEqual(["workOpus 5.5$80.00", "personalHaiku 5.5<$0.01"]);
+  expect(lines().map(([text]) => text)).toEqual([
+    "in 30M · out 34K · cache 8.6M",
+    "in 900 · out 34K · cache 8.6M",
+  ]);
 });
 
 test("a first count that fails says why and doesn't claim to be counting", async () => {

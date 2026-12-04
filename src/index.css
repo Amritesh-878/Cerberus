@@ -3239,6 +3239,10 @@ button.card-row:focus-visible,
   border-radius: 3px;
 }
 
+.usage-pool {
+  user-select: none;
+}
+
 .pool-line {
   display: flex;
   gap: 8px;
@@ -3255,15 +3259,13 @@ button.card-row:focus-visible,
   min-width: 0;
 }
 
-/* Tall enough to tap on a phone, drawn thin. */
+/* Tall enough to point at, drawn thin. */
 .pool-seg {
   flex: 1 1 0;
+  align-content: center;
   min-width: 10px;
   height: 18px;
-  padding: 0;
-  cursor: pointer;
-  background: none;
-  border: none;
+  outline: none;
 }
 
 .pool-track {
@@ -3272,6 +3274,7 @@ button.card-row:focus-visible,
   overflow: hidden;
   background: var(--selected);
   border-radius: 3px;
+  transition: opacity 0.1s;
 }
 
 .pool-seg.unread .pool-track {
@@ -3296,20 +3299,123 @@ button.card-row:focus-visible,
   background: var(--removed);
 }
 
-.pool-seg.picked .pool-track,
+/* While one account is pointed at, the others' segments step back. */
+.usage-pool:has(.linked) .pool-seg:not(.linked) .pool-track {
+  opacity: 0.35;
+}
+
+/* A touch screen gets a 44px target; a tap focuses the segment, which links its row. */
+@media (pointer: coarse) {
+  .pool-seg {
+    height: 44px;
+  }
+}
+
 .pool-seg:focus-visible .pool-track {
-  outline: 1px solid var(--text);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--faint);
+}
+
+/* One grid for every row, so the columns line up; spare width stays at the end. */
+.usage-rows {
+  display: grid;
+  grid-template-columns: 7px minmax(0, max-content) auto auto auto 1fr;
+  column-gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding: 0 4px;
+  margin: 0 -4px;
+  white-space: nowrap;
+  border-radius: 4px;
+  outline: none;
+}
+
+.usage-row.linked,
+.usage-row:focus-visible {
+  background: var(--hover);
+}
+
+.usage-row:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.usage-row-head {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--faint);
+}
+
+.usage-row-head > span:nth-child(3),
+.usage-row-head > span:nth-child(4),
+.usage-use {
+  text-align: right;
+}
+
+.usage-row .dot {
+  margin: 0;
+}
+
+.usage-account {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.usage-use.none {
+  color: var(--faint);
+}
+
+.usage-use.warn {
+  color: var(--warn);
+}
+
+.usage-use.full {
+  color: var(--removed);
+}
+
+.usage-row.kept .usage-use,
+.usage-row.kept .usage-reset {
+  opacity: 0.6;
+}
+
+/* Sized by the columns, never sizing them, so a long reason can't squeeze the names. */
+.usage-why {
+  contain: inline-size;
+}
+
+.usage-why {
+  grid-column: 3 / 6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.usage-kept {
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
 }
 
 .token-usage {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .token-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
   font-size: 12px;
   color: var(--dim);
@@ -3317,65 +3423,93 @@ button.card-row:focus-visible,
 
 .token-ranges {
   display: flex;
-  gap: 4px;
-  margin-left: auto;
+  gap: 2px;
 }
 
-.token-ranges .row-button[aria-pressed="true"] {
+.token-range {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: none;
+  border-radius: 4px;
+}
+
+.token-range:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.token-range[aria-pressed="true"] {
   color: var(--text);
   background: var(--selected);
 }
 
+/* Capped, so a wide panel keeps each cost near its name. */
 .token-account {
+  max-width: 300px;
   margin-top: 6px;
 }
 
-.token-account-head {
+.token-account-head,
+.token-row {
   display: flex;
   gap: 8px;
-  align-items: center;
+  align-items: baseline;
   min-width: 0;
+  white-space: nowrap;
 }
 
-.token-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: 8px;
-  padding-left: 18px;
+.token-account-head .dot {
+  align-self: center;
+}
+
+.token-name {
+  flex: none;
+}
+
+.token-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
-  line-height: 18px;
   color: var(--dim);
 }
 
-.token-detail {
-  grid-column: 1 / -1;
+.token-account-head .token-model {
   font-size: 11px;
   color: var(--faint);
 }
 
-.token-account-head .token-cost {
+.token-row {
+  padding-left: 15px;
+  line-height: 18px;
+}
+
+.token-cost {
   margin-left: auto;
   font-size: 12px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.token-detail {
+  padding-left: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--faint);
+  white-space: nowrap;
 }
 
 .token-note {
   margin: 6px 0 0;
   font-size: 11px;
   color: var(--faint);
-}
-
-/* A touch screen gets a 44px target; the drawn bar stays thin. */
-@media (pointer: coarse) {
-  .pool-seg {
-    height: 44px;
-  }
-}
-
-.pool-detail {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--dim);
 }
 
 .meter.warn span {
@@ -3387,7 +3521,7 @@ button.card-row:focus-visible,
 }
 
 .usage-name {
-  flex: 0 0 18px;
+  flex: 0 0 44px;
 }
 
 .setting-switch label.setting-number {
