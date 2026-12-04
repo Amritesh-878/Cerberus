@@ -319,8 +319,9 @@ fn lacks_locale(is_set: impl Fn(&str) -> bool) -> bool {
 }
 
 // Set by a Claude Code session for its own shells; settings such as `CLAUDE_CODE_USE_BEDROCK` are not here.
-const SESSION_VARS: [&str; 11] = [
+const SESSION_VARS: [&str; 12] = [
     "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_EXECPATH",
@@ -856,6 +857,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             "NO_COLOR",
             "CLAUDECODE",
             "CLAUDE_CODE_CHILD_SESSION",
+            "CLAUDE_CODE_CHILD_NOTES_DIR",
             "claude_code_messaging_socket",
             "CLAUDE_PID",
             "AI_AGENT",

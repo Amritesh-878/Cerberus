@@ -305,6 +305,23 @@ test("a resuming tab says so until the chat reports in", async () => {
   expect(root.querySelector(".terminal-notice")).toBeNull();
 });
 
+test("a resume that exits as it starts drops the resuming note", async () => {
+  const restore = restoring();
+  const root = await renderApp(() => SAVED, {
+    ...restore.core,
+    pty_spawn: (args: unknown) => {
+      restore.pty.spawned.push(args);
+      return { id: 1, resume: "resuming" };
+    },
+  });
+  await open(root, "planner");
+
+  emit(restore.pty.spawned, 0, { exitCode: 1, ended: false });
+  await settle();
+
+  expect(root.querySelector(".terminal-notice")).toBeNull();
+});
+
 async function openMenu(root: HTMLElement, title: string): Promise<void> {
   row(root, title).dispatchEvent(
     new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 40 }),
@@ -373,6 +390,26 @@ test("an ended chat comes back as a shell, and Resume chat starts it again", asy
   expect(resumed).toEqual([3]);
   expect(restore.pty.spawned).toHaveLength(2);
   expect(shows(root, "planner", "claude")).toBe(true);
+});
+
+test("a Resume chat the core refuses says why in the tab and leaves it a shell", async () => {
+  const restore = restoring();
+  const root = await renderApp(() => SAVED, {
+    ...restore.core,
+    tree_load: () => ({ tree: TREE, notice: null, ended: [3] }),
+    resume_chat: () => Promise.reject(new Error("No chat saved for this tab")),
+  });
+  await open(root, "planner");
+
+  await openMenu(root, "planner");
+  click(root.querySelector(".tab-menu") ?? root, "Resume chat");
+  await settle();
+
+  expect(root.querySelector(".tab-alert")?.textContent).toContain(
+    "No chat saved for this tab",
+  );
+  expect(restore.pty.spawned).toHaveLength(1);
+  expect(shows(root, "planner", "shell")).toBe(true);
 });
 
 test("a restored tab the core runs as the shell is shown as ended", async () => {

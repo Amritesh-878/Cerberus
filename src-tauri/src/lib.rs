@@ -258,7 +258,12 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|handle, event| {
+        // Before any tab closes, so the chats quitting ends are never saved as ended.
+        if let RunEvent::ExitRequested { .. } = event {
+            handle.state::<Saved>().quit();
+        }
         if let RunEvent::Exit = event {
+            handle.state::<Saved>().quit();
             handle.state::<Bridge>().shutdown();
             handle.state::<PtyManager>().kill_all();
             // Before the job lets go of children on exit, so no service outlives the app.

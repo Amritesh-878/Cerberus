@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -228,6 +229,8 @@ struct Live {
     notice: Option<String>,
     saver: Mutex<Sender<Message>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Set once the app starts to quit; a chat that exits after that was closed with it, not ended.
+    quitting: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -277,6 +280,7 @@ impl Saved {
             notice,
             saver: Mutex::new(tx),
             thread: Mutex::new(Some(thread)),
+            quitting: AtomicBool::new(false),
         }
     }
 
@@ -343,6 +347,10 @@ impl Saved {
     /// Whether the tab is saved, so the flag is kept; a setup tab or a store with saving off keeps nothing.
     pub fn set_ended(&self, tab: TabId, ended: bool) -> bool {
         let Ok(live) = self.live() else { return false };
+        // Quitting closes every chat, and none of those closes may turn its tab into a shell.
+        if ended && live.quitting.load(Ordering::SeqCst) {
+            return false;
+        }
         let (known, changed) = {
             let mut snapshot = lock(&live.snapshot);
             let known = snapshot.tree.tabs.iter().any(|t| t.id == tab);
@@ -358,6 +366,15 @@ impl Saved {
             live.changed();
         }
         known
+    }
+
+    /// Clears the ended mark when the tab has a chat to resume; without one it stays a shell rather than start a new chat.
+    pub fn resume(&self, tab: TabId) -> bool {
+        if self.session_of(tab).is_none() {
+            return false;
+        }
+        self.set_ended(tab, false);
+        true
     }
 
     pub fn is_ended(&self, tab: TabId) -> bool {
@@ -449,6 +466,13 @@ impl Saved {
             .filter(|(tab, _)| snapshot.tree.tabs.iter().any(|t| t.id == **tab))
             .map(|(tab, id)| (id.clone(), *tab))
             .collect()
+    }
+
+    /// From here on no chat is marked ended, so the chats the quit closes reopen as they were.
+    pub fn quit(&self) {
+        if let Ok(live) = self.live() {
+            live.quitting.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn flush(&self) {
@@ -742,6 +766,39 @@ pub(crate) mod tests {
         assert_eq!(restarted.load().unwrap().ended, [3]);
         restarted.set_ended(3, false);
         assert!(!restarted.is_ended(3));
+    }
+
+    #[test]
+    fn resume_needs_a_saved_chat() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        saved.set_ended(3, true);
+        saved.set_ended(6, true);
+        saved.set_session(6, SESSION);
+
+        assert!(!saved.resume(3));
+        assert!(saved.is_ended(3));
+        assert!(saved.resume(6));
+        assert!(!saved.is_ended(6));
+    }
+
+    #[test]
+    fn a_chat_that_exits_while_the_app_quits_is_not_ended() {
+        let dir = TestDir::new();
+        let path = dir.path().join("tree.db");
+        let saved = Saved::open(&path, |_| {});
+        saved.save(two_projects()).unwrap();
+        assert!(saved.set_ended(6, true));
+
+        saved.quit();
+
+        assert!(!saved.set_ended(3, true));
+        assert!(saved.set_ended(6, false));
+        saved.flush();
+        drop(saved);
+        let restarted = Saved::open(&path, |_| {});
+        assert!(restarted.load().unwrap().ended.is_empty());
     }
 
     #[test]

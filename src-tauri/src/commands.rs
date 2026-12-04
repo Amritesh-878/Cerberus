@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -50,6 +51,19 @@ pub enum SpawnError {
     Pty(#[from] PtyError),
     #[error("the chat ended, and no shell is installed to open in its place")]
     NoShell,
+}
+
+/// Why Resume chat could not bring the tab's chat back.
+#[derive(Debug, thiserror::Error)]
+pub enum ResumeError {
+    #[error("No chat saved for this tab")]
+    NoChat,
+}
+
+impl Serialize for ResumeError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
 }
 
 impl Serialize for SpawnError {
@@ -161,6 +175,9 @@ pub async fn pty_spawn(
         let (output_bridge, output_token) = (bridge.clone(), token.clone());
         let (exit_bridge, exit_token) = (bridge.clone(), token.clone());
         let ended_saved = Saved::clone(&saved);
+        // Set once the chat's session file is seen; a `claude` gone before that never ran a chat.
+        let ran = Arc::new(AtomicBool::new(false));
+        let exit_ran = Arc::clone(&ran);
         let started_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .ok()
@@ -193,7 +210,7 @@ pub async fn pty_spawn(
                     exit_live.closed(token);
                 }
                 // Only a flag that was kept makes the tab a shell; otherwise its next start would run `claude` again.
-                let ended = chat_ended(runs_claude, exit)
+                let ended = chat_ended(runs_claude, exit, exit_ran.load(Ordering::SeqCst))
                     && tab.is_some_and(|tab| ended_saved.set_ended(tab, true));
                 if let Some(tab) = tab {
                     exit_running.ended(tab);
@@ -229,6 +246,10 @@ pub async fn pty_spawn(
         if let (Some(tab), Some(pid)) = (tab, pid) {
             running.spawned(tab, pid, started_ms);
         }
+        // With no pid there is no watcher, so the exit is judged as before.
+        if pid.is_none() {
+            ran.store(true, Ordering::SeqCst);
+        }
         if let (Some(config_dir), Some(pid)) = (claude_home, pid) {
             let watched = Watched {
                 config_dir,
@@ -242,7 +263,9 @@ pub async fn pty_spawn(
                     saved.set_session(tab, session);
                 }
             };
+            let state_ran = Arc::clone(&ran);
             let on_state = move |state: TabState| {
+                state_ran.store(true, Ordering::SeqCst);
                 if let Some(token) = &token {
                     bridge.working(token, state == TabState::Working);
                 }
@@ -257,7 +280,11 @@ pub async fn pty_spawn(
                         running.watching(tab, watcher);
                     }
                 }
-                Err(e) => eprintln!("could not watch tab {tab:?}: {e}"),
+                Err(e) => {
+                    // Unwatched, its exit is judged as before: by itself means ended.
+                    ran.store(true, Ordering::SeqCst);
+                    eprintln!("could not watch tab {tab:?}: {e}");
+                }
             }
         } else if let (Some(config_dir), Some(pid), Some(tab)) = (shell_home, pid, tab) {
             let shell = Shell {
@@ -488,10 +515,13 @@ pub async fn tab_move_folder(
 
 /// Lets an ended chat's tab run `claude --resume` again the next time it starts.
 #[tauri::command]
-pub async fn resume_chat(app: AppHandle, tab: TabId) {
+pub async fn resume_chat(app: AppHandle, tab: TabId) -> Result<(), ResumeError> {
     blocking(move || {
-        let saved = app.state::<Saved>();
-        saved.set_ended(tab, false);
+        if app.state::<Saved>().resume(tab) {
+            Ok(())
+        } else {
+            Err(ResumeError::NoChat)
+        }
     })
     .await
 }
