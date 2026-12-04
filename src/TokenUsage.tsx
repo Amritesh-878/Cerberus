@@ -2,7 +2,8 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { type Profiles, savedColor } from "./accounts";
 import { Note } from "./Cards";
-import { AccountDot } from "./icons";
+import { AccountDot, ChevronIcon } from "./icons";
+import type { PanelState } from "./panelPrefs";
 import {
   type AccountTokens,
   cacheText,
@@ -26,8 +27,8 @@ function TokensLine(props: { tokens: Tokens }) {
   );
 }
 
-/** Tokens per account and model for today, 7 or 30 days, with an API price estimate. */
-export function TokenUsage(props: { profiles: Profiles }) {
+/** Tokens per account and model for today, 7 or 30 days, with an API price estimate; folded to its total at first. */
+export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
   const [counts, setCounts] = createSignal<AccountTokens[]>();
   const [error, setError] = createSignal<string>();
   const [range, setRange] = createSignal<Range>("today");
@@ -52,79 +53,116 @@ export function TokenUsage(props: { profiles: Profiles }) {
   const used = () =>
     (counts() ?? []).filter((account) => account[range()].length > 0);
 
+  const open = () => !props.state.collapsed("tokens");
+  // The folded line: the range and every account's total for it, once counted.
+  const summary = () => {
+    const found = counts();
+    if (!found) return undefined;
+    const picked = range();
+    const label = RANGES.find((choice) => choice.id === picked)?.label;
+    const total = found.reduce(
+      (sum, account) => sum + totalCost(account[picked]),
+      0,
+    );
+    return `${label ?? ""} ${costText(total)}`;
+  };
+
   return (
-    <section class="token-usage" aria-label="Tokens">
+    <section
+      class="token-usage"
+      classList={{ folded: !open() }}
+      aria-label="Tokens"
+    >
       <div class="token-head">
-        <span class="token-title">Tokens</span>
-        <span class="token-ranges" role="group" aria-label="Range">
-          <For each={RANGES}>
-            {(choice) => (
-              <button
-                type="button"
-                class="token-range"
-                aria-pressed={range() === choice.id}
-                onClick={() => setRange(choice.id)}
-              >
-                {choice.label}
-              </button>
-            )}
-          </For>
-        </span>
+        <button
+          type="button"
+          class="token-fold"
+          aria-expanded={open()}
+          onClick={() => {
+            props.state.toggleCard("tokens");
+          }}
+        >
+          Tokens
+          <ChevronIcon />
+          <Show when={!open() && summary()}>
+            {(text) => <span class="token-summary">{text()}</span>}
+          </Show>
+        </button>
+        <Show when={open()}>
+          <span class="token-ranges" role="group" aria-label="Range">
+            <For each={RANGES}>
+              {(choice) => (
+                <button
+                  type="button"
+                  class="token-range"
+                  aria-pressed={range() === choice.id}
+                  onClick={() => setRange(choice.id)}
+                >
+                  {choice.label}
+                </button>
+              )}
+            </For>
+          </span>
+        </Show>
       </div>
       <Show when={error()}>{(message) => <Note>{message()}</Note>}</Show>
-      <Show
-        when={counts()}
-        fallback={
-          <Show when={error() === undefined}>
-            <Note>Counting tokens…</Note>
-          </Show>
-        }
-      >
-        <For each={used()} fallback={<Note>No replies in this range</Note>}>
-          {(account) => {
-            const rows = () => account[range()];
-            const only = () => (rows().length === 1 ? rows()[0] : undefined);
-            // One model's own cost, so an unpriced one still says "no price".
-            const headCost = () => {
-              const one = only();
-              return one ? one.cost : totalCost(rows());
-            };
-            return (
-              <div class="token-account">
-                <div class="token-account-head">
-                  <AccountDot
-                    id={account.account}
-                    color={savedColor(props.profiles, account.account)}
-                  />
-                  <span class="token-name">{nameOf(account.account)}</span>
-                  <Show when={only()}>
-                    {(row) => <span class="token-model">{row().model}</span>}
+      <Show when={open()}>
+        <Show
+          when={counts()}
+          fallback={
+            <Show when={error() === undefined}>
+              <Note>Counting tokens…</Note>
+            </Show>
+          }
+        >
+          <For each={used()} fallback={<Note>No replies in this range</Note>}>
+            {(account) => {
+              const rows = () => account[range()];
+              const only = () => (rows().length === 1 ? rows()[0] : undefined);
+              // One model's own cost, so an unpriced one still says "no price".
+              const headCost = () => {
+                const one = only();
+                return one ? one.cost : totalCost(rows());
+              };
+              return (
+                <div class="token-account">
+                  <div class="token-account-head">
+                    <AccountDot
+                      id={account.account}
+                      color={savedColor(props.profiles, account.account)}
+                    />
+                    <span class="token-name">{nameOf(account.account)}</span>
+                    <Show when={only()}>
+                      {(row) => <span class="token-model">{row().model}</span>}
+                    </Show>
+                    <span class="token-cost">{costText(headCost())}</span>
+                  </div>
+                  <Show
+                    when={only()}
+                    fallback={
+                      <For each={rows()}>
+                        {(row) => (
+                          <>
+                            <div class="token-row">
+                              <span class="token-model">{row.model}</span>
+                              <span class="token-cost">
+                                {costText(row.cost)}
+                              </span>
+                            </div>
+                            <TokensLine tokens={row.tokens} />
+                          </>
+                        )}
+                      </For>
+                    }
+                  >
+                    {(row) => <TokensLine tokens={row().tokens} />}
                   </Show>
-                  <span class="token-cost">{costText(headCost())}</span>
                 </div>
-                <Show
-                  when={only()}
-                  fallback={
-                    <For each={rows()}>
-                      {(row) => (
-                        <>
-                          <div class="token-row">
-                            <span class="token-model">{row.model}</span>
-                            <span class="token-cost">{costText(row.cost)}</span>
-                          </div>
-                          <TokensLine tokens={row.tokens} />
-                        </>
-                      )}
-                    </For>
-                  }
-                >
-                  {(row) => <TokensLine tokens={row().tokens} />}
-                </Show>
-              </div>
-            );
-          }}
-        </For>
-        <p class="token-note">API price estimate, not your bill</p>
+              );
+            }}
+          </For>
+          <p class="token-note">API price estimate, not your bill</p>
+        </Show>
       </Show>
     </section>
   );

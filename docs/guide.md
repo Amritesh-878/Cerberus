@@ -334,8 +334,9 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   segment and "none" in its row; with neither window read, the row says "no reading since 3:10 pm",
   or "no reading yet" until a tab on it has had a reply. An account signed in with an API key never
   reports one, and after a few replies its row says it doesn't report usage.
-- **Tokens,** under the rows: for **Today**, **7 days** or **30 days** (the buttons beside the
-  heading), one row per account with what its tokens would cost at API list prices ("API price
+- **Tokens,** under the rows, starts folded to one line: the range and every account's total ("Today
+  $2.81"). Click it to open it, and Cerberus remembers. Open, for **Today**, **7 days** or **30 days**
+  (the buttons beside the heading), it lists one row per account with what its tokens would cost at API list prices ("API price
   estimate, not your bill"; a subscription is billed by its plan), then its tokens on one line: "in
   54 · out 14K · cache 2.1M", where cache is cache read and cache write together (hover the line for
   each). An account that used one model in the range names it after the account; one that used more

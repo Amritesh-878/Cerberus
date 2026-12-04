@@ -120,6 +120,15 @@ test("the Usage card lists tokens per account and model for the picked range, pr
 
   const section = tokensCard(root);
   expect(asked[0]).toBe(-new Date().getTimezoneOffset());
+  // Folded at first to one line: the range and every account's total.
+  const fold = section.querySelector<HTMLButtonElement>(".token-fold");
+  expect(fold?.getAttribute("aria-expanded")).toBe("false");
+  expect(fold?.textContent).toBe("TokensToday $3.10");
+  expect(section.querySelector(".token-account")).toBeNull();
+  expect(section.querySelector(".token-ranges")).toBeNull();
+  fold?.click();
+  await settle();
+  expect(fold?.getAttribute("aria-expanded")).toBe("true");
   const rows = () =>
     [...section.querySelectorAll(".token-row")].map((r) => r.textContent);
   const lines = () =>

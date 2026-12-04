@@ -297,7 +297,7 @@ export function UsageCard(props: {
         </Show>
       </Show>
       <Show when={props.profiles.accounts.length > 0}>
-        <TokenUsage profiles={props.profiles} />
+        <TokenUsage profiles={props.profiles} state={props.state} />
       </Show>
     </Card>
   );

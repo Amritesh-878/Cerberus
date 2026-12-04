@@ -41,8 +41,10 @@ const PANEL_CARDS: [&str; 8] = [
     "connectors",
     "skills",
 ];
-/// Cards that start folded, so for these the saved list is the ones the user opened.
-const PANEL_FOLDED_AT_FIRST: [&str; 1] = ["connectors"];
+/// Sections inside a card that fold and are saved like cards, but are never ordered.
+const PANEL_SECTIONS: [&str; 1] = ["tokens"];
+/// Cards and sections that start folded, so for these the saved list is the ones the user opened.
+const PANEL_FOLDED_AT_FIRST: [&str; 2] = ["connectors", "tokens"];
 const MAX_FAVOURITES: usize = 200;
 const MAX_SKILL_NAME: usize = 200;
 
@@ -512,6 +514,7 @@ impl Accounts {
         let known = |cards: &[String], folded_at_first: bool| -> Vec<String> {
             PANEL_CARDS
                 .into_iter()
+                .chain(PANEL_SECTIONS)
                 .filter(|card| PANEL_FOLDED_AT_FIRST.contains(card) == folded_at_first)
                 .filter(|card| cards.iter().any(|c| c == card))
                 .map(str::to_owned)
@@ -1271,10 +1274,12 @@ mod tests {
                 collapsed: ["skills", "bogus", "changes", "skills", "connectors"]
                     .map(String::from)
                     .to_vec(),
-                expanded: ["connectors", "skills"].map(String::from).to_vec(),
+                expanded: ["tokens", "connectors", "skills"]
+                    .map(String::from)
+                    .to_vec(),
                 favourites: BTreeMap::new(),
                 dismissed: BTreeMap::new(),
-                order: ["usage", "bogus", "context", "usage"]
+                order: ["usage", "bogus", "tokens", "context", "usage"]
                     .map(String::from)
                     .to_vec(),
             })
@@ -1284,7 +1289,7 @@ mod tests {
             open: true,
             width: Some(640),
             collapsed: vec!["changes".to_owned(), "skills".to_owned()],
-            expanded: vec!["connectors".to_owned()],
+            expanded: vec!["connectors".to_owned(), "tokens".to_owned()],
             favourites: BTreeMap::new(),
             dismissed: BTreeMap::new(),
             order: vec!["usage".to_owned(), "context".to_owned()],
