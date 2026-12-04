@@ -208,6 +208,21 @@ test("a Claude tab whose claude exits without ending its chat offers Start again
   expect(started(spawned[1])).toEqual(started(spawned[0]));
 });
 
+test("the shell an ended chat left behind exits with its own line, not as Claude Code", async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+  emit(spawned, 0, { exitCode: 0, ended: true });
+  await settle();
+  await settle();
+
+  emit(spawned, 1, { exitCode: 0, ended: false });
+  await settle();
+
+  expect(paneText(root)).toContain("[exited with code 0]");
+  expect(paneText(root)).not.toContain("Claude Code exited");
+  expect(exitBar(root)).toBeNull();
+});
+
 test("an ended chat offers Resume chat, not Start again", async () => {
   const { root, spawned } = await app();
   await open(root, "chat");

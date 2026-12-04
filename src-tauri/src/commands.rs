@@ -258,7 +258,10 @@ pub async fn pty_spawn(
                 started_ms,
             };
             let saved = Saved::clone(&saved);
+            let session_ran = Arc::clone(&ran);
             let on_session = move |session: &str| {
+                // A chat id seen is a chat that ran, even from a file whose status was never read.
+                session_ran.store(true, Ordering::SeqCst);
                 if let Some(tab) = tab {
                     saved.set_session(tab, session);
                 }

@@ -410,7 +410,8 @@ export function App() {
     return id === undefined ? undefined : tabById(id);
   };
   // An ended chat runs the shell and offers Resume chat; a `claude` that exits without ending its chat starts again like any program.
-  const restartLabelOf = (tab: TreeTab) => tab.launch.label;
+  const restartLabelOf = (tab: TreeTab) =>
+    ended().has(tab.id) ? undefined : tab.launch.label;
   const stoppedTab = () => {
     const tab = shownTab();
     return tab && programDown(tab.id) ? tab : undefined;
