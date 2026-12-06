@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 
-import type { Profiles } from "./accounts";
+import type { PanelPrefs, Profiles } from "./accounts";
 import {
   cleanup,
   field,
@@ -103,8 +103,16 @@ test("tokens and their numbers read plainly", () => {
 test("the Usage card lists tokens per account and model for the picked range, priced or not", async () => {
   const pty = ptyCore();
   const asked: unknown[] = [];
-  const root = await renderApp(() => OPEN_PANEL, {
+  const saved: PanelPrefs[] = [];
+  let profiles = OPEN_PANEL;
+  const root = await renderApp(() => profiles, {
     ...pty.core,
+    set_panel: (args: unknown) => {
+      const panel = field(args, "panel") as PanelPrefs;
+      saved.push(panel);
+      profiles = { ...profiles, panel, revision: profiles.revision + 1 };
+      return profiles;
+    },
     tree_load: () => ({ tree: TREE, notice: null }),
     panel_changes: () => ({ kind: "notRepo" }),
     panel_prs: () => [],
@@ -129,6 +137,7 @@ test("the Usage card lists tokens per account and model for the picked range, pr
   fold?.click();
   await settle();
   expect(fold?.getAttribute("aria-expanded")).toBe("true");
+  expect(saved.at(-1)?.expanded).toEqual(["tokens"]);
   const rows = () =>
     [...section.querySelectorAll(".token-row")].map((r) => r.textContent);
   const lines = () =>
