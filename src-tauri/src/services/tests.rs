@@ -192,6 +192,24 @@ fn a_start_that_lands_after_a_stop_ends_its_whole_tree_at_once() {
 }
 
 #[test]
+fn stopping_every_service_waits_for_a_start_still_landing() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.inner.state().landing = 1;
+    let inner = Arc::clone(&services.inner);
+    let lands = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        drop(crate::services::run::Landing(&inner));
+    });
+
+    let started = Instant::now();
+    services.stop_all();
+
+    assert!(started.elapsed() >= Duration::from_millis(250));
+    lands.join().unwrap();
+}
+
+#[test]
 fn without_restart_an_exit_leaves_it_stopped() {
     let dir = TestDir::new();
     let (services, _) = services(&dir);

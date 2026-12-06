@@ -18,6 +18,16 @@ const ROWS: u16 = 40;
 // Dim, so a viewer can tell runs apart in the replayed output.
 const STARTED: &[u8] = b"\x1b[2m--- started ---\x1b[0m\r\n";
 
+/// Counts a start as answered however its launch ends, so a quit waiting on it is never stuck.
+pub(super) struct Landing<'a>(pub(super) &'a Inner);
+
+impl Drop for Landing<'_> {
+    fn drop(&mut self) {
+        self.0.state().landing -= 1;
+        self.0.landed.notify_all();
+    }
+}
+
 impl Inner {
     pub(super) fn state(&self) -> MutexGuard<'_, State> {
         // Every change leaves the state whole, so a panic elsewhere does not spoil it.
@@ -83,6 +93,7 @@ impl Inner {
         let Some((service, generation)) = inner.begin(id) else {
             return;
         };
+        let _landing = Landing(inner);
         let request = match inner.request(&service) {
             Ok(request) => request,
             Err(problem) => {
@@ -151,6 +162,7 @@ impl Inner {
         for send in watched {
             send(STARTED);
         }
+        state.landing += 1;
         Some((service, generation))
     }
 
