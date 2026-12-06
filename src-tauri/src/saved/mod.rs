@@ -476,6 +476,8 @@ impl Saved {
     }
 
     /// The quit was called off, as a cancelled shutdown is, so a chat that ends from here on is saved as ended again.
+    // Only Windows tells the app that a shutdown was called off.
+    #[cfg(any(windows, test))]
     pub fn stay(&self) {
         if let Ok(live) = self.live() {
             live.quitting.store(false, Ordering::SeqCst);
