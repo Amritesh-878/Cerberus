@@ -184,7 +184,10 @@ fn a_start_that_lands_after_a_stop_ends_its_whole_tree_at_once() {
     while !gone(child) && quick.elapsed() < Duration::from_millis(1500) {
         thread::sleep(Duration::from_millis(50));
     }
-    assert!(gone(child), "the child went with the late start, not after a grace");
+    assert!(
+        gone(child),
+        "the child went with the late start, not after a grace"
+    );
     services.stop_all();
 }
 
