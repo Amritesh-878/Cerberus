@@ -505,6 +505,30 @@ fn a_lone_early_match_shows_while_the_rest_are_still_read() {
 }
 
 #[test]
+fn a_chat_that_grew_after_it_was_listed_is_read_to_its_new_end() {
+    let fx = corpus();
+    let finder = ChatFinder::default();
+    let file = fx
+        .work
+        .config_dir
+        .join("projects")
+        .join(slug(&fx.alive))
+        .join(format!("{ONE}.jsonl"));
+    // Listed while the file was still empty.
+    let stamp = Stamp {
+        modified: 1,
+        len: 0,
+    };
+
+    let found = finder
+        .check(0, &file, stamp, &Query::new(""), Pass::Main, &|| false)
+        .unwrap();
+
+    assert!(found.meta.title.is_some());
+    assert!(found.meta.folder.is_some());
+}
+
+#[test]
 fn a_stopped_search_adds_nothing_to_the_cache() {
     let fx = corpus();
     let finder = ChatFinder::default();

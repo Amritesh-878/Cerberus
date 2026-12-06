@@ -347,9 +347,7 @@ impl ChatFinder {
             Some(meta) => meta,
             None => {
                 // Only the ends of the file, so listing a chat never reads all of it.
-                let quick = fs::File::open(path)
-                    .and_then(|mut file| meta_of(&mut file, stamp.len))
-                    .ok()?;
+                let quick = meta_at(path).ok()?;
                 let mut cache = self.cache();
                 // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
                 if self.current.load(Ordering::Acquire) == search {
@@ -460,9 +458,7 @@ pub fn locate(sources: &[Source], id: &str, open: &HashMap<String, TabId>) -> Op
                 .is_some_and(|stem| stem.eq_ignore_ascii_case(id))
         })
         .max_by_key(|f| f.2.modified)?;
-    let meta = fs::File::open(&path)
-        .and_then(|mut file| meta_of(&mut file, stamp.len))
-        .ok()?;
+    let meta = meta_at(&path).ok()?;
     let id = path.file_stem()?.to_str()?.to_owned();
     Some(Found {
         account,
@@ -493,6 +489,13 @@ pub fn session_id_in(text: &str) -> Option<String> {
     text.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '=' | ',' | ';'))
         .find(|word| shaped(word))
         .map(str::to_ascii_lowercase)
+}
+
+/// The list fields of a chat, as long as the file is now: it may have grown since it was listed.
+fn meta_at(path: &Path) -> std::io::Result<Meta> {
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    meta_of(&mut file, len)
 }
 
 /// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp.
