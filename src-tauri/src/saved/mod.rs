@@ -236,28 +236,30 @@ struct Live {
 
 /// Each folder's spelling on disk, looked up once per folder text while a tab or project still uses it.
 #[derive(Default)]
-struct Cases(HashMap<String, String>);
+struct Cases(HashMap<String, (String, Instant)>);
+
+// A folder renamed to another case on disk is picked up by the first save this long after its last look-up.
+const RESPELL_AFTER: Duration = Duration::from_secs(10);
 
 impl Cases {
-    /// Puts every folder in the tree in the disk's case; only folder texts not seen in the last save are looked up.
-    fn respell(&mut self, tree: &mut SavedTree, look_up: impl Fn(&str) -> String) {
-        let mut used = HashMap::new();
+    /// Puts every folder in the tree in the disk's case; only folder texts new or not looked up lately are read from the disk.
+    fn respell(&mut self, tree: &mut SavedTree, now: Instant, look_up: impl Fn(&str) -> String) {
+        let mut used: HashMap<String, (String, Instant)> = HashMap::new();
         let folders = tree
             .tabs
             .iter_mut()
             .filter_map(|t| t.cwd.as_mut())
             .chain(tree.projects.iter_mut().map(|p| &mut p.folder));
         for folder in folders {
-            let real = match used
+            let known = used
                 .get(folder.as_str())
                 .or_else(|| self.0.get(folder.as_str()))
-            {
-                Some(real) => String::clone(real),
-                None => look_up(folder),
-            };
+                .filter(|(_, at)| now.saturating_duration_since(*at) < RESPELL_AFTER)
+                .cloned();
+            let (real, at) = known.unwrap_or_else(|| (look_up(folder), now));
             // The answer is its own spelling too, for a webview that sends the folder back as saved.
-            used.insert(real.clone(), real.clone());
-            used.insert(std::mem::replace(folder, real.clone()), real);
+            used.insert(real.clone(), (real.clone(), at));
+            used.insert(std::mem::replace(folder, real.clone()), (real, at));
         }
         self.0 = used;
     }
@@ -338,7 +340,7 @@ impl Saved {
         tree.validate()?;
         let live = self.live()?;
         // Kept in the disk's own case, so a chat's project folder name matches the tab's folder.
-        lock(&live.cases).respell(&mut tree, crate::sessions::on_disk_case);
+        lock(&live.cases).respell(&mut tree, Instant::now(), crate::sessions::on_disk_case);
         {
             let mut snapshot = lock(&live.snapshot);
             let kept: HashSet<_> = tree.tabs.iter().map(|t| t.id).collect();
@@ -720,18 +722,41 @@ pub(crate) mod tests {
             folder.to_uppercase()
         };
         let mut tree = two_projects();
+        let now = Instant::now();
 
-        cases.respell(&mut tree.clone(), look_up);
+        cases.respell(&mut tree.clone(), now, look_up);
         assert_eq!(asked.borrow().len(), 2, "one look-up per folder text");
         asked.borrow_mut().clear();
-        cases.respell(&mut tree, look_up);
+        cases.respell(&mut tree, now, look_up);
         assert!(asked.borrow().is_empty());
         assert_eq!(tree.tabs[0].cwd.as_deref(), Some(r"C:\WORK\APP"));
         assert_eq!(tree.projects[1].folder, r"C:\WORK\SITE");
 
         tree.tabs[0].cwd = Some(r"C:\work\other".to_owned());
-        cases.respell(&mut tree, look_up);
+        cases.respell(&mut tree, now, look_up);
         assert_eq!(*asked.borrow(), [r"C:\work\other"]);
+    }
+
+    #[test]
+    fn a_folder_is_looked_up_again_a_while_after_its_last_look_up() {
+        let mut cases = Cases::default();
+        let asked = std::cell::Cell::new(0);
+        let look_up = |folder: &str| {
+            asked.set(asked.get() + 1);
+            folder.to_owned()
+        };
+        let mut tree = SavedTree {
+            projects: vec![project(1, "app")],
+            tabs: Vec::new(),
+            next_id: 2,
+        };
+        let start = Instant::now();
+
+        cases.respell(&mut tree, start, look_up);
+        cases.respell(&mut tree, start + RESPELL_AFTER / 2, look_up);
+        assert_eq!(asked.get(), 1);
+        cases.respell(&mut tree, start + RESPELL_AFTER, look_up);
+        assert_eq!(asked.get(), 2, "a rename to another case on disk is seen");
     }
 
     #[test]
