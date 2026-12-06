@@ -12,8 +12,8 @@ mod url;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -105,7 +105,14 @@ struct State {
     runs: HashMap<ServiceId, Run>,
     watchers: HashMap<WatchId, (ServiceId, Watcher)>,
     next_watch: WatchId,
+    /// Set as the app quits; saved services start after the page loads, so a late start must not outlive it.
+    closing: bool,
+    /// Starts past `begin` whose spawn has not been answered yet.
+    landing: usize,
 }
+
+// A spawn answers in milliseconds; past this the quit goes on without it.
+const LANDING_WAIT: Duration = Duration::from_secs(5);
 
 struct Inner {
     store: Store,
@@ -113,6 +120,7 @@ struct Inner {
     home: PathBuf,
     sink: Box<dyn Sink>,
     state: Mutex<State>,
+    landed: Condvar,
 }
 
 #[derive(Clone)]
@@ -137,6 +145,7 @@ impl Services {
                     runs,
                     ..State::default()
                 }),
+                landed: Condvar::new(),
             }),
         }
     }
@@ -297,7 +306,17 @@ impl Services {
 
     /// The app is closing: every service's tree ends now.
     pub fn stop_all(&self) {
-        let ids: Vec<ServiceId> = self.inner.state().runs.keys().copied().collect();
+        let ids: Vec<ServiceId> = {
+            let mut state = self.inner.state();
+            state.closing = true;
+            // A start already past `begin` lands first, so its run holds its session and tree when it is stopped.
+            let (state, _) = self
+                .inner
+                .landed
+                .wait_timeout_while(state, LANDING_WAIT, |s| s.landing > 0)
+                .unwrap_or_else(PoisonError::into_inner);
+            state.runs.keys().copied().collect()
+        };
         for id in ids {
             self.inner.stop(id);
         }
