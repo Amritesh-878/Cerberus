@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use serde::Serialize;
 
 use crate::accounts::AccountId;
-use crate::findchat::read::{Meta, Query, field, holds_all, holds_any, meta, read};
+use crate::findchat::read::{Meta, Query, field, holds_all, holds_any, meta_of, read};
 use crate::saved::TabId;
 
 /// Results go out in batches this big, or sooner when this long has passed.
@@ -343,16 +343,19 @@ impl ChatFinder {
         {
             return Some(hit);
         }
-        let bytes = fs::read(path).ok()?;
-        let meta = known.unwrap_or_else(|| {
-            let quick = meta(&bytes);
-            let mut cache = self.cache();
-            // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
-            if self.current.load(Ordering::Acquire) == search {
-                cache.insert(path.to_path_buf(), (stamp, quick.clone()));
+        let meta = match known {
+            Some(meta) => meta,
+            None => {
+                // Only the ends of the file, so listing a chat never reads all of it.
+                let quick = meta_at(path).ok()?;
+                let mut cache = self.cache();
+                // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
+                if self.current.load(Ordering::Acquire) == search {
+                    cache.insert(path.to_path_buf(), (stamp, quick.clone()));
+                }
+                quick
             }
-            quick
-        });
+        };
         if query.is_empty() {
             return Some(listed(meta));
         }
@@ -371,6 +374,7 @@ impl ChatFinder {
         {
             return None;
         }
+        let bytes = fs::read(path).ok()?;
         // Most files lack a word, and these checks are far cheaper than parsing their records.
         let could = match pass {
             Pass::Main => holds_all(&bytes, query),
@@ -454,7 +458,7 @@ pub fn locate(sources: &[Source], id: &str, open: &HashMap<String, TabId>) -> Op
                 .is_some_and(|stem| stem.eq_ignore_ascii_case(id))
         })
         .max_by_key(|f| f.2.modified)?;
-    let meta = meta(&fs::read(&path).ok()?);
+    let meta = meta_at(&path).ok()?;
     let id = path.file_stem()?.to_str()?.to_owned();
     Some(Found {
         account,
@@ -485,6 +489,13 @@ pub fn session_id_in(text: &str) -> Option<String> {
     text.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '=' | ',' | ';'))
         .find(|word| shaped(word))
         .map(str::to_ascii_lowercase)
+}
+
+/// The list fields of a chat, as long as the file is now: it may have grown since it was listed.
+fn meta_at(path: &Path) -> std::io::Result<Meta> {
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    meta_of(&mut file, len)
 }
 
 /// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp.

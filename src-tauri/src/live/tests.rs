@@ -498,3 +498,116 @@ fn a_reply_is_kept_only_from_a_tab_with_messages_on_and_goes_when_it_closes() {
     fx.live.closed(&linked.token);
     assert_eq!(fx.live.last_reply(8), None);
 }
+
+/// Mirrors the app's sink on a real profiles file, counting its writes.
+struct FileSink {
+    accounts: crate::accounts::Accounts,
+    writes: Arc<Mutex<u32>>,
+}
+
+impl Sink for FileSink {
+    fn accounts(&self) -> Vec<AccountId> {
+        self.accounts
+            .load()
+            .map(|p| p.accounts.iter().map(|a| a.id).collect())
+            .unwrap_or_default()
+    }
+    fn warn_at(&self) -> u8 {
+        self.accounts.load().map_or(90, |p| p.warn_at)
+    }
+    fn changed(&self, _view: View) {}
+    fn warned(&self, _warning: Warning) {}
+    fn keep(&self, usage: Vec<KeptUsage>) {
+        *self.writes.lock().unwrap() += 1;
+        self.accounts.keep_usage(usage).unwrap();
+    }
+}
+
+/// A live core on a real profiles file with five accounts, and its count of writes.
+fn on_profiles(dir: &TestDir) -> (Live, Arc<Mutex<u32>>) {
+    let accounts = crate::accounts::Accounts::new(dir.path(), dir.path().to_path_buf());
+    for n in 1..=5 {
+        accounts
+            .add(&format!("acc {n}"), dir.path().join(format!("acc-{n}")))
+            .unwrap();
+    }
+    let writes = Arc::default();
+    let sink = FileSink {
+        accounts,
+        writes: Arc::clone(&writes),
+    };
+    let live = Live::start(
+        dir.path(),
+        PathBuf::from("/app/cerberus-live"),
+        Shell::Posix,
+        sink,
+    )
+    .unwrap();
+    (live, writes)
+}
+
+/// A status line every 300 ms, its numbers unchanged, for each tick counted from the first.
+fn stream(live: &Live, token: &str, ticks: std::ops::Range<u64>) {
+    let core = live.core.as_ref().unwrap();
+    for tick in ticks {
+        let status =
+            crate::live::event::status_from(FAKE_INPUT.as_bytes(), 1_000_000 + tick * 300).unwrap();
+        core.receive(event::Line {
+            token: token.to_owned(),
+            event: event::Event::Status(status),
+        });
+    }
+}
+
+#[test]
+fn a_streaming_tab_writes_its_usage_once_a_minute_and_the_newest_time_on_quit() {
+    let dir = TestDir::new();
+    let (live, writes) = on_profiles(&dir);
+    let ticket = live.register(7, 2, dir.path(), dir.path()).unwrap();
+    let kept_at = || {
+        let accounts = crate::accounts::Accounts::new(dir.path(), dir.path().to_path_buf());
+        accounts.load().unwrap().usage[0].at
+    };
+
+    stream(&live, &ticket.token, 0..200);
+    assert_eq!(
+        *writes.lock().unwrap(),
+        1,
+        "the same numbers for a minute are one write"
+    );
+    assert_eq!(kept_at(), 1_000_000);
+    stream(&live, &ticket.token, 200..210);
+    assert_eq!(
+        *writes.lock().unwrap(),
+        2,
+        "a minute on, the newer time is written"
+    );
+    assert_eq!(kept_at(), 1_060_000);
+
+    live.keep_last();
+    assert_eq!(kept_at(), 1_062_700, "the quit writes the newest time");
+    live.keep_last();
+    assert_eq!(*writes.lock().unwrap(), 3, "nothing new, nothing written");
+}
+
+/// One minute of status lines every 300 ms from a streaming tab, its numbers unchanged; prints writes and time.
+#[test]
+#[ignore = "benchmark: cargo test --release --lib bench_ -- --ignored --nocapture"]
+fn bench_a_minute_of_status_lines() {
+    let dir = TestDir::new();
+    let (live, writes) = on_profiles(&dir);
+    let ticket = live.register(7, 2, dir.path(), dir.path()).unwrap();
+    let started = std::time::Instant::now();
+    stream(&live, &ticket.token, 0..200);
+    let streamed = started.elapsed();
+    let accounts = crate::accounts::Accounts::new(dir.path(), dir.path().to_path_buf());
+    let started = std::time::Instant::now();
+    for _ in 0..1_000 {
+        accounts.load().unwrap();
+    }
+    println!(
+        "200 status lines: {streamed:?}, {} profiles writes; profiles read {:?} each",
+        writes.lock().unwrap(),
+        started.elapsed() / 1_000
+    );
+}

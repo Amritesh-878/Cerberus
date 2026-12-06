@@ -27,7 +27,7 @@ use crate::accounts::{AccountId, KeptUsage};
 use crate::bridge::link;
 use crate::live::event::{Event, Line, MOST_LINE, PIPE_VAR, TOKEN_VAR, Tasks};
 pub use crate::live::meters::{DEFAULT_WARN_AT, Meter, Pool, Warning};
-use crate::live::meters::{Meters, Warner};
+use crate::live::meters::{Meters, Warner, worth_keeping};
 pub use crate::live::settings::Shell;
 use crate::live::work::{Output, Running, Work};
 use crate::saved::TabId;
@@ -108,6 +108,8 @@ struct State {
     /// Each tab's last finished reply, only from tabs with messages on, in memory only.
     replies: HashMap<TabId, String>,
     meters: Meters,
+    /// What the profiles file was last given, so a tick that only moves the report time skips the write.
+    written: Vec<KeptUsage>,
     warner: Warner,
 }
 
@@ -133,13 +135,15 @@ impl Live {
 
     /// Listens on a new pipe; `dir` holds the per-tab settings files.
     pub fn start(dir: &Path, helper: PathBuf, shell: Shell, sink: impl Sink) -> io::Result<Self> {
+        let restored = sink.restored();
         let core = Arc::new(Core {
             name: link::new_name()?,
             dir: dir.join("live"),
             helper,
             shell,
             state: Mutex::new(State {
-                meters: Meters::restored(&sink.restored(), now_ms()),
+                meters: Meters::restored(&restored, now_ms()),
+                written: restored,
                 ..State::default()
             }),
             sink: Box::new(sink),
@@ -309,6 +313,22 @@ impl Live {
         }
     }
 
+    /// Writes the newest report times that the once-a-minute rule held back, as the app quits.
+    pub fn keep_last(&self) {
+        let Some(core) = &self.core else { return };
+        let kept = {
+            let mut state = core.state();
+            let now = state.meters.kept();
+            (now != state.written).then(|| {
+                state.written.clone_from(&now);
+                now
+            })
+        };
+        if let Some(kept) = kept {
+            core.sink.keep(kept);
+        }
+    }
+
     /// The threshold or the accounts changed, so offers and warnings are drawn again.
     pub fn refresh(&self) {
         if let Some(core) = &self.core {
@@ -377,16 +397,16 @@ impl Core {
                 shown.cache_expires_at = status.cache_expires_at.or(shown.cache_expires_at);
                 shown.model = status.model.clone().or(shown.model.take());
             }
-            let before = state.meters.kept();
             state.meters.report(account, &status);
             let after = state.meters.kept();
+            let keep = worth_keeping(&state.written, &after).then(|| {
+                state.written.clone_from(&after);
+                after
+            });
             let crossed = status
                 .five_hour
                 .is_some_and(|w| state.warner.check(account, tab, w, warn_at));
-            (
-                crossed.then_some(account),
-                (after != before).then_some(after),
-            )
+            (crossed.then_some(account), keep)
         };
         let (warned, kept) = warned;
         if let Some(kept) = kept {

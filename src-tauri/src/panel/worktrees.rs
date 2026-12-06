@@ -293,7 +293,23 @@ fn row(
 
 /// Every worktree of the folder's repo, the main one first, with what decides whether it can go.
 pub fn list(git: &Git, folder: &Path, prs: &[Pr], tabs: &[TabFolders]) -> Option<Vec<Worktree>> {
-    let listed = parse(&git.worktrees(folder)?);
+    rows_where(git, folder, prs, tabs, |_| true)
+}
+
+/// The worktrees `wanted` picks by folder, read as `list` reads them; git checks the files of those alone.
+fn rows_where(
+    git: &Git,
+    folder: &Path,
+    prs: &[Pr],
+    tabs: &[TabFolders],
+    wanted: impl Fn(&Path) -> bool,
+) -> Option<Vec<Worktree>> {
+    let listed: Vec<(bool, Listed)> = parse(&git.worktrees(folder)?)
+        .into_iter()
+        .enumerate()
+        .map(|(i, w)| (i == 0, w))
+        .filter(|(_, w)| wanted(&native(&w.path)))
+        .collect();
     // Resolved once here, so each worktree compares against them without asking the disk again.
     let tabs: Vec<TabFolders> = tabs
         .iter()
@@ -309,7 +325,7 @@ pub fn list(git: &Git, folder: &Path, prs: &[Pr], tabs: &[TabFolders]) -> Option
         std::thread::scope(|scope| {
             let asks: Vec<_> = chunk
                 .iter()
-                .map(|w| {
+                .map(|(_, w)| {
                     scope.spawn(move || {
                         // A bare repo has no files, and a gone folder has none left to lose.
                         if w.bare || w.prunable || !w.path.is_dir() {
@@ -327,8 +343,7 @@ pub fn list(git: &Git, folder: &Path, prs: &[Pr], tabs: &[TabFolders]) -> Option
         listed
             .iter()
             .zip(dirty)
-            .enumerate()
-            .map(|(i, (w, dirty))| row(i == 0, w, dirty, &branches, prs, tabs))
+            .map(|((main, w), dirty)| row(*main, w, dirty, &branches, prs, tabs))
             .collect(),
     )
 }
@@ -381,15 +396,15 @@ pub fn remove(
             done.push(refused(Refusal::NoTabs));
             continue;
         };
-        let Some(rows) = list(git, folder, prs, &tabs_now) else {
+        let want_real = real(&want.path);
+        // Only this worktree's files are checked, not every worktree's once per removal.
+        let Some(rows) = rows_where(git, folder, prs, &tabs_now, |path| {
+            same(&real(path), &want_real)
+        }) else {
             done.push(refused(Refusal::Unread));
             continue;
         };
-        let want_real = real(&want.path);
-        let Some(row) = rows
-            .iter()
-            .find(|r| same(&real(Path::new(&r.path)), &want_real))
-        else {
+        let Some(row) = rows.first() else {
             done.push(refused(Refusal::Unknown));
             continue;
         };
@@ -871,5 +886,20 @@ mod tests {
         assert!(inside(Path::new("C:/Code/Wt/src"), Path::new("c:/code/wt")));
         assert!(!inside(Path::new("C:/code/wt2"), Path::new("C:/code/wt")));
         assert!(same(Path::new("/a/b/./c"), Path::new("/a/b/c")));
+    }
+
+    /// Times removing 5 of 20 worktrees in one call; prints it.
+    #[test]
+    #[ignore = "benchmark: cargo test --release --lib bench_ -- --ignored --nocapture"]
+    fn bench_remove_five_of_twenty() {
+        let dir = TestDir::new();
+        let names: Vec<String> = (0..20).map(|n| format!("wt{n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let repo = repo_with(&dir, &names);
+        let gone: Vec<PathBuf> = names[..5].iter().map(|n| dir.path().join(n)).collect();
+        let started = std::time::Instant::now();
+        let removed = remove_now(&repo, &gone, &[], &[]);
+        println!("remove 5 of 20 worktrees: {:?}", started.elapsed());
+        assert!(removed.iter().all(|r| r.refusal.is_none()));
     }
 }
