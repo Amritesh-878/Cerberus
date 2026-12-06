@@ -177,6 +177,18 @@ fn without_restart_an_exit_leaves_it_stopped() {
 }
 
 #[test]
+fn a_start_after_the_app_stopped_its_services_is_refused() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.add(&draft("exit 3", false)).unwrap();
+
+    services.stop_all();
+    services.start(0).unwrap();
+
+    assert_eq!(phase(&services), Phase::Stopped);
+}
+
+#[test]
 fn the_list_comes_back_after_a_restart_of_the_app_and_never_holds_the_command() {
     let dir = TestDir::new();
     {

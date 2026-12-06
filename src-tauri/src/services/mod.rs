@@ -105,6 +105,8 @@ struct State {
     runs: HashMap<ServiceId, Run>,
     watchers: HashMap<WatchId, (ServiceId, Watcher)>,
     next_watch: WatchId,
+    /// Set as the app quits; saved services start after the page loads, so a late start must not outlive it.
+    closing: bool,
 }
 
 struct Inner {
@@ -297,7 +299,11 @@ impl Services {
 
     /// The app is closing: every service's tree ends now.
     pub fn stop_all(&self) {
-        let ids: Vec<ServiceId> = self.inner.state().runs.keys().copied().collect();
+        let ids: Vec<ServiceId> = {
+            let mut state = self.inner.state();
+            state.closing = true;
+            state.runs.keys().copied().collect()
+        };
         for id in ids {
             self.inner.stop(id);
         }

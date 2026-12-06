@@ -129,6 +129,9 @@ impl Inner {
     /// Marks a new run; `None` when the service is gone.
     pub(super) fn begin(&self, id: ServiceId) -> Option<(Service, u64)> {
         let mut state = self.state();
+        if state.closing {
+            return None;
+        }
         let service = state.saved.services.iter().find(|s| s.id == id)?.clone();
         let run = state.runs.get_mut(&id)?;
         run.generation += 1;
