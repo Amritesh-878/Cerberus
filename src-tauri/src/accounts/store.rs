@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -33,7 +33,10 @@ struct Versioned {
     version: u32,
 }
 
-/// The file as it was last read or written, so an unchanged file is never parsed again.
+// Folder links can change without the file, so its folders are compared again at least this often.
+const KEEP_FOR: Duration = Duration::from_secs(5);
+
+/// The file as it was last read, so an unchanged file is not parsed again on every status line.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     modified: Option<SystemTime>,
@@ -49,10 +52,17 @@ impl Stamp {
     }
 }
 
+#[derive(Default)]
+struct Read {
+    kept: Option<(Stamp, Instant, Profiles)>,
+    /// Raised after each save, so a load that read the file before it never keeps what it read.
+    saves: u64,
+}
+
 pub struct Store {
     path: PathBuf,
     writing: Mutex<()>,
-    read: Mutex<Option<(Stamp, Profiles)>>,
+    read: Mutex<Read>,
 }
 
 impl Store {
@@ -60,11 +70,11 @@ impl Store {
         Self {
             path,
             writing: Mutex::new(()),
-            read: Mutex::new(None),
+            read: Mutex::default(),
         }
     }
 
-    fn read(&self) -> MutexGuard<'_, Option<(Stamp, Profiles)>> {
+    fn read(&self) -> MutexGuard<'_, Read> {
         self.read.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -75,12 +85,17 @@ impl Store {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles::default()),
             Err(e) => return Err(e.into()),
         };
-        if let Some((known, profiles)) = &*self.read()
-            && *known == stamp
-            && stamp.modified.is_some()
-        {
-            return Ok(profiles.clone());
-        }
+        let saves = {
+            let read = self.read();
+            if let Some((known, at, profiles)) = &read.kept
+                && *known == stamp
+                && stamp.modified.is_some()
+                && at.elapsed() < KEEP_FOR
+            {
+                return Ok(profiles.clone());
+            }
+            read.saves
+        };
         let bytes = match fs::read(&self.path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles::default()),
@@ -88,7 +103,10 @@ impl Store {
         };
         let profiles = parse(&bytes)?;
         // Stamped before the read, so a write in between is read again next time rather than missed.
-        *self.read() = Some((stamp, profiles.clone()));
+        let mut read = self.read();
+        if read.saves == saves {
+            read.kept = Some((stamp, Instant::now(), profiles.clone()));
+        }
         Ok(profiles)
     }
 
@@ -116,7 +134,9 @@ impl Store {
         let Some(backup) = unused else {
             return Err(io::Error::other("no free backup name").into());
         };
-        match fs::rename(&self.path, backup) {
+        let moved = fs::rename(&self.path, backup);
+        self.forget();
+        match moved {
             Ok(()) => Ok(Profiles::default()),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Profiles::default()),
             Err(e) => Err(e.into()),
@@ -142,8 +162,15 @@ impl Store {
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
-        *self.read() = None;
-        fs::rename(&temp, &self.path)
+        let renamed = fs::rename(&temp, &self.path);
+        self.forget();
+        renamed
+    }
+
+    fn forget(&self) {
+        let mut read = self.read();
+        read.kept = None;
+        read.saves += 1;
     }
 }
 
@@ -267,6 +294,28 @@ mod tests {
             .map(|a| a.name)
             .collect();
         assert_eq!(names, ["personal", "hand edited"]);
+    }
+
+    #[test]
+    fn a_kept_read_is_used_only_for_a_few_seconds_so_folder_links_are_checked_again() {
+        let dir = TestDir::new();
+        let store = store_in(&dir);
+        add(&store, "personal", r"C:\h\.claude");
+        store.load().unwrap();
+        let marked = |store: &Store| {
+            let mut read = store.read();
+            let (_, _, profiles) = read.kept.as_mut().unwrap();
+            profiles.accounts[0].name = "kept copy".to_owned();
+        };
+
+        marked(&store);
+        assert_eq!(store.load().unwrap().accounts[0].name, "kept copy");
+        marked(&store);
+        let mut read = store.read();
+        let (_, at, _) = read.kept.as_mut().unwrap();
+        *at = Instant::now().checked_sub(KEEP_FOR).unwrap();
+        drop(read);
+        assert_eq!(store.load().unwrap().accounts[0].name, "personal");
     }
 
     #[test]
