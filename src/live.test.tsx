@@ -362,7 +362,7 @@ test("a silent plan, a reading kept from before a restart and a window with no r
     new RegExp(`\\nWeekly: no reading\\nas of ${at}$`),
   );
   expect(card(root, "Usage").querySelector(".usage-kept")?.textContent).toBe(
-    `Dimmed: as of ${at}`,
+    `Dimmed rows: last reading ${at}`,
   );
   expect(
     card(root, "Usage").querySelector(".card-title")?.getAttribute("title"),

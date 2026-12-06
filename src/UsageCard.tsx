@@ -203,7 +203,7 @@ function UsageRows(props: {
                 class="usage-row"
                 classList={{
                   linked: props.linked.account() === account.id,
-                  kept: (read()?.asOf ?? null) !== null,
+                  kept: (read()?.keptAt ?? null) !== null,
                 }}
                 role="listitem"
                 tabIndex={0}

@@ -53,7 +53,7 @@ test("the row shows the sooner reset: its time within a day, else only its weekd
   expect(row).toMatchObject({
     kind: "read",
     resets: resetText(NOW + HOUR),
-    asOf: null,
+    keptAt: null,
   });
 
   // With no 5-hour reading, the weekly reset days away is the only one left.
@@ -101,7 +101,7 @@ test("a silent plan, no reading yet, no reading since and a kept reading each re
       NOW,
       85,
     ),
-  ).toMatchObject({ kind: "read", asOf: `as of ${resetText(NOW - 600)}` });
+  ).toMatchObject({ kind: "read", keptAt: resetText(NOW - 600) });
 });
 
 test("the row's title gives each window in full", () => {
@@ -125,9 +125,9 @@ test("the kept line names the time when every kept reading shares one", () => {
   const accounts = [{ id: 1 }, { id: 2 }];
   expect(keptNote(accounts, pool([]), NOW)).toBeUndefined();
   expect(keptNote(accounts, pool([kept(1, asOf), kept(2, asOf)]), NOW)).toBe(
-    `Dimmed: as of ${resetText(NOW - 600)}`,
+    `Dimmed rows: last reading ${resetText(NOW - 600)}`,
   );
   expect(
     keptNote(accounts, pool([kept(1, asOf), kept(2, asOf - 3_600_000)]), NOW),
-  ).toBe("Dimmed: from before a restart");
+  ).toBe("Dimmed rows: from before a restart");
 });

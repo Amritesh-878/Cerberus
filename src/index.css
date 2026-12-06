@@ -3318,8 +3318,9 @@ button.card-row:focus-visible,
 /* One grid for every row, so the columns line up; spare width stays at the end. */
 .usage-rows {
   display: grid;
-  grid-template-columns: 7px minmax(0, max-content) auto auto auto 1fr;
+  grid-template-columns: 7px minmax(0, max-content) 1fr auto auto auto;
   column-gap: 6px;
+  max-width: 300px;
   margin-top: 6px;
   font-size: 12px;
   line-height: 20px;
@@ -3392,8 +3393,13 @@ button.card-row:focus-visible,
   contain: inline-size;
 }
 
+/* The percents start after the spare column, so a wide panel lines them up with the token costs. */
+.usage-row > :nth-child(3) {
+  grid-column-start: 4;
+}
+
 .usage-why {
-  grid-column: 3 / 6;
+  grid-column: 4 / 7;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 11px;

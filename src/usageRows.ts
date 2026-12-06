@@ -26,8 +26,8 @@ export type UsageRow =
       weekly: UseCell | null;
       /** The sooner of the two resets: its clock time, or only its weekday when a day or more away. */
       resets: string;
-      /** "as of 9:54 pm" for a reading kept from before a restart. */
-      asOf: string | null;
+      /** When a reading kept from before a restart came, as "9:54 pm". */
+      keptAt: string | null;
     };
 
 function cell(
@@ -81,7 +81,7 @@ export function usageRow(
     fiveHour: cell(fiveHour, nowS, warnAt),
     weekly: cell(weekly, nowS, warnAt),
     resets: resetShort(soonest, nowS),
-    asOf: kept === null ? null : `as of ${clockOf(kept)}`,
+    keptAt: kept === null ? null : clockOf(kept),
   };
 }
 
@@ -113,7 +113,9 @@ export function usageRowTitle(
     windowLine("5-hour", fiveHour, nowS),
     windowLine("Weekly", weekly, nowS),
   ];
-  return row.asOf === null ? lines.join("\n") : [...lines, row.asOf].join("\n");
+  return row.keptAt === null
+    ? lines.join("\n")
+    : [...lines, `as of ${row.keptAt}`].join("\n");
 }
 
 /** Each window's segment for an account, found by id. */
@@ -137,11 +139,11 @@ export function keptNote(
   for (const account of accounts) {
     const { fiveHour, weekly } = segmentsOf(pool, account.id);
     const row = usageRow(fiveHour, weekly, nowS, 100);
-    if (row.kind === "read" && row.asOf !== null) times.add(row.asOf);
+    if (row.kind === "read" && row.keptAt !== null) times.add(row.keptAt);
   }
   if (times.size === 0) return undefined;
   const [only] = times;
   return times.size === 1 && only !== undefined
-    ? `Dimmed: ${only}`
-    : "Dimmed: from before a restart";
+    ? `Dimmed rows: last reading ${only}`
+    : "Dimmed rows: from before a restart";
 }

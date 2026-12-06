@@ -329,7 +329,7 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   at 100%. Hover a segment to mark its account's row, or a row to mark its segments; keyboard focus
   does the same, and a row's tooltip gives both windows in full ("5-hour: 62% · resets 6:40 pm, in
   2h 10m"). The last numbers are kept in the profiles file (numbers and times only), so after a
-  restart an account's segments and row show dimmed, with "Dimmed: as of" and the time they came
+  restart an account's segments and row show dimmed, with "Dimmed rows: last reading" and the time they came
   under the rows, until a new reply. An account with no reading for the window now running is a grey
   segment and "none" in its row; with neither window read, the row says "no reading since 3:10 pm",
   or "no reading yet" until a tab on it has had a reply. An account signed in with an API key never
