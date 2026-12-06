@@ -13,6 +13,8 @@ pub const DEFAULT_WARN_AT: u8 = 90;
 const SAME_WINDOW_S: u64 = 10 * 60;
 // Replies before an account with no numbers counts as one that doesn't report them, not one still loading.
 const SILENT_AFTER: u32 = 3;
+// A status line comes every few seconds while a chat works; a newer time alone is not worth a write each time.
+const KEEP_TIME_EVERY_MS: u64 = 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,6 +220,17 @@ impl Meters {
             seven_day: bar(|k| k.seven_day),
         }
     }
+}
+
+/// A changed number or reset is written at once; only a newer report time waits a minute per account.
+pub fn worth_keeping(written: &[KeptUsage], now: &[KeptUsage]) -> bool {
+    written.len() != now.len()
+        || written.iter().zip(now).any(|(was, is)| {
+            was.account != is.account
+                || was.five_hour != is.five_hour
+                || was.seven_day != is.seven_day
+                || is.at >= was.at.saturating_add(KEEP_TIME_EVERY_MS)
+        })
 }
 
 fn newer(kept: &mut Option<(u64, Window)>, at: u64, found: Option<Window>) {
@@ -448,6 +461,30 @@ mod tests {
         // A window the new report left out keeps its old time.
         assert_eq!(after.seven_day.and_then(|w| w.as_of), Some(5_000));
         assert_eq!(restarted.kept()[0].at, 9_500);
+    }
+
+    #[test]
+    fn only_a_new_number_or_reset_is_kept_at_once_and_a_newer_time_once_a_minute() {
+        let mut meters = Meters::default();
+        meters.report(1, &status(5_000, Some(40.0), Some(12.0)));
+        let written = meters.kept();
+        let after = |at: u64, five: f64| {
+            let mut meters = Meters::restored(&written, 0);
+            meters.report(1, &status(at, Some(five), Some(12.0)));
+            meters.kept()
+        };
+
+        assert!(!worth_keeping(&written, &after(5_300, 40.0)));
+        assert!(!worth_keeping(&written, &after(64_999, 40.0)));
+        assert!(worth_keeping(&written, &after(65_000, 40.0)));
+        assert!(worth_keeping(&written, &after(5_300, 41.0)));
+        let mut reset = after(5_300, 40.0);
+        reset[0].five_hour = reset[0].five_hour.map(|w| UsageWindow {
+            resets_at: w.resets_at + 18_000,
+            ..w
+        });
+        assert!(worth_keeping(&written, &reset));
+        assert!(worth_keeping(&[], &written), "a first report is kept");
     }
 
     #[test]

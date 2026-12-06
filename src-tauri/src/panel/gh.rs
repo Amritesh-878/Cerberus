@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -95,19 +95,31 @@ struct Asked {
     prs: Vec<Pr>,
     /// PRs made ready here and when, so a list asked for before that cannot show them as drafts again.
     readied: Vec<(u64, Instant)>,
+    /// The first ask for this repo is still out, so there is no list to give yet.
+    first_out: bool,
 }
 
 /// The last list per repo, so `gh` runs once a minute per repo at most.
 #[derive(Default)]
 pub struct PrCache {
     repos: Mutex<HashMap<PathBuf, Asked>>,
+    answered: Condvar,
 }
 
 impl PrCache {
     /// The repo's PRs; within a minute of the last ask the kept list, and a failed ask keeps the last one.
     pub fn get(&self, root: &Path, now: Instant, ask: impl FnOnce() -> Option<Vec<Pr>>) -> Vec<Pr> {
         {
-            let Ok(mut repos) = self.repos.lock() else {
+            let Ok(repos) = self.repos.lock() else {
+                return Vec::new();
+            };
+            // A caller during the first ask waits for its list, which an empty one would hide for a minute.
+            let first_out =
+                |repos: &mut HashMap<PathBuf, Asked>| repos.get(root).is_some_and(|a| a.first_out);
+            let Ok((mut repos, _)) =
+                self.answered
+                    .wait_timeout_while(repos, 2 * TIMEOUT, first_out)
+            else {
                 return Vec::new();
             };
             if let Some(last) = repos.get(root)
@@ -122,6 +134,7 @@ impl PrCache {
                     at: now,
                     prs: Vec::new(),
                     readied: Vec::new(),
+                    first_out: true,
                 })
                 .at = now;
         }
@@ -132,6 +145,8 @@ impl PrCache {
         let Some(last) = repos.get_mut(root) else {
             return asked.unwrap_or_default();
         };
+        last.first_out = false;
+        self.answered.notify_all();
         if let Some(mut prs) = asked
             && last.at == now
         {
@@ -314,6 +329,33 @@ mod tests {
         let later = start + EVERY;
         assert_eq!(cache.get(repo, later, || ask(4))[0].number, 4);
         assert_eq!(asks.get(), 3);
+    }
+
+    #[test]
+    fn a_caller_during_the_first_ask_gets_its_list_not_an_empty_one() {
+        let cache = PrCache::default();
+        let repo = Path::new("/r/one");
+        let (asking, asked) = std::sync::mpsc::channel();
+        let (answer, answered) = std::sync::mpsc::channel();
+
+        std::thread::scope(|scope| {
+            let cache = &cache;
+            let first = scope.spawn(move || {
+                cache.get(repo, Instant::now(), || {
+                    asking.send(()).unwrap();
+                    answered.recv().unwrap();
+                    Some(vec![pr(7, "OPEN", false)])
+                })
+            });
+            asked.recv().unwrap();
+            let second = scope.spawn(|| cache.get(repo, Instant::now(), || None));
+            // Time for the second caller to reach the cache while the first ask is still out.
+            std::thread::sleep(Duration::from_millis(200));
+            answer.send(()).unwrap();
+
+            assert_eq!(second.join().unwrap(), [pr(7, "OPEN", false)]);
+            assert_eq!(first.join().unwrap(), [pr(7, "OPEN", false)]);
+        });
     }
 
     #[test]

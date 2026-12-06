@@ -1,7 +1,8 @@
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,9 +33,36 @@ struct Versioned {
     version: u32,
 }
 
+// Folder links can change without the file, so its folders are compared again at least this often.
+const KEEP_FOR: Duration = Duration::from_secs(5);
+
+/// The file as it was last read, so an unchanged file is not parsed again on every status line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> Self {
+        Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Read {
+    kept: Option<(Stamp, Instant, Profiles)>,
+    /// Raised after each save, so a load that read the file before it never keeps what it read.
+    saves: u64,
+}
+
 pub struct Store {
     path: PathBuf,
     writing: Mutex<()>,
+    read: Mutex<Read>,
 }
 
 impl Store {
@@ -42,15 +70,44 @@ impl Store {
         Self {
             path,
             writing: Mutex::new(()),
+            read: Mutex::default(),
         }
     }
 
+    fn read(&self) -> MutexGuard<'_, Read> {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // Read on every status line through the live cards, so a stat replaces the parse while nothing changed.
     pub fn load(&self) -> Result<Profiles, AccountsError> {
-        match fs::read(&self.path) {
-            Ok(bytes) => parse(&bytes),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Profiles::default()),
-            Err(e) => Err(e.into()),
+        let stamp = match fs::metadata(&self.path) {
+            Ok(meta) => Stamp::of(&meta),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let saves = {
+            let read = self.read();
+            if let Some((known, at, profiles)) = &read.kept
+                && *known == stamp
+                && stamp.modified.is_some()
+                && at.elapsed() < KEEP_FOR
+            {
+                return Ok(profiles.clone());
+            }
+            read.saves
+        };
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let profiles = parse(&bytes)?;
+        // Stamped before the read, so a write in between is read again next time rather than missed.
+        let mut read = self.read();
+        if read.saves == saves {
+            read.kept = Some((stamp, Instant::now(), profiles.clone()));
         }
+        Ok(profiles)
     }
 
     pub fn update(
@@ -77,7 +134,9 @@ impl Store {
         let Some(backup) = unused else {
             return Err(io::Error::other("no free backup name").into());
         };
-        match fs::rename(&self.path, backup) {
+        let moved = fs::rename(&self.path, backup);
+        self.forget();
+        match moved {
             Ok(()) => Ok(Profiles::default()),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Profiles::default()),
             Err(e) => Err(e.into()),
@@ -103,14 +162,22 @@ impl Store {
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temp, &self.path)
+        let renamed = fs::rename(&temp, &self.path);
+        self.forget();
+        renamed
+    }
+
+    fn forget(&self) {
+        let mut read = self.read();
+        read.kept = None;
+        read.saves += 1;
     }
 }
 
 fn parse(bytes: &[u8]) -> Result<Profiles, AccountsError> {
     let corrupt = |e: serde_json::Error| AccountsError::Corrupt(e.to_string());
-    let Versioned { version } = serde_json::from_slice(bytes).map_err(corrupt)?;
     let mut saved: Value = serde_json::from_slice(bytes).map_err(corrupt)?;
+    let Versioned { version } = Versioned::deserialize(&saved).map_err(corrupt)?;
     match version {
         1 => {
             upgrade_from_v1(&mut saved);
@@ -204,6 +271,51 @@ mod tests {
         assert_eq!(loaded, saved);
         assert_eq!(loaded.next_id, 2);
         assert_eq!(loaded.shell.as_deref(), Some("git-bash"));
+    }
+
+    #[test]
+    fn a_file_changed_by_hand_is_read_again_and_its_own_writes_show_at_once() {
+        let dir = TestDir::new();
+        let store = store_in(&dir);
+        add(&store, "personal", r"C:\h\.claude");
+        assert_eq!(store.load().unwrap().accounts.len(), 1);
+        add(&store, "work", r"C:\h\.claude-work");
+        assert_eq!(store.load().unwrap().accounts.len(), 2);
+
+        let path = dir.path().join("app").join("profiles.json");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replace("\"work\"", "\"hand edited\"")).unwrap();
+
+        let names: Vec<String> = store
+            .load()
+            .unwrap()
+            .accounts
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["personal", "hand edited"]);
+    }
+
+    #[test]
+    fn a_kept_read_is_used_only_for_a_few_seconds_so_folder_links_are_checked_again() {
+        let dir = TestDir::new();
+        let store = store_in(&dir);
+        add(&store, "personal", r"C:\h\.claude");
+        store.load().unwrap();
+        let marked = |store: &Store| {
+            let mut read = store.read();
+            let (_, _, profiles) = read.kept.as_mut().unwrap();
+            profiles.accounts[0].name = "kept copy".to_owned();
+        };
+
+        marked(&store);
+        assert_eq!(store.load().unwrap().accounts[0].name, "kept copy");
+        marked(&store);
+        let mut read = store.read();
+        let (_, at, _) = read.kept.as_mut().unwrap();
+        *at = Instant::now().checked_sub(KEEP_FOR).unwrap();
+        drop(read);
+        assert_eq!(store.load().unwrap().accounts[0].name, "personal");
     }
 
     #[test]

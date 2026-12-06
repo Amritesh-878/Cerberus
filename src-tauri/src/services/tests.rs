@@ -164,6 +164,52 @@ fn stop_ends_the_shell_and_every_child_and_no_restart_follows() {
 }
 
 #[test]
+fn a_start_that_lands_after_a_stop_ends_its_whole_tree_at_once() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.add(&draft(STAYS_UP, false)).unwrap();
+    services.start(0).unwrap();
+    wait_for("the child", || !children(&services, 0).is_empty());
+    let child = children(&services, 0)[0];
+    let (session, generation) = {
+        let state = services.inner.state();
+        let run = &state.runs[&0];
+        (run.session.unwrap(), run.generation)
+    };
+
+    // As a spawn that finishes after a stop, or after the quit's stop_all, has raised the generation.
+    services.inner.started(0, generation + 1, session);
+
+    let quick = Instant::now();
+    while !gone(child) && quick.elapsed() < Duration::from_millis(1500) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        gone(child),
+        "the child went with the late start, not after a grace"
+    );
+    services.stop_all();
+}
+
+#[test]
+fn stopping_every_service_waits_for_a_start_still_landing() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.inner.state().landing = 1;
+    let inner = Arc::clone(&services.inner);
+    let lands = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        drop(crate::services::run::Landing(&inner));
+    });
+
+    let started = Instant::now();
+    services.stop_all();
+
+    assert!(started.elapsed() >= Duration::from_millis(250));
+    lands.join().unwrap();
+}
+
+#[test]
 fn without_restart_an_exit_leaves_it_stopped() {
     let dir = TestDir::new();
     let (services, _) = services(&dir);
@@ -173,6 +219,18 @@ fn without_restart_an_exit_leaves_it_stopped() {
 
     wait_for("the exit", || phase(&services) == Phase::Stopped);
     thread::sleep(Duration::from_millis(1500));
+    assert_eq!(phase(&services), Phase::Stopped);
+}
+
+#[test]
+fn a_start_after_the_app_stopped_its_services_is_refused() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.add(&draft("exit 3", false)).unwrap();
+
+    services.stop_all();
+    services.start(0).unwrap();
+
     assert_eq!(phase(&services), Phase::Stopped);
 }
 
