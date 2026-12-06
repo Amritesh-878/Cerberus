@@ -395,6 +395,7 @@ export function TerminalView(props: {
         subscription.dispose();
       });
       session?.kill();
+      renderer.hide();
       term.dispose();
     });
   });
