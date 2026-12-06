@@ -526,3 +526,34 @@ fn a_stopped_search_adds_nothing_to_the_cache() {
     finder.check(5, &file, stamp, &Query::new(""), Pass::Main, &|| false);
     assert_eq!(finder.cache().len(), 1);
 }
+
+/// Times the first list, a list from the cache, and a text search over a folder of fake accounts; prints them.
+#[test]
+#[ignore = "benchmark: FINDCHAT_BENCH_DIR=<folder of acc-*/projects> cargo test --release --lib bench_ -- --ignored --nocapture"]
+fn bench_first_list_then_search() {
+    let Some(root) = std::env::var_os("FINDCHAT_BENCH_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let sources: Vec<Source> = fs::read_dir(&root)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("projects").is_dir())
+        .map(|config_dir| Source {
+            account: Some(1),
+            config_dir,
+        })
+        .collect();
+    let finder = ChatFinder::default();
+    let timed = |query: &str| {
+        let started = std::time::Instant::now();
+        let found = search(&finder, sources.clone(), query, HashMap::new());
+        (started.elapsed(), found.len())
+    };
+    let (first, listed) = timed("");
+    let (again, _) = timed("");
+    let (text, matched) = timed("budget invoice");
+    println!(
+        "first list {first:?} ({listed} chats), cached list {again:?}, text search {text:?} ({matched} chats)"
+    );
+}
