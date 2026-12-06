@@ -1,7 +1,8 @@
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,9 +33,26 @@ struct Versioned {
     version: u32,
 }
 
+/// The file as it was last read or written, so an unchanged file is never parsed again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> Self {
+        Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        }
+    }
+}
+
 pub struct Store {
     path: PathBuf,
     writing: Mutex<()>,
+    read: Mutex<Option<(Stamp, Profiles)>>,
 }
 
 impl Store {
@@ -42,15 +60,36 @@ impl Store {
         Self {
             path,
             writing: Mutex::new(()),
+            read: Mutex::new(None),
         }
     }
 
+    fn read(&self) -> MutexGuard<'_, Option<(Stamp, Profiles)>> {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // Read on every status line through the live cards, so a stat replaces the parse while nothing changed.
     pub fn load(&self) -> Result<Profiles, AccountsError> {
-        match fs::read(&self.path) {
-            Ok(bytes) => parse(&bytes),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Profiles::default()),
-            Err(e) => Err(e.into()),
+        let stamp = match fs::metadata(&self.path) {
+            Ok(meta) => Stamp::of(&meta),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles::default()),
+            Err(e) => return Err(e.into()),
+        };
+        if let Some((known, profiles)) = &*self.read()
+            && *known == stamp
+            && stamp.modified.is_some()
+        {
+            return Ok(profiles.clone());
         }
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Profiles::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let profiles = parse(&bytes)?;
+        // Stamped before the read, so a write in between is read again next time rather than missed.
+        *self.read() = Some((stamp, profiles.clone()));
+        Ok(profiles)
     }
 
     pub fn update(
@@ -103,14 +142,15 @@ impl Store {
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
+        *self.read() = None;
         fs::rename(&temp, &self.path)
     }
 }
 
 fn parse(bytes: &[u8]) -> Result<Profiles, AccountsError> {
     let corrupt = |e: serde_json::Error| AccountsError::Corrupt(e.to_string());
-    let Versioned { version } = serde_json::from_slice(bytes).map_err(corrupt)?;
     let mut saved: Value = serde_json::from_slice(bytes).map_err(corrupt)?;
+    let Versioned { version } = Versioned::deserialize(&saved).map_err(corrupt)?;
     match version {
         1 => {
             upgrade_from_v1(&mut saved);
@@ -204,6 +244,29 @@ mod tests {
         assert_eq!(loaded, saved);
         assert_eq!(loaded.next_id, 2);
         assert_eq!(loaded.shell.as_deref(), Some("git-bash"));
+    }
+
+    #[test]
+    fn a_file_changed_by_hand_is_read_again_and_its_own_writes_show_at_once() {
+        let dir = TestDir::new();
+        let store = store_in(&dir);
+        add(&store, "personal", r"C:\h\.claude");
+        assert_eq!(store.load().unwrap().accounts.len(), 1);
+        add(&store, "work", r"C:\h\.claude-work");
+        assert_eq!(store.load().unwrap().accounts.len(), 2);
+
+        let path = dir.path().join("app").join("profiles.json");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replace("\"work\"", "\"hand edited\"")).unwrap();
+
+        let names: Vec<String> = store
+            .load()
+            .unwrap()
+            .accounts
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["personal", "hand edited"]);
     }
 
     #[test]
