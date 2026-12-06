@@ -231,6 +231,36 @@ struct Live {
     thread: Mutex<Option<JoinHandle<()>>>,
     /// Set once the app starts to quit; a chat that exits after that was closed with it, not ended.
     quitting: AtomicBool,
+    cases: Mutex<Cases>,
+}
+
+/// Each folder's spelling on disk, looked up once per folder text while a tab or project still uses it.
+#[derive(Default)]
+struct Cases(HashMap<String, String>);
+
+impl Cases {
+    /// Puts every folder in the tree in the disk's case; only folder texts not seen in the last save are looked up.
+    fn respell(&mut self, tree: &mut SavedTree, look_up: impl Fn(&str) -> String) {
+        let mut used = HashMap::new();
+        let folders = tree
+            .tabs
+            .iter_mut()
+            .filter_map(|t| t.cwd.as_mut())
+            .chain(tree.projects.iter_mut().map(|p| &mut p.folder));
+        for folder in folders {
+            let real = match used
+                .get(folder.as_str())
+                .or_else(|| self.0.get(folder.as_str()))
+            {
+                Some(real) => String::clone(real),
+                None => look_up(folder),
+            };
+            // The answer is its own spelling too, for a webview that sends the folder back as saved.
+            used.insert(real.clone(), real.clone());
+            used.insert(std::mem::replace(folder, real.clone()), real);
+        }
+        self.0 = used;
+    }
 }
 
 #[derive(Clone)]
@@ -281,6 +311,7 @@ impl Saved {
             saver: Mutex::new(tx),
             thread: Mutex::new(Some(thread)),
             quitting: AtomicBool::new(false),
+            cases: Mutex::default(),
         }
     }
 
@@ -305,16 +336,9 @@ impl Saved {
 
     pub fn save(&self, mut tree: SavedTree) -> Result<(), TreeError> {
         tree.validate()?;
-        // Kept in the disk's own case, so a chat's project folder name matches the tab's folder.
-        for tab in &mut tree.tabs {
-            if let Some(cwd) = &mut tab.cwd {
-                *cwd = crate::sessions::on_disk_case(cwd);
-            }
-        }
-        for project in &mut tree.projects {
-            project.folder = crate::sessions::on_disk_case(&project.folder);
-        }
         let live = self.live()?;
+        // Kept in the disk's own case, so a chat's project folder name matches the tab's folder.
+        lock(&live.cases).respell(&mut tree, crate::sessions::on_disk_case);
         {
             let mut snapshot = lock(&live.snapshot);
             let kept: HashSet<_> = tree.tabs.iter().map(|t| t.id).collect();
@@ -688,6 +712,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_save_looks_up_only_the_folders_the_last_save_had_not() {
+        let mut cases = Cases::default();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let look_up = |folder: &str| {
+            asked.borrow_mut().push(folder.to_owned());
+            folder.to_uppercase()
+        };
+        let mut tree = two_projects();
+
+        cases.respell(&mut tree.clone(), look_up);
+        assert_eq!(asked.borrow().len(), 2, "one look-up per folder text");
+        asked.borrow_mut().clear();
+        cases.respell(&mut tree, look_up);
+        assert!(asked.borrow().is_empty());
+        assert_eq!(tree.tabs[0].cwd.as_deref(), Some(r"C:\WORK\APP"));
+        assert_eq!(tree.projects[1].folder, r"C:\WORK\SITE");
+
+        tree.tabs[0].cwd = Some(r"C:\work\other".to_owned());
+        cases.respell(&mut tree, look_up);
+        assert_eq!(*asked.borrow(), [r"C:\work\other"]);
+    }
+
+    #[test]
     fn saves_reach_the_file_and_a_restart_reads_them_back() {
         let dir = TestDir::new();
         let path = dir.path().join("tree.db");
@@ -1002,5 +1049,44 @@ pub(crate) mod tests {
         assert!(rejected(|t| t.next_id = 7));
         assert!(rejected(|t| t.tabs[0].title = " ".to_owned()));
         assert!(rejected(|t| t.projects[0].folder = String::new()));
+    }
+
+    /// Times `save` of 10 projects and 20 tabs in folders under the bench folder, typed in lower case; prints it.
+    #[test]
+    #[ignore = "benchmark: SAVED_BENCH_DIR=<folder of folders> cargo test --release --lib bench_ -- --ignored --nocapture"]
+    fn bench_save_twenty_tabs() {
+        let Some(root) = std::env::var_os("SAVED_BENCH_DIR").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let folder = |n: u32| {
+            let path = root
+                .join(format!("Client{n}"))
+                .join("Repos")
+                .join(format!("Project-{n}"))
+                .join("App");
+            path.to_string_lossy().to_lowercase()
+        };
+        let tree = SavedTree {
+            projects: (0..10)
+                .map(|n| SavedProject {
+                    folder: folder(n),
+                    ..project(n + 1, &format!("p{n}"))
+                })
+                .collect(),
+            tabs: (0..20)
+                .map(|n| SavedTab {
+                    cwd: Some(folder(n % 10)),
+                    ..tab(n + 11, n % 10 + 1, None, "claude")
+                })
+                .collect(),
+            next_id: 31,
+        };
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let started = std::time::Instant::now();
+        for _ in 0..100 {
+            saved.save(tree.clone()).unwrap();
+        }
+        println!("save with 20 tabs: {:?} each", started.elapsed() / 100);
     }
 }
