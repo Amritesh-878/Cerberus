@@ -25,13 +25,16 @@ export type PanelCard =
   | "connectors"
   | "skills";
 
+/** A card, or a section inside one that folds and is saved the same way but never moves. */
+export type PanelFold = PanelCard | "tokens";
+
 export interface PanelPrefs {
   open: boolean;
   /** In pixels; `null` keeps the default. */
   width: number | null;
-  collapsed: PanelCard[];
+  collapsed: PanelFold[];
   /** Cards folded at first that the user opened. */
-  expanded: PanelCard[];
+  expanded: PanelFold[];
   /** Starred skill names by account id. */
   favourites: Partial<Record<string, string[]>>;
   /** Dismissed PRs by `owner/repo#n`, to the update time they were dismissed at; the core always sends it. */

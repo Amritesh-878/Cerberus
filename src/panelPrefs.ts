@@ -3,6 +3,7 @@ import { createSignal, untrack } from "solid-js";
 import {
   type AccountId,
   type PanelCard,
+  type PanelFold,
   type PanelPrefs,
   type Profiles,
   setPanel,
@@ -18,8 +19,8 @@ const CLOSED: PanelPrefs = {
   dismissed: {},
 };
 
-/** Cards that start folded until the user opens them; the core keeps the same list. */
-export const FOLDED_AT_FIRST: readonly PanelCard[] = ["connectors"];
+/** Cards and sections that start folded until the user opens them; the core keeps the same list. */
+export const FOLDED_AT_FIRST: readonly PanelFold[] = ["connectors", "tokens"];
 
 /** The panel's built-in order, which a dragged order replaces until Reset. */
 export const CARD_ORDER: readonly PanelCard[] = [
@@ -61,7 +62,7 @@ function toggled<T>(list: readonly T[], item: T): T[] {
 export interface PanelState {
   open: () => boolean;
   width: () => number;
-  collapsed: (card: PanelCard) => boolean;
+  collapsed: (card: PanelFold) => boolean;
   /** The account's starred skill names. */
   favourites: (account: AccountId) => readonly string[];
   /** Hidden until the PR changes after it was dismissed. */
@@ -69,7 +70,7 @@ export interface PanelState {
   dismiss: (key: string, updated: string) => void;
   error: () => string | undefined;
   toggle: () => void;
-  toggleCard: (card: PanelCard) => void;
+  toggleCard: (card: PanelFold) => void;
   toggleFavourite: (account: AccountId, skill: string) => void;
   /** The card's place in the panel, for its CSS order. */
   orderOf: (card: PanelCard) => number;
