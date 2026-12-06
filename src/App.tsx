@@ -312,7 +312,6 @@ export function App() {
       sidebarPx(),
       Math.max(240, Math.min(panel.width(), (windowWidth() * 2) / 5)),
     );
-  const [tabsClosed, setTabsClosed] = createSignal(0);
   const [board, setBoard] = createSignal<Board>(new Map());
   // Tabs whose chat ended; the core runs the shell in them until Resume chat.
   const [ended, setEnded] = createSignal<ReadonlySet<TabId>>(new Set());
@@ -388,12 +387,7 @@ export function App() {
 
   createEffect(
     on(
-      [
-        () => profiles() === undefined,
-        page,
-        () => opening() !== undefined,
-        tabsClosed,
-      ],
+      [() => profiles() === undefined, page, () => opening() !== undefined],
       () => {
         const ids = untrack(profiles)?.accounts.map((a) => a.id) ?? [];
         statuses.refresh(ids);
@@ -945,7 +939,9 @@ export function App() {
       setActive(after);
       if (setup) setOverPage(false);
     }
-    setTabsClosed((n) => n + 1);
+    // A `/login` or `/logout` in the tab changed only its own account's folder.
+    const account = closing.launch.account?.id;
+    if (account != null) statuses.refresh([account]);
     void recheckPrograms();
   };
 
@@ -961,7 +957,9 @@ export function App() {
       setActive(tabOrder(next)[0]);
     }
     if (opening()?.projectId === id) setOpening(undefined);
-    setTabsClosed((n) => n + 1);
+    statuses.refresh([
+      ...new Set(gone.flatMap((t) => t.launch.account?.id ?? [])),
+    ]);
   };
 
   // The last shown tab's project, else the last project: where the start page opens a new tab.

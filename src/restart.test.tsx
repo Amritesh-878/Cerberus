@@ -7,6 +7,7 @@ import {
   emit,
   field,
   open,
+  press,
   ptyCore,
   renderApp,
   row,
@@ -234,4 +235,29 @@ test("an ended chat offers Resume chat, not Start again", async () => {
   const menu = await openMenu(root, "chat");
   expect(menu).toContain("Resume chat");
   expect(menu).not.toContain("Start again");
+});
+
+test("closing a tab checks only its own account's sign-in again", async () => {
+  const pty = ptyCore();
+  const checked: unknown[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    list_programs: () => [...CHOICES, AGY],
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+    account_status: (args: unknown) => {
+      checked.push(field(args, "id"));
+      return { state: "loggedIn", summary: "signed in" };
+    },
+  });
+  await open(root, "shell");
+  await settle();
+  checked.length = 0;
+
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settle();
+
+  expect(root.querySelectorAll(".tab-row")).toHaveLength(2);
+  // The next tab shown starts too, on the same account; the other account is not asked.
+  expect(new Set(checked)).toEqual(new Set([1]));
 });
