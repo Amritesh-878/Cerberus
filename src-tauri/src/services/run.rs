@@ -183,8 +183,11 @@ impl Inner {
             r.generation == generation && matches!(r.phase, Phase::Starting | Phase::Running)
         });
         let Some(run) = current else {
-            // Stopped, or already exited, while it was starting.
+            // Stopped, or already exited, while it was starting: the app may be quitting, so its tree goes at once, with no grace.
             drop(state);
+            if let Some(Ok(tree)) = pid.map(Tree::adopt) {
+                drop(tree);
+            }
             self.pty.kill(session);
             return;
         };
