@@ -264,6 +264,7 @@ pub fn run() {
         }
         if let RunEvent::Exit = event {
             handle.state::<Saved>().quit();
+            handle.state::<Live>().keep_last();
             handle.state::<Bridge>().shutdown();
             handle.state::<PtyManager>().kill_all();
             // Before the job lets go of children on exit, so no service outlives the app.
