@@ -939,10 +939,15 @@ export function App() {
       setActive(after);
       if (setup) setOverPage(false);
     }
-    // A `/login` or `/logout` in the tab changed only its own account's folder.
-    const account = closing.launch.account?.id;
-    if (account != null) statuses.refresh([account]);
+    statuses.refresh(accountsOf([closing]));
     void recheckPrograms();
+  };
+
+  // A `/login` or `/logout` in a tab changes only its account's folder; a tab with none runs in the default folder, which any account may be.
+  const accountsOf = (tabs: readonly TreeTab[]): AccountId[] => {
+    const all = untrack(profiles)?.accounts.map((a) => a.id) ?? [];
+    if (tabs.some((t) => t.launch.account == null)) return all;
+    return [...new Set(tabs.flatMap((t) => t.launch.account?.id ?? []))];
   };
 
   const forgetProject = (id: ProjectId) => {
@@ -957,9 +962,7 @@ export function App() {
       setActive(tabOrder(next)[0]);
     }
     if (opening()?.projectId === id) setOpening(undefined);
-    statuses.refresh([
-      ...new Set(gone.flatMap((t) => t.launch.account?.id ?? [])),
-    ]);
+    statuses.refresh(accountsOf(gone));
   };
 
   // The last shown tab's project, else the last project: where the start page opens a new tab.

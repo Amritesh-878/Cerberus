@@ -237,10 +237,9 @@ test("an ended chat offers Resume chat, not Start again", async () => {
   expect(menu).not.toContain("Start again");
 });
 
-test("closing a tab checks only its own account's sign-in again", async () => {
+function checkedCore(checked: unknown[]) {
   const pty = ptyCore();
-  const checked: unknown[] = [];
-  const root = await renderApp(() => SAVED, {
+  return {
     ...pty.core,
     list_programs: () => [...CHOICES, AGY],
     tree_load: () => ({ tree: TREE, notice: null }),
@@ -249,7 +248,14 @@ test("closing a tab checks only its own account's sign-in again", async () => {
       checked.push(field(args, "id"));
       return { state: "loggedIn", summary: "signed in" };
     },
-  });
+  };
+}
+
+test("closing a tab checks only its own account's sign-in again", async () => {
+  const checked: unknown[] = [];
+  const root = await renderApp(() => SAVED, checkedCore(checked));
+  // The neighbour starts first, so its own start check is over before the close.
+  await open(root, "chat");
   await open(root, "shell");
   await settle();
   checked.length = 0;
@@ -258,6 +264,20 @@ test("closing a tab checks only its own account's sign-in again", async () => {
   await settle();
 
   expect(root.querySelectorAll(".tab-row")).toHaveLength(2);
-  // The next tab shown starts too, on the same account; the other account is not asked.
-  expect(new Set(checked)).toEqual(new Set([1]));
+  expect(checked).toEqual([1]);
+});
+
+test("closing a tab with no account checks every account, since it ran in the default folder", async () => {
+  const checked: unknown[] = [];
+  const root = await renderApp(() => SAVED, checkedCore(checked));
+  await open(root, "shell");
+  await open(root, "agent");
+  await settle();
+  checked.length = 0;
+
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settle();
+
+  expect(root.querySelectorAll(".tab-row")).toHaveLength(2);
+  expect(new Set(checked)).toEqual(new Set([0, 1]));
 });
