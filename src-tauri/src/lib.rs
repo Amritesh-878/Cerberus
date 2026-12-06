@@ -32,7 +32,7 @@ mod user_env;
 mod winsec;
 mod wrapper;
 
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, RunEvent};
@@ -136,24 +136,22 @@ pub fn run() {
             app.manage(tokens::app::TokenLedger(std::sync::Mutex::new(
                 tokens::Ledger::new(paths.app_data_dir()?.join("usage.db")),
             )));
-            panel::start_cleanup(app.handle().clone());
-            let services = Services::new(
+            app.manage(Services::new(
                 &config_dir,
                 paths.home_dir()?,
                 services::app::AppSink(app.handle().clone()),
-            );
-            services.start_saved();
-            app.manage(services);
+            ));
             if let open::Command::Open(spec) = &command {
                 open::request(app.handle(), spec);
             }
             open::listen(app.handle());
             Ok(())
         })
-        // A reload drops the page that owned every session, so nothing could close them later.
         .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Started {
-                webview.state::<PtyManager>().kill_all();
+            match payload.event() {
+                // A reload drops the page that owned every session, so nothing could close them later.
+                PageLoadEvent::Started => webview.state::<PtyManager>().kill_all(),
+                PageLoadEvent::Finished => start_in_background(webview.app_handle()),
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -270,6 +268,22 @@ pub fn run() {
             handle.state::<Services>().stop_all();
             handle.state::<Saved>().flush();
             job::spare_children_on_exit();
+        }
+    });
+}
+
+static IN_BACKGROUND: Once = Once::new();
+
+// After the first page load and off the main thread, so saved services and the worktree sweep never delay the window.
+fn start_in_background(app: &tauri::AppHandle) {
+    IN_BACKGROUND.call_once(|| {
+        let app = app.clone();
+        let started = std::thread::Builder::new().spawn(move || {
+            app.state::<Services>().start_saved();
+            panel::start_cleanup(app);
+        });
+        if let Err(e) = started {
+            eprintln!("saved services and the worktree sweep did not start: {e}");
         }
     });
 }
