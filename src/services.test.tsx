@@ -153,6 +153,25 @@ test("the core's event redraws the rows, and the title folds the section and sav
   expect(root.querySelector(".services-count")?.textContent).toBe("1/3");
 });
 
+test("a services event for another service leaves an open menu open", async () => {
+  const { core } = servicesCore();
+  const root = await renderApp(() => SAVED, core);
+  await settle();
+  menuOf(root, "docs");
+  await settle();
+
+  await emitEvent("services", {
+    ...VIEW,
+    services: VIEW.services.map((s) =>
+      s.id === 2 ? { ...s, phase: "restarting" } : { ...s },
+    ),
+  });
+  await settle();
+
+  expect(rows(root)[1]).toBe("api restarting");
+  expect(root.querySelector(".service-menu")).not.toBeNull();
+});
+
 test("the menu offers Stop for a running service and Start for a stopped one", async () => {
   const { core, of } = servicesCore();
   const root = await renderApp(() => SAVED, core);
