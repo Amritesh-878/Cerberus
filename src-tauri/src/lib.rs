@@ -23,6 +23,8 @@ mod reach;
 mod run;
 mod saved;
 mod services;
+#[cfg(windows)]
+mod session_end;
 mod sessions;
 mod suggestions;
 mod tasks;
@@ -145,6 +147,8 @@ pub fn run() {
                 open::request(app.handle(), spec);
             }
             open::listen(app.handle());
+            #[cfg(windows)]
+            session_end::watch(app.handle());
             Ok(())
         })
         .on_page_load(|webview, payload| {

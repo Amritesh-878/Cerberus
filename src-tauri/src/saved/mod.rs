@@ -475,6 +475,13 @@ impl Saved {
         }
     }
 
+    /// The quit was called off, as a cancelled shutdown is, so a chat that ends from here on is saved as ended again.
+    pub fn stay(&self) {
+        if let Ok(live) = self.live() {
+            live.quitting.store(false, Ordering::SeqCst);
+        }
+    }
+
     pub fn flush(&self) {
         let Ok(live) = self.live() else { return };
         let (tx, rx) = mpsc::channel();
@@ -799,6 +806,18 @@ pub(crate) mod tests {
         drop(saved);
         let restarted = Saved::open(&path, |_| {});
         assert!(restarted.load().unwrap().ended.is_empty());
+    }
+
+    #[test]
+    fn a_chat_that_ends_after_a_quit_was_called_off_is_ended() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+
+        saved.quit();
+        saved.stay();
+
+        assert!(saved.set_ended(3, true));
     }
 
     #[test]
