@@ -361,8 +361,11 @@ export function TerminalView(props: {
         copySelection(term);
       }),
     ];
+    // A hidden tab skips the reflow and its program's redraw until it shows, then fits once.
+    let unfitted = false;
     const refit = throttle(() => {
-      fit.fit();
+      if (untrack(() => props.active)) fit.fit();
+      else unfitted = true;
     }, FIT_INTERVAL_MS);
     const observer = new ResizeObserver(refit.call);
     observer.observe(element);
@@ -372,6 +375,10 @@ export function TerminalView(props: {
         return;
       }
       renderer.show();
+      if (unfitted) {
+        unfitted = false;
+        fit.fit();
+      }
       if (props.focused ?? true) term.focus();
     });
 
