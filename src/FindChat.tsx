@@ -1,4 +1,12 @@
-import { createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { backdropDismiss } from "./backdrop";
 import { pickFolder, type Profiles, savedColor } from "./accounts";
@@ -109,7 +117,8 @@ export function FindChat(props: {
   };
 
   // A chat already open in a tab shows once, as that tab, even when only its words matched.
-  const shownTabs = (): TabHit[] => {
+  // Memos, since every row reads them and an arrow key would otherwise redo the match once per row.
+  const shownTabs = createMemo((): TabHit[] => {
     const matched = matchTabs(props.tabs, query());
     const viaChats = chats()
       .map((chat) => chat.openIn)
@@ -119,8 +128,10 @@ export function FindChat(props: {
       .filter((tab) => tab !== undefined)
       .map((tab) => ({ tab, marks: [] }));
     return [...matched, ...viaChats];
-  };
-  const shownChats = () => chats().filter((chat) => chat.openIn === null);
+  });
+  const shownChats = createMemo(() =>
+    chats().filter((chat) => chat.openIn === null),
+  );
   // The core sends close matches only when nothing held every word, so the two never mix.
   const closeOnly = () =>
     shownChats().length > 0 &&

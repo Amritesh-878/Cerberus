@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, onCleanup } from "solid-js";
+import { onCleanup } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 
 export type ServiceId = number;
 
@@ -131,7 +132,14 @@ export function devServerDraft(draft: Draft): Draft {
 
 /** The core's latest list, kept current from its `services` events. */
 export function createServicesFeed() {
-  const [view, setView] = createSignal<ServicesView>(EMPTY);
+  const [view, setStore] = createStore<ServicesView>({
+    folded: EMPTY.folded,
+    services: [],
+  });
+  // Merged by id so a row, and its open menu, outlives another service changing; copied, as the store keeps what it is given.
+  const setView = (next: ServicesView) => {
+    setStore(reconcile(structuredClone(next), { key: "id" }));
+  };
   let heard = false;
   const changes = listen<ServicesView>("services", (event) => {
     heard = true;
@@ -151,7 +159,7 @@ export function createServicesFeed() {
       stop();
     });
   });
-  return { view, set: setView };
+  return { view: () => view, set: setView };
 }
 
 export function addService(draft: Draft): Promise<ServicesView> {

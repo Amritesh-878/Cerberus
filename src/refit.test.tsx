@@ -5,6 +5,7 @@ import {
   cleanup,
   click,
   field,
+  open,
   press,
   ptyCore,
   renderApp,
@@ -97,4 +98,63 @@ test("folding the sidebar refits the terminal and resizes its program", async ()
   expect(root.querySelector("nav.rail")).not.toBeNull();
   expect(resized).toHaveLength(1);
   expect(resized[0]).toMatchObject({ id: 1, cols: 132, rows: 41 });
+});
+
+test("a hidden tab refits once when shown, not on every resize while hidden", async () => {
+  const pty = ptyCore();
+  const resized: unknown[] = [];
+  const shells = (title: string, id: number) => ({
+    id,
+    projectId: 1,
+    parentId: null,
+    title,
+    program: "powershell",
+    cwd: String.raw`C:\code\p1`,
+    account: 1,
+  });
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    pty_resize: (args: unknown) => {
+      resized.push(args);
+    },
+    tree_load: () => ({
+      tree: {
+        projects: [{ id: 1, name: "alpha", folder: String.raw`C:\code\p1` }],
+        tabs: [shells("one", 2), shells("two", 3)],
+        nextId: 4,
+      },
+      notice: null,
+    }),
+    tree_save: () => null,
+  });
+  await open(root, "one");
+  await open(root, "two");
+  expect(pty.spawned).toHaveLength(2);
+
+  for (const cols of [110, 120, 130]) {
+    Object.assign(pane, { cols, rows: 30 });
+    observers.forEach((changed) => {
+      changed();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  await vi.waitFor(
+    () => {
+      expect(resized.some((r) => field(r, "id") === 2)).toBe(true);
+    },
+    { timeout: 2000 },
+  );
+  expect(resized.filter((r) => field(r, "id") === 1)).toEqual([]);
+
+  await open(root, "one");
+  await vi.waitFor(
+    () => {
+      expect(resized.filter((r) => field(r, "id") === 1)).toHaveLength(1);
+    },
+    { timeout: 2000 },
+  );
+  expect(resized.find((r) => field(r, "id") === 1)).toMatchObject({
+    cols: 130,
+    rows: 30,
+  });
 });
