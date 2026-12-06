@@ -1,6 +1,7 @@
 //! One transcript read for Find a chat: its title, folder and last time, and whether a query matches.
 
 use std::cmp::Reverse;
+use std::io::{self, Read as _, Seek, SeekFrom};
 
 use memchr::memmem;
 use serde::Deserialize;
@@ -10,6 +11,8 @@ pub const MOST_LINE: usize = 4 * 1024 * 1024;
 const MOST_TITLE: usize = 100;
 /// Characters of text kept on each side of a match.
 const SNIPPET_SIDE: usize = 40;
+/// The list fields sit in the first and last records, so a listing reads this much of each end first.
+const FIRST_READ: u64 = 64 * 1024;
 
 /// A typed word this long, of ASCII letters and digits, also matches a word one edit away.
 pub const TYPO_FROM: usize = 5;
@@ -199,9 +202,69 @@ struct BlockIn {
     text: Option<String>,
 }
 
-/// The list fields alone, from the first records and the last, without parsing the middle.
-pub fn meta(bytes: &[u8]) -> Meta {
+/// The list fields alone, from each end of the file, read wider only while those ends don't hold them.
+pub fn meta_of(file: &mut (impl io::Read + Seek), len: u64) -> io::Result<Meta> {
+    let head = from_an_end(file, len, End::Start, |bytes, whole| {
+        let (meta, complete) = first_fields(bytes);
+        (complete || whole).then_some(meta)
+    })?;
+    let mut meta = head.unwrap_or_default();
+    meta.last = from_an_end(file, len, End::Finish, |bytes, _| newest_time(bytes))?;
+    Ok(meta)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    Start,
+    Finish,
+}
+
+/// Reads whole lines at one end, four times more each round, until `found` answers or the whole file is read.
+fn from_an_end<T>(
+    file: &mut (impl io::Read + Seek),
+    len: u64,
+    end: End,
+    mut found: impl FnMut(&[u8], bool) -> Option<T>,
+) -> io::Result<Option<T>> {
+    let mut window = FIRST_READ;
+    loop {
+        let whole = window >= len;
+        let start = match end {
+            End::Start => 0,
+            End::Finish => len.saturating_sub(window),
+        };
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = Vec::new();
+        file.by_ref()
+            .take(window.min(len))
+            .read_to_end(&mut bytes)?;
+        // A line cut off at the edge of the read is not a record.
+        if !whole {
+            match end {
+                End::Start => {
+                    let last_break = bytes.iter().rposition(|&b| b == b'\n');
+                    bytes.truncate(last_break.map_or(0, |i| i + 1));
+                }
+                End::Finish => {
+                    let first_break = bytes.iter().position(|&b| b == b'\n');
+                    bytes.drain(..first_break.map_or(bytes.len(), |i| i + 1));
+                }
+            }
+        }
+        if let Some(answer) = found(&bytes, whole) {
+            return Ok(Some(answer));
+        }
+        if whole {
+            return Ok(None);
+        }
+        window = window.saturating_mul(4);
+    }
+}
+
+/// The title and folder from the first records, and whether they were found before the bytes ran out.
+fn first_fields(bytes: &[u8]) -> (Meta, bool) {
     let mut meta = Meta::default();
+    let mut complete = false;
     let mut first_user = None;
     for record in bytes.split(|&b| b == b'\n').filter_map(record) {
         if meta.folder.is_none() {
@@ -222,18 +285,22 @@ pub fn meta(bytes: &[u8]) -> Meta {
             _ => {}
         }
         if meta.folder.is_some() && (meta.title.is_some() || first_user.is_some()) {
+            complete = true;
             break;
         }
     }
     if meta.title.is_none() {
         meta.title = first_user;
     }
-    // The newest record is near the end, so the end is read first.
-    meta.last = bytes
+    (meta, complete)
+}
+
+// The newest record is near the end, so the end is read first.
+fn newest_time(bytes: &[u8]) -> Option<u64> {
+    bytes
         .rsplit(|&b| b == b'\n')
         .filter_map(record)
-        .find_map(|r| r.timestamp.as_deref().and_then(epoch_ms));
-    meta
+        .find_map(|r| r.timestamp.as_deref().and_then(epoch_ms))
 }
 
 /// Whether any word could match the raw file, exactly or by one edit. A file where none can is skipped.
@@ -706,6 +773,95 @@ pub(crate) mod tests {
         assert_eq!(
             found.meta.title.as_deref(),
             Some("Fix the login redirect bug")
+        );
+    }
+
+    /// Counts what is read, as a file would be.
+    struct Counted<'a> {
+        bytes: std::io::Cursor<&'a [u8]>,
+        read: usize,
+    }
+
+    impl io::Read for Counted<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.bytes.read(buf)?;
+            self.read += n;
+            Ok(n)
+        }
+    }
+
+    impl Seek for Counted<'_> {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            self.bytes.seek(to)
+        }
+    }
+
+    /// The list fields and how many bytes it took to read them.
+    fn meta_read(bytes: &[u8]) -> (Meta, usize) {
+        let mut file = Counted {
+            bytes: std::io::Cursor::new(bytes),
+            read: 0,
+        };
+        let meta = meta_of(&mut file, u64::try_from(bytes.len()).unwrap()).unwrap();
+        (meta, file.read)
+    }
+
+    fn meta(bytes: &[u8]) -> Meta {
+        meta_read(bytes).0
+    }
+
+    /// The fake chat with `middle` lines of tool output between its first message and its last.
+    fn long_chat(first: &str, middle: usize, last: &str) -> String {
+        let output = format!(
+            r#"{{"type":"user","timestamp":"2026-11-01T10:00:02.000Z","message":{{"content":[{{"type":"tool_result","content":"{}"}}]}}}}"#,
+            "x".repeat(10_000)
+        );
+        let mut chat = format!(
+            r#"{{"type":"user","cwd":"C:\\code\\alpha","timestamp":"2026-11-01T10:00:01.000Z","message":{{"content":"{first}"}}}}"#
+        );
+        for _ in 0..middle {
+            chat.push('\n');
+            chat.push_str(&output);
+        }
+        chat.push('\n');
+        chat.push_str(last);
+        chat.push('\n');
+        chat
+    }
+
+    #[test]
+    fn listing_a_long_chat_reads_only_its_ends() {
+        let last = r#"{"type":"assistant","timestamp":"2026-11-02T09:30:00.000Z","message":{"content":"Done."}}"#;
+        let chat = long_chat("Fix the login redirect bug", 1_000, last);
+
+        let (quick, read) = meta_read(chat.as_bytes());
+
+        assert_eq!(quick.title.as_deref(), Some("Fix the login redirect bug"));
+        assert_eq!(quick.folder.as_deref(), Some(r"C:\code\alpha"));
+        assert_eq!(quick.last, epoch_ms("2026-11-02T09:30:00.000Z"));
+        assert!(read <= 2 * 64 * 1024, "{read} of {} bytes read", chat.len());
+    }
+
+    #[test]
+    fn a_first_message_or_last_record_longer_than_the_first_read_is_still_found() {
+        let pasted = format!("Pasted {}", "y".repeat(200_000));
+        let last = format!(
+            r#"{{"type":"user","timestamp":"2026-11-02T09:30:00.000Z","message":{{"content":[{{"type":"tool_result","content":"{}"}}]}}}}"#,
+            "z".repeat(300_000)
+        );
+        let chat = long_chat(&pasted, 100, &last);
+
+        let quick = meta(chat.as_bytes());
+
+        assert_eq!(
+            quick.title.as_deref().map(|t| t.starts_with("Pasted yyy")),
+            Some(true)
+        );
+        assert_eq!(quick.folder.as_deref(), Some(r"C:\code\alpha"));
+        assert_eq!(quick.last, epoch_ms("2026-11-02T09:30:00.000Z"));
+        assert_eq!(
+            quick,
+            read(chat.as_bytes(), &Query::new(""), &never).unwrap().meta
         );
     }
 
