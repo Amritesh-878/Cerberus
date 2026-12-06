@@ -66,6 +66,13 @@ export function cacheText(tokens: Tokens): string {
   return `cache read ${countText(tokens.cacheRead)} · cache write ${countText(tokens.cacheWrite)}`;
 }
 
+/** The rows' total as text, or "no price" when none of them has one, so unpriced use never reads $0.00. */
+export function rowsCostText(rows: ModelRow[]): string {
+  return rows.some((row) => row.cost !== null)
+    ? costText(totalCost(rows))
+    : costText(null);
+}
+
 /** An account's total over its rows; models with no price count as nothing. */
 export function totalCost(rows: ModelRow[]): number {
   return rows.reduce((sum, row) => sum + (row.cost ?? 0), 0);

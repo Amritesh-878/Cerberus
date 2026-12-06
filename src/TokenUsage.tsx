@@ -10,9 +10,9 @@ import {
   costText,
   type Range,
   RANGES,
+  rowsCostText,
   type Tokens,
   tokensText,
-  totalCost,
   usageTokens,
 } from "./tokens";
 
@@ -60,11 +60,9 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
     if (!found) return undefined;
     const picked = range();
     const label = RANGES.find((choice) => choice.id === picked)?.label;
-    const total = found.reduce(
-      (sum, account) => sum + totalCost(account[picked]),
-      0,
-    );
-    return `${label ?? ""} ${costText(total)}`;
+    const rows = found.flatMap((account) => account[picked]);
+    const cost = rows.length === 0 ? "no replies" : rowsCostText(rows);
+    return `${label ?? ""} ${cost}`;
   };
 
   return (
@@ -119,11 +117,6 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
             {(account) => {
               const rows = () => account[range()];
               const only = () => (rows().length === 1 ? rows()[0] : undefined);
-              // One model's own cost, so an unpriced one still says "no price".
-              const headCost = () => {
-                const one = only();
-                return one ? one.cost : totalCost(rows());
-              };
               return (
                 <div class="token-account">
                   <div class="token-account-head">
@@ -135,7 +128,7 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
                     <Show when={only()}>
                       {(row) => <span class="token-model">{row().model}</span>}
                     </Show>
-                    <span class="token-cost">{costText(headCost())}</span>
+                    <span class="token-cost">{rowsCostText(rows())}</span>
                   </div>
                   <Show
                     when={only()}

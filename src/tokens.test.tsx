@@ -17,6 +17,7 @@ import {
   costText,
   countText,
   type ModelRow,
+  rowsCostText,
   tokensText,
   totalCost,
 } from "./tokens";
@@ -98,6 +99,10 @@ test("tokens and their numbers read plainly", () => {
     "cache read 8.1M · cache write 450K",
   );
   expect(totalCost([model("a", 1, 1.5), model("b", 1, null)])).toBe(1.5);
+  expect(rowsCostText([model("a", 1, 1.5), model("b", 1, null)])).toBe("$1.50");
+  expect(rowsCostText([model("a", 1, null), model("b", 1, null)])).toBe(
+    "no price",
+  );
 });
 
 test("the Usage card lists tokens per account and model for the picked range, priced or not", async () => {
@@ -186,6 +191,50 @@ test("the Usage card lists tokens per account and model for the picked range, pr
       (h) => h.textContent,
     ),
   ).toEqual(["workOpus 5.5$22.40", "personalclaude-opus-4-5no price"]);
+});
+
+test("a range where no model has a price says no price, folded and open, and an empty range says no replies", async () => {
+  const pty = ptyCore();
+  let profiles = OPEN_PANEL;
+  const unpriced: AccountTokens[] = [
+    {
+      account: 1,
+      today: [model("claude-opus-4-5", 5, null), model("claude-x", 9, null)],
+      week: [],
+      month: [],
+    },
+  ];
+  const root = await renderApp(() => profiles, {
+    ...pty.core,
+    set_panel: (args: unknown) => {
+      const panel = field(args, "panel") as PanelPrefs;
+      profiles = { ...profiles, panel, revision: profiles.revision + 1 };
+      return profiles;
+    },
+    tree_load: () => ({ tree: TREE, notice: null }),
+    panel_changes: () => ({ kind: "notRepo" }),
+    panel_prs: () => [],
+    panel_connectors: () => ({ servers: [], unreadable: [] }),
+    panel_skills: () => [],
+    usage_tokens: () => unpriced,
+  });
+  await open(root, "planner");
+  await settle();
+
+  const section = tokensCard(root);
+  const fold = section.querySelector<HTMLButtonElement>(".token-fold");
+  expect(fold?.textContent).toBe("TokensToday no price");
+  fold?.click();
+  await settle();
+  expect(section.querySelector(".token-account-head")?.textContent).toBe(
+    "workno price",
+  );
+  [...section.querySelectorAll("button")]
+    .find((b) => b.textContent === "7 days")
+    ?.click();
+  fold?.click();
+  await settle();
+  expect(fold?.textContent).toBe("Tokens7 days no replies");
 });
 
 test("a first count that fails says why and doesn't claim to be counting", async () => {
