@@ -5,11 +5,13 @@ import type { TabId } from "./tree";
 /** Each open pane's way to type into its program, and each chat's last reported state. */
 export function createChatInputs() {
   const typers = new Map<TabId, (text: string) => void>();
+  const droppers = new Map<TabId, (paths: readonly string[]) => void>();
   const senders = new Map<TabId, Sender>();
   // Each chat's last reported state, so text goes in now only to a chat that has drawn its input box.
   const lastState = new Map<TabId, LiveState["state"]>();
   return {
     typers,
+    droppers,
     senders,
     lastState,
     /** Keeps the pane's typer; the cleanup leaves one a restarted pane set since. */
@@ -17,6 +19,12 @@ export function createChatInputs() {
       typers.set(id, type);
       return () => {
         if (typers.get(id) === type) typers.delete(id);
+      };
+    },
+    bindDropper: (id: TabId, drop: (paths: readonly string[]) => void) => {
+      droppers.set(id, drop);
+      return () => {
+        if (droppers.get(id) === drop) droppers.delete(id);
       };
     },
     bindSender: (id: TabId, sender: Sender) => {

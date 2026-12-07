@@ -32,6 +32,7 @@ import {
   type SpawnSpec,
 } from "./pty";
 import { endedScreen } from "./endedScreen";
+import { dropText } from "./fileDrop";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { attachWheel } from "./wheel";
@@ -148,6 +149,8 @@ export function TerminalView(props: {
   onChat?: (chat: HandChat) => void;
   /** Hands over a function that types into this pane without Enter; the returned function takes it back. */
   onTyper?: (type: (text: string) => void) => () => void;
+  /** Hands over a function that types dropped files' paths, quoted for the program, without Enter. */
+  onDropper?: (drop: (paths: readonly string[]) => void) => () => void;
   /** Hands over the one way to send a local command with Enter (only `/add-dir`), and whether the input is empty. */
   onSender?: (sender: Sender) => () => void;
   /** The user typed or pasted text into the program. */
@@ -220,8 +223,11 @@ export function TerminalView(props: {
     }, PTY_RESIZE_SETTLE_MS);
     // The program exited and the pane offers to start it again.
     let down = false;
+    // A `claude` started in this pane's shell reads dropped paths as a chat does.
+    let handChat = false;
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
+      handChat = false;
       const size = { cols: term.cols, rows: term.rows };
       resizer.started(size);
       const current = new PtySession(
@@ -270,6 +276,7 @@ export function TerminalView(props: {
           },
           chat: (chat) => {
             if (!heard(current)) return;
+            handChat = chat.chat === "started";
             // A new chat in the shell makes the old one's notice stale.
             if (chat.chat === "started" && notice() === ENDED)
               setNotice(undefined);
@@ -298,6 +305,16 @@ export function TerminalView(props: {
     let session: PtySession | undefined = paused
       ? undefined
       : start(props.input);
+    // Typed as a paste, so the program sees what a pasted path would be: Claude Code makes an image's path an attachment.
+    const undrop = props.onDropper?.((paths) => {
+      const from = session;
+      void from?.quoting.then((quoting) => {
+        if (disposed || from !== session) return;
+        const text = dropText(paths, handChat ? "plain" : quoting);
+        if (text) term.paste(text);
+        term.focus();
+      });
+    });
 
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
@@ -385,6 +402,7 @@ export function TerminalView(props: {
     onCleanup(() => {
       disposed = true;
       untype?.();
+      undrop?.();
       unsend?.();
       clearTimeout(noticeTimer);
       observer.disconnect();
