@@ -4,6 +4,7 @@ import { crossesOrganization, type Profiles } from "./accounts";
 import { AccountsScreen } from "./AccountsScreen";
 import type { AppModel } from "./appModel";
 import { exited } from "./board";
+import { createFileDrop } from "./dropListener";
 import { Home } from "./Home";
 import { ProgramIcon } from "./icons";
 import { RemovedNote } from "./RemovedNote";
@@ -92,6 +93,7 @@ function TabPane(props: {
           tabs().hands.heard(id(), chat);
         }}
         onTyper={(type) => props.app.inputs.bindTyper(id(), type)}
+        onDropper={(drop) => props.app.inputs.bindDropper(id(), drop)}
         onTyping={() => {
           props.app.cacheHints.typed(id());
         }}
@@ -168,6 +170,17 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
   const tabs = () => props.app.tabs;
   const stage = () => props.app.stage;
   const splitShare = () => props.app.sidebar.splitShare;
+  const inputs = () => props.app.inputs;
+  const fileOver = createFileDrop({
+    // A pane paused for a move has no program to type into until it lands.
+    accepts: (id) =>
+      inputs().droppers.has(id) && !props.app.limits.moving().has(id),
+    drop: (id, paths) => {
+      // The other half of a split takes the keyboard, as a click on it does.
+      if (tabs().shown() !== id) tabs().select(id);
+      inputs().droppers.get(id)?.(paths);
+    },
+  });
   return (
     <div
       class="stage"
@@ -182,7 +195,9 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
             {(tab) => (
               <div
                 class="tab-view"
+                data-tab={id}
                 classList={{
+                  "file-over": fileOver() === id,
                   shown: tabs().shown() === id || tabs().split.has(id),
                   "split-left":
                     tabs().split.side(id) === "left" ||

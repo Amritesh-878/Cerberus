@@ -84,6 +84,40 @@ pub fn kind_of(program: &str) -> Kind {
     }
 }
 
+/// How a dropped file's path is typed for a program: in its shell's own quoting, or as it is for a chat or another program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PathQuoting {
+    #[serde(rename = "powershell")]
+    PowerShell,
+    Cmd,
+    Posix,
+    /// csh and tcsh, which expand `!` even inside single quotes.
+    Csh,
+    Fish,
+    Plain,
+}
+
+/// The quoting the program reads, from its file name; a program that is not a known shell gets paths as they are.
+pub fn quoting_of(program: &str) -> PathQuoting {
+    if kind_of(program) != Kind::Shell {
+        return PathQuoting::Plain;
+    }
+    let stem = Path::new(program)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match stem.as_str() {
+        "powershell" | "pwsh" => PathQuoting::PowerShell,
+        "cmd" => PathQuoting::Cmd,
+        "fish" => PathQuoting::Fish,
+        "bash" | "zsh" | "sh" | "dash" | "ksh" | "mksh" | "ash" => PathQuoting::Posix,
+        "csh" | "tcsh" => PathQuoting::Csh,
+        _ => PathQuoting::Plain,
+    }
+}
+
 /// The shell the Shell button opens: the saved choice when installed, else the first shell installed.
 pub fn pick_shell(choices: Vec<ProgramChoice>, saved: Option<&str>) -> Option<ProgramChoice> {
     let mut shells: Vec<_> = choices
@@ -691,6 +725,46 @@ mod tests {
         assert_eq!(kind_of("/usr/local/bin/codex-helper"), Kind::Shell);
         assert_eq!(kind_of("/opt/homebrew/bin/gemini"), Kind::Shell);
         assert_eq!(kind_of("/bin/zsh"), Kind::Shell);
+    }
+
+    #[test]
+    fn each_shell_gets_its_own_quoting_and_a_chat_or_other_program_none() {
+        assert_eq!(quoting_of("/bin/zsh"), PathQuoting::Posix);
+        assert_eq!(quoting_of("/bin/bash"), PathQuoting::Posix);
+        assert_eq!(quoting_of("/bin/tcsh"), PathQuoting::Csh);
+        assert_eq!(quoting_of("/bin/csh"), PathQuoting::Csh);
+        assert_eq!(quoting_of("/opt/homebrew/bin/fish"), PathQuoting::Fish);
+        assert_eq!(quoting_of("/usr/local/bin/pwsh"), PathQuoting::PowerShell);
+        assert_eq!(quoting_of("/home/u/.local/bin/claude"), PathQuoting::Plain);
+        assert_eq!(quoting_of("/usr/local/bin/codex"), PathQuoting::Plain);
+        assert_eq!(quoting_of("/usr/bin/python3"), PathQuoting::Plain);
+        assert_eq!(
+            serde_json::to_value(PathQuoting::PowerShell).unwrap(),
+            "powershell"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_shells_get_their_quoting_from_the_file_name() {
+        assert_eq!(
+            quoting_of(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            PathQuoting::PowerShell
+        );
+        assert_eq!(
+            quoting_of(r"C:\Program Files\PowerShell\7\pwsh.exe"),
+            PathQuoting::PowerShell
+        );
+        assert_eq!(quoting_of(r"C:\Windows\System32\cmd.exe"), PathQuoting::Cmd);
+        assert_eq!(
+            quoting_of(r"C:\Program Files\Git\bin\bash.exe"),
+            PathQuoting::Posix
+        );
+        assert_eq!(
+            quoting_of(r"C:\Users\u\.local\bin\claude.exe"),
+            PathQuoting::Plain
+        );
+        assert_eq!(quoting_of(r"C:\npm\agy.cmd"), PathQuoting::Plain);
     }
 
     // Backslashes separate folders only on Windows.

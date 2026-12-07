@@ -17,7 +17,7 @@ use crate::bridge::spawn::Messages;
 use crate::cli_link::{self, LinkError, Linked};
 use crate::handover::{ContinueError, RunningTabs, continue_chat, move_to_folder, reopen_chat};
 use crate::live::Live;
-use crate::programs::{Finder, Kind, ProgramChoice, kind_of, pick_shell};
+use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
 use crate::pty::{Exit, PtyError, PtyManager, SessionId, SpawnRequest};
 use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError};
 use crate::sessions::procs::Probes;
@@ -41,6 +41,8 @@ struct Exited {
 pub struct Spawned {
     id: SessionId,
     resume: Resume,
+    /// For the program that started, which after an ended chat is the shell.
+    quoting: PathQuoting,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -123,6 +125,7 @@ pub async fn pty_spawn(
             claude_home = None;
         }
         let runs_claude = claude_home.is_some();
+        let quoting = quoting_of(&request.program);
         // A shell is watched on the tab's own account only, for a `claude` the user starts in it.
         let shell_home = (kind_of(&request.program) == Kind::Shell)
             .then(|| accounts.claude_home(account).ok())
@@ -313,7 +316,11 @@ pub async fn pty_spawn(
                 Err(e) => eprintln!("could not watch shell tab {tab}: {e}"),
             }
         }
-        Ok(Spawned { id, resume })
+        Ok(Spawned {
+            id,
+            resume,
+            quoting,
+        })
     })
     .await
 }
