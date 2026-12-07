@@ -187,7 +187,7 @@ export function TabMenu(props: {
                       <span class="menu-text">{account().name}</span>
                       <span class="menu-key">{account().status}</span>
                     </div>
-                    <div class="menu-sep" role="separator" />
+                    <hr class="menu-sep" />
                   </>
                 )}
               </Show>
@@ -203,7 +203,7 @@ export function TabMenu(props: {
                   <span class="menu-text">Start again</span>
                 </button>
                 <Show when={props.targets.length > 0}>
-                  <div class="menu-sep" role="separator" />
+                  <hr class="menu-sep" />
                 </Show>
               </Show>
               <Show when={props.ended}>
@@ -219,7 +219,7 @@ export function TabMenu(props: {
                   <span class="menu-text">Resume chat</span>
                 </button>
                 <Show when={props.targets.length > 0}>
-                  <div class="menu-sep" role="separator" />
+                  <hr class="menu-sep" />
                 </Show>
               </Show>
               <For each={props.targets}>
@@ -251,7 +251,7 @@ export function TabMenu(props: {
                 {(handoff) => (
                   <>
                     <Show when={props.targets.length > 0 || props.ended}>
-                      <div class="menu-sep" role="separator" />
+                      <hr class="menu-sep" />
                     </Show>
                     <button
                       type="button"
@@ -274,7 +274,7 @@ export function TabMenu(props: {
                     props.handoff !== undefined
                   }
                 >
-                  <div class="menu-sep" role="separator" />
+                  <hr class="menu-sep" />
                 </Show>
                 <button
                   type="button"
@@ -296,7 +296,7 @@ export function TabMenu(props: {
                     props.onStartTask !== undefined
                   }
                 >
-                  <div class="menu-sep" role="separator" />
+                  <hr class="menu-sep" />
                 </Show>
                 <button
                   type="button"

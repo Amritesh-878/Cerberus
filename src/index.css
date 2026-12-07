@@ -1088,6 +1088,7 @@ kbd {
 
 .menu-sep {
   height: 1px;
+  border: 0;
   margin: 8px -6px 6px;
   background: #2e2e2e;
 }
@@ -1152,18 +1153,6 @@ kbd {
 
 .popover .menu-note-line.error {
   color: #f07070;
-}
-
-.popover-where {
-  margin: 0 0 10px;
-  font-size: 12px;
-  color: var(--dim);
-}
-
-.field-label {
-  margin: 10px 0 6px;
-  font-size: 12px;
-  color: var(--dim);
 }
 
 .choices {
@@ -3672,14 +3661,6 @@ button.card-row:focus-visible,
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.find-tag {
-  padding: 0 6px;
-  font-size: 11px;
-  color: var(--dim);
-  background: var(--selected);
-  border-radius: 4px;
 }
 
 .find-when {
