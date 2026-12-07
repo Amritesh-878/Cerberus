@@ -97,18 +97,27 @@ struct ContextIn {
     #[serde(default, deserialize_with = "number")]
     used_percentage: Option<f64>,
     #[serde(default, deserialize_with = "usage")]
-    current_usage: Option<UsageIn>,
+    current_usage: UsageField,
+}
+
+// Absent or null is the docs' empty context; anything else that isn't an object is a bad report, not an empty one.
+#[derive(Default)]
+enum UsageField {
+    #[default]
+    Empty,
+    Bad,
+    Given(UsageIn),
 }
 
 // The last reply's input counts; output tokens are left out, as Claude Code leaves them out of the context.
 #[derive(Deserialize)]
 struct UsageIn {
-    #[serde(default, deserialize_with = "number")]
-    input_tokens: Option<f64>,
-    #[serde(default, deserialize_with = "number")]
-    cache_creation_input_tokens: Option<f64>,
-    #[serde(default, deserialize_with = "number")]
-    cache_read_input_tokens: Option<f64>,
+    #[serde(default, deserialize_with = "count")]
+    input_tokens: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "count")]
+    cache_creation_input_tokens: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "count")]
+    cache_read_input_tokens: Option<Option<f64>>,
 }
 
 impl UsageIn {
@@ -119,10 +128,11 @@ impl UsageIn {
             self.cache_creation_input_tokens,
             self.cache_read_input_tokens,
         ];
-        if parts.iter().all(Option::is_none) || parts.iter().flatten().any(|&n| n < 0.0) {
-            return None;
-        }
-        tokens(parts.iter().flatten().sum())
+        let given: Vec<Option<f64>> = parts.into_iter().flatten().collect();
+        // A part that is there but not a count spoils the sum; a part that is absent is just not reported.
+        let counts: Option<Vec<f64>> = given.into_iter().collect();
+        let counts = counts.filter(|c| !c.is_empty() && c.iter().all(|&n| n >= 0.0))?;
+        tokens(counts.iter().sum())
     }
 }
 
@@ -157,11 +167,23 @@ fn number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     })
 }
 
-fn usage<'de, D: Deserializer<'de>>(d: D) -> Result<Option<UsageIn>, D::Error> {
-    Ok(match Lenient::<UsageIn>::deserialize(d)? {
-        Lenient::Value(u) => Some(u),
-        Lenient::Other(_) => None,
+// Only an object is a usage: serde would also fill the struct from an array by position.
+fn usage<'de, D: Deserializer<'de>>(d: D) -> Result<UsageField, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Null => UsageField::Empty,
+        found @ serde_json::Value::Object(_) => {
+            serde_json::from_value(found).map_or(UsageField::Bad, UsageField::Given)
+        }
+        _ => UsageField::Bad,
     })
+}
+
+// `Some(None)` is a count that was given but isn't a finite number, kept apart from an absent one.
+fn count<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<f64>>, D::Error> {
+    Ok(Some(match Lenient::<f64>::deserialize(d)? {
+        Lenient::Value(n) if n.is_finite() => Some(n),
+        _ => None,
+    }))
 }
 
 fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -185,7 +207,7 @@ pub fn status_from(input: &[u8], at: u64) -> Option<Status> {
         .and_then(|c| c.used_percentage)
         .map(percent);
     // Since 2.1.336 the share is of the auto-compact window, which the input doesn't give, so the count comes from usage.
-    let usage = context.and_then(|c| c.current_usage);
+    let usage = context.map_or(UsageField::Empty, |c| c.current_usage);
     Some(Status {
         at,
         session: parsed.session_id.filter(|s| session_like(s)),
@@ -193,8 +215,9 @@ pub fn status_from(input: &[u8], at: u64) -> Option<Status> {
         context: share,
         // A missing usage beside a share is the empty context after `/compact`, as the docs say to read it.
         context_tokens: match usage {
-            Some(usage) => usage.tokens(),
-            None => share.map(|_| 0),
+            UsageField::Given(usage) => usage.tokens(),
+            UsageField::Empty => share.map(|_| 0),
+            UsageField::Bad => None,
         },
         cache_expires_at: parsed
             .prompt_cache
@@ -378,14 +401,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_absent_part_is_not_reported_and_the_rest_still_count() {
+        let input = r#"{"context_window":{"current_usage":{"input_tokens":1200,"cache_read_input_tokens":240000}}}"#;
+
+        let status = status_from(input.as_bytes(), 1).unwrap();
+
+        assert_eq!(status.context_tokens, Some(241_200));
+    }
+
+    #[test]
     fn odd_usage_reads_as_no_count() {
         for usage in [
             r#""lots""#,
+            r#"[1000]"#,
             r#"{"input_tokens":-5,"cache_read_input_tokens":200000}"#,
+            r#"{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":"lots"}"#,
+            r#"{"input_tokens":1000,"cache_read_input_tokens":null}"#,
             r#"{"output_tokens":9}"#,
             r#"{"input_tokens":1e12}"#,
         ] {
-            let input = format!(r#"{{"context_window":{{"current_usage":{usage}}}}}"#);
+            // The share is there, so a bad usage must not read as the empty context after `/compact`.
+            let input =
+                format!(r#"{{"context_window":{{"used_percentage":47,"current_usage":{usage}}}}}"#);
             let status = status_from(input.as_bytes(), 1).unwrap();
             assert_eq!(status.context_tokens, None, "{usage}");
         }
