@@ -200,7 +200,12 @@ export function ptyCore() {
       "plugin:dialog|open": () => String.raw`C:\code\alpha`,
       pty_spawn: (args: unknown) => {
         spawned.push(args);
-        return { id: spawned.length, resume: "new" };
+        const program = String(field(field(args, "request"), "program"));
+        // As the core reads it from the program's file name.
+        const quoting = program.endsWith("powershell.exe")
+          ? "powershell"
+          : "plain";
+        return { id: spawned.length, resume: "new", quoting };
       },
       pty_kill: (args: unknown) => {
         killed.push(field(args, "id"));

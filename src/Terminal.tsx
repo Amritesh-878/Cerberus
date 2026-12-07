@@ -32,6 +32,7 @@ import {
   type SpawnSpec,
 } from "./pty";
 import { endedScreen } from "./endedScreen";
+import { dropText } from "./fileDrop";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { attachWheel } from "./wheel";
@@ -148,6 +149,8 @@ export function TerminalView(props: {
   onChat?: (chat: HandChat) => void;
   /** Hands over a function that types into this pane without Enter; the returned function takes it back. */
   onTyper?: (type: (text: string) => void) => () => void;
+  /** Hands over a function that types dropped files' paths, quoted for the program, without Enter. */
+  onDropper?: (drop: (paths: readonly string[]) => void) => () => void;
   /** Hands over the one way to send a local command with Enter (only `/add-dir`), and whether the input is empty. */
   onSender?: (sender: Sender) => () => void;
   /** The user typed or pasted text into the program. */
@@ -298,6 +301,18 @@ export function TerminalView(props: {
     let session: PtySession | undefined = paused
       ? undefined
       : start(props.input);
+    // Typed as a paste, so the program sees what a pasted path would be: Claude Code makes an image's path an attachment.
+    // A shell's quoting holds even while a `claude` runs in it, since the shell may own the prompt again before that is reported.
+    const undrop = props.onDropper?.((paths) => {
+      const from = session;
+      void from?.quoting.then((quoting) => {
+        if (!heard(from)) return;
+        const text = dropText(paths, quoting);
+        if (text) term.paste(text);
+        // Another pane may have been picked while the program was starting.
+        if (untrack(() => props.focused ?? true)) term.focus();
+      });
+    });
 
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
@@ -385,6 +400,7 @@ export function TerminalView(props: {
     onCleanup(() => {
       disposed = true;
       untype?.();
+      undrop?.();
       unsend?.();
       clearTimeout(noticeTimer);
       observer.disconnect();

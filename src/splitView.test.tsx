@@ -1,9 +1,11 @@
+import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test } from "vitest";
 
 import {
   activeTitle,
   cleanup,
   click,
+  emit,
   field,
   open,
   ptyCore,
@@ -290,4 +292,135 @@ test("the divider shows only while a split does", async () => {
   click(root, "Close split");
   await settle();
   expect(root.querySelector(".split-edge")).toBeNull();
+});
+
+/** Files dragged in from the OS, as the core reports them, over whatever `under` names. */
+async function fileDrag(
+  under: () => Element | null,
+  type: "over" | "drop" | "leave",
+  paths: string[] = [],
+): Promise<void> {
+  document.elementFromPoint = () => under();
+  const position = { x: 500, y: 300 };
+  if (type === "leave") await emitEvent("tauri://drag-leave", null);
+  else if (type === "over") await emitEvent("tauri://drag-over", { position });
+  else await emitEvent("tauri://drag-drop", { paths, position });
+  await settle();
+}
+
+function pane(root: HTMLElement, tab: number): HTMLElement {
+  const found = root.querySelector<HTMLElement>(
+    `.tab-view[data-tab="${String(tab)}"]`,
+  );
+  if (!found) throw new Error(`no pane for tab ${String(tab)}`);
+  return found;
+}
+
+function writesCore() {
+  const writes: { id: number; data: string }[] = [];
+  const app = core({
+    pty_write: (args: unknown) => {
+      writes.push({
+        id: Number(field(args, "id")),
+        data: String(field(args, "data")),
+      });
+    },
+  });
+  return { app, writes };
+}
+
+const DROPPED = [String.raw`C:\My Files\shot.png`, String.raw`C:\a\notes.txt`];
+
+test("files dropped on a chat type their paths at the cursor, quoted for it, and never press Enter", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+  const terminal = () => pane(root, 3).querySelector(".terminal");
+
+  await fileDrag(terminal, "over");
+  expect(pane(root, 3).classList.contains("file-over")).toBe(true);
+  await fileDrag(terminal, "drop", DROPPED);
+
+  expect(pane(root, 3).classList.contains("file-over")).toBe(false);
+  expect(writes).toEqual([
+    { id: 1, data: String.raw`"C:\My Files\shot.png" C:\a\notes.txt ` },
+  ]);
+  expect(writes.some((w) => /[\r\n]/.test(w.data))).toBe(false);
+});
+
+test("a chat that asked for bracketed paste gets the paths as one paste, as a pasted image path", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+  emit(app.pty.spawned, 0, new TextEncoder().encode("\x1b[?2004h").buffer);
+  await settle();
+
+  await fileDrag(() => pane(root, 3).querySelector(".terminal"), "drop", [
+    String.raw`C:\My Files\shot.png`,
+  ]);
+
+  expect(writes.map((w) => w.data)).toEqual([
+    String.raw`[200~"C:\My Files\shot.png" [201~`.replace(/\[20/g, "\x1b[20"),
+  ]);
+});
+
+test("files dropped on the other half of a split type into it in its shell's quoting and give it the keyboard", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+  layOut(root);
+  await dragTo(root, "shell", 800, 300);
+  expect(activeTitle(root)).toBe("planner");
+
+  await fileDrag(() => pane(root, 6).querySelector(".terminal"), "over");
+  expect(pane(root, 6).classList.contains("file-over")).toBe(true);
+  expect(pane(root, 3).classList.contains("file-over")).toBe(false);
+  await fileDrag(
+    () => pane(root, 6).querySelector(".terminal"),
+    "drop",
+    DROPPED,
+  );
+
+  expect(activeTitle(root)).toBe("shell");
+  expect(writes).toEqual([
+    { id: 2, data: String.raw`'C:\My Files\shot.png' C:\a\notes.txt ` },
+  ]);
+  // The split stays, and tab drags still work beside file drops.
+  expect(views(root)).toEqual(["shown split-left", "shown split-right"]);
+});
+
+test("files dropped anywhere but a terminal pane, or dragged away, type nothing", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+
+  await fileDrag(() => root.querySelector(".tab-row"), "over");
+  expect(root.querySelector(".file-over")).toBeNull();
+  await fileDrag(() => root.querySelector(".tab-row"), "drop", DROPPED);
+  await fileDrag(() => null, "drop", DROPPED);
+  await fileDrag(() => pane(root, 3).querySelector(".terminal"), "over");
+  await fileDrag(() => null, "leave");
+
+  expect(root.querySelector(".file-over")).toBeNull();
+  expect(writes).toEqual([]);
+});
+
+test("a claude started in a shell tab still gets the shell's quoting, since the shell may own the prompt again first", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "shell");
+  const terminal = () => pane(root, 6).querySelector(".terminal");
+  const shellRun = app.pty.spawned.length - 1;
+
+  emit(app.pty.spawned, shellRun, {
+    chat: "started",
+    cwd: null,
+    wrapped: false,
+  });
+  await settle();
+  await fileDrag(terminal, "drop", [String.raw`C:\My Files\$(x).png`]);
+
+  expect(writes.map((w) => w.data)).toEqual([
+    String.raw`'C:\My Files\$(x).png' `,
+  ]);
 });

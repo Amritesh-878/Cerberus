@@ -45,6 +45,9 @@ export interface FolderChanges {
 export interface RepoPrs {
   root: string;
   folder: string;
+  /** `owner/name`, the repo the rows were listed from. */
+  repo: string;
+  /** What each PR row shows before its number. */
   name: string;
   prs: PrRow[];
 }
@@ -127,20 +130,28 @@ export function createPanelFeed(
     key: string,
     found: readonly FolderChanges[],
   ): Promise<unknown> => {
-    const repos = new Map<string, { folder: string; name: string }>();
+    const repos = new Map<
+      string,
+      { folder: string; repo: string; name: string }
+    >();
     for (const f of found) {
       if (
         f.changes?.kind === "repo" &&
         f.changes.gh &&
+        f.changes.pulls.kind === "github" &&
         !repos.has(f.changes.root)
       ) {
-        repos.set(f.changes.root, { folder: f.folder, name: f.changes.name });
+        repos.set(f.changes.root, {
+          folder: f.folder,
+          repo: f.changes.pulls.repo,
+          name: f.changes.pulls.label,
+        });
       }
     }
     return prs.load(key, () =>
       Promise.all(
         [...repos].map(([root, repo]) =>
-          panelPrs(repo.folder).then(
+          panelPrs(repo).then(
             (list): RepoPrs => ({ root, ...repo, prs: list }),
             (): RepoPrs => ({ root, ...repo, prs: [] }),
           ),

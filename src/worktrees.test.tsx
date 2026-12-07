@@ -70,6 +70,7 @@ function repo(name: string, root: string, branch: string): Changes {
     added: 2,
     removed: 0,
     gh: false,
+    pulls: { kind: "github", repo: `example/${name}`, label: name },
     vscode: true,
   };
 }

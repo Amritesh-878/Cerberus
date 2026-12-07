@@ -46,6 +46,7 @@ function core(options: { hold?: boolean; written?: Written[] } = {}) {
           added: calls.length,
           removed: 0,
           gh: true,
+          pulls: { kind: "github", repo: "example/a", label: folder },
         };
         if (!options.hold) return reply;
         return new Promise((resolve) =>
@@ -181,6 +182,7 @@ test("repos the chat wrote into follow the tab's folders, marked, with their PRs
     added: 1,
     removed: 0,
     gh: true,
+    pulls: { kind: "github" as const, repo: "example/a", label: root },
     vscode: true,
   });
   const { calls } = core({

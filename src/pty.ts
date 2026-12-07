@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type { LiveState } from "./board";
+import type { PathQuoting } from "./fileDrop";
 
 export interface SpawnSpec {
   program: string;
@@ -60,6 +61,7 @@ export type Resume = "new" | "resuming" | "missing" | "ended";
 interface Spawned {
   id: number;
   resume: Resume;
+  quoting: PathQuoting;
 }
 
 export function listPrograms(): Promise<ProgramChoice[]> {
@@ -72,6 +74,8 @@ const ACK_BATCH_BYTES = 64 * 1024;
 export class PtySession {
   readonly started: Promise<number>;
   readonly resume: Promise<Resume>;
+  /** How a dropped path is typed for the program that started, which after an ended chat is the shell. */
+  readonly quoting: Promise<PathQuoting>;
   #tail: Promise<unknown>;
   #ended = false;
   #drawn = 0;
@@ -110,6 +114,10 @@ export class PtySession {
     this.resume = spawned.then(
       (s) => s.resume,
       (): Resume => "new",
+    );
+    this.quoting = spawned.then(
+      (s) => s.quoting,
+      (): PathQuoting => "plain",
     );
     this.#tail = this.started.catch(() => {
       this.#ended = true;

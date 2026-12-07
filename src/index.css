@@ -686,6 +686,16 @@ button {
   visibility: visible;
 }
 
+/* Files dragged in from the OS land in this pane. */
+.tab-view.file-over::after {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  content: "";
+  border: 2px solid rgb(217 119 87 / 55%);
+}
+
 .limit-continue {
   display: block;
   width: calc(100% - 16px);
