@@ -12,7 +12,8 @@
     "lint": "eslint . && prettier --check .",
     "lint:fix": "eslint --fix . && prettier --write .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gate": "node scripts/gate.js"
   },
   "dependencies": {
     "@codemirror/lang-css": "6.3.1",

@@ -21,5 +21,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: "happy-dom",
     setupFiles: ["src/testSetup.ts"],
+    // Vitest blanks CSS imports; the unused-class check reads the stylesheet as text.
+    css: { include: [/\.css\?raw$/] },
   },
 }));

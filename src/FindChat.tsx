@@ -1,6 +1,7 @@
 import {
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   onMount,
@@ -176,6 +177,8 @@ export function FindChat(props: {
 
   let sheet: HTMLDivElement | undefined;
   let list: HTMLUListElement | undefined;
+  const listId = createUniqueId();
+  const rowId = (at: number) => `${listId}-${String(at)}`;
   const move = (by: number) => {
     const count = rowCount();
     if (count === 0) return;
@@ -244,6 +247,10 @@ export function FindChat(props: {
               type="search"
               placeholder="Tab name, words from a chat, or a chat id"
               aria-label="Search tabs and chats"
+              aria-controls={listId}
+              aria-activedescendant={
+                selected() < rowCount() ? rowId(selected()) : undefined
+              }
               value={query()}
               onInput={(event) => {
                 const text = event.currentTarget.value;
@@ -300,6 +307,7 @@ export function FindChat(props: {
         </Show>
         <ul
           class="find-list"
+          id={listId}
           role="listbox"
           aria-label="Tabs and chats"
           ref={(el) => {
@@ -314,6 +322,7 @@ export function FindChat(props: {
           <For each={shownTabs()}>
             {(hit, at) => (
               <li
+                id={rowId(at())}
                 role="option"
                 aria-selected={at() === selected()}
                 class="find-row find-tab"
@@ -363,6 +372,7 @@ export function FindChat(props: {
           <For each={shownChats()}>
             {(chat, index) => (
               <li
+                id={rowId(shownTabs().length + index())}
                 role="option"
                 aria-selected={shownTabs().length + index() === selected()}
                 class="find-row"

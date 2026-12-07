@@ -27,6 +27,7 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
         type="button"
         class="icon-button menu-button"
         aria-label="Show tabs"
+        aria-expanded={layout().drawer()}
         onClick={() => layout().setDrawer((open) => !open)}
       >
         <MenuIcon />
