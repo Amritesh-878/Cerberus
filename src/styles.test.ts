@@ -19,7 +19,11 @@ function classesIn(text: string): Set<string> {
 }
 
 test("every class the stylesheet styles is written by some source file", () => {
-  const code = Object.values(sources).join("\n");
+  // Comments left out, so a class named only in one never counts as written.
+  const code = Object.values(sources)
+    .join("\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
   const unused = [...classesIn(css)].filter(
     (name) =>
       !OUTSIDE.test(name) &&

@@ -249,7 +249,7 @@ export function FindChat(props: {
               aria-label="Search tabs and chats"
               aria-controls={listId}
               aria-activedescendant={
-                rowCount() > 0 ? rowId(selected()) : undefined
+                selected() < rowCount() ? rowId(selected()) : undefined
               }
               value={query()}
               onInput={(event) => {
