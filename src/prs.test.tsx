@@ -49,6 +49,7 @@ function repo(name: string, root: string, branch: string): Changes {
     added: 3,
     removed: 1,
     gh: true,
+    pulls: { kind: "github", repo: `example/${name}`, label: name },
     vscode: false,
   };
 }
@@ -182,6 +183,71 @@ test("each folder's repo has a row and its PRs, five at first with every state n
   expect(prRow(root, 4).textContent).toContain("plans #4");
 });
 
+test("a repo with no remote to list PRs from says so and offers no Create PR, and another repo's PRs name it", async () => {
+  const core = prsCore();
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    panel_changes: (args: unknown) => {
+      core.calls.push({ cmd: "panel_changes", args });
+      if (field(args, "folder") === ALPHA) {
+        return {
+          ...repo("alpha", ALPHA, "feature"),
+          pulls: {
+            kind: "github",
+            repo: "example/alpha-app",
+            label: "example/alpha-app",
+          },
+        };
+      }
+      return {
+        ...repo("plans", PLANS, "main"),
+        pulls: { kind: "noRemote", remote: "origin" },
+      };
+    },
+  });
+  await open(root, "planner");
+
+  const text = changesCard(root).textContent;
+  expect(text).toContain("No origin remote, so no pull requests");
+  // Local changes still show for the repo with no remote.
+  expect(text).toContain("plans");
+  const createPr = [...changesCard(root).querySelectorAll("button")].filter(
+    (b) => b.textContent === "Create PR",
+  );
+  expect(createPr).toHaveLength(1);
+  const listed = core.calls
+    .filter((c) => c.cmd === "panel_prs")
+    .map((c) => [field(c.args, "folder"), field(c.args, "repo")]);
+  expect(listed.map(([folder]) => folder)).not.toContain(PLANS);
+  // The list is asked for the repo the label names, so the two cannot disagree.
+  expect(listed).toContainEqual([ALPHA, "example/alpha-app"]);
+  expect(prRow(root, 12).textContent).toContain("example/alpha-app #12");
+});
+
+test("a remote off GitHub lists no PRs and says why", async () => {
+  const core = prsCore();
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    panel_changes: (args: unknown) => ({
+      ...repo("alpha", ALPHA, "feature"),
+      root: String(field(args, "folder")),
+      pulls: { kind: "notGitHub", remote: "origin" },
+    }),
+  });
+  await open(root, "planner");
+
+  expect(changesCard(root).textContent).toContain(
+    "origin is not on GitHub, so no pull requests",
+  );
+  expect(changesCard(root).querySelectorAll(".pr-row")).toHaveLength(0);
+  expect(core.calls.filter((c) => c.cmd === "panel_prs")).toEqual([]);
+  expect(
+    [...changesCard(root).querySelectorAll("button")].filter(
+      (b) => b.textContent === "Create PR",
+    ),
+  ).toEqual([]);
+});
+
 test("Show more adds five rows at a time until all are shown", async () => {
   const core = prsCore();
   const root = await renderApp(core.profiles, core.core);
@@ -244,12 +310,16 @@ test("Open on GitHub and Copy link go through the core by number", async () => {
   const args = (cmd: string) =>
     core.calls
       .filter((c) => c.cmd === cmd)
-      .map((c) => [field(c.args, "folder"), field(c.args, "number")]);
-  expect(args("panel_pr_link")).toEqual([[ALPHA, 12]]);
+      .map((c) => [
+        field(c.args, "folder"),
+        field(c.args, "repo"),
+        field(c.args, "number"),
+      ]);
+  expect(args("panel_pr_link")).toEqual([[ALPHA, "example/alpha", 12]]);
   expect(writeText).toHaveBeenCalledWith(
     "https://github.com/example/alpha/pull/12",
   );
-  expect(args("panel_open_pr")).toEqual([[ALPHA, 11]]);
+  expect(args("panel_open_pr")).toEqual([[ALPHA, "example/alpha", 11]]);
 });
 
 test("Ready for review shows only on a draft and runs only after the confirm", async () => {
@@ -280,8 +350,12 @@ test("Ready for review shows only on a draft and runs only after the confirm", a
 
   const ready = core.calls.filter((c) => c.cmd === "panel_pr_ready");
   expect(
-    ready.map((c) => [field(c.args, "folder"), field(c.args, "number")]),
-  ).toEqual([[ALPHA, 12]]);
+    ready.map((c) => [
+      field(c.args, "folder"),
+      field(c.args, "repo"),
+      field(c.args, "number"),
+    ]),
+  ).toEqual([[ALPHA, "example/alpha", 12]]);
   // The list is read again so the row shows the new state.
   expect(
     core.calls.filter((c) => c.cmd === "panel_prs").length,

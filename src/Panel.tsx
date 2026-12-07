@@ -29,6 +29,7 @@ import {
   type Changes,
   connectorScope,
   favouritesFirst,
+  noPullsText,
   openFolder,
   openPr,
   openVsCode,
@@ -82,7 +83,7 @@ export function Panel(props: {
   state: PanelState;
   /** Whether the shown tab is a running chat that a shift-clicked skill can be typed into. */
   canType: boolean;
-  onCreatePr: (folder: string) => void;
+  onCreatePr: (folder: string, repo: string) => void;
   /** Types into the shown chat, never with Enter. */
   onType: (text: string) => void;
   /** The bridge's latest report, which changes as chats link and unlink. */
@@ -135,12 +136,12 @@ export function Panel(props: {
     folders().find((f) => f.folder === folder)?.changes;
   const changes = () => folders()[0]?.changes;
   const prActions: PrActions = {
-    open: (folder, pr) => {
-      act(openPr(folder, pr.number));
+    open: (source, pr) => {
+      act(openPr(source, pr.number));
     },
-    copy: (folder, pr) => {
+    copy: (source, pr) => {
       act(
-        prLink(folder, pr.number).then((link) =>
+        prLink(source, pr.number).then((link) =>
           navigator.clipboard.writeText(link),
         ),
       );
@@ -148,8 +149,8 @@ export function Panel(props: {
     dismiss: (pr) => {
       props.state.dismiss(pr.key, pr.updated);
     },
-    ready: (folder, pr) => {
-      prReady(folder, pr.number).then(
+    ready: (source, pr) => {
+      prReady(source, pr.number).then(
         () => {
           setFailed(undefined);
           feed.rereadPrs();
@@ -577,7 +578,7 @@ function RepoRow(props: {
   worktreesShown: boolean;
   onWorktrees: () => void;
   onAddToTab: (() => void) | undefined;
-  onCreatePr: (folder: string) => void;
+  onCreatePr: (folder: string, repo: string) => void;
   onOpenVsCode: (folder: string) => void;
 }) {
   const [menu, setMenu] = createSignal(false);
@@ -621,21 +622,28 @@ function RepoRow(props: {
       <span class="row-meta">
         <span class="added">+{props.repo.added}</span>
         <span class="removed">−{props.repo.removed}</span>
-        <button
-          type="button"
-          class="row-button"
-          disabled={!props.repo.gh || props.repo.branch === null}
-          title={
-            props.repo.gh
-              ? "Opens a shell with gh pr create typed for you to run"
-              : "Install the GitHub CLI (gh) to create a PR from here"
-          }
-          onClick={() => {
-            props.onCreatePr(props.folder);
-          }}
+        {/* No GitHub repo to name means no PR to create; the card says why below. */}
+        <Show
+          when={props.repo.pulls.kind === "github" ? props.repo.pulls : null}
         >
-          Create PR
-        </button>
+          {(pulls) => (
+            <button
+              type="button"
+              class="row-button"
+              disabled={!props.repo.gh || props.repo.branch === null}
+              title={
+                props.repo.gh
+                  ? `Opens a shell with gh pr create typed for you to run, for ${pulls().repo}`
+                  : "Install the GitHub CLI (gh) to create a PR from here"
+              }
+              onClick={() => {
+                props.onCreatePr(props.folder, pulls().repo);
+              }}
+            >
+              Create PR
+            </button>
+          )}
+        </Show>
         <Show when={props.repo.vscode}>
           <button
             type="button"
@@ -678,7 +686,7 @@ function ChangesBody(props: {
   prs: RepoPrs[];
   isDismissed: (pr: PrRow) => boolean;
   actions: PrActions;
-  onCreatePr: (folder: string) => void;
+  onCreatePr: (folder: string, repo: string) => void;
   onOpenVsCode: (folder: string) => void;
 }) {
   const main = () => loadedValue(props.folders)?.[0];
@@ -766,6 +774,9 @@ function ChangesBody(props: {
                       onCreatePr={props.onCreatePr}
                       onOpenVsCode={props.onOpenVsCode}
                     />
+                    <Show when={noPullsText(found().repo.pulls)}>
+                      {(text) => <Note>{text()}</Note>}
+                    </Show>
                     <Show when={shown().has(root)}>
                       <WorktreeList
                         tab={props.tab}

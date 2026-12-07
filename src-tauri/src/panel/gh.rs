@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -102,34 +102,35 @@ struct Asked {
 /// The last list per repo, so `gh` runs once a minute per repo at most.
 #[derive(Default)]
 pub struct PrCache {
-    repos: Mutex<HashMap<PathBuf, Asked>>,
+    /// Keyed by GitHub `owner/name`, so every clone and worktree of one repo shares its minute.
+    repos: Mutex<HashMap<String, Asked>>,
     answered: Condvar,
 }
 
 impl PrCache {
     /// The repo's PRs; within a minute of the last ask the kept list, and a failed ask keeps the last one.
-    pub fn get(&self, root: &Path, now: Instant, ask: impl FnOnce() -> Option<Vec<Pr>>) -> Vec<Pr> {
+    pub fn get(&self, repo: &str, now: Instant, ask: impl FnOnce() -> Option<Vec<Pr>>) -> Vec<Pr> {
         {
             let Ok(repos) = self.repos.lock() else {
                 return Vec::new();
             };
             // A caller during the first ask waits for its list, which an empty one would hide for a minute.
             let first_out =
-                |repos: &mut HashMap<PathBuf, Asked>| repos.get(root).is_some_and(|a| a.first_out);
+                |repos: &mut HashMap<String, Asked>| repos.get(repo).is_some_and(|a| a.first_out);
             let Ok((mut repos, _)) =
                 self.answered
                     .wait_timeout_while(repos, 2 * TIMEOUT, first_out)
             else {
                 return Vec::new();
             };
-            if let Some(last) = repos.get(root)
+            if let Some(last) = repos.get(repo)
                 && now.saturating_duration_since(last.at) < EVERY
             {
                 return last.prs.clone();
             }
             // Taken before asking, so a second caller meanwhile waits for the next minute.
             repos
-                .entry(root.to_path_buf())
+                .entry(repo.to_owned())
                 .or_insert(Asked {
                     at: now,
                     prs: Vec::new(),
@@ -142,7 +143,7 @@ impl PrCache {
         let Ok(mut repos) = self.repos.lock() else {
             return asked.unwrap_or_default();
         };
-        let Some(last) = repos.get_mut(root) else {
+        let Some(last) = repos.get_mut(repo) else {
             return asked.unwrap_or_default();
         };
         last.first_out = false;
@@ -166,31 +167,31 @@ impl PrCache {
         last.prs.clone()
     }
 
-    fn find<T>(&self, root: &Path, number: u64, read: impl FnOnce(&mut Pr) -> T) -> Option<T> {
+    fn find<T>(&self, repo: &str, number: u64, read: impl FnOnce(&mut Pr) -> T) -> Option<T> {
         let mut repos = self.repos.lock().ok()?;
         let pr = repos
-            .get_mut(root)?
+            .get_mut(repo)?
             .prs
             .iter_mut()
             .find(|pr| pr.number == number)?;
         Some(read(pr))
     }
 
-    pub fn url(&self, root: &Path, number: u64) -> Option<String> {
-        self.find(root, number, |pr| pr.url.clone())
+    pub fn url(&self, repo: &str, number: u64) -> Option<String> {
+        self.find(repo, number, |pr| pr.url.clone())
     }
 
-    pub fn is_draft(&self, root: &Path, number: u64) -> bool {
-        self.find(root, number, |pr| pr.state == "OPEN" && pr.is_draft)
+    pub fn is_draft(&self, repo: &str, number: u64) -> bool {
+        self.find(repo, number, |pr| pr.state == "OPEN" && pr.is_draft)
             .unwrap_or(false)
     }
 
     /// Shows the PR as open at once, without asking GitHub again before the minute is up.
-    pub fn made_ready(&self, root: &Path, number: u64, at: Instant) {
+    pub fn made_ready(&self, repo: &str, number: u64, at: Instant) {
         let Ok(mut repos) = self.repos.lock() else {
             return;
         };
-        let Some(last) = repos.get_mut(root) else {
+        let Some(last) = repos.get_mut(repo) else {
             return;
         };
         last.readied.push((number, at));
@@ -200,33 +201,46 @@ impl PrCache {
     }
 }
 
-fn gh_command(gh: &Path, folder: &Path) -> Command {
+// Every `gh pr` command names its repo and host, so neither the remotes nor `GH_HOST` can point `gh` elsewhere.
+fn pr_command(gh: &Path, folder: &Path, repo: &str, args: &[&str]) -> Command {
     let mut command = crate::user_env::command(gh);
+    let repo = format!("github.com/{repo}");
     command
         .current_dir(folder)
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
-        .env("NO_COLOR", "1");
+        .env("NO_COLOR", "1")
+        .arg("pr")
+        .args(args)
+        .args(["--repo", &repo]);
     command
 }
 
-fn list_state(gh: &Path, folder: &Path, state: &str) -> Option<Vec<Pr>> {
-    let mut command = gh_command(gh, folder);
-    command.args([
-        "pr",
-        "list",
-        &format!("--state={state}"),
-        "--json=number,title,url,state,isDraft,updatedAt,headRefName,headRefOid,isCrossRepository",
-        &format!("--limit={MOST_PRS}"),
-    ]);
-    let ran = run(command, TIMEOUT).ok().filter(|ran| ran.success)?;
+fn list_command(gh: &Path, folder: &Path, repo: &str, state: &str) -> Command {
+    pr_command(
+        gh,
+        folder,
+        repo,
+        &[
+            "list",
+            &format!("--state={state}"),
+            "--json=number,title,url,state,isDraft,updatedAt,headRefName,headRefOid,isCrossRepository",
+            &format!("--limit={MOST_PRS}"),
+        ],
+    )
+}
+
+fn list_state(gh: &Path, folder: &Path, repo: &str, state: &str) -> Option<Vec<Pr>> {
+    let ran = run(list_command(gh, folder, repo, state), TIMEOUT)
+        .ok()
+        .filter(|ran| ran.success)?;
     parse(&ran.stdout)
 }
 
-/// Up to 100 open PRs and drafts plus the newest 100 of any state, or `None` when `gh` is missing, signed out or offline.
-pub fn list(gh: &Path, folder: &Path) -> Option<Vec<Pr>> {
-    let recent = list_state(gh, folder, "all")?;
-    let open = list_state(gh, folder, "open")?;
+/// Up to 100 open PRs and drafts plus the newest 100 of any state of `repo` (`owner/name`), or `None` when `gh` is missing, signed out or offline.
+pub fn list(gh: &Path, folder: &Path, repo: &str) -> Option<Vec<Pr>> {
+    let recent = list_state(gh, folder, repo, "all")?;
+    let open = list_state(gh, folder, repo, "open")?;
     Some(merged(recent, open))
 }
 
@@ -242,11 +256,13 @@ fn merged(recent: Vec<Pr>, open: Vec<Pr>) -> Vec<Pr> {
     all
 }
 
+fn ready_command(gh: &Path, folder: &Path, repo: &str, number: u64) -> Command {
+    pr_command(gh, folder, repo, &["ready", &number.to_string()])
+}
+
 /// Marks a draft ready for review; the number is one argument, never part of a command line.
-pub fn ready(gh: &Path, folder: &Path, number: u64) -> bool {
-    let mut command = gh_command(gh, folder);
-    command.args(["pr", "ready", &number.to_string()]);
-    run(command, READY_TIMEOUT).is_ok_and(|ran| ran.success)
+pub fn ready(gh: &Path, folder: &Path, repo: &str, number: u64) -> bool {
+    run(ready_command(gh, folder, repo, number), READY_TIMEOUT).is_ok_and(|ran| ran.success)
 }
 
 /// Newest first; PRs whose link is not an https GitHub pull link are dropped.
@@ -319,13 +335,13 @@ mod tests {
             Some(vec![pr(n, "OPEN", false)])
         };
         let start = Instant::now();
-        let repo = Path::new("/r/one");
+        let repo = "example/one";
 
         assert_eq!(cache.get(repo, start, || ask(1))[0].number, 1);
         let soon = start + Duration::from_secs(59);
         assert_eq!(cache.get(repo, soon, || ask(2))[0].number, 1);
         // Another repo has its own minute.
-        assert_eq!(cache.get(Path::new("/r/two"), soon, || ask(3))[0].number, 3);
+        assert_eq!(cache.get("example/two", soon, || ask(3))[0].number, 3);
         let later = start + EVERY;
         assert_eq!(cache.get(repo, later, || ask(4))[0].number, 4);
         assert_eq!(asks.get(), 3);
@@ -334,7 +350,7 @@ mod tests {
     #[test]
     fn a_caller_during_the_first_ask_gets_its_list_not_an_empty_one() {
         let cache = PrCache::default();
-        let repo = Path::new("/r/one");
+        let repo = "example/one";
         let (asking, asked) = std::sync::mpsc::channel();
         let (answer, answered) = std::sync::mpsc::channel();
 
@@ -362,7 +378,7 @@ mod tests {
     fn a_failed_ask_keeps_the_last_list() {
         let cache = PrCache::default();
         let start = Instant::now();
-        let repo = Path::new("/r/one");
+        let repo = "example/one";
         cache.get(repo, start, || Some(vec![pr(1, "OPEN", false)]));
 
         let after = cache.get(repo, start + EVERY, || None);
@@ -402,7 +418,7 @@ mod tests {
     #[test]
     fn the_url_is_kept_for_opening_and_never_sent_with_the_row() {
         let cache = PrCache::default();
-        let repo = Path::new("/r/one");
+        let repo = "example/one";
         let found = cache.get(repo, Instant::now(), || Some(vec![pr(7, "OPEN", true)]));
 
         let row = serde_json::to_string(&rows(&found)).unwrap();
@@ -418,7 +434,7 @@ mod tests {
     #[test]
     fn only_a_known_draft_can_be_made_ready_and_then_shows_open() {
         let cache = PrCache::default();
-        let repo = Path::new("/r/one");
+        let repo = "example/one";
         let now = Instant::now();
         cache.get(repo, now, || {
             Some(vec![
@@ -438,15 +454,39 @@ mod tests {
     }
 
     #[test]
+    fn every_gh_command_names_its_repo() {
+        let gh = Path::new("gh");
+        let folder = Path::new(".");
+        let commands = [
+            list_command(gh, folder, "example/one", "all"),
+            list_command(gh, folder, "example/one", "open"),
+            ready_command(gh, folder, "example/one", 7),
+        ];
+
+        for command in commands {
+            let args: Vec<_> = command
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(args[0], "pr");
+            assert_eq!(
+                args[args.len() - 2..],
+                ["--repo", "github.com/example/one"],
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_missing_gh_is_no_list_and_no_ready() {
-        assert_eq!(list(Path::new("/no/such/gh"), Path::new(".")), None);
-        assert!(!ready(Path::new("/no/such/gh"), Path::new("."), 1));
+        assert_eq!(list(Path::new("/no/such/gh"), Path::new("."), "o/n"), None);
+        assert!(!ready(Path::new("/no/such/gh"), Path::new("."), "o/n", 1));
     }
 
     #[test]
     fn a_list_asked_for_before_a_ready_cannot_show_it_as_a_draft_again() {
         let cache = PrCache::default();
-        let repo = Path::new("/r/one");
+        let repo = "example/one";
         let start = Instant::now();
         cache.get(repo, start, || Some(vec![pr(7, "OPEN", true)]));
         let asked = start + EVERY;

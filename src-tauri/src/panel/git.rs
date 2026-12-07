@@ -223,6 +223,26 @@ impl Git {
             .map(PathBuf::from)
     }
 
+    /// The `branch.<name>.remote` and `remote.pushDefault` settings as `git config -z` lists them; empty when none is set.
+    pub fn push_settings(&self, folder: &Path) -> String {
+        self.output(
+            folder,
+            &[
+                "config",
+                "-z",
+                "--get-regexp",
+                r"^(branch\..*\.remote|remote\.pushdefault)$",
+            ],
+        )
+        .unwrap_or_default()
+    }
+
+    /// The remote's URL with `insteadOf` rules applied; `None` when the repo has no such remote.
+    pub fn remote_url(&self, folder: &Path, remote: &str) -> Option<String> {
+        self.output(folder, &["remote", "get-url", "--", remote])
+            .filter(|url| !url.is_empty())
+    }
+
     /// Every worktree of the folder's repo, the main one first, as `git worktree list --porcelain -z` gives them.
     pub fn worktrees(&self, folder: &Path) -> Option<String> {
         self.output(folder, &["worktree", "list", "--porcelain", "-z"])

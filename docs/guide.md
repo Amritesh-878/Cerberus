@@ -359,15 +359,18 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   shown.
 - **Changes:** one row per repo among the tab's folders, the main folder's first: lines added and
   removed on the branch since it left the remote's default branch (`origin/HEAD`, else `main` or
-  `master`), uncommitted and untracked files included. **Create PR**
-  opens a shell tab in the folder with `gh pr create --fill` typed; nothing runs until you press
+  `master`), uncommitted and untracked files included. PRs come from the GitHub repo of the remote
+  the branch pushes to (its upstream's remote, else `remote.pushDefault`, else `origin`) and never
+  from any other remote; with no such remote, or one off GitHub, the row says so and lists no PRs.
+  PR rows show `owner/name #15` when that repo's name differs from the folder's. **Create PR**
+  opens a shell tab in the folder with `gh pr create --fill --repo github.com/<owner>/<name>` typed; nothing runs until you press
   Enter. The code button beside it opens the folder in VS Code, whose Source Control view shows
   the diff; it shows only when VS Code's `code` command is on `PATH` (on macOS the app in
   Applications also counts). With the [GitHub CLI](https://cli.github.com) signed in, each repo's
   PRs follow its row, newest first: up to 100 drafts and open PRs, however old, and the newest 100 of any state,
   five at a time with **Show more**. A PR row's arrow button opens it on GitHub; its **⋯** menu has **Copy link**, **Dismiss** (hidden until the PR
   changes on GitHub) and, on a draft, **Ready for review**, which asks first and then runs
-  `gh pr ready <number>`. A repo the chat wrote into (from Outputs, a worktree beside the
+  `gh pr ready <number>` on that repo. A repo the chat wrote into (from Outputs, a worktree beside the
   tab's folder for instance) gets a row of its own for this session, marked "written by this
   chat", with its branch, changes, PRs and Open in VS Code. Its **⋯** menu has **Add to the tab**,
   which saves it as one of the tab's folders and sends `/add-dir` to a running chat, as Edit
