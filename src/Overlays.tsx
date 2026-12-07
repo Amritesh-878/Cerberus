@@ -1,0 +1,336 @@
+import { Show, untrack } from "solid-js";
+
+import { accountState, crossesOrganization, type Profiles } from "./accounts";
+import type { AppModel } from "./appModel";
+import { Approvals } from "./Approvals";
+import { markOf } from "./board";
+import { continueTargets } from "./carry";
+import { EnvironmentDialog } from "./EnvironmentDialog";
+import { FindChat } from "./FindChat";
+import { LimitLayer } from "./LimitLayer";
+import { decide, discard, typeIn } from "./messaging";
+import { NewTab } from "./NewTab";
+import { NoticePopup } from "./NoticePopup";
+import { Panel } from "./Panel";
+import { cleanMergedNow } from "./panelData";
+import { addService, updateService } from "./services";
+import { ServiceForm } from "./ServiceForm";
+import { ShortcutsSheet } from "./ShortcutsSheet";
+import { openTask, withProjectTasks } from "./startTask";
+import { installed } from "./tab";
+import { menuAccount, TabMenu } from "./TabMenu";
+import { TaskDialog } from "./TaskDialog";
+import { planners } from "./tree";
+
+/** The shown tab's account menu, kept open on the tab it opened for. */
+function PillMenu(props: { app: AppModel; profiles: Profiles }) {
+  const app = () => props.app;
+  const tabs = () => props.app.tabs;
+  const open = () => {
+    const menu = app().pillMenu();
+    return menu !== undefined && tabs().tabById(menu.tab) !== undefined
+      ? menu
+      : undefined;
+  };
+  return (
+    <Show when={open()} keyed>
+      {(menu) => {
+        const first = untrack(() => tabs().tabById(menu.tab));
+        if (first === undefined) return undefined;
+        // Never throws: a read left over from the update that closes the menu sees the tab as it last was.
+        let last = first;
+        const tab = () => (last = tabs().tabById(menu.tab) ?? last);
+        const closed = () => {
+          app().setPillMenu(undefined);
+        };
+        return (
+          <TabMenu
+            title={tab().title}
+            chosen={menu.chosen}
+            account={menuAccount(
+              props.profiles.accounts.find(
+                (a) => a.id === tab().launch.account?.id,
+              ) ?? tab().launch.account,
+              props.profiles,
+              (id) =>
+                accountState(props.profiles, app().setup.statuses.get(id), id),
+            )}
+            targets={continueTargets(
+              tab(),
+              props.profiles.accounts,
+              app().setup.statuses.get,
+            )}
+            running={tabs().isRunning(menu.tab)}
+            busy={app().limits.moving().has(menu.tab)}
+            // A call, not `a && b`: Solid wraps a logical prop in a memo, and one read from a click handler has no owner.
+            ended={tabs().endedHere(menu.tab)}
+            at={menu.at}
+            onContinue={(account) => {
+              closed();
+              void app().limits.continueOn(menu.tab, account);
+            }}
+            onResume={() => {
+              closed();
+              tabs().resume(menu.tab);
+            }}
+            startable={tabs().programDown(menu.tab)}
+            onStartAgain={() => {
+              closed();
+              tabs().startAgain(menu.tab);
+            }}
+            handoff={app().tasks.handoffAction(menu.tab)}
+            onStartTask={app().startTaskFrom(menu.tab)}
+            onAccounts={() => {
+              closed();
+              app().setup.showPage("accounts");
+            }}
+            crosses={(account) =>
+              crossesOrganization(
+                tabs().logins(),
+                tab().launch.account?.id,
+                account.id,
+              )
+            }
+            onDismiss={closed}
+          />
+        );
+      }}
+    </Show>
+  );
+}
+
+/** The panel, and every dialog, popup and menu over the window. */
+export function Overlays(props: { app: AppModel; profiles: Profiles }) {
+  const app = () => props.app;
+  const tabs = () => props.app.tabs;
+  const setup = () => props.app.setup;
+  const tasks = () => props.app.tasks;
+  const editingTab = () => {
+    const id = app().editing();
+    return id === undefined ? undefined : tabs().tabById(id);
+  };
+  const taskOpen = () => {
+    const id = tasks().startingTask();
+    const tab = id === undefined ? undefined : tabs().tabById(id);
+    const project = tabs()
+      .tree()
+      .projects.find((p) => p.id === tab?.projectId);
+    return tab && project && { tab, project };
+  };
+  return (
+    <>
+      <Show when={setup().panel.open() && !setup().inSetup()}>
+        <Panel
+          tab={tabs().shownTab()}
+          overlay={app().sidebar.panelOver()}
+          onClose={setup().panel.toggle}
+          profiles={props.profiles}
+          statuses={setup().statuses}
+          state={setup().panel}
+          canType={app().chatShown() !== undefined}
+          onCreatePr={app().launch.createPr}
+          onOpenTab={app().launch.openTabIn}
+          onAddFolder={app().addFolder}
+          tabTitle={(id) => tabs().tabById(id)?.title}
+          cleanMerged={() => {
+            const project = tabs().shownProject();
+            return project && (project.tasks?.cleanMerged ?? false);
+          }}
+          onCleanMerged={(on) => {
+            const project = tabs().shownProject();
+            if (!project) return Promise.resolve();
+            tabs().setTree(
+              withProjectTasks(tabs().tree(), project.id, { cleanMerged: on }),
+            );
+            return on ? cleanMergedNow(project.id) : Promise.resolve();
+          }}
+          onType={app().typeIntoChat}
+          links={app().messaging.snapshot()}
+          live={app().live()}
+          openedFile={app().stage.fileShown()?.path}
+          onOpenFile={app().stage.openFile}
+          onEditEnvironment={() => {
+            const id = tabs().shown();
+            if (id !== undefined && !app().applying().has(id))
+              app().setEditing(id);
+          }}
+          onStartTask={(() => {
+            const id = tabs().shown();
+            return id !== undefined && tasks().canStartTask(id)
+              ? () => tasks().setStartingTask(id)
+              : undefined;
+          })()}
+        />
+      </Show>
+      <Show when={editingTab()}>
+        {(tab) => (
+          <EnvironmentDialog
+            tab={tab()}
+            chatRunning={
+              tab().launch.program === "claude" && tabs().isRunning(tab().id)
+            }
+            busy={markOf(tabs().board(), tab().id)?.kind === "working"}
+            onSave={(change) => app().saveEnvironment(tab().id, change)}
+            onClose={() => {
+              app().setEditing(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={taskOpen()}>
+        {(open) => (
+          <TaskDialog
+            tab={open().tab}
+            project={open().project}
+            profiles={props.profiles}
+            onOpen={(choice) =>
+              openTask(
+                {
+                  tree: tabs().tree,
+                  setTree: tabs().setTree,
+                  profiles: () => props.profiles,
+                  claude: () =>
+                    installed(setup().programList() ?? [], "claude"),
+                  prefills: app().prefills,
+                  select: tabs().select,
+                },
+                open().tab.id,
+                choice,
+              )
+            }
+            onTasks={(change) => {
+              tabs().setTree(
+                withProjectTasks(tabs().tree(), open().project.id, change),
+              );
+            }}
+            onClose={() => {
+              tasks().setStartingTask(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <LimitLayer app={props.app} profiles={props.profiles} />
+      <Show when={tasks().handoffFailed()}>
+        {(reason) => (
+          <NoticePopup
+            title="Could not send the handoff"
+            message={`${reason()}.`}
+            onClose={() => {
+              tasks().setHandoffFailed(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={app().limits.moveFailed()}>
+        {(failed) => (
+          <NoticePopup
+            title={`Couldn't move to ${failed().account}`}
+            message={`${failed().reason}. The chat stays where it was.`}
+            onClose={() => {
+              app().limits.setMoveFailed(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={app().finding()}>
+        <FindChat
+          profiles={props.profiles}
+          onOpen={app().launch.openFound}
+          tabs={tabs()
+            .tree()
+            .tabs.map((tab) => ({
+              id: tab.id,
+              title: tab.title,
+              project:
+                tabs()
+                  .tree()
+                  .projects.find((p) => p.id === tab.projectId)?.name ??
+                "Setup",
+              folder: tab.launch.spec.cwd,
+              account: tab.launch.account
+                ? tabs().tabName(tab.id).account
+                : null,
+              accountId: tab.launch.account?.id ?? null,
+              // An ended chat's tab runs the shell, as its sidebar icon shows.
+              program: tabs().ended().has(tab.id)
+                ? "shell"
+                : tab.launch.program,
+            }))}
+          onSwitch={(id) => {
+            app().setFinding(false);
+            tabs().select(id);
+          }}
+          onClose={() => app().setFinding(false)}
+        />
+      </Show>
+      <Show when={app().stage.serviceForm()}>
+        {(form) => (
+          <ServiceForm
+            editing={form().editing}
+            shells={(setup().programList() ?? []).filter(
+              (p) => p.isShell && p.program !== null,
+            )}
+            onSave={(draft) => {
+              const editing = form().editing;
+              return (
+                editing ? updateService(editing.id, draft) : addService(draft)
+              ).then((view) => {
+                app().stage.services.set(view);
+              });
+            }}
+            onClose={() => {
+              app().stage.setServiceForm(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={app().sheet()}>
+        <ShortcutsSheet onClose={() => app().setSheet(false)} />
+      </Show>
+      <Approvals
+        pending={app().messaging.pending()}
+        senderGone={app().messaging.senderGone()}
+        name={tabs().tabName}
+        decide={decide}
+        typeIn={typeIn}
+        discard={discard}
+        onApproved={(from, to) => {
+          // Delivery can take seconds, and either tab may have closed meanwhile.
+          if (!tabs().tabById(from) || !tabs().tabById(to)) return;
+          tabs().split.open(from, to);
+          // The target, since a typed-in message waits there for Enter.
+          tabs().select(to);
+        }}
+      />
+      <PillMenu app={props.app} profiles={props.profiles} />
+      <Show when={tabs().opening()}>
+        {(open) => (
+          <Show
+            when={tabs()
+              .tree()
+              .projects.find((p) => p.id === open().projectId)}
+          >
+            {(project) => (
+              <NewTab
+                project={project()}
+                planners={planners(tabs().tree(), project().id)}
+                profiles={props.profiles}
+                programs={setup().programList()}
+                programsError={setup().programsError()}
+                statuses={setup().statuses}
+                anchor={open().anchor}
+                side={open().side}
+                onLaunch={(chosen) => {
+                  app().launch.launch(project().id, chosen);
+                }}
+                onDismiss={() => {
+                  tabs().setOpening(undefined);
+                }}
+              />
+            )}
+          </Show>
+        )}
+      </Show>
+    </>
+  );
+}

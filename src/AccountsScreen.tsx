@@ -114,8 +114,12 @@ export function AccountsScreen(props: {
   );
 }
 
-export function DefaultAccountPicker(props: {
-  profiles: Profiles;
+/** A labelled select saved on change; a failed save shows under it. */
+function SavedSelect(props: {
+  label: string;
+  options: readonly { value: string | number; name: string }[];
+  selected: string | number | null | undefined;
+  save: (value: string) => Promise<Profiles>;
   onProfiles: (profiles: Profiles) => void;
 }) {
   const [error, setError] = createSignal<string>();
@@ -123,10 +127,11 @@ export function DefaultAccountPicker(props: {
   return (
     <>
       <label>
-        New tabs use
+        {props.label}
         <select
           onChange={(event) => {
-            setDefaultAccount(Number(event.currentTarget.value))
+            props
+              .save(event.currentTarget.value)
               .then((profiles) => {
                 setError(undefined);
                 props.onProfiles(profiles);
@@ -136,13 +141,13 @@ export function DefaultAccountPicker(props: {
               });
           }}
         >
-          <For each={props.profiles.accounts}>
-            {(a) => (
+          <For each={props.options}>
+            {(option) => (
               <option
-                value={a.id}
-                selected={a.id === preselectedAccount(props.profiles)}
+                value={option.value}
+                selected={option.value === props.selected}
               >
-                {a.name}
+                {option.name}
               </option>
             )}
           </For>
@@ -155,49 +160,39 @@ export function DefaultAccountPicker(props: {
   );
 }
 
+export function DefaultAccountPicker(props: {
+  profiles: Profiles;
+  onProfiles: (profiles: Profiles) => void;
+}) {
+  return (
+    <SavedSelect
+      label="New tabs use"
+      options={props.profiles.accounts.map((a) => ({
+        value: a.id,
+        name: a.name,
+      }))}
+      selected={preselectedAccount(props.profiles)}
+      save={(value) => setDefaultAccount(Number(value))}
+      onProfiles={props.onProfiles}
+    />
+  );
+}
+
 function ShellSetting(props: {
   profiles: Profiles;
   programs: ProgramChoice[];
   onProfiles: (profiles: Profiles) => void;
 }) {
-  const [error, setError] = createSignal<string>();
-  const shells = () =>
-    props.programs.filter((p) => p.isShell && p.program !== null);
-
   return (
-    <>
-      <label>
-        Which shell should the Shell button open?
-        <select
-          onChange={(event) => {
-            setShell(event.currentTarget.value)
-              .then((profiles) => {
-                setError(undefined);
-                props.onProfiles(profiles);
-              })
-              .catch((e: unknown) => {
-                setError(String(e));
-              });
-          }}
-        >
-          <For each={shells()}>
-            {(shell) => (
-              <option
-                value={shell.id}
-                selected={
-                  shell.id === shellChoice(props.profiles, props.programs)?.id
-                }
-              >
-                {shell.label}
-              </option>
-            )}
-          </For>
-        </select>
-      </label>
-      <Show when={error()}>
-        <p class="error">{error()}</p>
-      </Show>
-    </>
+    <SavedSelect
+      label="Which shell should the Shell button open?"
+      options={props.programs
+        .filter((p) => p.isShell && p.program !== null)
+        .map((shell) => ({ value: shell.id, name: shell.label }))}
+      selected={shellChoice(props.profiles, props.programs)?.id}
+      save={setShell}
+      onProfiles={props.onProfiles}
+    />
   );
 }
 

@@ -1,0 +1,31 @@
+import type { LiveState } from "./board";
+import type { Sender } from "./Terminal";
+import type { TabId } from "./tree";
+
+/** Each open pane's way to type into its program, and each chat's last reported state. */
+export function createChatInputs() {
+  const typers = new Map<TabId, (text: string) => void>();
+  const senders = new Map<TabId, Sender>();
+  // Each chat's last reported state, so text goes in now only to a chat that has drawn its input box.
+  const lastState = new Map<TabId, LiveState["state"]>();
+  return {
+    typers,
+    senders,
+    lastState,
+    /** Keeps the pane's typer; the cleanup leaves one a restarted pane set since. */
+    bindTyper: (id: TabId, type: (text: string) => void) => {
+      typers.set(id, type);
+      return () => {
+        if (typers.get(id) === type) typers.delete(id);
+      };
+    },
+    bindSender: (id: TabId, sender: Sender) => {
+      senders.set(id, sender);
+      return () => {
+        if (senders.get(id) === sender) senders.delete(id);
+      };
+    },
+  };
+}
+
+export type ChatInputs = ReturnType<typeof createChatInputs>;

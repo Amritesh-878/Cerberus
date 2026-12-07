@@ -1,0 +1,156 @@
+import { For, Show } from "solid-js";
+
+import type { Profiles } from "./accounts";
+import type { AppModel } from "./appModel";
+import { markOf } from "./board";
+import { ExitBar } from "./ExitBar";
+import { HandNote } from "./HandNote";
+import { LiveBanner } from "./LiveBanner";
+import { SignInBar } from "./SignIn";
+
+/** The notes over the shown tab: a stopped program, a sign-in, an alert, the cache hint, warnings, a split. */
+export function StageBars(props: { app: AppModel; profiles: Profiles }) {
+  const app = () => props.app;
+  const tabs = () => props.app.tabs;
+  const limits = () => props.app.limits;
+  const alert = () => {
+    const id = tabs().shown();
+    return id === undefined ? undefined : tabs().alerts().get(id);
+  };
+  const cacheHint = () => {
+    const id = tabs().shown();
+    const shownLive = app()
+      .live()
+      .tabs.find((t) => t.tab === id);
+    return app().cacheHints.hint(
+      id,
+      shownLive?.contextTokens,
+      shownLive?.cacheExpiresAt,
+    );
+  };
+  return (
+    <>
+      <Show when={tabs().stoppedTab()}>
+        {(tab) => (
+          <ExitBar
+            label={tab().launch.label}
+            canContinue={tab().launch.program === "agy"}
+            onStart={(args) => {
+              tabs().startAgain(tab().id, args);
+            }}
+          />
+        )}
+      </Show>
+      <For each={tabs().signInTabs()}>
+        {(tab) => (
+          <Show when={tab.launch.account}>
+            {(account) => (
+              <SignInBar
+                account={account()}
+                shown={tabs().shown() === tab.id}
+                onDone={() => {
+                  tabs().close(tab.id);
+                }}
+              />
+            )}
+          </Show>
+        )}
+      </For>
+      <Show when={alert()}>
+        {(text) => (
+          <div class="tab-alert" role="alert">
+            <span>{text()}</span>
+            <span class="spacer" />
+            <button
+              type="button"
+              onClick={() => {
+                const id = tabs().shown();
+                if (id !== undefined) tabs().setAlert(id, undefined);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </Show>
+      <Show when={cacheHint()}>
+        {(hint) => (
+          <div class="tab-alert cache-hint" role="status">
+            <span>{hint()}</span>
+            <span class="spacer" />
+            <button
+              type="button"
+              title="Types /compact into the chat's input. You press Enter."
+              onClick={() => {
+                const id = tabs().shown();
+                if (id !== undefined) app().typeCompact(id);
+              }}
+            >
+              Type /compact
+            </button>
+          </div>
+        )}
+      </Show>
+      <LiveBanner
+        warnings={app()
+          .live()
+          .warnings.filter((w) => w.account !== limits().warnShown()?.account)}
+        profiles={props.profiles}
+        showable={(warning) => {
+          // A full window's popup is the limit popup, told once; a moved tab no longer uses the account.
+          const tab = tabs().tabById(warning.tab);
+          return warning.used < 100 &&
+            tab?.launch.account?.id === warning.account
+            ? tab.title
+            : undefined;
+        }}
+        onShow={(warning) => {
+          limits().waitWarning(warning);
+          tabs().select(warning.tab);
+        }}
+        onDismiss={limits().endWarning}
+      />
+      <Show when={tabs().handBarShown()} keyed>
+        {(id) => (
+          <HandNote
+            working={markOf(tabs().board(), id)?.kind === "working"}
+            onReopen={() => {
+              tabs().hands.reopen(id);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={tabs().split.showing()}>
+        {(pair) => (
+          <div class="split-bar">
+            <span class="split-title">
+              {tabs().tabName(pair()[0]).place} and{" "}
+              {tabs().tabName(pair()[1]).place}
+            </span>
+            <span class="spacer" />
+            <button
+              type="button"
+              class="secondary icon-only"
+              aria-label="Swap sides"
+              title="Swap sides"
+              onClick={() => {
+                tabs().split.swap();
+              }}
+            >
+              ⇄
+            </button>
+            <button
+              type="button"
+              class="secondary"
+              onClick={() => {
+                tabs().split.close();
+              }}
+            >
+              Close split
+            </button>
+          </div>
+        )}
+      </Show>
+    </>
+  );
+}

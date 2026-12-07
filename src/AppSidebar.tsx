@@ -1,0 +1,141 @@
+import { Show } from "solid-js";
+
+import { crossesOrganization, type Profiles } from "./accounts";
+import type { AppModel } from "./appModel";
+import { markOf } from "./board";
+import { act as actOnService, foldServices, openServiceUrl } from "./services";
+import { ServicesRailIcon, ServicesSection } from "./ServicesSection";
+import { Sidebar } from "./Sidebar";
+import { SidebarEdge } from "./SidebarEdge";
+import { SidebarRail } from "./SidebarRail";
+import { renameProject, renameTab } from "./tree";
+
+/** The sidebar with its services, or its rail of project icons, wired to the window's state. */
+export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
+  const app = () => props.app;
+  const tabs = () => props.app.tabs;
+  const layout = () => props.app.sidebar;
+  const stage = () => props.app.stage;
+  const services = () => props.app.stage.services;
+  return (
+    <>
+      <Show when={!layout().railShown()}>
+        <SidebarEdge
+          width={layout().sidebarWidth.value()}
+          onWidth={layout().sidebarWidth.drag}
+          onDone={layout().sidebarWidth.save}
+        />
+      </Show>
+      <Sidebar
+        locked={app().setup.inSetup()}
+        opened={layout().revealed()}
+        onCollapse={layout().toggleSidebar}
+        tree={tabs().tree()}
+        profiles={props.profiles}
+        statuses={app().setup.statuses}
+        active={tabs().shown()}
+        mark={(id) => markOf(tabs().board(), id)}
+        running={tabs().isRunning}
+        movingTo={(id) => app().limits.moving().get(id)}
+        ended={(id) => tabs().ended().has(id)}
+        removed={tabs().onRemoved}
+        onContinue={(id, account) => {
+          void app().limits.continueOn(id, account);
+        }}
+        handoffAction={app().tasks.handoffAction}
+        onResume={tabs().resume}
+        canStartAgain={tabs().programDown}
+        onStartAgain={(id) => {
+          tabs().startAgain(id);
+        }}
+        onSelect={tabs().select}
+        onClose={tabs().close}
+        onRename={(id, title) =>
+          tabs().setTree(renameTab(tabs().tree(), id, title))
+        }
+        onNewTab={(projectId, anchor) => {
+          layout().setDrawer(false);
+          tabs().setOpening({ projectId, anchor, side: "beside" });
+        }}
+        onRenameProject={(id, name) =>
+          tabs().setTree(renameProject(tabs().tree(), id, name))
+        }
+        onRemoveProject={tabs().forgetProject}
+        onNewProject={app().launch.newProject}
+        onDragTab={stage().dragTab}
+        onAccounts={() => {
+          app().setup.showPage("accounts");
+          layout().setDrawer(false);
+        }}
+        onMenuOpen={app().setSidebarMenu}
+        crosses={(from, to) =>
+          crossesOrganization(tabs().logins(), from, to.id)
+        }
+        onSearch={() => {
+          app().setFinding(true);
+          layout().setDrawer(false);
+        }}
+        services={
+          <ServicesSection
+            view={services().view()}
+            onFold={(folded) => {
+              foldServices(folded).then(services().set, stage().onServiceError);
+            }}
+            onAdd={() => stage().setServiceForm({})}
+            onAct={(id, action) => {
+              if (action === "remove" && stage().viewing() === id)
+                stage().setViewing(undefined);
+              actOnService(action, id).then(
+                services().set,
+                stage().onServiceError,
+              );
+            }}
+            onOutput={(id) => {
+              tabs().split.close();
+              stage().setViewing(id);
+              layout().setDrawer(false);
+            }}
+            onEdit={(service) => stage().setServiceForm({ editing: service })}
+            onOpenUrl={(id) => {
+              openServiceUrl(id).catch(stage().onServiceError);
+            }}
+          />
+        }
+      />
+      <Show when={layout().railShown()}>
+        <SidebarRail
+          projects={tabs().tree().projects}
+          active={tabs().shownTab()?.projectId ?? undefined}
+          waiting={(project) =>
+            tabs()
+              .tree()
+              .tabs.some(
+                (t) =>
+                  t.projectId === project &&
+                  markOf(tabs().board(), t.id)?.kind === "waiting",
+              )
+          }
+          onExpand={layout().toggleSidebar}
+          onOpenProject={layout().openProject}
+          extra={
+            <ServicesRailIcon
+              view={services().view()}
+              onOpen={() => {
+                layout().setCollapsed(false);
+                if (services().view().folded) {
+                  foldServices(false).then(
+                    services().set,
+                    stage().onServiceError,
+                  );
+                }
+              }}
+            />
+          }
+        />
+      </Show>
+      <Show when={layout().drawer()}>
+        <div class="scrim" onClick={() => layout().setDrawer(false)} />
+      </Show>
+    </>
+  );
+}

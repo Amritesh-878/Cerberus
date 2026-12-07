@@ -1,0 +1,259 @@
+import { listen } from "@tauri-apps/api/event";
+import { createSignal, onCleanup, onMount } from "solid-js";
+
+import type { Account } from "./accounts";
+import { createAddDirQueue } from "./addDirQueue";
+import { createAppSetup } from "./appSetup";
+import { type LiveState, nextWaiting, reported } from "./board";
+import { createCacheHints } from "./cacheHint";
+import { createChatInputs } from "./chatInput";
+import type { FoundChat } from "./chatSearch";
+import { applyEnvironment, type EnvironmentChange } from "./environment";
+import { shortcutFor } from "./keys";
+import { createLimitMoves } from "./limitMoves";
+import { createMessaging } from "./messaging";
+import { followOpenRequests } from "./open";
+import { createSidebarState } from "./sidebarState";
+import { createStageState } from "./stageState";
+import { Prefills } from "./startTask";
+import { createTabLaunch } from "./tabLaunch";
+import type { MenuPlace } from "./TabMenu";
+import { createTabs } from "./tabsState";
+import { createTaskFlow } from "./taskFlow";
+import { stepTab, tabOrder, type TabId } from "./tree";
+
+/** Every part of the window's state, made in the order they depend on each other. */
+export function createAppModel() {
+  const setup = createAppSetup();
+  const sidebar = createSidebarState(setup);
+  const inputs = createChatInputs();
+  const tabs = createTabs(setup, sidebar, inputs);
+  const { shown, tabById, setAlert } = tabs;
+  const messaging = createMessaging();
+  const stage = createStageState(setup, sidebar, tabs);
+  const launch = createTabLaunch(setup, sidebar, tabs);
+  // A started task's prompt, typed once its chat is ready.
+  const prefills = new Prefills();
+  const limits = createLimitMoves(setup, tabs, prefills);
+  const live = limits.live;
+  const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
+  const addDirs = createAddDirQueue({ inputs, setAlert });
+  // Each idle chat's clock, for the hint that its prompt cache has expired.
+  const cacheHints = createCacheHints();
+
+  // Holds its tab, so switching tabs cannot move another chat; `chosen` opens it at the confirm step, as Continue on does.
+  const [pillMenu, setPillMenu] = createSignal<{
+    at: MenuPlace;
+    tab: TabId;
+    chosen?: Account;
+  }>();
+  const [sheet, setSheet] = createSignal(false);
+  // The sidebar's own row menu, a layer like the tab menu above.
+  const [sidebarMenu, setSidebarMenu] = createSignal(false);
+  const [finding, setFinding] = createSignal(false);
+
+  // The tab whose Edit environment dialog is open, and the tabs whose change is still being applied.
+  const [editing, setEditing] = createSignal<TabId>();
+  const [applying, setApplying] = createSignal<ReadonlySet<TabId>>(new Set());
+  const environment = {
+    tree: tabs.tree,
+    setTree: tabs.setTree,
+    runOf: tabs.runOf,
+    setRun: tabs.setRun,
+    addDir: (id: TabId, folder: string) => {
+      if (tabById(id)?.launch.program !== "claude" || !tabs.isRunning(id))
+        return;
+      addDirs.add(id, folder);
+    },
+    setAlert,
+  };
+  const saveEnvironment = (id: TabId, change: EnvironmentChange) => {
+    setApplying((all) => new Set(all).add(id));
+    return applyEnvironment(environment, id, change).finally(() => {
+      setApplying((all) => {
+        const next = new Set(all);
+        next.delete(id);
+        return next;
+      });
+    });
+  };
+
+  // A modal dialog other than the limit popup is open.
+  const otherDialog = () =>
+    editing() !== undefined ||
+    tasks.startingTask() !== undefined ||
+    limits.moveFailed() !== undefined ||
+    tasks.handoffFailed() !== undefined ||
+    finding() ||
+    stage.serviceForm() !== undefined ||
+    sheet();
+  // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
+  const layerOpen = () =>
+    otherDialog() ||
+    pillMenu() !== undefined ||
+    sidebarMenu() ||
+    tabs.opening() !== undefined ||
+    limits.limitShown() !== undefined ||
+    limits.warnShown() !== undefined;
+  const chatShown = () => {
+    const tab = tabs.shownTab();
+    return tab?.launch.program === "claude" && tabs.isRunning(tab.id)
+      ? tab.id
+      : undefined;
+  };
+
+  followOpenRequests({
+    tree: tabs.tree,
+    shown,
+    // A request waits in the core until setup ends, so it cannot open a tab past it.
+    restored: () => tabs.restored() && !setup.inSetup(),
+    // A picker left open would cover the tab the command asked for.
+    select: (id) => {
+      tabs.setOpening(undefined);
+      tabs.select(id);
+    },
+    newTabIn: launch.newTabIn,
+  });
+
+  const onShortcut = (event: KeyboardEvent) => {
+    const shortcut = shortcutFor(event);
+    if (!shortcut || setup.profiles() === undefined) return;
+    // Under a layer the keys stay with it, as a shortcut could stack a second one or close the tab it is about; its own toggle still works.
+    const ownToggle =
+      (shortcut === "shortcuts" && sheet()) ||
+      (shortcut === "findChat" && finding());
+    if (layerOpen() && !ownToggle) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const inSetup = setup.inSetup();
+    if (shortcut === "shortcuts") {
+      setSheet((open) => !open);
+    } else if (shortcut === "panel") {
+      if (!inSetup) setup.panel.toggle();
+    } else if (shortcut === "findChat") {
+      if (!inSetup) setFinding((open) => !open);
+    } else if (shortcut === "sidebar") {
+      if (!inSetup) sidebar.toggleSidebar();
+    } else if (inSetup && shortcut !== "closeTab") {
+      return;
+    } else if (shortcut === "nextTab" || shortcut === "previousTab") {
+      const id = stepTab(tabs.tree(), shown(), shortcut === "nextTab" ? 1 : -1);
+      if (id !== undefined) tabs.select(id);
+    } else if (shortcut === "closeTab") {
+      const id = shown();
+      if (id !== undefined) tabs.close(id);
+    } else if (shortcut === "nextWaiting") {
+      const id = nextWaiting(tabs.board(), tabOrder(tabs.tree()), shown());
+      if (id !== undefined) tabs.select(id);
+    } else {
+      const projectId =
+        tabs.shownTab()?.projectId ?? tabs.tree().projects[0]?.id;
+      if (projectId === undefined) launch.newProject();
+      else launch.newTabIn(projectId);
+    }
+  };
+  onMount(() => {
+    // Capture phase, so a shortcut never reaches the terminal as input.
+    window.addEventListener("keydown", onShortcut, true);
+    // The macOS Help menu item sends this, since its Cmd+/ never reaches the page.
+    const fromMenu = listen("show-shortcuts", () => setSheet((open) => !open));
+    // `claude --resume` in a shell tab named another account's chat; it opens as Find chat would open it.
+    const elsewhere = listen<FoundChat>("chat-elsewhere", (event) => {
+      const from = shown();
+      launch.openFound(event.payload).catch((error: unknown) => {
+        if (from !== undefined)
+          setAlert(from, `Couldn't open the chat: ${String(error)}`);
+      });
+    });
+    onCleanup(() => {
+      window.removeEventListener("keydown", onShortcut, true);
+      for (const listening of [fromMenu, elsewhere]) {
+        void listening.then((stop) => {
+          stop();
+        });
+      }
+    });
+  });
+
+  return {
+    setup,
+    sidebar,
+    inputs,
+    tabs,
+    messaging,
+    stage,
+    launch,
+    prefills,
+    limits,
+    live,
+    tasks,
+    cacheHints,
+    pillMenu,
+    setPillMenu,
+    sheet,
+    setSheet,
+    setSidebarMenu,
+    finding,
+    setFinding,
+    editing,
+    setEditing,
+    applying,
+    saveEnvironment,
+    otherDialog,
+    chatShown,
+    /** A chat's state report, passed to everything that waits on what its chat is doing. */
+    reportState: (id: TabId, state: LiveState) => {
+      prefills.reported(id, state, inputs.typers.get(id));
+      limits.limitReported(id, state);
+      inputs.lastState.set(id, state.state);
+      cacheHints.reported(id, state);
+      if (state.state === "idle") {
+        tasks.checkHandoff(id);
+        addDirs.send(id, true);
+      }
+      tabs.notify(id, state);
+      tabs.setBoard((b) => reported(b, id, state, shown()));
+    },
+    // Typed into the chat's input for the user to send; a shell tab or an ended chat gets nothing.
+    typeIntoChat: (text: string) => {
+      const id = chatShown();
+      if (id !== undefined) inputs.typers.get(id)?.(text);
+    },
+    typeCompact: (id: TabId) => {
+      const type = inputs.typers.get(id);
+      if (!type || inputs.senders.get(id)?.empty() === false) {
+        setAlert(id, "Clear the chat's input first, then Type /compact.");
+        return;
+      }
+      // Typed only: compacting is a turn, and only he sends it.
+      type("/compact");
+      cacheHints.typed(id);
+    },
+    // The menu's Start a task, which closes the menu first; none for a tab that can't start one.
+    startTaskFrom: (id: TabId) =>
+      tasks.canStartTask(id)
+        ? () => {
+            setPillMenu(undefined);
+            tasks.setStartingTask(id);
+          }
+        : undefined,
+    // Add to the tab: saved through Edit environment's own path, which types `/add-dir` into a running chat.
+    addFolder: (folder: string) => {
+      const id = shown();
+      const tab = id === undefined ? undefined : tabById(id);
+      if (id === undefined || !tab || applying().has(id)) return;
+      const dirs = tab.launch.spec.dirs ?? [];
+      if (tab.launch.spec.cwd === folder || dirs.includes(folder)) return;
+      saveEnvironment(id, {
+        title: tab.title,
+        cwd: tab.launch.spec.cwd,
+        dirs: [...dirs, folder],
+        env: [],
+      }).catch((error: unknown) => {
+        setAlert(id, `Could not add the folder: ${String(error)}`);
+      });
+    },
+  };
+}
+
+export type AppModel = ReturnType<typeof createAppModel>;
