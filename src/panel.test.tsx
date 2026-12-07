@@ -63,6 +63,7 @@ const REPO: Changes = {
   added: 736,
   removed: 2,
   gh: true,
+  pulls: { kind: "github", repo: "example/alpha", label: "alpha" },
   vscode: true,
 };
 
@@ -360,7 +361,7 @@ test("Create PR opens a shell in the folder with the command typed, never sent",
   expect(field(field(spawn, "request"), "program")).toBe(
     String.raw`C:\ps\powershell.exe`,
   );
-  expect(writes).toEqual(["gh pr create --fill"]);
+  expect(writes).toEqual(["gh pr create --fill --repo example/alpha"]);
 });
 
 test("the PR row opens through the core, which holds the URL", async () => {

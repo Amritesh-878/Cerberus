@@ -45,6 +45,7 @@ export interface FolderChanges {
 export interface RepoPrs {
   root: string;
   folder: string;
+  /** What each PR row shows before its number. */
   name: string;
   prs: PrRow[];
 }
@@ -132,9 +133,13 @@ export function createPanelFeed(
       if (
         f.changes?.kind === "repo" &&
         f.changes.gh &&
+        f.changes.pulls.kind === "github" &&
         !repos.has(f.changes.root)
       ) {
-        repos.set(f.changes.root, { folder: f.folder, name: f.changes.name });
+        repos.set(f.changes.root, {
+          folder: f.folder,
+          name: f.changes.pulls.label,
+        });
       }
     }
     return prs.load(key, () =>

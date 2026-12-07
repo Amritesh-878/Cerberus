@@ -2,6 +2,18 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { AccountId } from "./accounts";
 
+/** Where a repo's PRs come from: the GitHub repo of the remote its branch pushes to, or why there is none. */
+export type Pulls =
+  | {
+      kind: "github";
+      /** `owner/name`, which every `gh` command names. */
+      repo: string;
+      /** What each PR row shows before its number: the folder's name, or `owner/name` when that differs. */
+      label: string;
+    }
+  | { kind: "noRemote"; remote: string }
+  | { kind: "notGitHub"; remote: string };
+
 export type Changes =
   | { kind: "noGit" }
   | { kind: "notRepo" }
@@ -20,6 +32,7 @@ export type Changes =
       removed: number;
       /** Whether `gh` is installed for Create PR. */
       gh: boolean;
+      pulls: Pulls;
       /** Whether VS Code was found for Open in VS Code. */
       vscode: boolean;
     };
@@ -200,8 +213,21 @@ export function skillSource(scope: Skill["scope"]): string | null {
   return null;
 }
 
-/** The command Create PR types into a new shell tab, for the user to send. */
-export const CREATE_PR = "gh pr create --fill";
+/** The command Create PR types into a new shell tab, for the user to send; the core checked `repo` is a plain `owner/name`. */
+export function createPrCommand(repo: string): string {
+  return `gh pr create --fill --repo ${repo}`;
+}
+
+/** Why a repo lists no PRs, or `null` when it has a GitHub repo to list them from. */
+export function noPullsText(pulls: Pulls): string | null {
+  if (pulls.kind === "noRemote") {
+    return `No ${pulls.remote} remote, so no pull requests`;
+  }
+  if (pulls.kind === "notGitHub") {
+    return `${pulls.remote} is not on GitHub, so no pull requests`;
+  }
+  return null;
+}
 
 /** Starred skills first, each group kept in the core's use order. */
 export function favouritesFirst(

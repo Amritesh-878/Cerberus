@@ -49,6 +49,7 @@ function repo(name: string, root: string, branch: string): Changes {
     added: 3,
     removed: 1,
     gh: true,
+    pulls: { kind: "github", repo: `example/${name}`, label: name },
     vscode: false,
   };
 }
@@ -180,6 +181,70 @@ test("each folder's repo has a row and its PRs, five at first with every state n
   expect(prRow(root, 10).textContent).toContain("Merged");
   expect(prRow(root, 9).textContent).toContain("Closed");
   expect(prRow(root, 4).textContent).toContain("plans #4");
+});
+
+test("a repo with no remote to list PRs from says so and offers no Create PR, and another repo's PRs name it", async () => {
+  const core = prsCore();
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    panel_changes: (args: unknown) => {
+      core.calls.push({ cmd: "panel_changes", args });
+      if (field(args, "folder") === ALPHA) {
+        return {
+          ...repo("alpha", ALPHA, "feature"),
+          pulls: {
+            kind: "github",
+            repo: "example/alpha-app",
+            label: "example/alpha-app",
+          },
+        };
+      }
+      return {
+        ...repo("plans", PLANS, "main"),
+        pulls: { kind: "noRemote", remote: "origin" },
+      };
+    },
+  });
+  await open(root, "planner");
+
+  const text = changesCard(root).textContent;
+  expect(text).toContain("No origin remote, so no pull requests");
+  // Local changes still show for the repo with no remote.
+  expect(text).toContain("plans");
+  const createPr = [...changesCard(root).querySelectorAll("button")].filter(
+    (b) => b.textContent === "Create PR",
+  );
+  expect(createPr).toHaveLength(1);
+  expect(
+    core.calls
+      .filter((c) => c.cmd === "panel_prs")
+      .map((c) => field(c.args, "folder")),
+  ).not.toContain(PLANS);
+  expect(prRow(root, 12).textContent).toContain("example/alpha-app #12");
+});
+
+test("a remote off GitHub lists no PRs and says why", async () => {
+  const core = prsCore();
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    panel_changes: (args: unknown) => ({
+      ...repo("alpha", ALPHA, "feature"),
+      root: String(field(args, "folder")),
+      pulls: { kind: "notGitHub", remote: "origin" },
+    }),
+  });
+  await open(root, "planner");
+
+  expect(changesCard(root).textContent).toContain(
+    "origin is not on GitHub, so no pull requests",
+  );
+  expect(changesCard(root).querySelectorAll(".pr-row")).toHaveLength(0);
+  expect(core.calls.filter((c) => c.cmd === "panel_prs")).toEqual([]);
+  expect(
+    [...changesCard(root).querySelectorAll("button")].filter(
+      (b) => b.textContent === "Create PR",
+    ),
+  ).toEqual([]);
 });
 
 test("Show more adds five rows at a time until all are shown", async () => {
