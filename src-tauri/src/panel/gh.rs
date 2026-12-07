@@ -201,9 +201,10 @@ impl PrCache {
     }
 }
 
-// Every `gh pr` command names its repo, so `gh` never picks one from the remotes itself.
+// Every `gh pr` command names its repo and host, so neither the remotes nor `GH_HOST` can point `gh` elsewhere.
 fn pr_command(gh: &Path, folder: &Path, repo: &str, args: &[&str]) -> Command {
     let mut command = crate::user_env::command(gh);
+    let repo = format!("github.com/{repo}");
     command
         .current_dir(folder)
         .env("GH_PROMPT_DISABLED", "1")
@@ -211,7 +212,7 @@ fn pr_command(gh: &Path, folder: &Path, repo: &str, args: &[&str]) -> Command {
         .env("NO_COLOR", "1")
         .arg("pr")
         .args(args)
-        .args(["--repo", repo]);
+        .args(["--repo", &repo]);
     command
 }
 
@@ -470,7 +471,7 @@ mod tests {
             assert_eq!(args[0], "pr");
             assert_eq!(
                 args[args.len() - 2..],
-                ["--repo", "example/one"],
+                ["--repo", "github.com/example/one"],
                 "{args:?}"
             );
         }

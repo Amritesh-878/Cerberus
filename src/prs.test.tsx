@@ -215,11 +215,12 @@ test("a repo with no remote to list PRs from says so and offers no Create PR, an
     (b) => b.textContent === "Create PR",
   );
   expect(createPr).toHaveLength(1);
-  expect(
-    core.calls
-      .filter((c) => c.cmd === "panel_prs")
-      .map((c) => field(c.args, "folder")),
-  ).not.toContain(PLANS);
+  const listed = core.calls
+    .filter((c) => c.cmd === "panel_prs")
+    .map((c) => [field(c.args, "folder"), field(c.args, "repo")]);
+  expect(listed.map(([folder]) => folder)).not.toContain(PLANS);
+  // The list is asked for the repo the label names, so the two cannot disagree.
+  expect(listed).toContainEqual([ALPHA, "example/alpha-app"]);
   expect(prRow(root, 12).textContent).toContain("example/alpha-app #12");
 });
 
@@ -309,12 +310,16 @@ test("Open on GitHub and Copy link go through the core by number", async () => {
   const args = (cmd: string) =>
     core.calls
       .filter((c) => c.cmd === cmd)
-      .map((c) => [field(c.args, "folder"), field(c.args, "number")]);
-  expect(args("panel_pr_link")).toEqual([[ALPHA, 12]]);
+      .map((c) => [
+        field(c.args, "folder"),
+        field(c.args, "repo"),
+        field(c.args, "number"),
+      ]);
+  expect(args("panel_pr_link")).toEqual([[ALPHA, "example/alpha", 12]]);
   expect(writeText).toHaveBeenCalledWith(
     "https://github.com/example/alpha/pull/12",
   );
-  expect(args("panel_open_pr")).toEqual([[ALPHA, 11]]);
+  expect(args("panel_open_pr")).toEqual([[ALPHA, "example/alpha", 11]]);
 });
 
 test("Ready for review shows only on a draft and runs only after the confirm", async () => {
@@ -345,8 +350,12 @@ test("Ready for review shows only on a draft and runs only after the confirm", a
 
   const ready = core.calls.filter((c) => c.cmd === "panel_pr_ready");
   expect(
-    ready.map((c) => [field(c.args, "folder"), field(c.args, "number")]),
-  ).toEqual([[ALPHA, 12]]);
+    ready.map((c) => [
+      field(c.args, "folder"),
+      field(c.args, "repo"),
+      field(c.args, "number"),
+    ]),
+  ).toEqual([[ALPHA, "example/alpha", 12]]);
   // The list is read again so the row shows the new state.
   expect(
     core.calls.filter((c) => c.cmd === "panel_prs").length,

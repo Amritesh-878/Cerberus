@@ -136,12 +136,12 @@ export function Panel(props: {
     folders().find((f) => f.folder === folder)?.changes;
   const changes = () => folders()[0]?.changes;
   const prActions: PrActions = {
-    open: (folder, pr) => {
-      act(openPr(folder, pr.number));
+    open: (source, pr) => {
+      act(openPr(source, pr.number));
     },
-    copy: (folder, pr) => {
+    copy: (source, pr) => {
       act(
-        prLink(folder, pr.number).then((link) =>
+        prLink(source, pr.number).then((link) =>
           navigator.clipboard.writeText(link),
         ),
       );
@@ -149,8 +149,8 @@ export function Panel(props: {
     dismiss: (pr) => {
       props.state.dismiss(pr.key, pr.updated);
     },
-    ready: (folder, pr) => {
-      prReady(folder, pr.number).then(
+    ready: (source, pr) => {
+      prReady(source, pr.number).then(
         () => {
           setFailed(undefined);
           feed.rereadPrs();

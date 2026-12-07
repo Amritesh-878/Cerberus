@@ -355,7 +355,7 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   the branch pushes to (its upstream's remote, else `remote.pushDefault`, else `origin`) and never
   from any other remote; with no such remote, or one off GitHub, the row says so and lists no PRs.
   PR rows show `owner/name #15` when that repo's name differs from the folder's. **Create PR**
-  opens a shell tab in the folder with `gh pr create --fill --repo <owner>/<name>` typed; nothing runs until you press
+  opens a shell tab in the folder with `gh pr create --fill --repo github.com/<owner>/<name>` typed; nothing runs until you press
   Enter. The code button beside it opens the folder in VS Code, whose Source Control view shows
   the diff; it shows only when VS Code's `code` command is on `PATH` (on macOS the app in
   Applications also counts). With the [GitHub CLI](https://cli.github.com) signed in, each repo's

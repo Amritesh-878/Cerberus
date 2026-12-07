@@ -361,7 +361,9 @@ test("Create PR opens a shell in the folder with the command typed, never sent",
   expect(field(field(spawn, "request"), "program")).toBe(
     String.raw`C:\ps\powershell.exe`,
   );
-  expect(writes).toEqual(["gh pr create --fill --repo example/alpha"]);
+  expect(writes).toEqual([
+    "gh pr create --fill --repo github.com/example/alpha",
+  ]);
 });
 
 test("the PR row opens through the core, which holds the URL", async () => {

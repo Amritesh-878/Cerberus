@@ -43,6 +43,8 @@ pub enum PanelError {
     NoPr,
     #[error("that pull request is not a draft")]
     NotDraft,
+    #[error("this folder's pull requests now come from another repo; try again")]
+    RepoChanged,
     #[error("gh could not mark #{0} ready for review; check `gh auth status` in a shell")]
     NotReady(u64),
     #[error("VS Code was not found")]
@@ -349,23 +351,31 @@ pub async fn panel_remove_worktrees(
     .await
 }
 
-fn github_of(folder: &Path) -> Result<String, PanelError> {
-    git()
-        .and_then(|git| github_head(&git, self::folder(folder).ok()?))
-        .map(|(_, repo)| repo)
-        .ok_or(PanelError::NoPr)
+// The folder's GitHub repo, only while it is still the one the card showed, so no list or action crosses to another repo.
+fn still_shown(git: &Git, folder: &Path, shown: &str) -> Result<String, PanelError> {
+    let (_, repo) = github_head(git, folder).ok_or(PanelError::NoPr)?;
+    if repo == shown {
+        Ok(repo)
+    } else {
+        Err(PanelError::RepoChanged)
+    }
 }
 
-/// Every PR of the folder's GitHub repo, asked of `gh` at most once a minute per repo; none without one.
+/// Every PR of the GitHub repo the card shows for the folder, asked of `gh` at most once a minute per repo; none once the folder's repo is another.
 #[tauri::command]
-pub async fn panel_prs(app: AppHandle, folder: PathBuf) -> Result<Vec<PrRow>, PanelError> {
+pub async fn panel_prs(
+    app: AppHandle,
+    folder: PathBuf,
+    repo: String,
+) -> Result<Vec<PrRow>, PanelError> {
     blocking(move || {
         let prs = app.state::<PrCache>();
         let folder = self::folder(&folder)?;
         let (Some(git), Some(gh)) = (git(), Finder::from_env().find("gh")) else {
             return Ok(Vec::new());
         };
-        let Some((_, repo)) = github_head(&git, folder) else {
+        // The next poll reads the folder's repo again and lists its PRs under its own label.
+        let Ok(repo) = still_shown(&git, folder, &repo) else {
             return Ok(Vec::new());
         };
         let found = prs.get(&repo, Instant::now(), || gh::list(&gh, folder, &repo));
@@ -384,15 +394,22 @@ pub fn branch_pr(prs: &PrCache, folder: &Path) -> Option<String> {
     gh::for_branch(&found, &branch).map(|pr| pr.url.clone())
 }
 
-fn pr_url(prs: &PrCache, folder: &Path, number: u64) -> Result<String, PanelError> {
-    prs.url(&github_of(folder)?, number).ok_or(PanelError::NoPr)
+// Looked up under the repo the row was shown for, so only a link `gh` gave for that repo comes back.
+fn pr_url(prs: &PrCache, folder: &Path, repo: &str, number: u64) -> Result<String, PanelError> {
+    self::folder(folder)?;
+    prs.url(repo, number).ok_or(PanelError::NoPr)
 }
 
 #[tauri::command]
-pub async fn panel_open_pr(app: AppHandle, folder: PathBuf, number: u64) -> Result<(), PanelError> {
+pub async fn panel_open_pr(
+    app: AppHandle,
+    folder: PathBuf,
+    repo: String,
+    number: u64,
+) -> Result<(), PanelError> {
     blocking(move || {
         let prs = app.state::<PrCache>();
-        let url = pr_url(&prs, &folder, number)?;
+        let url = pr_url(&prs, &folder, &repo, number)?;
         Ok(reveal::open(url.as_ref())?)
     })
     .await
@@ -403,11 +420,12 @@ pub async fn panel_open_pr(app: AppHandle, folder: PathBuf, number: u64) -> Resu
 pub async fn panel_pr_link(
     app: AppHandle,
     folder: PathBuf,
+    repo: String,
     number: u64,
 ) -> Result<String, PanelError> {
     blocking(move || {
         let prs = app.state::<PrCache>();
-        pr_url(&prs, &folder, number)
+        pr_url(&prs, &folder, &repo, number)
     })
     .await
 }
@@ -417,12 +435,14 @@ pub async fn panel_pr_link(
 pub async fn panel_pr_ready(
     app: AppHandle,
     folder: PathBuf,
+    repo: String,
     number: u64,
 ) -> Result<(), PanelError> {
     blocking(move || {
         let prs = app.state::<PrCache>();
         let folder = self::folder(&folder)?;
-        let repo = github_of(folder)?;
+        let git = git().ok_or(PanelError::NoPr)?;
+        let repo = still_shown(&git, folder, &repo)?;
         if !prs.is_draft(&repo, number) {
             return Err(PanelError::NotDraft);
         }
@@ -518,6 +538,31 @@ mod tests {
             serde_json::to_string(&changes).unwrap(),
             r#"{"kind":"notRepo"}"#
         );
+    }
+
+    #[test]
+    fn a_list_or_ready_for_a_repo_the_folder_no_longer_pushes_to_is_refused() {
+        use crate::panel::git::tests::{git, sh};
+        let dir = TestDir::new();
+        let repo = dir.path().join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        sh(&repo, &["init", "-q"]);
+        sh(
+            &repo,
+            &["remote", "add", "origin", "https://github.com/team/a.git"],
+        );
+        sh(
+            &repo,
+            &["remote", "add", "other", "https://github.com/team/b.git"],
+        );
+
+        assert_eq!(still_shown(&git(), &repo, "team/a").unwrap(), "team/a");
+        sh(&repo, &["config", "remote.pushDefault", "other"]);
+        assert!(matches!(
+            still_shown(&git(), &repo, "team/a"),
+            Err(PanelError::RepoChanged)
+        ));
+        assert_eq!(still_shown(&git(), &repo, "team/b").unwrap(), "team/b");
     }
 
     #[test]

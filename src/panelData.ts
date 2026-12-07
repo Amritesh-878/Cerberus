@@ -158,23 +158,45 @@ export function removeWorktrees(
   return invoke<Removed[]>("panel_remove_worktrees", { tab, folder, paths });
 }
 
-/** Every PR of the folder's repo, newest first; the core asks GitHub at most once a minute per repo. */
-export function panelPrs(folder: string): Promise<PrRow[]> {
-  return invoke<PrRow[]>("panel_prs", { folder });
+/** Where a PR row came from: the folder it was read through and the repo the card showed for it. */
+export interface PrSource {
+  folder: string;
+  /** `owner/name`, which the core checks against the folder's repo. */
+  repo: string;
+}
+
+/** Every PR of the repo the card shows, newest first; none once the folder's repo is another. The core asks GitHub at most once a minute per repo. */
+export function panelPrs(source: PrSource): Promise<PrRow[]> {
+  return invoke<PrRow[]>("panel_prs", {
+    folder: source.folder,
+    repo: source.repo,
+  });
 }
 
 /** The core opens the link `gh` gave, so the webview never names a URL to open. */
-export function openPr(folder: string, number: number): Promise<void> {
-  return invoke("panel_open_pr", { folder, number });
+export function openPr(source: PrSource, number: number): Promise<void> {
+  return invoke("panel_open_pr", {
+    folder: source.folder,
+    repo: source.repo,
+    number,
+  });
 }
 
-export function prLink(folder: string, number: number): Promise<string> {
-  return invoke<string>("panel_pr_link", { folder, number });
+export function prLink(source: PrSource, number: number): Promise<string> {
+  return invoke<string>("panel_pr_link", {
+    folder: source.folder,
+    repo: source.repo,
+    number,
+  });
 }
 
 /** Runs `gh pr ready` for a draft; call only after the user confirmed. */
-export function prReady(folder: string, number: number): Promise<void> {
-  return invoke("panel_pr_ready", { folder, number });
+export function prReady(source: PrSource, number: number): Promise<void> {
+  return invoke("panel_pr_ready", {
+    folder: source.folder,
+    repo: source.repo,
+    number,
+  });
 }
 
 export function openFolder(folder: string): Promise<void> {
@@ -215,7 +237,8 @@ export function skillSource(scope: Skill["scope"]): string | null {
 
 /** The command Create PR types into a new shell tab, for the user to send; the core checked `repo` is a plain `owner/name`. */
 export function createPrCommand(repo: string): string {
-  return `gh pr create --fill --repo ${repo}`;
+  // The host too, so a `GH_HOST` in the shell cannot send it to another server.
+  return `gh pr create --fill --repo github.com/${repo}`;
 }
 
 /** Why a repo lists no PRs, or `null` when it has a GitHub repo to list them from. */

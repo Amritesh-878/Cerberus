@@ -29,14 +29,9 @@ pub enum Pulls {
 fn push_remote(settings: &str, branch: Option<&str>) -> String {
     let mut upstream = None;
     let mut push_default = None;
-    for entry in settings.split('\0') {
-        // A key set with no value lists no line break, and `.` is a local upstream, not a remote.
-        let Some((key, value)) = entry.split_once('\n') else {
-            continue;
-        };
-        if value.is_empty() || value == "." {
-            continue;
-        }
+    for entry in settings.split('\0').filter(|e| !e.is_empty()) {
+        // A key set with no value lists no line break; it still replaces an earlier value.
+        let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
         // Git keeps the last of repeated settings, so the last one listed wins here too.
         if key == "remote.pushdefault" {
             push_default = Some(value);
@@ -49,8 +44,12 @@ fn push_remote(settings: &str, branch: Option<&str>) -> String {
             upstream = Some(value);
         }
     }
-    upstream
-        .or(push_default)
+    // Only once the last value is known: `.` is a local upstream, not a remote.
+    fn remote(value: Option<&str>) -> Option<&str> {
+        value.filter(|v| !v.is_empty() && *v != ".")
+    }
+    remote(upstream)
+        .or(remote(push_default))
         .unwrap_or(DEFAULT_REMOTE)
         .to_owned()
 }
@@ -217,6 +216,12 @@ mod tests {
             push_remote("remote.pushdefault\na\0remote.pushdefault\nb\0", None),
             "b"
         );
+        // A later local or empty value replaces an earlier remote, so the next fallback applies.
+        let replaced =
+            "branch.main.remote\nupstream\0remote.pushdefault\nfork\0branch.main.remote\n.\0";
+        assert_eq!(push_remote(replaced, Some("main")), "fork");
+        let emptied = "branch.main.remote\nupstream\0branch.main.remote\0";
+        assert_eq!(push_remote(emptied, Some("main")), "origin");
     }
 
     #[test]
