@@ -180,7 +180,7 @@ export function NewTab(props: {
             </For>
           </div>
         </Show>
-        <div class="menu-sep" role="separator" />
+        <hr class="menu-sep" />
         {/* Rows keep their buttons when the programs are listed again, so the focused one keeps focus. */}
         <Index each={entries()}>
           {(entry) => (

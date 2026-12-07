@@ -38,6 +38,8 @@ export function ColorPicker(props: {
       class="swatches"
       role="radiogroup"
       aria-label={`Colour for ${props.name}`}
+      // Focusable but out of the tab order: Tab lands on the chosen swatch, the arrows work from either.
+      tabIndex={-1}
       ref={(el) => {
         group = el;
       }}

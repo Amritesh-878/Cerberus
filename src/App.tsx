@@ -1636,7 +1636,12 @@ export function App() {
               />
             </Show>
             <Show when={drawer()}>
-              <div class="scrim" onClick={() => setDrawer(false)} />
+              {/* A pointer shortcut only: the Show tabs button and the sidebar key close it too. */}
+              <div
+                class="scrim"
+                aria-hidden="true"
+                onClick={() => setDrawer(false)}
+              />
             </Show>
             <section class="main">
               <header class="bar">
@@ -1644,6 +1649,7 @@ export function App() {
                   type="button"
                   class="icon-button menu-button"
                   aria-label="Show tabs"
+                  aria-expanded={drawer()}
                   onClick={() => setDrawer((open) => !open)}
                 >
                   <MenuIcon />

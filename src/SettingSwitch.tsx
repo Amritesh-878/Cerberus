@@ -1,4 +1,4 @@
-import { type JSX, Show } from "solid-js";
+import { createUniqueId, type JSX, Show } from "solid-js";
 
 /** A checkbox beside a short name with a one-line description; the whole row toggles it. */
 export function SettingSwitch(props: {
@@ -12,21 +12,31 @@ export function SettingSwitch(props: {
   /** Shown under the row, such as a save error. */
   children?: JSX.Element;
 }) {
+  const id = createUniqueId();
   return (
     <div class={`setting-switch ${props.class}`}>
-      <label>
+      <label for={`${id}-box`}>
         <input
+          id={`${id}-box`}
           type="checkbox"
+          aria-labelledby={`${id}-name`}
+          aria-describedby={
+            props.newTabsOnly ? `${id}-about ${id}-new` : `${id}-about`
+          }
           checked={props.checked}
           onChange={(event) => {
             props.onChange(event.currentTarget.checked);
           }}
         />
         <span class="setting-text">
-          <span class="setting-name">{props.name}</span>
-          <span class="setting-description">{props.description}</span>
+          <span class="setting-name" id={`${id}-name`}>
+            {props.name}
+          </span>
+          <span class="setting-description" id={`${id}-about`}>
+            {props.description}
+          </span>
           <Show when={props.newTabsOnly}>
-            <span class="setting-description">
+            <span class="setting-description" id={`${id}-new`}>
               Applies to tabs started after a change.
             </span>
           </Show>
