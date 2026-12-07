@@ -11,8 +11,8 @@ pub const MOST_INPUT: usize = 1024 * 1024;
 pub const MOST_LINE: u64 = 512 * 1024;
 const MOST_SESSION: usize = 128;
 const MOST_MODEL: usize = 64;
-// No model's window is near this; a larger size is garbage.
-const MOST_CONTEXT_SIZE: f64 = 100_000_000.0;
+// No model's window is near this; a larger count is garbage.
+const MOST_CONTEXT_TOKENS: f64 = 100_000_000.0;
 // Unix seconds past this are milliseconds or garbage, not a reset time.
 const LATEST_RESET_S: f64 = 10_000_000_000.0;
 
@@ -42,11 +42,11 @@ pub struct Status {
     pub at: u64,
     pub session: Option<String>,
     pub model: Option<String>,
-    /// Share of the context window in use, 0 to 100.
+    /// Share in use, 0 to 100, as Claude Code gives it: of the auto-compact window when there is one.
     pub context: Option<f64>,
-    /// The context window's size in tokens.
+    /// Tokens in the context window, from the last reply's usage; the share above may be of a smaller window.
     #[serde(default)]
-    pub context_size: Option<u64>,
+    pub context_tokens: Option<u64>,
     /// Unix seconds when the chat's prompt cache expires, as Claude Code last reported it.
     #[serde(default)]
     pub cache_expires_at: Option<u64>,
@@ -96,8 +96,44 @@ struct ModelIn {
 struct ContextIn {
     #[serde(default, deserialize_with = "number")]
     used_percentage: Option<f64>,
-    #[serde(default, deserialize_with = "number")]
-    context_window_size: Option<f64>,
+    #[serde(default, deserialize_with = "usage")]
+    current_usage: UsageField,
+}
+
+// Absent or null is the docs' empty context; anything else that isn't an object is a bad report, not an empty one.
+#[derive(Default)]
+enum UsageField {
+    #[default]
+    Empty,
+    Bad,
+    Given(UsageIn),
+}
+
+// The last reply's input counts; output tokens are left out, as Claude Code leaves them out of the context.
+#[derive(Deserialize)]
+struct UsageIn {
+    #[serde(default, deserialize_with = "count")]
+    input_tokens: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "count")]
+    cache_creation_input_tokens: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "count")]
+    cache_read_input_tokens: Option<Option<f64>>,
+}
+
+impl UsageIn {
+    /// Input, cache writes and cache reads: the whole prompt the next request sends again.
+    fn tokens(&self) -> Option<u64> {
+        let parts = [
+            self.input_tokens,
+            self.cache_creation_input_tokens,
+            self.cache_read_input_tokens,
+        ];
+        let given: Vec<Option<f64>> = parts.into_iter().flatten().collect();
+        // A part that is there but not a count spoils the sum; a part that is absent is just not reported.
+        let counts: Option<Vec<f64>> = given.into_iter().collect();
+        let counts = counts.filter(|c| !c.is_empty() && c.iter().all(|&n| n >= 0.0))?;
+        tokens(counts.iter().sum())
+    }
 }
 
 #[derive(Deserialize)]
@@ -131,6 +167,25 @@ fn number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     })
 }
 
+// Only an object is a usage: serde would also fill the struct from an array by position.
+fn usage<'de, D: Deserializer<'de>>(d: D) -> Result<UsageField, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Null => UsageField::Empty,
+        found @ serde_json::Value::Object(_) => {
+            serde_json::from_value(found).map_or(UsageField::Bad, UsageField::Given)
+        }
+        _ => UsageField::Bad,
+    })
+}
+
+// `Some(None)` is a count that was given but isn't a finite number, kept apart from an absent one.
+fn count<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<f64>>, D::Error> {
+    Ok(Some(match Lenient::<f64>::deserialize(d)? {
+        Lenient::Value(n) if n.is_finite() => Some(n),
+        _ => None,
+    }))
+}
+
 fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match Lenient::<String>::deserialize(d)? {
         Lenient::Value(s) => Some(s),
@@ -147,15 +202,23 @@ pub fn status_from(input: &[u8], at: u64) -> Option<Status> {
     let limits = parsed.rate_limits;
     let model = parsed.model.and_then(|m| m.display_name.or(m.id));
     let context = parsed.context_window;
+    let share = context
+        .as_ref()
+        .and_then(|c| c.used_percentage)
+        .map(percent);
+    // Since 2.1.336 the share is of the auto-compact window, which the input doesn't give, so the count comes from usage.
+    let usage = context.map_or(UsageField::Empty, |c| c.current_usage);
     Some(Status {
         at,
         session: parsed.session_id.filter(|s| session_like(s)),
         model: model.as_deref().and_then(model_name),
-        context: context
-            .as_ref()
-            .and_then(|c| c.used_percentage)
-            .map(percent),
-        context_size: context.and_then(|c| c.context_window_size).and_then(size),
+        context: share,
+        // A missing usage beside a share is the empty context after `/compact`, as the docs say to read it.
+        context_tokens: match usage {
+            UsageField::Given(usage) => usage.tokens(),
+            UsageField::Empty => share.map(|_| 0),
+            UsageField::Bad => None,
+        },
         cache_expires_at: parsed
             .prompt_cache
             .and_then(|c| c.expires_at)
@@ -181,7 +244,7 @@ impl Status {
             session: self.session.filter(|s| session_like(s)),
             model: self.model.as_deref().and_then(model_name),
             context: self.context.filter(|c| c.is_finite()).map(percent),
-            context_size: self.context_size.and_then(|s| size(s as f64)),
+            context_tokens: self.context_tokens.and_then(|t| tokens(t as f64)),
             cache_expires_at: self.cache_expires_at.and_then(|s| unix_seconds(s as f64)),
             five_hour: window(self.five_hour),
             seven_day: window(self.seven_day),
@@ -211,18 +274,11 @@ fn percent(n: f64) -> f64 {
     n.clamp(0.0, 100.0)
 }
 
-fn size(n: f64) -> Option<u64> {
+fn tokens(n: f64) -> Option<u64> {
     // In range by the check, so the cast neither wraps nor saturates.
-    (1.0..=MOST_CONTEXT_SIZE).contains(&n).then_some(n as u64)
-}
-
-impl Status {
-    /// Tokens in the context window, from its share and its size.
-    pub fn context_tokens(&self) -> Option<u64> {
-        let (used, size) = (self.context?, self.context_size?);
-        // Both are small and in range, so the product is too.
-        Some((used / 100.0 * size as f64).round() as u64)
-    }
+    (0.0..=MOST_CONTEXT_TOKENS)
+        .contains(&n)
+        .then_some(n.round() as u64)
 }
 
 fn session_like(s: &str) -> bool {
@@ -258,8 +314,9 @@ pub(crate) mod tests {
         "version": "2.1.319",
         "output_style": {"name": "FAKE-SECRET-style"},
         "cost": {"total_cost_usd": 1.5, "total_lines_added": 3},
-        "context_window": {"total_input_tokens": 120, "context_window_size": 200000,
-            "current_usage": {"input_tokens": 10}, "used_percentage": 42.5, "remaining_percentage": 57.5},
+        "context_window": {"total_input_tokens": 85000, "context_window_size": 1000000,
+            "current_usage": {"input_tokens": 1000, "output_tokens": 500, "cache_creation_input_tokens": 4000,
+                "cache_read_input_tokens": 80000}, "used_percentage": 42.5, "remaining_percentage": 57.5},
         "prompt_cache": {"last_miss_cause": "FAKE-SECRET-cause", "expires_at": 4102444000, "ttl": "1h"},
         "rate_limits": {
             "five_hour": {"used_percentage": 87.2, "resets_at": 4102444800},
@@ -279,7 +336,7 @@ pub(crate) mod tests {
                 session: Some("b1fe1f2e-f7e7-4e25-922d-0596af0123fb".into()),
                 model: Some("Opus 5.5".into()),
                 context: Some(42.5),
-                context_size: Some(200_000),
+                context_tokens: Some(85_000),
                 cache_expires_at: Some(4_102_444_000),
                 five_hour: Some(Window {
                     used: 87.2,
@@ -291,7 +348,6 @@ pub(crate) mod tests {
                 }),
             }
         );
-        assert_eq!(status.context_tokens(), Some(85_000));
         let line = serde_json::to_string(&Line {
             token: "t".into(),
             event: Event::Status(status),
@@ -309,9 +365,67 @@ pub(crate) mod tests {
         let status = status_from(early.as_bytes(), 1).unwrap();
 
         assert_eq!(status.context, None);
+        assert_eq!(status.context_tokens, None);
         assert_eq!(status.model.as_deref(), Some("claude-x"));
         assert_eq!(status.five_hour, None);
         assert_eq!(status.seven_day, None);
+    }
+
+    #[test]
+    fn the_count_comes_from_usage_not_the_share_of_the_window() {
+        // Seen on 2.1.337 with a 1M model: the share is of the auto-compact window, so 46% of 1M would say 460k.
+        let input = r#"{"context_window":{"total_input_tokens":184400,"context_window_size":1000000,
+            "current_usage":{"input_tokens":1000,"output_tokens":5,"cache_creation_input_tokens":30000,
+                "cache_read_input_tokens":153400},"used_percentage":46,"remaining_percentage":54}}"#;
+
+        let status = status_from(input.as_bytes(), 1).unwrap();
+
+        assert_eq!(
+            status.context,
+            Some(46.0),
+            "the share stays as Claude Code gave it"
+        );
+        assert_eq!(status.context_tokens, Some(184_400));
+    }
+
+    #[test]
+    fn after_compact_the_count_is_zero_whether_usage_is_zeros_or_null() {
+        let zeros = r#"{"context_window":{"used_percentage":0,"current_usage":{"input_tokens":0,
+            "output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}"#;
+        let null = r#"{"context_window":{"used_percentage":0,"current_usage":null}}"#;
+
+        for input in [zeros, null] {
+            let status = status_from(input.as_bytes(), 1).unwrap();
+            assert_eq!(status.context_tokens, Some(0), "{input}");
+        }
+    }
+
+    #[test]
+    fn an_absent_part_is_not_reported_and_the_rest_still_count() {
+        let input = r#"{"context_window":{"current_usage":{"input_tokens":1200,"cache_read_input_tokens":240000}}}"#;
+
+        let status = status_from(input.as_bytes(), 1).unwrap();
+
+        assert_eq!(status.context_tokens, Some(241_200));
+    }
+
+    #[test]
+    fn odd_usage_reads_as_no_count() {
+        for usage in [
+            r#""lots""#,
+            r#"[1000]"#,
+            r#"{"input_tokens":-5,"cache_read_input_tokens":200000}"#,
+            r#"{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":"lots"}"#,
+            r#"{"input_tokens":1000,"cache_read_input_tokens":null}"#,
+            r#"{"output_tokens":9}"#,
+            r#"{"input_tokens":1e12}"#,
+        ] {
+            // The share is there, so a bad usage must not read as the empty context after `/compact`.
+            let input =
+                format!(r#"{{"context_window":{{"used_percentage":47,"current_usage":{usage}}}}}"#);
+            let status = status_from(input.as_bytes(), 1).unwrap();
+            assert_eq!(status.context_tokens, None, "{usage}");
+        }
     }
 
     #[test]
@@ -344,7 +458,7 @@ pub(crate) mod tests {
             session: Some("x y".into()),
             model: Some(String::new()),
             context: Some(f64::NAN),
-            context_size: Some(0),
+            context_tokens: Some(u64::MAX),
             cache_expires_at: Some(1_762_700_400_000),
             five_hour: Some(Window {
                 used: -5.0,
@@ -361,7 +475,7 @@ pub(crate) mod tests {
         assert_eq!(checked.session, None);
         assert_eq!(checked.model, None);
         assert_eq!(checked.context, None);
-        assert_eq!(checked.context_size, None);
+        assert_eq!(checked.context_tokens, None);
         assert_eq!(checked.cache_expires_at, None);
         assert_eq!(checked.five_hour.map(|w| w.used), Some(0.0));
         assert_eq!(checked.seven_day, None);

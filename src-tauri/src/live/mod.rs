@@ -56,7 +56,7 @@ pub trait Sink: Send + Sync + 'static {
 pub struct TabLive {
     pub tab: TabId,
     pub account: AccountId,
-    /// Share of the context window in use, 0 to 100; `None` until the first reply.
+    /// Share in use, 0 to 100, as Claude Code gives it; `None` until the first reply.
     pub context: Option<f64>,
     /// Tokens in the context window, which the next reply rereads once the cache has expired.
     pub context_tokens: Option<u64>,
@@ -393,7 +393,7 @@ impl Core {
             };
             if let Some(shown) = state.tabs.get_mut(&tab) {
                 shown.context = status.context.or(shown.context);
-                shown.context_tokens = status.context_tokens().or(shown.context_tokens);
+                shown.context_tokens = status.context_tokens.or(shown.context_tokens);
                 shown.cache_expires_at = status.cache_expires_at.or(shown.cache_expires_at);
                 shown.model = status.model.clone().or(shown.model.take());
             }

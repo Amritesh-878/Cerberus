@@ -350,7 +350,7 @@ mod tests {
             session: None,
             model: None,
             context: None,
-            context_size: None,
+            context_tokens: None,
             cache_expires_at: None,
             five_hour: five.map(|used| Window {
                 used,
