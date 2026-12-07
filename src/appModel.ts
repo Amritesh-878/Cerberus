@@ -41,7 +41,7 @@ export function createAppModel() {
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 
-  // Holds its tab, so switching tabs cannot move another chat; `chosen` opens it at the confirm step, as Continue on does.
+  // Holds its tab, so switching tabs cannot move another chat, and `chosen` opens it at the confirm step as Continue on does.
   const [pillMenu, setPillMenu] = createSignal<{
     at: MenuPlace;
     tab: TabId;

@@ -67,7 +67,7 @@ export function createLimitMoves(
     account: string;
     reason: string;
   }>();
-  // `afterLimit` (from the limit popup or banner) types `continue`, never sent; `quiet` (one of a removal's moves) neither jumps nor reports.
+  // `afterLimit` types `continue` after the limit popup or banner, never sent, and `quiet` keeps one of a removal's moves from jumping or reporting.
   const continueOn = (
     id: TabId,
     account: Account,

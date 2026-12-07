@@ -134,7 +134,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         />
       </Show>
       <Show when={layout().drawer()}>
-        {/* A pointer shortcut only: the Show tabs button and the sidebar key close it too. */}
+        {/* A pointer shortcut only, since the Show tabs button and the sidebar key close it too. */}
         <div
           class="scrim"
           aria-hidden="true"

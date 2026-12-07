@@ -18,7 +18,7 @@ import { Walkthrough } from "./Walkthrough";
 // CodeMirror loads with the first file opened, so startup stays as small as before.
 const FilePane = lazy(() => import("./FilePane"));
 
-/** One started tab's pane: its program, or why it runs nothing while its account is removed or its chat moves. */
+// Says why the pane runs nothing while its account is removed or its chat moves.
 function TabPane(props: {
   app: AppModel;
   profiles: Profiles;
@@ -64,7 +64,7 @@ function TabPane(props: {
         tab={id()}
         spec={tabs().specOf(props.tab)}
         run={tabs().runOf(id())}
-        // A call, not a ternary: the pane reads it from its exit callback, which has no owner.
+        // A call, not a ternary, because the pane reads it from its exit callback, which has no owner.
         restartLabel={tabs().restartLabelOf(props.tab)}
         onRestart={() => {
           tabs().startAgain(id());
@@ -101,7 +101,6 @@ function TabPane(props: {
   );
 }
 
-/** The page that covers the stage: setup, Accounts, or the start page when no tab is shown. */
 function StagePage(props: { app: AppModel; profiles: Profiles }) {
   const setup = () => props.app.setup;
   const launch = () => props.app.launch;

@@ -22,7 +22,7 @@ import { menuAccount, TabMenu } from "./TabMenu";
 import { TaskDialog } from "./TaskDialog";
 import { planners } from "./tree";
 
-/** The shown tab's account menu, kept open on the tab it opened for. */
+// The shown tab's account menu, kept open on the tab it opened for.
 function PillMenu(props: { app: AppModel; profiles: Profiles }) {
   const app = () => props.app;
   const tabs = () => props.app.tabs;
@@ -37,7 +37,7 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
       {(menu) => {
         const first = untrack(() => tabs().tabById(menu.tab));
         if (first === undefined) return undefined;
-        // Never throws: a read left over from the update that closes the menu sees the tab as it last was.
+        // Never throws, because a read left over from the update that closes the menu sees the tab as it last was.
         let last = first;
         const tab = () => (last = tabs().tabById(menu.tab) ?? last);
         const closed = () => {
@@ -62,7 +62,7 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
             )}
             running={tabs().isRunning(menu.tab)}
             busy={app().limits.moving().has(menu.tab)}
-            // A call, not `a && b`: Solid wraps a logical prop in a memo, and one read from a click handler has no owner.
+            // A call, not `a && b`, because Solid wraps a logical prop in a memo and one read from a click handler has no owner.
             ended={tabs().endedHere(menu.tab)}
             at={menu.at}
             onContinue={(account) => {

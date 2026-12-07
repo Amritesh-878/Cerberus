@@ -107,7 +107,6 @@ export function Home(props: {
   );
 }
 
-/** The start page's New project, primary when there is no project yet. */
 function NewProjectButton(props: { class: string; onClick: () => void }) {
   return (
     <button

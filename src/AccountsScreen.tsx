@@ -114,7 +114,7 @@ export function AccountsScreen(props: {
   );
 }
 
-/** A labelled select saved on change; a failed save shows under it. */
+// A failed save shows its error under the select.
 function SavedSelect(props: {
   label: string;
   options: readonly { value: string | number; name: string }[];
