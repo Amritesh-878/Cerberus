@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { ExternalIcon, MoreIcon, PrIcon } from "./icons";
-import type { PrRow } from "./panelData";
+import type { PrRow, PrSource } from "./panelData";
 import type { RepoPrs } from "./panelFeed";
 
 /** Rows shown at first and added by each Show more. */
@@ -15,16 +15,16 @@ const STATE_TEXT: Record<PrRow["state"], string> = {
 };
 
 export interface PrActions {
-  open: (folder: string, pr: PrRow) => void;
-  copy: (folder: string, pr: PrRow) => void;
+  open: (source: PrSource, pr: PrRow) => void;
+  copy: (source: PrSource, pr: PrRow) => void;
   dismiss: (pr: PrRow) => void;
   /** Called only after the user confirmed in the menu. */
-  ready: (folder: string, pr: PrRow) => void;
+  ready: (source: PrSource, pr: PrRow) => void;
 }
 
 function PrMenu(props: {
   pr: PrRow;
-  folder: string;
+  source: PrSource;
   actions: PrActions;
   onClose: () => void;
 }) {
@@ -77,7 +77,7 @@ function PrMenu(props: {
               role="menuitem"
               onClick={() => {
                 pick(() => {
-                  props.actions.copy(props.folder, props.pr);
+                  props.actions.copy(props.source, props.pr);
                 });
               }}
             >
@@ -115,7 +115,7 @@ function PrMenu(props: {
           role="menuitem"
           onClick={() => {
             pick(() => {
-              props.actions.ready(props.folder, props.pr);
+              props.actions.ready(props.source, props.pr);
             });
           }}
         >
@@ -176,7 +176,7 @@ export function PrList(props: {
                   aria-label={`Open #${String(number)} on GitHub`}
                   title="Open on GitHub"
                   onClick={() => {
-                    props.actions.open(props.repo.folder, pr());
+                    props.actions.open(props.repo, pr());
                   }}
                 >
                   <ExternalIcon />
@@ -196,7 +196,7 @@ export function PrList(props: {
                 <Show when={menuFor() === number}>
                   <PrMenu
                     pr={pr()}
-                    folder={props.repo.folder}
+                    source={props.repo}
                     actions={props.actions}
                     onClose={() => {
                       setMenuFor(undefined);

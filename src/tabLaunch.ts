@@ -3,7 +3,7 @@ import type { AppSetup } from "./appSetup";
 import { type FoundChat, projectFor, resumeFound } from "./chatSearch";
 import { tabMoveFolder } from "./environment";
 import type { Launch } from "./NewTab";
-import { CREATE_PR } from "./panelData";
+import { createPrCommand } from "./panelData";
 import { onScreen } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { SidebarState } from "./sidebarState";
@@ -174,8 +174,8 @@ export function createTabLaunch(
     newTabIn,
     newProject,
     // Typed into a new shell beside the tab, never run: the user reads it and presses Enter.
-    createPr: (folder: string) => {
-      openBeside(shellOf, folder, "Create PR", CREATE_PR);
+    createPr: (folder: string, repo: string) => {
+      openBeside(shellOf, folder, "Create PR", createPrCommand(repo));
     },
     // A worktree's own tab, named after its folder.
     openTabIn: (folder: string, kind: "shell" | "claude") => {
