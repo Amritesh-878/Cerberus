@@ -1,0 +1,193 @@
+import { pickFolder } from "./accounts";
+import type { AppSetup } from "./appSetup";
+import { type FoundChat, projectFor, resumeFound } from "./chatSearch";
+import { tabMoveFolder } from "./environment";
+import type { Launch } from "./NewTab";
+import { CREATE_PR } from "./panelData";
+import { onScreen } from "./place";
+import type { ProgramChoice } from "./pty";
+import type { SidebarState } from "./sidebarState";
+import { shellChoice, type Tab, tabFor } from "./tab";
+import type { Tabs } from "./tabsState";
+import {
+  addProject,
+  addTab,
+  closeTab,
+  folderName,
+  type ProjectId,
+  removeProject,
+  renameTab,
+  setFolders,
+} from "./tree";
+
+/** Every way a tab or a project is added: the New tab picker, setup, Find chat and the panel. */
+export function createTabLaunch(
+  setup: AppSetup,
+  sidebar: SidebarState,
+  tabs: Tabs,
+) {
+  const { tree, setTree, select } = tabs;
+  const programList = () => setup.programList();
+
+  const openSetupTab = (launch: Tab) => {
+    const [next, id] = addTab(
+      tree(),
+      { projectId: null, parentId: null },
+      launch,
+    );
+    setTree(next);
+    tabs.setActive(id);
+    setup.setOverPage(setup.page() !== undefined);
+    sidebar.setDrawer(false);
+  };
+
+  const launch = (projectId: ProjectId, chosen: Launch) => {
+    const project = tree().projects.find((p) => p.id === projectId);
+    const account =
+      setup.profiles()?.accounts.find((a) => a.id === chosen.accountId) ?? null;
+    const tab =
+      project && tabFor(chosen.choice, { account, cwd: project.folder });
+    if (!tab) return;
+    const [next, id] = addTab(
+      tree(),
+      { projectId, parentId: chosen.parentId },
+      tab,
+    );
+    setTree(next);
+    tabs.setOpening(undefined);
+    select(id);
+  };
+
+  // A found chat: its tab if it has one, else a new tab that resumes it in its folder on its account.
+  const openFound = async (chat: FoundChat, folder?: string) => {
+    if (chat.openIn !== null && tabs.tabById(chat.openIn)) {
+      select(chat.openIn);
+      return;
+    }
+    const claude = programList()?.find((p) => p.id === "claude");
+    const account =
+      chat.account === null
+        ? null
+        : (setup.profiles()?.accounts.find((a) => a.id === chat.account) ??
+          null);
+    if (chat.account !== null && account === null) {
+      throw new Error("its account is no longer set up");
+    }
+    // It starts out in the chat's own folder, where the core finds its file; a chosen folder comes after the move.
+    const own = chat.folder ?? folder;
+    const tab = claude && tabFor(claude, { account, cwd: own ?? null });
+    if (!tab || own === undefined)
+      throw new Error("Claude Code is not installed");
+    const [withProject, projectId] = projectFor(tree(), folder ?? own);
+    const madeProject = !tree().projects.some((p) => p.id === projectId);
+    const [added, id] = addTab(withProject, { projectId, parentId: null }, tab);
+    tabs.setRun(id, 0);
+    // The default name, since a tab's name is saved to disk and the chat's title is transcript text.
+    setTree(added);
+    try {
+      // The core resumes only a tab it has saved, so the save this change queued goes first.
+      await tabs.saved();
+      await resumeFound(id, chat.id);
+      if (folder !== undefined && folder !== chat.folder) {
+        await tabMoveFolder(id, folder);
+        setTree(setFolders(tree(), id, folder, []));
+      }
+    } catch (error) {
+      // A project made for this chat goes with it, unless another tab joined it while this one waited.
+      const left = closeTab(tree(), id);
+      const empty = !left.tabs.some((t) => t.projectId === projectId);
+      setTree(madeProject && empty ? removeProject(left, projectId) : left);
+      throw error;
+    }
+    tabs.setRun(id, 1);
+    select(id);
+  };
+
+  // Beside the project's +, else beside the shown tab's row, else centred when the sidebar is a closed drawer.
+  const newTabIn = (projectId: ProjectId) => {
+    const view = { width: innerWidth, height: innerHeight };
+    const anchor = [
+      document.querySelector(`[data-new-tab="${String(projectId)}"]`),
+      document.querySelector(".tab-row.active"),
+    ]
+      .map((el) => el?.getBoundingClientRect())
+      .find((rect) => rect !== undefined && onScreen(rect, view));
+    sidebar.setDrawer(false);
+    tabs.setOpening({ projectId, anchor, side: "beside" });
+  };
+
+  const newProject = () => {
+    pickFolder(setup.profiles()?.startFolder ?? undefined).then(
+      (folder) => {
+        if (folder === null) return;
+        const [next, id] = addProject(tree(), folder);
+        setTree(next);
+        setup.showPage(undefined);
+        newTabIn(id);
+      },
+      (error: unknown) => {
+        console.error("could not open the folder picker:", error);
+      },
+    );
+  };
+
+  // A new tab in `folder` under the shown tab, on its account; only from a project tab.
+  const openBeside = (
+    choose: (programs: ProgramChoice[]) => ProgramChoice | undefined,
+    folder: string,
+    title: string,
+    input?: string,
+  ) => {
+    const from = tabs.shownTab();
+    const current = setup.profiles();
+    const program = choose(programList() ?? []);
+    if (from?.projectId == null || !current || !program) return;
+    const account =
+      current.accounts.find((a) => a.id === from.launch.account?.id) ?? null;
+    const tab = tabFor(program, { account, cwd: folder, input });
+    if (!tab) return;
+    const place = {
+      projectId: from.projectId,
+      parentId: from.parentId ?? from.id,
+    };
+    const [next, id] = addTab(tree(), place, tab);
+    setTree(renameTab(next, id, title));
+    select(id);
+  };
+  const shellOf = (programs: ProgramChoice[]) => {
+    const current = setup.profiles();
+    return current && shellChoice(current, programs);
+  };
+
+  return {
+    openSetupTab,
+    launch,
+    openFound,
+    // The last shown tab's project, else the last project: where the start page opens a new tab.
+    homeProject: () => {
+      const id = tabs.active();
+      const projectId =
+        id === undefined ? undefined : tabs.tabById(id)?.projectId;
+      const projects = tree().projects;
+      return projects.find((p) => p.id === projectId) ?? projects.at(-1);
+    },
+    newTabIn,
+    newProject,
+    // Typed into a new shell beside the tab, never run: the user reads it and presses Enter.
+    createPr: (folder: string) => {
+      openBeside(shellOf, folder, "Create PR", CREATE_PR);
+    },
+    // A worktree's own tab, named after its folder.
+    openTabIn: (folder: string, kind: "shell" | "claude") => {
+      openBeside(
+        kind === "shell"
+          ? shellOf
+          : (programs) => programs.find((p) => p.id === "claude"),
+        folder,
+        folderName(folder),
+      );
+    },
+  };
+}
+
+export type TabLaunch = ReturnType<typeof createTabLaunch>;

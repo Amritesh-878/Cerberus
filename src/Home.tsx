@@ -67,15 +67,7 @@ export function Home(props: {
               A project is a folder. Every tab in it starts there.
             </p>
             <div class="home-actions">
-              <button
-                type="button"
-                class="primary"
-                onClick={() => {
-                  props.onNewProject();
-                }}
-              >
-                New project
-              </button>
+              <NewProjectButton class="primary" onClick={props.onNewProject} />
             </div>
           </>
         }
@@ -92,15 +84,7 @@ export function Home(props: {
             >
               {props.newTabLabel}
             </button>
-            <button
-              type="button"
-              class="secondary"
-              onClick={() => {
-                props.onNewProject();
-              }}
-            >
-              New project
-            </button>
+            <NewProjectButton class="secondary" onClick={props.onNewProject} />
           </div>
         )}
       </Show>
@@ -120,5 +104,19 @@ export function Home(props: {
         </For>
       </dl>
     </main>
+  );
+}
+
+function NewProjectButton(props: { class: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      class={props.class}
+      onClick={() => {
+        props.onClick();
+      }}
+    >
+      New project
+    </button>
   );
 }

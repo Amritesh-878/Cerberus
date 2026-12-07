@@ -43,12 +43,8 @@ export function SidebarEdge(props: EdgeProps) {
       step={16}
       limits={SIDEBAR}
       width={props.width}
-      onWidth={(width) => {
-        props.onWidth(width);
-      }}
-      onDone={() => {
-        props.onDone();
-      }}
+      onWidth={props.onWidth}
+      onDone={props.onDone}
     />
   );
 }
@@ -63,12 +59,8 @@ export function PanelEdge(props: EdgeProps) {
       step={-16}
       limits={PANEL}
       width={props.width}
-      onWidth={(width) => {
-        props.onWidth(width);
-      }}
-      onDone={() => {
-        props.onDone();
-      }}
+      onWidth={props.onWidth}
+      onDone={props.onDone}
     />
   );
 }
@@ -97,12 +89,8 @@ export function SplitEdge(
       step={20}
       limits={SPLIT}
       width={props.width}
-      onWidth={(width) => {
-        props.onWidth(width);
-      }}
-      onDone={() => {
-        props.onDone();
-      }}
+      onWidth={props.onWidth}
+      onDone={props.onDone}
     />
   );
 }

@@ -1,0 +1,307 @@
+import { For, lazy, Match, Show, Switch } from "solid-js";
+
+import { crossesOrganization, type Profiles } from "./accounts";
+import { AccountsScreen } from "./AccountsScreen";
+import type { AppModel } from "./appModel";
+import { exited } from "./board";
+import { Home } from "./Home";
+import { ProgramIcon } from "./icons";
+import { RemovedNote } from "./RemovedNote";
+import { ServiceOutput } from "./ServiceOutput";
+import { SplitEdge } from "./SidebarEdge";
+import { newTabLabel, setupGaps, stepFor } from "./steps";
+import { tabKind } from "./tab";
+import { TerminalView } from "./Terminal";
+import type { TabId, TreeTab } from "./tree";
+import { Walkthrough } from "./Walkthrough";
+
+// CodeMirror loads with the first file opened, so startup stays as small as before.
+const FilePane = lazy(() => import("./FilePane"));
+
+// Says why the pane runs nothing while its account is removed or its chat moves.
+function TabPane(props: {
+  app: AppModel;
+  profiles: Profiles;
+  id: TabId;
+  tab: TreeTab;
+}) {
+  const tabs = () => props.app.tabs;
+  const limits = () => props.app.limits;
+  const id = () => props.id;
+  const moving = () => limits().moving().get(props.id);
+  return (
+    <Show
+      when={!tabs().onRemoved(id()) && tabs().runOf(id()) !== 0}
+      fallback={
+        <Show
+          when={moving()}
+          fallback={
+            <Show when={tabs().onRemoved(id())}>
+              <RemovedNote
+                name={props.tab.launch.account?.name ?? "This account"}
+                chat={props.tab.launch.program === "claude"}
+                to={tabs().defaultTarget()}
+                accounts={props.profiles.accounts}
+                crosses={(to) =>
+                  crossesOrganization(
+                    tabs().logins(),
+                    props.tab.launch.account?.id,
+                    to.id,
+                  )
+                }
+                onMove={(to) => {
+                  limits().moveRemoved(id(), to);
+                }}
+              />
+            </Show>
+          }
+        >
+          {(to) => <p class="pane-note">Moving to {to()}…</p>}
+        </Show>
+      }
+    >
+      <TerminalView
+        tab={id()}
+        spec={tabs().specOf(props.tab)}
+        run={tabs().runOf(id())}
+        // A call, not a ternary, because the pane reads it from its exit callback, which has no owner.
+        restartLabel={tabs().restartLabelOf(props.tab)}
+        onRestart={() => {
+          tabs().startAgain(id());
+        }}
+        paused={limits().moving().has(id())}
+        note={`Moving to ${moving() ?? ""}…`}
+        kind={tabKind(props.tab.launch.program, tabs().ended().has(id()))}
+        imagePasteKey={
+          tabs().ended().has(id()) ? null : props.tab.launch.imagePasteKey
+        }
+        input={props.tab.launch.input}
+        active={tabs().shown() === id() || tabs().split.has(id())}
+        focused={tabs().shown() === id()}
+        onState={(state) => {
+          props.app.reportState(id(), state);
+        }}
+        onExit={() => {
+          const at = id();
+          tabs().setBoard((b) => exited(b, at));
+        }}
+        onEnded={() => {
+          tabs().chatEnded(id());
+        }}
+        onChat={(chat) => {
+          tabs().hands.heard(id(), chat);
+        }}
+        onTyper={(type) => props.app.inputs.bindTyper(id(), type)}
+        onTyping={() => {
+          props.app.cacheHints.typed(id());
+        }}
+        onSender={(sender) => props.app.inputs.bindSender(id(), sender)}
+      />
+    </Show>
+  );
+}
+
+function StagePage(props: { app: AppModel; profiles: Profiles }) {
+  const setup = () => props.app.setup;
+  const launch = () => props.app.launch;
+  return (
+    <Switch
+      fallback={
+        <Home
+          project={launch().homeProject()?.name}
+          newTabLabel={newTabLabel(setup().programList())}
+          hasProjects={props.app.tabs.tree().projects.length > 0}
+          gaps={setupGaps(props.profiles, setup().programList())}
+          treeError={props.app.tabs.treeError()}
+          treeNotice={props.app.tabs.treeNotice()}
+          onNewTab={(anchor) => {
+            const project = launch().homeProject();
+            if (project)
+              props.app.tabs.setOpening({
+                projectId: project.id,
+                anchor,
+                side: "below",
+              });
+          }}
+          onNewProject={launch().newProject}
+          onSetup={(gap) => {
+            setup().setSetupFrom(stepFor(gap));
+            setup().showPage("walkthrough");
+          }}
+        />
+      }
+    >
+      <Match when={setup().page() === "walkthrough"}>
+        <Walkthrough
+          profiles={props.profiles}
+          programs={setup().programList() ?? []}
+          programsError={setup().programsError()}
+          statuses={setup().statuses}
+          start={setup().setupFrom()}
+          onProfiles={setup().changed}
+          onOpen={launch().openSetupTab}
+          onRecheckPrograms={setup().recheckPrograms}
+          onFinish={setup().endSetup}
+        />
+      </Match>
+      <Match when={setup().page() === "accounts"}>
+        <AccountsScreen
+          profiles={props.profiles}
+          programs={setup().programList() ?? []}
+          statuses={setup().statuses}
+          alerts={setup().alertsSetting.on()}
+          onAlerts={setup().alertsSetting.save}
+          onProfiles={setup().changed}
+          onOpen={launch().openSetupTab}
+          onMoveTabs={props.app.limits.moveTabsOff}
+          onClose={() => {
+            setup().showPage(undefined);
+          }}
+        />
+      </Match>
+    </Switch>
+  );
+}
+
+/** The started tabs' panes, what shows beside them, and the page over them. */
+export function Stage(props: { app: AppModel; profiles: Profiles }) {
+  const tabs = () => props.app.tabs;
+  const stage = () => props.app.stage;
+  const splitShare = () => props.app.sidebar.splitShare;
+  return (
+    <div
+      class="stage"
+      ref={(el) => {
+        props.app.stage.setStage(el);
+      }}
+      style={{ "--split-share": `${String(splitShare().value() / 10)}%` }}
+    >
+      <For each={tabs().startedIds()}>
+        {(id) => (
+          <Show when={tabs().tabById(id)}>
+            {(tab) => (
+              <div
+                class="tab-view"
+                classList={{
+                  shown: tabs().shown() === id || tabs().split.has(id),
+                  "split-left":
+                    tabs().split.side(id) === "left" ||
+                    (stage().beside() && tabs().shown() === id),
+                  "split-right": tabs().split.side(id) === "right",
+                }}
+                onPointerDown={() => {
+                  if (tabs().split.has(id) && tabs().shown() !== id)
+                    tabs().select(id);
+                }}
+              >
+                <TabPane
+                  app={props.app}
+                  profiles={props.profiles}
+                  id={id}
+                  tab={tab()}
+                />
+              </div>
+            )}
+          </Show>
+        )}
+      </For>
+      <Show when={stage().viewedKey()} keyed>
+        {(key) => (
+          <div
+            class="tab-view shown service-view"
+            classList={{ "split-right": stage().beside() }}
+          >
+            <div class="service-bar">
+              <span class="split-title">{stage().viewed()?.name} output</span>
+              <span class="spacer" />
+              <button
+                type="button"
+                class="secondary"
+                onClick={() => {
+                  stage().setViewing(undefined);
+                }}
+              >
+                Close
+              </button>
+            </div>
+            <ServiceOutput service={Number(key)} />
+          </div>
+        )}
+      </Show>
+      <Show when={stage().fileShown()}>
+        {(file) => (
+          <div
+            class="tab-view shown service-view file-view"
+            classList={{ "split-right": stage().beside() }}
+          >
+            <FilePane
+              tab={file().tab}
+              path={file().path}
+              outputs={
+                props.app.live().tabs.find((t) => t.tab === file().tab)
+                  ?.outputs ?? []
+              }
+              onOpen={(path) => {
+                stage().setFileOpen({ tab: file().tab, path });
+              }}
+              onClose={() => {
+                stage().setFileOpen(undefined);
+              }}
+            />
+          </div>
+        )}
+      </Show>
+      <Show when={tabs().split.showing() || stage().beside()}>
+        <SplitEdge
+          width={splitShare().value()}
+          area={stage().stageArea}
+          onWidth={splitShare().drag}
+          onDone={splitShare().save}
+        />
+      </Show>
+      <Show when={stage().ghost()}>
+        {(at) => (
+          <div
+            class="drag-ghost"
+            aria-hidden="true"
+            style={{
+              transform: `translate(${String(at().x + 14)}px, ${String(at().y + 10)}px)`,
+            }}
+          >
+            <ProgramIcon
+              program={
+                tabs().ended().has(at().id)
+                  ? "shell"
+                  : (tabs().tabById(at().id)?.launch.program ?? "")
+              }
+              size={13}
+            />
+            <span>{tabs().tabById(at().id)?.title}</span>
+          </div>
+        )}
+      </Show>
+      <Show when={stage().dropping()}>
+        {(over) => (
+          <div
+            class="split-drop"
+            classList={{
+              over: over().side !== undefined,
+              left: over().side === "left",
+            }}
+          >
+            <span>Show side by side</span>
+          </div>
+        )}
+      </Show>
+      <Show
+        when={
+          props.app.setup.page() !== undefined || tabs().shown() === undefined
+        }
+      >
+        <div class="page" hidden={tabs().shown() !== undefined}>
+          <StagePage app={props.app} profiles={props.profiles} />
+        </div>
+      </Show>
+    </div>
+  );
+}
