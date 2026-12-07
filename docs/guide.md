@@ -117,8 +117,9 @@ instead. Switching windows or pressing a key mid-drag cancels the drag.
 
 **Dropping files on a tab.** Drop files or folders from Explorer, Finder or a file manager onto a tab's
 terminal to type their full paths at the cursor, separated by spaces and quoted the way the tab's program
-reads them: PowerShell, cmd, bash, zsh or fish quoting in a shell, and as they are (in double quotes when a
-path has a space) for Claude Code, Antigravity CLI and Codex CLI. Nothing runs until you press Enter. A light
+reads them: PowerShell, cmd, bash, zsh, csh or fish quoting in a shell (a `claude` started in a shell tab
+gets the shell's), and as they are (in double quotes when a path has a space) for Claude Code, Antigravity CLI
+and Codex CLI tabs. Nothing runs until you press Enter. A light
 outline shows the pane that takes the drop; on a split, that pane also takes the keyboard. Claude Code turns
 a dropped image's path into an attachment. A drop anywhere else in the window does nothing.
 

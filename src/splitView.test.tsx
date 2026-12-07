@@ -405,7 +405,7 @@ test("files dropped anywhere but a terminal pane, or dragged away, type nothing"
   expect(writes).toEqual([]);
 });
 
-test("a claude started in a shell tab gets paths as a chat does, and the shell again once it ends", async () => {
+test("a claude started in a shell tab still gets the shell's quoting, since the shell may own the prompt again first", async () => {
   const { app, writes } = writesCore();
   const root = await renderApp(() => SAVED, app.core);
   await open(root, "shell");
@@ -418,13 +418,9 @@ test("a claude started in a shell tab gets paths as a chat does, and the shell a
     wrapped: false,
   });
   await settle();
-  await fileDrag(terminal, "drop", [String.raw`C:\My Files\shot.png`]);
-  emit(app.pty.spawned, shellRun, { chat: "ended", saved: true });
-  await settle();
-  await fileDrag(terminal, "drop", [String.raw`C:\My Files\shot.png`]);
+  await fileDrag(terminal, "drop", [String.raw`C:\My Files\$(x).png`]);
 
   expect(writes.map((w) => w.data)).toEqual([
-    String.raw`"C:\My Files\shot.png" `,
-    String.raw`'C:\My Files\shot.png' `,
+    String.raw`'C:\My Files\$(x).png' `,
   ]);
 });

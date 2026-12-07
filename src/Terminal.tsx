@@ -223,11 +223,8 @@ export function TerminalView(props: {
     }, PTY_RESIZE_SETTLE_MS);
     // The program exited and the pane offers to start it again.
     let down = false;
-    // A `claude` started in this pane's shell reads dropped paths as a chat does.
-    let handChat = false;
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
-      handChat = false;
       const size = { cols: term.cols, rows: term.rows };
       resizer.started(size);
       const current = new PtySession(
@@ -276,7 +273,6 @@ export function TerminalView(props: {
           },
           chat: (chat) => {
             if (!heard(current)) return;
-            handChat = chat.chat === "started";
             // A new chat in the shell makes the old one's notice stale.
             if (chat.chat === "started" && notice() === ENDED)
               setNotice(undefined);
@@ -306,13 +302,15 @@ export function TerminalView(props: {
       ? undefined
       : start(props.input);
     // Typed as a paste, so the program sees what a pasted path would be: Claude Code makes an image's path an attachment.
+    // A shell's quoting holds even while a `claude` runs in it, since the shell may own the prompt again before that is reported.
     const undrop = props.onDropper?.((paths) => {
       const from = session;
       void from?.quoting.then((quoting) => {
-        if (disposed || from !== session) return;
-        const text = dropText(paths, handChat ? "plain" : quoting);
+        if (!heard(from)) return;
+        const text = dropText(paths, quoting);
         if (text) term.paste(text);
-        term.focus();
+        // Another pane may have been picked while the program was starting.
+        if (untrack(() => props.focused ?? true)) term.focus();
       });
     });
 

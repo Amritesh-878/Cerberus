@@ -55,6 +55,13 @@ test("bash and zsh single-quote a path and close and reopen around a single quot
   );
 });
 
+test("csh and tcsh also escape `!`, which they expand inside single quotes", () => {
+  expect(quotePath("/tmp/!missing it's.txt", "csh")).toBe(
+    String.raw`'/tmp/\!missing it'\''s.txt'`,
+  );
+  expect(quotePath("/home/a/notes.txt", "csh")).toBe("/home/a/notes.txt");
+});
+
 test("fish single-quotes a path and escapes its backslashes and single quotes", () => {
   expect(quotePath(`/home/a/My Files/it's.txt`, "fish")).toBe(
     String.raw`'/home/a/My Files/it\'s.txt'`,

@@ -92,6 +92,8 @@ pub enum PathQuoting {
     PowerShell,
     Cmd,
     Posix,
+    /// csh and tcsh, which expand `!` even inside single quotes.
+    Csh,
     Fish,
     Plain,
 }
@@ -110,9 +112,8 @@ pub fn quoting_of(program: &str) -> PathQuoting {
         "powershell" | "pwsh" => PathQuoting::PowerShell,
         "cmd" => PathQuoting::Cmd,
         "fish" => PathQuoting::Fish,
-        "bash" | "zsh" | "sh" | "dash" | "ksh" | "mksh" | "ash" | "csh" | "tcsh" => {
-            PathQuoting::Posix
-        }
+        "bash" | "zsh" | "sh" | "dash" | "ksh" | "mksh" | "ash" => PathQuoting::Posix,
+        "csh" | "tcsh" => PathQuoting::Csh,
         _ => PathQuoting::Plain,
     }
 }
@@ -730,6 +731,8 @@ mod tests {
     fn each_shell_gets_its_own_quoting_and_a_chat_or_other_program_none() {
         assert_eq!(quoting_of("/bin/zsh"), PathQuoting::Posix);
         assert_eq!(quoting_of("/bin/bash"), PathQuoting::Posix);
+        assert_eq!(quoting_of("/bin/tcsh"), PathQuoting::Csh);
+        assert_eq!(quoting_of("/bin/csh"), PathQuoting::Csh);
         assert_eq!(quoting_of("/opt/homebrew/bin/fish"), PathQuoting::Fish);
         assert_eq!(quoting_of("/usr/local/bin/pwsh"), PathQuoting::PowerShell);
         assert_eq!(quoting_of("/home/u/.local/bin/claude"), PathQuoting::Plain);

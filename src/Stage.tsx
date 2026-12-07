@@ -172,7 +172,9 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
   const splitShare = () => props.app.sidebar.splitShare;
   const inputs = () => props.app.inputs;
   const fileOver = createFileDrop({
-    accepts: (id) => inputs().droppers.has(id),
+    // A pane paused for a move has no program to type into until it lands.
+    accepts: (id) =>
+      inputs().droppers.has(id) && !props.app.limits.moving().has(id),
     drop: (id, paths) => {
       // The other half of a split takes the keyboard, as a click on it does.
       if (tabs().shown() !== id) tabs().select(id);
