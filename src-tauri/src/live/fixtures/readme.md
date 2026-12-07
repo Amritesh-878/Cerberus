@@ -19,5 +19,8 @@ covered by the hand-written fixtures in `event.rs` and `meters.rs`.
    tokens each reply reports (240000 by default, a big chat).
 3. In a test build with its own identifier, add the two folders as accounts, open a Claude tab on
    `acc-a` in `work`, and type: `say hello`, `write a file`, `/compact`.
+   Without a test build, run each step as its own `claude --continue "<step>"` in a console with
+   `CLAUDE_CONFIG_DIR=<folder>/acc-a` (2.1.337 was recorded so, `--permission-mode acceptEdits` for the
+   Write); each resume adds a status line from before the reply.
 4. `python record/scrub.py <folder> session-<version>.jsonl`, read the result, and add a test in
    `replay.rs`.

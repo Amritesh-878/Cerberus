@@ -11,6 +11,8 @@ use crate::live::tests::start;
 
 /// A reply, a Write, a second reply, `/compact`, on 2.1.331 with an API key: no limits are reported.
 const SESSION_2_1_331: &str = include_str!("fixtures/session-2.1.331.jsonl");
+/// The same steps on 2.1.337, each in a new `claude --continue`; the share is of the auto-compact window.
+const SESSION_2_1_337: &str = include_str!("fixtures/session-2.1.337.jsonl");
 
 /// The fixture's paths in this platform's spelling: `C:\fake\x` is `/fake/x` on Unix.
 fn native(text: &str) -> String {
@@ -81,7 +83,7 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
     let tab = &view.tabs[0];
     assert_eq!(tab.model.as_deref(), Some("Opus 5.5"));
     assert_eq!(tab.context, Some(24.0));
-    assert_eq!(tab.context_tokens, Some(240_000));
+    assert_eq!(tab.context_tokens, Some(241_200));
     assert_eq!(
         tab.cache_expires_at,
         Some(1_795_514_712),
@@ -113,4 +115,33 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
     );
     let shown = serde_json::to_string(&view).unwrap();
     assert!(!shown.contains("summary"), "{shown}");
+}
+
+#[test]
+fn on_2_1_337_the_count_is_the_reply_usage_not_the_share_of_a_million() {
+    let fx = start(85);
+    let ticket = fx
+        .live
+        .register(7, 2, Path::new(&native(r"C:\fake\work")), fx.dir.path())
+        .unwrap();
+    let steps = steps(SESSION_2_1_337);
+    let compact = steps
+        .iter()
+        .position(|s| s.input.contains("\"PreCompact\""))
+        .expect("the recording has a /compact");
+
+    play(&fx.live, &ticket.token, &steps[..compact]);
+    let tab = &fx.live.view().tabs[0];
+
+    // A resume reports 24 (of 1M) and a reply 47 (of the auto-compact window); 47% of 1M would be 470k.
+    assert_eq!(
+        tab.context,
+        Some(24.0),
+        "the share is shown as Claude Code last gave it"
+    );
+    assert_eq!(tab.context_tokens, Some(241_200));
+
+    play(&fx.live, &ticket.token, &steps[compact..]);
+
+    assert_eq!(fx.live.view().tabs[0].context_tokens, Some(0));
 }
