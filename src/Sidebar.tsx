@@ -35,10 +35,19 @@ import {
   SidebarIcon,
 } from "./icons";
 import { handoffLine } from "./handoff";
-import { RENAME_KEY } from "./keys";
+import { moveStep, RENAME_KEY } from "./keys";
+import { MoveAsk } from "./MoveAsk";
+import {
+  crossesFolder,
+  placeTab,
+  projectNudge,
+  tabNudge,
+  type TabSpot,
+} from "./reorder";
+import { createSidebarDrag, type DropMark } from "./sidebarDrag";
 import type { Statuses } from "./statuses";
 import { menuAccount, type MenuPlace, TabMenu } from "./TabMenu";
-import { type TabDragEvents, tabDrag } from "./tabDrag";
+import { type StageDrag, type TabDragEvents, tabDrag } from "./tabDrag";
 import type { TabAccount } from "./tab";
 import {
   groups,
@@ -90,8 +99,12 @@ export function Sidebar(props: {
   /** A project picked on the rail, unfolded and scrolled to; `n` repeats a pick of the same one. */
   opened?: { project: ProjectId; n: number };
   onCollapse?: () => void;
-  /** Where a tab dragged out of the list goes; absent, rows don't drag. */
-  onDragTab?: (id: TabId) => TabDragEvents | undefined;
+  /** Where a tab dragged out of the list goes; absent, a drag only moves it in the list. */
+  onDragTab?: (id: TabId) => StageDrag | undefined;
+  /** Moves a tab to a spot in the list, dragged or by Alt+Up and Alt+Down. */
+  onPlaceTab: (id: TabId, spot: TabSpot) => void;
+  /** Moves a project in front of another, or to the end with `null`. */
+  onPlaceProject: (id: ProjectId, before: ProjectId | null) => void;
   /** Whether a row's menu is open, so the window's shortcuts wait for it as for any layer. */
   onMenuOpen?: (open: boolean) => void;
 }) {
@@ -134,6 +147,61 @@ export function Sidebar(props: {
     setFolded(next);
   };
 
+  let aside: HTMLElement | undefined;
+  // A move to another project's folder waits for a yes, since the tab's chat stays in its own folder.
+  const [asking, setAsking] = createSignal<{
+    id: TabId;
+    spot: TabSpot;
+    project: ProjectId;
+    folder: string;
+  }>();
+  const place = (id: TabId, spot: TabSpot) => {
+    const next = placeTab(props.tree, id, spot);
+    const crossing = crossesFolder(props.tree, next, id);
+    if (crossing) {
+      setAsking({
+        id,
+        spot,
+        project: crossing.project.id,
+        folder: crossing.folder,
+      });
+    } else if (next !== props.tree) {
+      props.onPlaceTab(id, spot);
+    }
+  };
+  const drag = createSidebarDrag({
+    tree: () => props.tree,
+    stage: (id) => props.onDragTab?.(id),
+    onPlaceTab: place,
+    onPlaceProject: (id, before) => {
+      props.onPlaceProject(id, before);
+    },
+  });
+  const projectMark = (group: Group) =>
+    group.project ? drag.projectMark(group.project.id) : undefined;
+  const draggingProject = (group: Group) =>
+    group.project !== null && drag.draggingProject(group.project.id);
+  const headerMarked = (group: Group) =>
+    group.project !== null && drag.headerMarked(group.project.id);
+  // A row moved by key is redrawn in its new place, so the keyboard follows it there.
+  const refocus = (selector: string) => {
+    queueMicrotask(() => {
+      aside?.querySelector<HTMLElement>(selector)?.focus();
+    });
+  };
+  const nudgeTab = (id: TabId, step: 1 | -1) => {
+    const spot = tabNudge(props.tree, id, step);
+    if (!spot) return;
+    props.onPlaceTab(id, spot);
+    refocus(`.tab-row[data-tab="${String(id)}"] .tab-select`);
+  };
+  const nudgeProject = (id: ProjectId, step: 1 | -1) => {
+    const before = projectNudge(props.tree, id, step);
+    if (before === undefined) return;
+    props.onPlaceProject(id, before);
+    refocus(`section[data-project="${String(id)}"] .project-name`);
+  };
+
   createEffect(
     on(
       () => props.opened,
@@ -154,7 +222,13 @@ export function Sidebar(props: {
   );
 
   return (
-    <aside class="sidebar">
+    <aside
+      class="sidebar"
+      ref={(el) => {
+        aside = el;
+        drag.setSidebar(el);
+      }}
+    >
       <Show when={!props.locked}>
         <div class="sidebar-top">
           <button
@@ -184,7 +258,7 @@ export function Sidebar(props: {
           </Show>
         </div>
       </Show>
-      <nav class="tree" aria-label="Tabs">
+      <nav class="tree" aria-label="Tabs" ref={drag.setList}>
         <Show when={props.locked}>
           <p class="hint tree-empty">
             Your projects and tabs show here once setup is done.
@@ -196,10 +270,20 @@ export function Sidebar(props: {
           }
         >
           {(group) => (
-            <section data-project={group().project?.id}>
+            <section
+              data-project={group().project?.id}
+              classList={{
+                "drop-before": projectMark(group()) === "before",
+                "drop-after": projectMark(group()) === "after",
+                dragging: draggingProject(group()),
+              }}
+            >
               <ProjectHeader
                 group={group()}
                 folded={isFolded(group())}
+                drag={drag.project}
+                marked={headerMarked(group())}
+                onNudge={nudgeProject}
                 tabCount={
                   props.tree.tabs.filter(
                     (t) =>
@@ -215,6 +299,27 @@ export function Sidebar(props: {
                 onRename={props.onRenameProject}
                 onRemove={props.onRemoveProject}
               />
+              <Show
+                when={
+                  asking()?.project === group().project?.id ? asking() : false
+                }
+              >
+                {(ask) => (
+                  <MoveAsk
+                    tab={props.tree.tabs.find((t) => t.id === ask().id)}
+                    project={group().project?.name ?? ""}
+                    folder={ask().folder}
+                    onMove={() => {
+                      const { id, spot } = ask();
+                      setAsking(undefined);
+                      props.onPlaceTab(id, spot);
+                    }}
+                    onCancel={() => {
+                      setAsking(undefined);
+                    }}
+                  />
+                )}
+              </Show>
               <Show when={!isFolded(group())}>
                 <For each={group().rows}>
                   {(row) => (
@@ -245,7 +350,12 @@ export function Sidebar(props: {
                             )
                       }
                       renaming={renaming() === row.tab.id}
-                      drag={() => props.onDragTab?.(row.tab.id)}
+                      drag={() => drag.tab(row.tab.id)}
+                      dropMark={drag.tabMark(row.tab.id)}
+                      dragging={drag.draggingTab(row.tab.id)}
+                      onNudge={(step) => {
+                        nudgeTab(row.tab.id, step);
+                      }}
                       onMenu={(at) => {
                         if (
                           targetsOf(row.tab).length > 0 ||
@@ -373,6 +483,9 @@ function TabRow(props: {
   shortcut: Account | undefined;
   renaming: boolean;
   drag: () => TabDragEvents | undefined;
+  dropMark: DropMark | undefined;
+  dragging: boolean;
+  onNudge: (step: 1 | -1) => void;
   onSelect: () => void;
   onClose: () => void;
   onStartRename: () => void;
@@ -404,6 +517,7 @@ function TabRow(props: {
     <>
       <div
         class="tab-row"
+        data-tab={tab().id}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onMenu({ x: event.clientX, y: event.clientY });
@@ -415,6 +529,10 @@ function TabRow(props: {
           done: props.mark?.kind === "done",
           removed: props.removed,
           waiting: props.mark?.kind === "waiting",
+          dragging: props.dragging,
+          "drop-before": props.dropMark === "before",
+          "drop-after": props.dropMark === "after",
+          "drop-into": props.dropMark === "into",
         }}
       >
         <Show
@@ -424,7 +542,7 @@ function TabRow(props: {
               type="button"
               class="tab-select"
               aria-current={props.active ? "page" : undefined}
-              title="F2 to rename. Drag onto the chat to split."
+              title="F2 to rename. Drag to move, or onto the chat to split."
               onPointerDown={drag.onPointerDown}
               onPointerMove={(event) => {
                 drag.onPointerMove(event, props.drag());
@@ -443,6 +561,10 @@ function TabRow(props: {
               }}
               onKeyDown={(event) => {
                 if (event.key === RENAME_KEY) props.onStartRename();
+                const step = moveStep(event);
+                if (step === undefined) return;
+                event.preventDefault();
+                props.onNudge(step);
               }}
             >
               {icon()}
@@ -592,6 +714,11 @@ function StateMark(props: { mark: Mark | undefined }) {
 function ProjectHeader(props: {
   group: Group;
   folded: boolean;
+  /** Where the project goes when its header is dragged. */
+  drag: (id: ProjectId) => TabDragEvents;
+  /** A dragged tab would land at the end of this project. */
+  marked: boolean;
+  onNudge: (id: ProjectId, step: 1 | -1) => void;
   tabCount: number;
   onToggle: () => void;
   onNewTab: (id: ProjectId, anchor: DOMRect) => void;
@@ -600,6 +727,11 @@ function ProjectHeader(props: {
 }) {
   const [renaming, setRenaming] = createSignal(false);
   const [confirming, setConfirming] = createSignal(false);
+  const drag = tabDrag();
+  const events = () => {
+    const project = props.group.project;
+    return project ? props.drag(project.id) : undefined;
+  };
   // Sections are kept by position, so another project landing here must not inherit an open edit.
   createEffect(
     on(
@@ -616,7 +748,7 @@ function ProjectHeader(props: {
 
   return (
     <>
-      <div class="project">
+      <div class="project" classList={{ "drop-into": props.marked }}>
         <Show
           when={renaming() && props.group.project}
           fallback={
@@ -627,18 +759,33 @@ function ProjectHeader(props: {
               aria-expanded={!props.folded}
               title={
                 props.group.project
-                  ? `${props.group.project.folder}\nDouble-click or F2 to rename`
+                  ? `${props.group.project.folder}\nDouble-click or F2 to rename. Drag to move.`
                   : undefined
               }
+              onPointerDown={drag.onPointerDown}
+              onPointerMove={(event) => {
+                drag.onPointerMove(event, events());
+              }}
+              onPointerUp={(event) => {
+                drag.onPointerUp(event, events());
+              }}
+              onPointerCancel={(event) => {
+                drag.onPointerCancel(event, events());
+              }}
               onClick={() => {
-                props.onToggle();
+                if (!drag.swallowClick()) props.onToggle();
               }}
               onDblClick={() => {
                 if (props.group.project) setRenaming(true);
               }}
               onKeyDown={(event) => {
-                if (event.key === RENAME_KEY && props.group.project)
-                  setRenaming(true);
+                const project = props.group.project;
+                if (!project) return;
+                if (event.key === RENAME_KEY) setRenaming(true);
+                const step = moveStep(event);
+                if (step === undefined) return;
+                event.preventDefault();
+                props.onNudge(project.id, step);
               }}
             >
               <ChevronIcon />

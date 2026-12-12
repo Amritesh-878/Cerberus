@@ -6,6 +6,7 @@ import {
   isReloadKey,
   type KeyChord,
   keyHelp,
+  moveStep,
   type PastedData,
   type Platform,
   pasteInput,
@@ -464,6 +465,25 @@ describe("isReloadKey", () => {
   });
 });
 
+// The sheet names arrow keys as a person reads them.
+const ARROWS: Readonly<Record<string, string>> = {
+  Up: "ArrowUp",
+  Down: "ArrowDown",
+};
+
+test.each([
+  ["Alt+Up", chord("ArrowUp", { altKey: true }), -1],
+  ["Alt+Down", chord("ArrowDown", { altKey: true }), 1],
+  ["plain Up", chord("ArrowUp"), undefined],
+  [
+    "Ctrl+Alt+Down",
+    chord("ArrowDown", { altKey: true, ctrlKey: true }),
+    undefined,
+  ],
+])("%s on a sidebar row moves it by %s", (_name, key, step) => {
+  expect(moveStep(key)).toBe(step);
+});
+
 describe("the shortcuts sheet", () => {
   test("opens on Ctrl+Shift+/ on Windows and Cmd+/ on macOS, by physical key", () => {
     const shifted = chord("?", { ctrlKey: true, shiftKey: true });
@@ -490,15 +510,16 @@ describe("the shortcuts sheet", () => {
       for (const keys of listed) {
         const mods = keys.split("+");
         const key = mods.pop() ?? "";
-        const pressed = chord(key, {
+        const pressed = chord(ARROWS[key] ?? key, {
           ctrlKey: mods.includes("Ctrl"),
           shiftKey: mods.includes("Shift"),
-          altKey: mods.includes("Option"),
+          altKey: mods.includes("Option") || mods.includes("Alt"),
           metaKey: mods.includes("Cmd"),
         });
         const known =
           shortcutFor(pressed, platform) ??
-          terminalAction(pressed, "claude", platform);
+          terminalAction(pressed, "claude", platform) ??
+          moveStep(pressed);
         expect(known, keys).toBeDefined();
       }
     },
