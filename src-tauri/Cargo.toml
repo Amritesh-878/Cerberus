@@ -27,6 +27,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2.5"
+tauri-plugin-updater = "2.14.1"
 thiserror = "2"
 
 [profile.release]

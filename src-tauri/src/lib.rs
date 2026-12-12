@@ -29,6 +29,7 @@ mod sessions;
 mod suggestions;
 mod tasks;
 mod tokens;
+mod update;
 mod user_env;
 #[cfg(windows)]
 mod winsec;
@@ -101,6 +102,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(open::on_second_launch))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        // Only the update commands reach it, and only when the user asks; the webview has no updater permission.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(PtyManager::default())
         .manage(Arc::new(RunningTabs::default()))
         .manage(open::Pending::default())
@@ -109,6 +112,7 @@ pub fn run() {
         .manage(panel::Roots::default())
         .manage(ChatFinder::default())
         .manage(wrapper::Wrapped::default())
+        .manage(update::Found::default())
         .setup(move |app| {
             let paths = app.path();
             let config_dir = paths.app_config_dir()?;
@@ -255,6 +259,9 @@ pub fn run() {
             services::app::services_fold,
             services::app::service_watch,
             services::app::service_unwatch,
+            update::update_about,
+            update::update_check,
+            update::update_install,
         ])
         .build(context)
         .expect("error while building tauri application");
@@ -265,16 +272,21 @@ pub fn run() {
             handle.state::<Saved>().quit();
         }
         if let RunEvent::Exit = event {
-            handle.state::<Saved>().quit();
-            handle.state::<Live>().keep_last();
-            handle.state::<Bridge>().shutdown();
-            handle.state::<PtyManager>().kill_all();
-            // Before the job lets go of children on exit, so no service outlives the app.
-            handle.state::<Services>().stop_all();
-            handle.state::<Saved>().flush();
+            wind_down(handle);
             job::spare_children_on_exit();
         }
     });
+}
+
+/// Ends tabs and services and saves, as a quit does, so the chats it ends come back resuming.
+fn wind_down(handle: &tauri::AppHandle) {
+    handle.state::<Saved>().quit();
+    handle.state::<Live>().keep_last();
+    handle.state::<Bridge>().shutdown();
+    handle.state::<PtyManager>().kill_all();
+    // Before the job lets go of children on exit, so no service outlives the app.
+    handle.state::<Services>().stop_all();
+    handle.state::<Saved>().flush();
 }
 
 static IN_BACKGROUND: Once = Once::new();

@@ -116,9 +116,14 @@ fn describe(exe: &Path, image: Option<&Path>, home: &Path, shadow: Option<&Path>
     }
 }
 
+/// Whether the app is the .deb's or the AUR package's `/usr/bin/cerberus`, which only the package manager replaces.
+pub fn packaged(exe: &Path) -> bool {
+    exe.starts_with("/usr/bin")
+}
+
 fn runs(exe: &Path, image: Option<&Path>, home: &Path) -> String {
     let path = home.join(LINK_DIR).join(LINK_NAME);
-    let packaged = exe.starts_with("/usr/bin");
+    let packaged = packaged(exe);
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
         Err(_) if packaged => {
