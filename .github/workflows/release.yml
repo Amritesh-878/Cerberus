@@ -21,13 +21,17 @@ jobs:
           - os: windows-latest
             bundle: nsis
             installers: "nsis/*-setup.exe"
+            updates: "nsis/*-setup.exe.sig"
+          # The updater replaces the app from its own archive, which Tauri makes only when the app is a target too.
           - os: macos-latest
-            bundle: dmg
+            bundle: app,dmg
             installers: "dmg/*.dmg"
+            updates: "macos/*.app.tar.gz macos/*.app.tar.gz.sig"
           # The oldest LTS still on runners, so the AppImage's glibc is one most distros have.
           - os: ubuntu-24.04
             bundle: appimage,deb
             installers: "appimage/*.AppImage deb/*.deb"
+            updates: "appimage/*.AppImage.sig"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -77,12 +81,32 @@ jobs:
             throw "Tag $env:GITHUB_REF_NAME does not match version $version in tauri.conf.json"
           }
 
-      - run: pnpm tauri build --bundles ${{ matrix.bundle }}
+      # Update files are signed only once the key is in the repo's secrets; until then the release builds without them.
+      - name: Build
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set, so this build has no update files and installed copies are not offered it."
+            pnpm tauri build --bundles ${{ matrix.bundle }}
+            exit 0
+          fi
+          pubkey=$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey")
+          if [ -z "$pubkey" ]; then
+            echo "::error::The signing key is set but plugins.updater.pubkey in tauri.conf.json is empty, so no installed copy could check this update."
+            exit 1
+          fi
+          # A file, since a JSON argument loses its quotes through pnpm's Windows shim.
+          echo '{"bundle":{"createUpdaterArtifacts":true}}' > "$RUNNER_TEMP/updater.json"
+          pnpm tauri build --bundles ${{ matrix.bundle }} --config "$RUNNER_TEMP/updater.json"
+          echo "SIGNED=true" >> "$GITHUB_ENV"
 
       - name: Show what the app bundle holds
         if: runner.os == 'macOS'
         run: |
-          # Tauri removes the loose .app once it is in the dmg, so look inside the dmg.
+          # Look inside the dmg, since that is what users install.
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/release/bundle/dmg/*.dmg
           app="$RUNNER_TEMP/dmg/Cerberus.app"
           echo "Contents/MacOS: $(ls "$app/Contents/MacOS" | xargs)" >> "$GITHUB_STEP_SUMMARY"
@@ -144,6 +168,17 @@ jobs:
             Copy-Item $exe.FullName out/
             [IO.File]::WriteAllText("out/$($exe.Name).sha256", "$hash  $($exe.Name)`n")
             "$($exe.Name): $([math]::Round($exe.Length / 1MB, 2)) MB, sha256 $hash" >> $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Add the update files
+        if: env.SIGNED == 'true'
+        shell: pwsh
+        run: |
+          foreach ($pattern in "${{ matrix.updates }}".Split(' ')) {
+            $file = @(Get-Item "src-tauri/target/release/bundle/$pattern")
+            if ($file.Count -ne 1) { throw "Expected one $pattern, found $($file.Count)" }
+            Copy-Item $file[0].FullName out/
+            "$($file[0].Name): update file" >> $env:GITHUB_STEP_SUMMARY
           }
 
       - name: Hand the installers to the release job
@@ -217,6 +252,44 @@ jobs:
           merge-multiple: true
           path: installer
 
+      # Installed copies read latest.json from the newest published release; a prerelease never becomes that.
+      - name: Write latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          sigs=(installer/*.sig)
+          if [ ${#sigs[@]} -eq 0 ]; then
+            echo "::warning::No update signatures, so no latest.json: installed copies are not offered this release."
+            exit 0
+          fi
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              echo "::notice::$GITHUB_REF_NAME is a prerelease, so it gets no latest.json."
+              exit 0
+              ;;
+          esac
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          entry() {
+            local files=(installer/$1)
+            if [ ${#files[@]} -ne 1 ] || [ ! -f "${files[0]}.sig" ]; then
+              echo "::error::Expected one $1 and its .sig, found ${#files[@]}" >&2
+              return 1
+            fi
+            jq -n --arg url "$base/$(basename "${files[0]}")" --rawfile sig "${files[0]}.sig" \
+              '{url: $url, signature: ($sig | gsub("\\s"; ""))}'
+          }
+          windows=$(entry '*-setup.exe')
+          mac=$(entry '*.app.tar.gz')
+          linux=$(entry '*.AppImage')
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body)
+          jq -n --arg version "${GITHUB_REF_NAME#v}" --arg notes "$notes" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson windows "$windows" --argjson mac "$mac" --argjson linux "$linux" \
+            '{version: $version, notes: $notes, pub_date: $date,
+              platforms: {"windows-x86_64": $windows, "darwin-aarch64": $mac, "linux-x86_64": $linux}}' \
+            > installer/latest.json
+          cat installer/latest.json
+
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -229,6 +302,9 @@ jobs:
             `cerberus-bin` installs this release's .deb. From the AppImage, Accounts > Install
             `cerberus` command writes `~/.local/bin/cerberus`, which runs the AppImage; install it
             again if you move the AppImage.
-        run: >
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag
-          --title "Cerberus $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes installer/*
+        # A prerelease is marked so, so publishing it never moves the latest release, where installed copies look.
+        run: |
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${prerelease[@]}" \
+            --title "Cerberus $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes installer/*
