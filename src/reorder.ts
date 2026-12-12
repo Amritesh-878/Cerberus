@@ -111,23 +111,33 @@ export function projectNudge(
   return tree.projects[at + 2]?.id ?? null;
 }
 
+// Windows folders match in any case; elsewhere `/work/Repo` and `/work/repo` are two folders, so they never match.
 function sameFolder(a: string, b: string): boolean {
-  const plain = (path: string) => path.replace(/[\\/]+$/, "").toLowerCase();
+  const windows = /^[a-z]:|\\/i.test(a) || /^[a-z]:|\\/i.test(b);
+  const plain = (path: string) => {
+    const bare = path.replace(/[\\/]+$/, "");
+    return windows ? bare.toLowerCase() : bare;
+  };
   return plain(a) === plain(b);
 }
 
-/** The project a move takes the tab to, when that project's folder is not the one the tab runs in, so the user is asked first. */
+/** The first tab a move takes to another project whose folder it doesn't run in, the dragged one or a sub-tab it carries, so the user is asked first. */
 export function crossesFolder(
   before: Tree,
   after: Tree,
   id: TabId,
-): { project: Project; folder: string } | undefined {
-  const was = before.tabs.find((t) => t.id === id);
-  const now = after.tabs.find((t) => t.id === id);
-  if (!was || !now || was.projectId === now.projectId) return undefined;
-  const project = after.projects.find((p) => p.id === now.projectId);
-  const folder = now.launch.spec.cwd;
-  if (!project || folder === null || sameFolder(folder, project.folder))
-    return undefined;
-  return { project, folder };
+): { project: Project; tab: TreeTab; folder: string } | undefined {
+  const moved = [
+    ...after.tabs.filter((t) => t.id === id),
+    ...after.tabs.filter((t) => t.id !== id),
+  ];
+  for (const now of moved) {
+    const was = before.tabs.find((t) => t.id === now.id);
+    if (!was || was.projectId === now.projectId) continue;
+    const project = after.projects.find((p) => p.id === now.projectId);
+    const folder = now.launch.spec.cwd;
+    if (project && folder !== null && !sameFolder(folder, project.folder))
+      return { project, tab: now, folder };
+  }
+  return undefined;
 }

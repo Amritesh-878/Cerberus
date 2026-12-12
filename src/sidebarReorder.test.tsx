@@ -396,3 +396,18 @@ test("the order comes back after a restart", async () => {
     "shell",
   ]);
 });
+
+test("a question whose move no longer applies goes away and moves nothing", async () => {
+  const restore = restoring();
+  const root = await renderApp(() => SAVED, restore.core);
+
+  await drag(handleOf(root, "shell"), 100, 155);
+  expect(root.querySelector(".confirm")?.textContent).toContain(
+    "Move shell to beta?",
+  );
+  button(row(root, "site"), "Close site").click();
+  await settle();
+
+  expect(root.querySelector(".confirm")).toBeNull();
+  expect(restore.saves.at(-1)?.tabs.find((t) => t.id === 5)?.projectId).toBe(1);
+});

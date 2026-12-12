@@ -172,6 +172,7 @@ test("a move to a project in another folder is asked about first", () => {
 
   expect(crossesFolder(tree, across, 5)).toEqual({
     project: tree.projects[1],
+    tab: across.tabs.find((t) => t.id === 5),
     folder: String.raw`C:\code\p1`,
   });
   expect(crossesFolder(tree, within, 5)).toBeUndefined();
@@ -183,4 +184,42 @@ test("a move to a project in another folder is asked about first", () => {
     ),
   };
   expect(crossesFolder(tree, home, 5)).toBeUndefined();
+});
+
+// The tree with one tab's folder changed, as Edit environment does.
+function inFolder(tree: Tree, id: number, cwd: string): Tree {
+  return {
+    ...tree,
+    tabs: tree.tabs.map((t) =>
+      t.id === id
+        ? { ...t, launch: { ...t.launch, spec: { ...t.launch.spec, cwd } } }
+        : t,
+    ),
+  };
+}
+
+test("a planner whose own folder is the new project's still asks for a sub-tab it carries from elsewhere", () => {
+  const tree = inFolder(
+    inFolder(sample(), 3, String.raw`C:\code\p2`),
+    4,
+    "C:\\wt\\login",
+  );
+  const moved = placeTab(tree, 3, { kind: "end", project: 2 });
+
+  expect(crossesFolder(tree, moved, 3)).toMatchObject({
+    tab: { id: 4 },
+    folder: "C:\\wt\\login",
+  });
+});
+
+test("outside Windows, folders that differ only in case are two folders", () => {
+  const tree = {
+    ...inFolder(sample(), 5, "/work/Repo"),
+    projects: sample().projects.map((p) =>
+      p.id === 2 ? { ...p, folder: "/work/repo" } : p,
+    ),
+  };
+  const moved = placeTab(tree, 5, { kind: "end", project: 2 });
+
+  expect(crossesFolder(tree, moved, 5)?.folder).toBe("/work/Repo");
 });

@@ -149,12 +149,21 @@ export function Sidebar(props: {
 
   let aside: HTMLElement | undefined;
   // A move to another project's folder waits for a yes, since the tab's chat stays in its own folder.
-  const [asking, setAsking] = createSignal<{
+  const [asked, setAsking] = createSignal<{
     id: TabId;
     spot: TabSpot;
     project: ProjectId;
+    stays: TreeTab;
     folder: string;
   }>();
+  // A question whose move would now land elsewhere, after another move, is dropped rather than answered.
+  const asking = () => {
+    const ask = asked();
+    if (!ask) return undefined;
+    const next = placeTab(props.tree, ask.id, ask.spot);
+    const lands = next.tabs.find((t) => t.id === ask.id)?.projectId;
+    return next !== props.tree && lands === ask.project ? ask : undefined;
+  };
   const place = (id: TabId, spot: TabSpot) => {
     const next = placeTab(props.tree, id, spot);
     const crossing = crossesFolder(props.tree, next, id);
@@ -163,6 +172,7 @@ export function Sidebar(props: {
         id,
         spot,
         project: crossing.project.id,
+        stays: crossing.tab,
         folder: crossing.folder,
       });
     } else if (next !== props.tree) {
@@ -308,11 +318,12 @@ export function Sidebar(props: {
                   <MoveAsk
                     tab={props.tree.tabs.find((t) => t.id === ask().id)}
                     project={group().project?.name ?? ""}
+                    stays={ask().stays}
                     folder={ask().folder}
                     onMove={() => {
-                      const { id, spot } = ask();
+                      const ready = asking();
                       setAsking(undefined);
-                      props.onPlaceTab(id, spot);
+                      if (ready) props.onPlaceTab(ready.id, ready.spot);
                     }}
                     onCancel={() => {
                       setAsking(undefined);
