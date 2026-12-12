@@ -18,6 +18,11 @@ type Step =
   | { kind: "installing"; line: string }
   | { kind: "failed"; message: string };
 
+// The core's reasons end in a full stop or not, and a message gets exactly one.
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /** The version, and an update check that runs only when the button is pressed. */
 export function UpdateSetting(props: { tabsRunning: boolean }) {
   const [about] = createResource(updateAbout);
@@ -50,7 +55,7 @@ export function UpdateSetting(props: { tabsRunning: boolean }) {
       (e: unknown) => {
         setStep({
           kind: "failed",
-          message: `Couldn't check for updates: ${String(e)}.`,
+          message: sentence(`Couldn't check for updates: ${String(e)}`),
         });
       },
     );
@@ -61,7 +66,10 @@ export function UpdateSetting(props: { tabsRunning: boolean }) {
     installUpdate((line) => {
       setStep({ kind: "installing", line });
     }).catch((e: unknown) => {
-      setStep({ kind: "failed", message: `Couldn't update: ${String(e)}.` });
+      setStep({
+        kind: "failed",
+        message: sentence(`Couldn't update: ${String(e)}`),
+      });
     });
   };
 

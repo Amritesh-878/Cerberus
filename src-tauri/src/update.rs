@@ -39,7 +39,7 @@ pub enum UpdateError {
     NoRelease,
     #[error("couldn't reach GitHub ({0})")]
     Network(String),
-    #[error("the download isn't signed with Cerberus's update key, so nothing was installed ({0})")]
+    #[error("the download failed its signature check, so nothing was installed. {0}")]
     Signature(String),
     #[error("the update has no download for this system")]
     NoDownload,
@@ -303,9 +303,10 @@ mod tests {
             ])),
             "the update has no download for this system"
         );
-        assert!(reason(PluginError::MissingSignedVersion).starts_with(
-            "the download isn't signed with Cerberus's update key, so nothing was installed ("
-        ));
+        assert!(
+            reason(PluginError::MissingSignedVersion)
+                .starts_with("the download failed its signature check, so nothing was installed. ")
+        );
     }
 
     fn sources(dir: &Path, found: &mut Vec<(String, String)>) {

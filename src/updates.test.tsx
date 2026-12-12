@@ -185,7 +185,7 @@ test("a failed install gives its reason", async () => {
     update_check: () => AVAILABLE,
     update_install: () =>
       refuse(
-        "the download isn't signed with Cerberus's update key, so nothing was installed",
+        "the download failed its signature check, so nothing was installed. The update was signed for version 1.1.3 but the update endpoint announced version 1.1.4.",
       ),
   });
   const root = await mount();
@@ -196,7 +196,7 @@ test("a failed install gives its reason", async () => {
   await settle();
 
   expect(root.querySelector(".error")?.textContent).toBe(
-    "Couldn't update: the download isn't signed with Cerberus's update key, so nothing was installed.",
+    "Couldn't update: the download failed its signature check, so nothing was installed. The update was signed for version 1.1.3 but the update endpoint announced version 1.1.4.",
   );
 });
 
