@@ -527,6 +527,7 @@ fn a_stand_in_claude_typed_into_a_shell_tabs_terminal_is_matched() {
         env: Vec::new(),
         dirs: Vec::new(),
         tab_env: Vec::new(),
+        owner: None,
     };
     let manager = PtyManager::default();
     let started_ms = now_ms() - 2_000;
@@ -538,6 +539,7 @@ fn a_stand_in_claude_typed_into_a_shell_tabs_terminal_is_matched() {
                 let _ = output.send(bytes);
             },
             |_| {},
+            || {},
         )
         .unwrap();
     let seen = Seen::new(None);
