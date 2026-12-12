@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { PtySession, settledResize, type Size } from "./pty";
+import { outputBytes, PtySession, settledResize, type Size } from "./pty";
 
 const SPEC = { program: "cmd.exe", args: [], cwd: null, account: 2 };
 const SIZE = { cols: 80, rows: 24 };
@@ -136,6 +136,90 @@ test("a state report after the exit is dropped, so an ended tab stays done", asy
   });
 
   expect(states).toEqual([{ state: "working" }]);
+});
+
+function channelOf(core: { calls: Call[] }): (message: unknown) => void {
+  const channel = core.calls[0]?.args as { events: { id: number } };
+  const internals = (
+    window as unknown as {
+      __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void };
+    }
+  ).__TAURI_INTERNALS__;
+  let index = 0;
+  return (message) => {
+    internals.runCallback(channel.events.id, { index: index++, message });
+  };
+}
+
+test("output as a plain array or a typed array is output, never an exit", async () => {
+  const core = mockCore();
+  const output: number[][] = [];
+  const exits: unknown[] = [];
+  const session = new PtySession(SPEC, SIZE, {
+    output: (bytes) => output.push([...bytes]),
+    exit: (code) => exits.push(code),
+  });
+  core.start(5);
+  await settled();
+  const send = channelOf(core);
+
+  send([104, 105]);
+  send(new Uint8Array([33]));
+  send({ unknown: true });
+  await settled();
+
+  expect(output).toEqual([[104, 105], [33]]);
+  expect(exits).toEqual([]);
+  // Still running, so closing the tab still ends it.
+  session.kill();
+  await settled();
+  expect(core.calls.filter((c) => c.cmd === "pty_kill")).toEqual([
+    { cmd: "pty_kill", args: { id: 5 } },
+  ]);
+});
+
+test("a lost connection is reported, and kill still ends the program", async () => {
+  const core = mockCore();
+  let lost = 0;
+  const session = new PtySession(SPEC, SIZE, {
+    ...HANDLERS,
+    lost: () => lost++,
+  });
+  core.start(6);
+  await settled();
+
+  channelOf(core)({ lost: true });
+  session.kill();
+  session.kill();
+  await settled();
+
+  expect(lost).toBe(1);
+  expect(core.calls.filter((c) => c.cmd === "pty_kill")).toHaveLength(1);
+});
+
+test("kill after the core reported the exit sends nothing", async () => {
+  const core = mockCore();
+  const session = new PtySession(SPEC, SIZE, HANDLERS);
+  core.start(7);
+  await settled();
+
+  channelOf(core)({ exitCode: null });
+  session.kill();
+  await settled();
+
+  expect(core.calls.map((c) => c.cmd)).toEqual(["pty_spawn"]);
+});
+
+test("outputBytes reads every form output arrives in, and nothing else", () => {
+  expect(outputBytes(new Uint8Array([1, 2]).buffer)).toEqual(
+    new Uint8Array([1, 2]),
+  );
+  expect(outputBytes(new Uint8Array([0, 3, 4]).subarray(1))).toEqual(
+    new Uint8Array([3, 4]),
+  );
+  expect(outputBytes([5, 6])).toEqual(new Uint8Array([5, 6]));
+  expect(outputBytes({ exitCode: 0 })).toBeUndefined();
+  expect(outputBytes(["a"])).toBeUndefined();
 });
 
 test("drawn output is acked in batches", async () => {

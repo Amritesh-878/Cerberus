@@ -73,7 +73,7 @@ async function app() {
     tree_load: () => ({ tree: TREE, notice: null }),
     tree_save: () => null,
   });
-  return { root, spawned: pty.spawned };
+  return { root, spawned: pty.spawned, killed: pty.killed };
 }
 
 // What a start asked the core for, without the pane's size.
@@ -207,6 +207,68 @@ test("a Claude tab whose claude exits without ending its chat offers Start again
 
   expect(spawned).toHaveLength(2);
   expect(started(spawned[1])).toEqual(started(spawned[0]));
+});
+
+test('an exit with no code says so, never "undefined"', async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+
+  emit(spawned, 0, { exitCode: null, ended: false });
+  await settle();
+
+  expect(paneText(root)).toContain(
+    "Claude Code exited (no exit code). Press Enter to start it again.",
+  );
+  expect(paneText(root)).not.toContain("undefined");
+});
+
+test("output that Tauri sends as a plain array is drawn, and the tab keeps running", async () => {
+  const { root, spawned, killed } = await app();
+  await open(root, "chat");
+
+  // After one failed fetch over its custom protocol, Tauri sends output of 1 KiB or more like this.
+  emit(spawned, 0, [...new TextEncoder().encode("still-here")]);
+  await settle();
+
+  expect(paneText(root)).toContain("still-here");
+  expect(paneText(root)).not.toContain("exited");
+  expect(exitBar(root)).toBeNull();
+  expect(killed).toEqual([]);
+});
+
+test("a lost connection says so, and Restart ends the old program before the new one starts", async () => {
+  const { root, spawned, killed } = await app();
+  await open(root, "chat");
+
+  emit(spawned, 0, { lost: true });
+  await settle();
+
+  expect(paneText(root)).toContain(
+    "Lost connection to Claude Code. Press Enter to restart it.",
+  );
+  expect(exitBar(root)?.textContent).toBe(
+    "Lost connection to Claude Code.Restart",
+  );
+  click(exitBar(root) as HTMLElement, "Restart");
+  await settle();
+
+  expect(killed).toEqual([1]);
+  expect(spawned).toHaveLength(2);
+  expect(started(spawned[1])).toEqual(started(spawned[0]));
+  expect(exitBar(root)).toBeNull();
+});
+
+test("Start again after an exit kills nothing, since the core already ended the program", async () => {
+  const { root, spawned, killed } = await app();
+  await open(root, "chat");
+  emit(spawned, 0, { exitCode: 2, ended: false });
+  await settle();
+
+  click(exitBar(root) as HTMLElement, "Start again");
+  await settle();
+
+  expect(spawned).toHaveLength(2);
+  expect(killed).toEqual([]);
 });
 
 test("the shell an ended chat left behind exits with its own line, not as Claude Code", async () => {
