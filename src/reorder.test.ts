@@ -222,4 +222,14 @@ test("outside Windows, folders that differ only in case are two folders", () => 
   const moved = placeTab(tree, 5, { kind: "end", project: 2 });
 
   expect(crossesFolder(tree, moved, 5)?.folder).toBe("/work/Repo");
+  const slashed = inFolder(moved, 5, String.raw`/work/Repo\dir`);
+  const named = {
+    ...slashed,
+    projects: slashed.projects.map((p) =>
+      p.id === 2 ? { ...p, folder: String.raw`/work/repo\dir` } : p,
+    ),
+  };
+  expect(crossesFolder(tree, named, 5)?.folder).toBe(
+    String.raw`/work/Repo\dir`,
+  );
 });

@@ -111,13 +111,13 @@ export function projectNudge(
   return tree.projects[at + 2]?.id ?? null;
 }
 
-// Windows folders match in any case; elsewhere `/work/Repo` and `/work/repo` are two folders, so they never match.
+// Windows folders (a drive letter or a UNC share) match in any case; elsewhere case and backslashes are part of the name.
 function sameFolder(a: string, b: string): boolean {
-  const windows = /^[a-z]:|\\/i.test(a) || /^[a-z]:|\\/i.test(b);
-  const plain = (path: string) => {
-    const bare = path.replace(/[\\/]+$/, "");
-    return windows ? bare.toLowerCase() : bare;
-  };
+  const windows = [a, b].some((path) => /^([a-z]:|\\\\)/i.test(path));
+  const plain = (path: string) =>
+    windows
+      ? path.replace(/[\\/]+$/, "").toLowerCase()
+      : path.replace(/\/+$/, "");
   return plain(a) === plain(b);
 }
 
