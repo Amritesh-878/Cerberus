@@ -80,33 +80,95 @@ fn still_running(pid: u32) -> bool {
 /// Ends what is left of a program's tree once closing its terminal did not: every process it started, then itself.
 #[cfg(windows)]
 pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) {
-    use crate::sessions::procs::{descendants, stop_since};
+    use crate::sessions::procs::descendants;
 
-    use crate::sessions::procs::is_running;
-
-    // Listed first, since a child whose parent is gone is found by no later walk.
-    let below = descendants(pid, since_ms);
+    // Opened first, since a child whose parent is gone is found by no later walk; a held handle keeps its pid from reuse.
+    let (below, unknown): (Vec<_>, Vec<_>) = descendants(pid, since_ms)
+        .into_iter()
+        .map(|child| Held::open(child, since_ms))
+        .partition(Result::is_ok);
     root();
-    for &child in &below {
-        stop_since(child, since_ms);
+    let below: Vec<Held> = below.into_iter().flatten().collect();
+    for child in &below {
+        child.terminate();
     }
     let deadline = std::time::Instant::now() + CHILDREN_WAIT;
-    let mut left: Vec<u32> = below;
-    while !left.is_empty() && std::time::Instant::now() < deadline {
-        left.retain(|&child| is_running(child));
-        thread::sleep(CHILD_POLL);
-    }
-    left.retain(|&child| is_running(child));
+    let mut left: Vec<u32> = below
+        .iter()
+        .filter(|child| !child.wait_until(deadline))
+        .map(|child| child.pid)
+        .collect();
+    left.extend(unknown.into_iter().filter_map(Result::err).flatten());
     if !left.is_empty() {
-        eprintln!("pty: a closed tab's program left processes running: {left:?}");
+        eprintln!("pty: a closed tab's program may have left these running: {left:?}");
     }
 }
 
-/// How long the ended processes of a tree have to be gone before the close reports them.
+/// How long the ended processes of a tree have, together, to be gone before the close reports them.
 #[cfg(windows)]
 const CHILDREN_WAIT: Duration = Duration::from_secs(2);
+
+/// A process of the tree, held open from before it is ended until it is confirmed gone.
 #[cfg(windows)]
-const CHILD_POLL: Duration = Duration::from_millis(50);
+struct Held {
+    pid: u32,
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl Held {
+    /// The process if it started with the tab; `Err(Some(pid))` when its state cannot be read, `Err(None)` when it is gone or not the tab's.
+    fn open(pid: u32, since_ms: u64) -> Result<Self, Option<u32>> {
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        };
+
+        let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
+        // SAFETY: a handle this function opens, and closes unless it hands it to `Held`, which closes it on drop.
+        unsafe {
+            let handle = OpenProcess(access, 0, pid);
+            if handle.is_null() {
+                let gone = GetLastError() == ERROR_INVALID_PARAMETER;
+                return Err((!gone).then_some(pid));
+            }
+            match crate::sessions::procs::created_ms(handle) {
+                Some(created) if created >= since_ms => Ok(Self { pid, handle }),
+                Some(_) => {
+                    CloseHandle(handle);
+                    Err(None)
+                }
+                None => {
+                    CloseHandle(handle);
+                    Err(Some(pid))
+                }
+            }
+        }
+    }
+
+    fn terminate(&self) {
+        // SAFETY: the handle is open and was checked to be this tree's process.
+        unsafe { windows_sys::Win32::System::Threading::TerminateProcess(self.handle, 1) };
+    }
+
+    fn wait_until(&self, deadline: std::time::Instant) -> bool {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let millis = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: waits on a handle this value keeps open.
+        unsafe { WaitForSingleObject(self.handle, millis) == WAIT_OBJECT_0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: the handle was opened by `Held::open` and is closed only here.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle) };
+    }
+}
 
 /// TERM, then KILL, to the program's process group (it leads its own) for as long as any of it keeps running.
 #[cfg(unix)]

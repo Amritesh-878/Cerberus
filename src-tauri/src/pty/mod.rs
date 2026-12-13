@@ -126,6 +126,8 @@ struct Session {
     closing: Arc<AtomicBool>,
     /// Set while a close is acting on it, so a second one waits rather than acting twice.
     acting: AtomicBool,
+    /// Set when its start failed after the program ran, so the start's error reports it instead of an exit.
+    quiet: AtomicBool,
     /// Set once the program has really exited, so nothing is signalled after its pid could be reused.
     ended: Arc<Ended>,
 }
@@ -144,8 +146,8 @@ pub struct PtyManager {
     next_id: AtomicU32,
     /// One lock per tab, held from ending its old program to registering the new one.
     starting: Mutex<HashMap<TabId, Arc<Mutex<()>>>>,
-    /// Held from checking a resumed chat is free to registering its start, so two tabs never both take it.
-    claiming: Mutex<()>,
+    /// One lock per resumed chat, held from checking it is free to registering its start, so two tabs never both take it.
+    claims: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// How long a Claude Code start is never ended by force.
     boot: Duration,
 }
@@ -156,7 +158,7 @@ impl Default for PtyManager {
             sessions: Sessions::default(),
             next_id: AtomicU32::default(),
             starting: Mutex::default(),
-            claiming: Mutex::default(),
+            claims: Mutex::default(),
             boot: CLAUDE_BOOT,
         }
     }
@@ -196,7 +198,8 @@ impl PtyManager {
             .owner
             .as_ref()
             .and_then(|owner| owner.chat.as_deref());
-        let _claiming = chat.map(|_| lock(&self.claiming));
+        let claim = chat.map(|chat| self.claim(chat));
+        let _claiming = claim.as_deref().map(lock);
         if let (Some(owner), Some(chat)) = (&request.owner, chat)
             && self.runs_chat(chat, owner.tab)
         {
@@ -254,6 +257,7 @@ impl PtyManager {
             },
             closing: Arc::default(),
             acting: AtomicBool::new(false),
+            quiet: AtomicBool::new(false),
             ended: Arc::default(),
         });
         // Registered before the waiter starts, or a fast exit would find nothing to close.
@@ -264,8 +268,9 @@ impl PtyManager {
             on_lost,
         };
         if let Err(e) = self.start_threads(id, reader, child, &session, threads) {
-            // Out of the map first: with no waiter thread nothing else would ever take it out.
-            lock(&self.sessions).remove(&id);
+            // The error reports this start; its waiter, if it runs, confirms the exit and takes the session out.
+            session.quiet.store(true, Ordering::SeqCst);
+            // Unconfirmed, it stays in the map, holding its tab and chat so neither starts twice.
             close(&session);
             return Err(PtyError::Thread(e));
         }
@@ -277,7 +282,7 @@ impl PtyManager {
         id: SessionId,
         reader: Box<dyn Read + Send>,
         mut child: Box<dyn Child + Send + Sync>,
-        session: &Session,
+        session: &Arc<Session>,
         threads: Threads<O, E, L>,
     ) -> io::Result<()>
     where
@@ -291,6 +296,26 @@ impl PtyManager {
             on_lost,
         } = threads;
         let (tx, rx) = mpsc::sync_channel(QUEUED_READS);
+        // The waiter starts first, so a later thread that fails to start still leaves the exit confirmed.
+        let (pump_tx, pump_rx) = mpsc::channel::<thread::JoinHandle<()>>();
+        let sessions = Arc::clone(&self.sessions);
+        let waited = Arc::clone(session);
+        thread::Builder::new().spawn(move || {
+            let code = wait_for_exit(&mut *child);
+            waited.ended.set();
+            lock(&sessions).remove(&id);
+            // A close sets `closing` before it acts, so an exit without it came by itself.
+            let by_itself = !waited.closing.load(Ordering::SeqCst);
+            // Closing the pseudo-console ends the reader, so all output is sent before the exit.
+            release(&waited);
+            // A panicked pump lost only output; the tab still needs its exit.
+            if let Ok(pump) = pump_rx.recv() {
+                let _ = pump.join();
+            }
+            if !waited.quiet.load(Ordering::SeqCst) {
+                on_exit(Exit { code, by_itself });
+            }
+        })?;
         let (ended, closing) = (Arc::clone(&session.ended), Arc::clone(&session.closing));
         thread::Builder::new().spawn(move || {
             read_into(reader, &tx);
@@ -302,24 +327,7 @@ impl PtyManager {
         })?;
         let pump =
             thread::Builder::new().spawn(move || coalesce::pump(&rx, &BATCHING, on_output))?;
-        let sessions = Arc::clone(&self.sessions);
-        let ended = Arc::clone(&session.ended);
-        thread::Builder::new().spawn(move || {
-            let code = wait_for_exit(&mut *child);
-            ended.set();
-            // Closing the pseudo-console ends the reader, so all output is sent before the exit.
-            let closed = lock(&sessions).remove(&id);
-            // A close sets `closing` before it acts, so an exit without it came by itself.
-            let by_itself = closed
-                .as_ref()
-                .is_some_and(|session| !session.closing.load(Ordering::SeqCst));
-            if let Some(session) = closed {
-                release(&session);
-            }
-            // A panicked pump lost only output; the tab still needs its exit.
-            let _ = pump.join();
-            on_exit(Exit { code, by_itself });
-        })?;
+        let _ = pump_tx.send(pump);
         Ok(())
     }
 
@@ -411,6 +419,10 @@ impl PtyManager {
 
     fn starting(&self, tab: TabId) -> Arc<Mutex<()>> {
         Arc::clone(lock(&self.starting).entry(tab).or_default())
+    }
+
+    fn claim(&self, chat: &str) -> Arc<Mutex<()>> {
+        Arc::clone(lock(&self.claims).entry(chat.to_owned()).or_default())
     }
 
     fn session(&self, id: SessionId) -> Result<Arc<Session>, PtyError> {
@@ -987,6 +999,34 @@ for %%a in (%*) do echo ARG=[%%~a]
     }
 
     #[test]
+    fn two_tabs_starting_one_chat_at_once_get_one_start() {
+        let manager = Arc::new(PtyManager {
+            boot: Duration::ZERO,
+            ..PtyManager::default()
+        });
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let racers: Vec<_> = [1, 2]
+            .map(|tab| {
+                let (manager, gate) = (Arc::clone(&manager), Arc::clone(&gate));
+                thread::spawn(move || {
+                    gate.wait();
+                    chat_shell(&manager, tab, "chat-raced")
+                })
+            })
+            .into_iter()
+            .collect();
+        let results: Vec<_> = racers.into_iter().map(|r| r.join().unwrap()).collect();
+
+        let started = results.iter().filter(|r| r.is_ok()).count();
+        let refused = results
+            .iter()
+            .filter(|r| matches!(r, Err(PtyError::ChatOpen)))
+            .count();
+        assert_eq!((started, refused), (1, 1), "{results:?}");
+        manager.kill_all();
+    }
+
+    #[test]
     fn programs_taken_before_a_start_are_closed_without_it() {
         let manager = PtyManager::default();
         let (old, _) = shell(&manager);
@@ -1053,7 +1093,10 @@ for %%a in (%*) do echo ARG=[%%~a]
 
     #[test]
     fn only_running_claude_tabs_are_listed() {
-        let manager = PtyManager::default();
+        let manager = PtyManager {
+            boot: Duration::ZERO,
+            ..PtyManager::default()
+        };
         let (chat, _) = tab_shell(&manager, 1, true);
         let (shell_tab, _) = tab_shell(&manager, 2, false);
         let (loose, _) = shell(&manager);
