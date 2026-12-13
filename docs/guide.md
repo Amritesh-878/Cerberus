@@ -188,6 +188,14 @@ right panel shows only **Environment** (folder and branch) and **Changes**.
   shell exits works the same way. Claude Code tabs are different: an ended chat becomes a shell
   and its menu offers **Resume chat**. A `claude` that exits before its chat starts, for example
   with an error as it opens, ends nothing: the tab offers **Start again**, which resumes its chat.
+- **A tab runs one program at a time.** Start again, Restart and a move first close the tab's old
+  program the way closing a terminal window does, give it 2 seconds to exit, then end it and
+  everything it started. A Claude Code that started less than 12 seconds ago gets until then to
+  exit by itself, since Claude Code counts a start ended by force as failed and, after a few,
+  turns its full-screen view off for that account. A chat that is already running in another tab
+  is not resumed a second time: the tab says so, and you close it there first.
+- **Lost connection to Claude Code** means its output stopped while it was still running. Nothing
+  reaches it any more, so **Restart** (or Enter) ends it and starts it again on the same chat.
 
 Claude, Antigravity and Codex names and marks belong to Anthropic, Google and OpenAI; Cerberus uses
 them only to show which CLI a tab runs, and is not affiliated with or endorsed by them.

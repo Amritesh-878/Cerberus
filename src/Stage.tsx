@@ -86,6 +86,11 @@ function TabPane(props: {
           const at = id();
           tabs().setBoard((b) => exited(b, at));
         }}
+        onLost={() => {
+          const at = id();
+          tabs().markLost(at);
+          tabs().setBoard((b) => exited(b, at));
+        }}
         onEnded={() => {
           tabs().chatEnded(id());
         }}

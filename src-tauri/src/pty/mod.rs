@@ -1,5 +1,6 @@
 #[cfg(windows)]
 mod batch;
+mod close;
 mod coalesce;
 mod flow;
 
@@ -10,17 +11,18 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::programs::Finder;
+use crate::pty::close::{Ended, stop_tree, wait_for_exit};
 use crate::pty::coalesce::Batching;
 use crate::pty::flow::FlowGate;
-use crate::saved::EnvVar;
+use crate::saved::{EnvVar, TabId};
 
 pub type SessionId = u32;
 
@@ -33,9 +35,17 @@ const QUEUED_READS: usize = 16;
 const READ_CHUNK: usize = 64 * 1024;
 const UNACKED_HIGH: usize = 1024 * 1024;
 const UNACKED_LOW: usize = 256 * 1024;
-/// How long a closed tab's program has after each signal before the next, stronger one.
+/// How long a closed tab's program has to exit by itself, as a terminal gives it, before its tree is ended.
+const HANG_UP_GRACE: Duration = Duration::from_secs(2);
+/// How long a TERM'd process group has before KILL.
 #[cfg(unix)]
-const SIGNAL_GRACE: Duration = Duration::from_secs(2);
+const TERM_GRACE: Duration = Duration::from_secs(2);
+/// How long an ended tree has to be gone before the close gives up waiting.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+/// Output that stops while the program still runs is a lost connection only after this long.
+const LOST_GRACE: Duration = Duration::from_secs(1);
+/// A Claude Code start forced to end within about 10 s counts as failed (2.1.346); one that exits by itself does not.
+const CLAUDE_BOOT: Duration = Duration::from_secs(12);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PtyError {
@@ -54,6 +64,10 @@ pub enum PtyError {
     Thread(io::Error),
     #[error("no terminal session {0}")]
     NoSession(SessionId),
+    #[error("this tab's last program is still running; try again in a moment")]
+    StillRunning,
+    #[error("this chat is already running in another tab; close it there first")]
+    ChatOpen,
     #[error("terminal input failed: {0}")]
     Io(#[from] io::Error),
 }
@@ -83,17 +97,39 @@ pub struct SpawnRequest {
     /// The tab's own variables, set by the core from the saved tab; Cerberus's own are applied after them.
     #[serde(skip)]
     pub tab_env: Vec<EnvVar>,
+    /// Set by the core: the tab whose one program this is, so starting another first ends it.
+    #[serde(skip)]
+    pub owner: Option<Owner>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    pub tab: TabId,
+    /// Claude Code, which is never closed while it is still starting.
+    pub claude: bool,
+    /// The chat a Claude Code start resumes, which no other tab may be running.
+    pub chat: Option<String>,
 }
 
 struct Session {
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     flow: Arc<FlowGate>,
     pid: Option<u32>,
-    /// Set once the program has ended, so nothing is signalled after its pid could be reused.
-    #[cfg(unix)]
-    exited: Arc<AtomicBool>,
+    owner: Option<Owner>,
+    started: Instant,
+    started_ms: u64,
+    /// Until this long after its start it is never ended by force; zero for anything but Claude Code.
+    boot: Duration,
+    /// Set by the first close, so the exit it causes is not taken for one by itself.
+    closing: Arc<AtomicBool>,
+    /// Set while a close is acting on it, so a second one waits rather than acting twice.
+    acting: AtomicBool,
+    /// Set when its start failed after the program ran, so the start's error reports it instead of an exit.
+    quiet: AtomicBool,
+    /// Set once the program has really exited, so nothing is signalled after its pid could be reused.
+    ended: Arc<Ended>,
 }
 
 type Sessions = Arc<Mutex<HashMap<SessionId, Arc<Session>>>>;
@@ -105,10 +141,27 @@ pub struct Exit {
     pub by_itself: bool,
 }
 
-#[derive(Default)]
 pub struct PtyManager {
     sessions: Sessions,
     next_id: AtomicU32,
+    /// One lock per tab, held from ending its old program to registering the new one.
+    starting: Mutex<HashMap<TabId, Arc<Mutex<()>>>>,
+    /// One lock per resumed chat, held from checking it is free to registering its start, so two tabs never both take it.
+    claims: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// How long a Claude Code start is never ended by force.
+    boot: Duration,
+}
+
+impl Default for PtyManager {
+    fn default() -> Self {
+        Self {
+            sessions: Sessions::default(),
+            next_id: AtomicU32::default(),
+            starting: Mutex::default(),
+            claims: Mutex::default(),
+            boot: CLAUDE_BOOT,
+        }
+    }
 }
 
 // A panicked holder leaves the map or handle usable, so poisoning is not a reason to fail.
@@ -126,17 +179,38 @@ fn size(cols: u16, rows: u16) -> PtySize {
 }
 
 impl PtyManager {
-    /// Starts `request.program`; output goes to `on_output`, then `on_exit` once when it ends.
+    /// Starts `request.program` after ending its tab's last one; `on_lost` means its output stopped while it runs.
     pub fn spawn(
         &self,
         request: &SpawnRequest,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
         on_exit: impl FnOnce(Exit) + Send + 'static,
+        on_lost: impl FnOnce() + Send + 'static,
     ) -> Result<SessionId, PtyError> {
+        let starting = request.owner.as_ref().map(|owner| self.starting(owner.tab));
+        let _starting = starting.as_deref().map(lock);
+        if let Some(owner) = &request.owner
+            && !self.close_tab(owner.tab)
+        {
+            return Err(PtyError::StillRunning);
+        }
+        let chat = request
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.chat.as_deref());
+        let claim = chat.map(|chat| self.claim(chat));
+        let _claiming = claim.as_deref().map(lock);
+        if let (Some(owner), Some(chat)) = (&request.owner, chat)
+            && self.runs_chat(chat, owner.tab)
+        {
+            return Err(PtyError::ChatOpen);
+        }
         let command = command_for(request)?;
         let pair = native_pty_system()
             .openpty(size(request.cols, request.rows))
             .map_err(pty_failed)?;
+        let started = Instant::now();
+        let started_ms = now_ms();
         let mut child = pair
             .slave
             .spawn_command(command)
@@ -154,7 +228,8 @@ impl PtyManager {
             Ok(handles) => handles,
             Err(e) => {
                 let _ = child.kill();
-                let _ = child.wait();
+                // Still holding the tab's and the chat's locks, so nothing starts on them until this exit is real.
+                wait_for_exit(&mut *child);
                 return Err(pty_failed(e));
             }
         };
@@ -167,65 +242,111 @@ impl PtyManager {
             gate.reserve(bytes.len());
             on_output(bytes);
         };
-        let exited = Arc::new(AtomicBool::new(false));
-        let session = Session {
-            master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+        let session = Arc::new(Session {
+            master: Mutex::new(Some(pair.master)),
+            writer: Mutex::new(Some(writer)),
             killer: Mutex::new(child.clone_killer()),
             flow,
             pid: child.process_id(),
-            #[cfg(unix)]
-            exited: Arc::clone(&exited),
-        };
+            owner: request.owner.clone(),
+            started,
+            started_ms,
+            boot: if request.owner.as_ref().is_some_and(|owner| owner.claude) {
+                self.boot
+            } else {
+                Duration::ZERO
+            },
+            closing: Arc::default(),
+            acting: AtomicBool::new(false),
+            quiet: AtomicBool::new(false),
+            ended: Arc::default(),
+        });
         // Registered before the waiter starts, or a fast exit would find nothing to close.
-        lock(&self.sessions).insert(id, Arc::new(session));
-        if let Err(e) = self.start_threads(id, reader, (child, exited), on_output, on_exit) {
-            self.kill(id);
+        lock(&self.sessions).insert(id, Arc::clone(&session));
+        let threads = Threads {
+            on_output,
+            on_exit,
+            on_lost,
+        };
+        if let Err(e) = self.start_threads(id, reader, child, &session, threads) {
+            // The error reports this start; its waiter, if it runs, confirms the exit and takes the session out.
+            session.quiet.store(true, Ordering::SeqCst);
+            // Unconfirmed, it stays in the map, holding its tab and chat so neither starts twice.
+            close(&session);
             return Err(PtyError::Thread(e));
         }
         Ok(id)
     }
 
-    fn start_threads(
+    fn start_threads<O, E, L>(
         &self,
         id: SessionId,
         reader: Box<dyn Read + Send>,
-        (mut child, exited): (Box<dyn Child + Send + Sync>, Arc<AtomicBool>),
-        on_output: impl FnMut(Vec<u8>) + Send + 'static,
-        on_exit: impl FnOnce(Exit) + Send + 'static,
-    ) -> io::Result<()> {
+        mut child: Box<dyn Child + Send + Sync>,
+        session: &Arc<Session>,
+        threads: Threads<O, E, L>,
+    ) -> io::Result<()>
+    where
+        O: FnMut(Vec<u8>) + Send + 'static,
+        E: FnOnce(Exit) + Send + 'static,
+        L: FnOnce() + Send + 'static,
+    {
+        let Threads {
+            on_output,
+            on_exit,
+            on_lost,
+        } = threads;
         let (tx, rx) = mpsc::sync_channel(QUEUED_READS);
-        thread::Builder::new().spawn(move || read_into(reader, &tx))?;
+        // The waiter starts first, so a later thread that fails to start still leaves the exit confirmed.
+        let (pump_tx, pump_rx) = mpsc::channel::<thread::JoinHandle<()>>();
+        let sessions = Arc::clone(&self.sessions);
+        let waited = Arc::clone(session);
+        thread::Builder::new().spawn(move || {
+            let code = wait_for_exit(&mut *child);
+            waited.ended.set();
+            lock(&sessions).remove(&id);
+            // A close sets `closing` before it acts, so an exit without it came by itself.
+            let by_itself = !waited.closing.load(Ordering::SeqCst);
+            // Closing the pseudo-console ends the reader, so all output is sent before the exit.
+            release(&waited);
+            // A panicked pump lost only output; the tab still needs its exit.
+            if let Ok(pump) = pump_rx.recv() {
+                let _ = pump.join();
+            }
+            if !waited.quiet.load(Ordering::SeqCst) {
+                on_exit(Exit { code, by_itself });
+            }
+        })?;
+        let (ended, closing) = (Arc::clone(&session.ended), Arc::clone(&session.closing));
+        thread::Builder::new().spawn(move || {
+            read_into(reader, &tx);
+            drop(tx);
+            // A closed pseudo-console or an exit also ends the output; only a program still running without one is lost.
+            if !ended.wait(LOST_GRACE) && !closing.load(Ordering::SeqCst) {
+                on_lost();
+            }
+        })?;
         let pump =
             thread::Builder::new().spawn(move || coalesce::pump(&rx, &BATCHING, on_output))?;
-        let sessions = Arc::clone(&self.sessions);
-        thread::Builder::new().spawn(move || {
-            let code = child.wait().ok().map(|status| status.exit_code());
-            exited.store(true, Ordering::SeqCst);
-            // Closing the pseudo-console ends the reader, so all output is sent before the exit.
-            // `kill` and `kill_all` take the session out first, so finding it here means it ended by itself.
-            let closed = lock(&sessions).remove(&id);
-            let by_itself = closed.is_some();
-            if let Some(session) = closed {
-                end(&session);
-            }
-            // A panicked pump lost only output; the tab still needs its exit.
-            let _ = pump.join();
-            on_exit(Exit { code, by_itself });
-        })?;
+        let _ = pump_tx.send(pump);
         Ok(())
     }
 
     pub fn write(&self, id: SessionId, data: &[u8]) -> Result<(), PtyError> {
         let session = self.session(id)?;
         let mut writer = lock(&session.writer);
+        let writer = writer.as_mut().ok_or(PtyError::NoSession(id))?;
         writer.write_all(data)?;
         writer.flush()?;
         Ok(())
     }
 
     pub fn resize(&self, id: SessionId, cols: u16, rows: u16) -> Result<(), PtyError> {
-        lock(&self.session(id)?.master)
+        let session = self.session(id)?;
+        let master = lock(&session.master);
+        master
+            .as_ref()
+            .ok_or(PtyError::NoSession(id))?
             .resize(size(cols, rows))
             .map_err(pty_failed)
     }
@@ -237,11 +358,10 @@ impl PtyManager {
         }
     }
 
-    /// Ends the program and closes its pseudo-console, which ends anything else attached to it.
+    /// Closes the program's terminal, gives it the time a terminal would, then ends its tree; returns once it is gone.
     pub fn kill(&self, id: SessionId) {
-        let session = lock(&self.sessions).remove(&id);
-        if let Some(session) = session {
-            end(&session);
+        if let Ok(session) = self.session(id) {
+            close(&session);
         }
     }
 
@@ -249,14 +369,61 @@ impl PtyManager {
         self.session(id).ok()?.pid
     }
 
-    /// False once the program ended or Cerberus closed it.
+    /// False once the program ended or Cerberus began closing it.
     pub fn is_open(&self, id: SessionId) -> bool {
-        lock(&self.sessions).contains_key(&id)
+        lock(&self.sessions)
+            .get(&id)
+            .is_some_and(|session| !session.closing.load(Ordering::SeqCst))
     }
 
+    /// The tabs whose Claude Code may still be writing its chat, including any still being closed.
+    pub fn claude_tabs(&self) -> Vec<TabId> {
+        lock(&self.sessions)
+            .values()
+            .filter(|session| !session.ended.is_set())
+            .filter_map(|session| session.owner.as_ref())
+            .filter(|owner| owner.claude)
+            .map(|owner| owner.tab)
+            .collect()
+    }
+
+    /// Closes every program at once and returns when all are gone.
     pub fn kill_all(&self) {
-        let sessions: Vec<_> = lock(&self.sessions).drain().map(|(_, s)| s).collect();
-        sessions.iter().for_each(|session| end(session));
+        self.open_now().close();
+    }
+
+    /// The programs running now, to close later without touching any started after this call.
+    pub fn open_now(&self) -> Open {
+        Open(lock(&self.sessions).values().cloned().collect())
+    }
+
+    /// Ends whatever the tab still runs, so it never has two programs on one chat; false if one outlived it.
+    fn close_tab(&self, tab: TabId) -> bool {
+        let sessions: Vec<_> = lock(&self.sessions)
+            .values()
+            .filter(|session| session.owner.as_ref().is_some_and(|owner| owner.tab == tab))
+            .cloned()
+            .collect();
+        close_together(sessions)
+    }
+
+    /// Whether another tab's start of this chat may still be running.
+    fn runs_chat(&self, chat: &str, tab: TabId) -> bool {
+        lock(&self.sessions).values().any(|session| {
+            !session.ended.is_set()
+                && session
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.tab != tab && owner.chat.as_deref() == Some(chat))
+        })
+    }
+
+    fn starting(&self, tab: TabId) -> Arc<Mutex<()>> {
+        Arc::clone(lock(&self.starting).entry(tab).or_default())
+    }
+
+    fn claim(&self, chat: &str) -> Arc<Mutex<()>> {
+        Arc::clone(lock(&self.claims).entry(chat.to_owned()).or_default())
     }
 
     fn session(&self, id: SessionId) -> Result<Arc<Session>, PtyError> {
@@ -265,6 +432,115 @@ impl PtyManager {
             .cloned()
             .ok_or(PtyError::NoSession(id))
     }
+}
+
+/// The callbacks a session's threads call.
+struct Threads<O, E, L> {
+    on_output: O,
+    on_exit: E,
+    on_lost: L,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// Programs taken by `open_now`, closed together.
+#[derive(Clone)]
+pub struct Open(Vec<Arc<Session>>);
+
+impl Open {
+    /// Returns once all are gone; false if one outlived its close.
+    pub fn close(self) -> bool {
+        close_together(self.0)
+    }
+}
+
+/// Closes each on its own thread, so one slow program does not hold the others; true once all have exited.
+fn close_together(sessions: Vec<Arc<Session>>) -> bool {
+    let mut gone = true;
+    let closers: Vec<_> = sessions
+        .into_iter()
+        .filter_map(|session| {
+            let spare = Arc::clone(&session);
+            match thread::Builder::new().spawn(move || close(&session)) {
+                Ok(closer) => Some(closer),
+                Err(_) => {
+                    gone &= close(&spare);
+                    None
+                }
+            }
+        })
+        .collect();
+    for closer in closers {
+        gone &= closer.join().unwrap_or(false);
+    }
+    gone
+}
+
+/// Lets go of the terminal: Windows closes the pseudo-console, which sends its programs the close event a window close does.
+fn release(session: &Session) {
+    session.flow.close();
+    // A write blocked on a program that reads nothing holds the writer; closing the terminal below fails that write.
+    match session.writer.try_lock() {
+        Ok(mut writer) => drop(writer.take()),
+        Err(TryLockError::Poisoned(writer)) => drop(writer.into_inner().take()),
+        Err(TryLockError::WouldBlock) => {}
+    }
+    drop(lock(&session.master).take());
+}
+
+/// Ends a program the way closing its terminal does, then its whole tree if it is still running; true once it has exited.
+fn close(session: &Session) -> bool {
+    session.flow.close();
+    if session.acting.swap(true, Ordering::SeqCst) {
+        // Another close is ending it; this one only waits.
+        return session.ended.wait(session.boot + HANG_UP_GRACE + STOP_WAIT);
+    }
+    // A program an earlier close could not end is ended by force again, with no second grace.
+    let gone = if session.closing.swap(true, Ordering::SeqCst) {
+        force(session)
+    } else {
+        hang_up(session) || force(session)
+    };
+    session.acting.store(false, Ordering::SeqCst);
+    gone
+}
+
+/// Closes the terminal and waits for the program to exit by itself; true if it did.
+fn hang_up(session: &Session) -> bool {
+    // On Unix the close is a hangup, which this sends at once rather than when the last copy of the master is gone.
+    #[cfg(unix)]
+    let _ = lock(&session.killer).kill();
+    release(session);
+    // Forced to end while starting, Claude Code counts a failed start, and after a few turns its full-screen view off.
+    let booting = session.boot.saturating_sub(session.started.elapsed());
+    session.ended.wait(HANG_UP_GRACE.max(booting))
+}
+
+/// Ends the program's whole tree; true once the program has exited.
+fn force(session: &Session) -> bool {
+    if session.ended.is_set() {
+        return true;
+    }
+    // Fails only when the process already exited, which is the outcome wanted.
+    let root = || drop(lock(&session.killer).kill());
+    let tree_gone = session
+        .pid
+        .is_none_or(|pid| stop_tree(pid, session.started_ms, root));
+    // Left in the map, so the tab's next start or the app's quit tries again.
+    let gone = session.ended.wait(STOP_WAIT) && tree_gone;
+    if !gone {
+        eprintln!(
+            "pty: a closed tab's program is still running: {:?}",
+            session.pid
+        );
+    }
+    gone
 }
 
 fn command_for(request: &SpawnRequest) -> Result<CommandBuilder, PtyError> {
@@ -356,36 +632,6 @@ fn pty_failed(error: impl Display) -> PtyError {
     PtyError::Pty(error.to_string())
 }
 
-fn end(session: &Session) {
-    session.flow.close();
-    // Fails only when the process already exited, which is the outcome wanted.
-    let _ = lock(&session.killer).kill();
-    // On Unix that was a hangup, which a program may ignore and so outlive its tab.
-    #[cfg(unix)]
-    if let Some(group) = session.pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-        let exited = Arc::clone(&session.exited);
-        if thread::Builder::new()
-            .spawn(move || escalate(group, &exited, SIGNAL_GRACE))
-            .is_err()
-        {
-            eprintln!("pty: no thread to make sure a closed tab's program ends");
-        }
-    }
-}
-
-/// TERM, then KILL, to the program's process group (it leads its own) for as long as it keeps running.
-#[cfg(unix)]
-fn escalate(group: libc::pid_t, exited: &AtomicBool, grace: Duration) {
-    for signal in [libc::SIGTERM, libc::SIGKILL] {
-        thread::sleep(grace);
-        if exited.load(Ordering::SeqCst) {
-            return;
-        }
-        // SAFETY: sends a signal and touches no memory; a group that is gone makes it fail harmlessly.
-        unsafe { libc::killpg(group, signal) };
-    }
-}
-
 fn read_into(mut reader: Box<dyn Read + Send>, tx: &SyncSender<Vec<u8>>) {
     let mut buf = vec![0; READ_CHUNK];
     loop {
@@ -449,6 +695,16 @@ mod tests {
     }
 
     fn start(manager: &PtyManager, program: &str, args: &[&str]) -> (SessionId, Receiver<Event>) {
+        start_as(manager, program, args, None, Vec::new())
+    }
+
+    fn start_as(
+        manager: &PtyManager,
+        program: &str,
+        args: &[&str],
+        owner: Option<Owner>,
+        env: Vec<(&'static str, OsString)>,
+    ) -> (SessionId, Receiver<Event>) {
         let (tx, rx) = mpsc::channel();
         let exit_tx = tx.clone();
         let request = SpawnRequest {
@@ -458,9 +714,10 @@ mod tests {
             cols: 80,
             rows: 24,
             claude_config_dir: None,
-            env: Vec::new(),
+            env,
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner,
         };
         let id = manager
             .spawn(
@@ -471,6 +728,7 @@ mod tests {
                 move |exit| {
                     let _ = exit_tx.send(Event::Exit(exit));
                 },
+                || {},
             )
             .unwrap();
         (id, rx)
@@ -615,6 +873,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             env: Vec::new(),
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner: None,
         };
 
         let result = command_for(&request);
@@ -649,6 +908,378 @@ for %%a in (%*) do echo ARG=[%%~a]
             "output was {text:?}"
         );
         manager.kill(id);
+    }
+
+    fn tab_shell(manager: &PtyManager, tab: TabId, claude: bool) -> (SessionId, Receiver<Event>) {
+        let owner = Some(Owner {
+            tab,
+            claude,
+            chat: None,
+        });
+        start_as(manager, SHELL.0, SHELL.1, owner, Vec::new())
+    }
+
+    #[test]
+    fn starting_a_tabs_program_ends_the_one_it_had_first() {
+        let manager = PtyManager::default();
+        let (first, first_rx) = tab_shell(&manager, 9, false);
+        let pid = manager.pid(first).unwrap();
+
+        let (second, second_rx) = tab_shell(&manager, 9, false);
+
+        // The old one is gone by the time the new one is registered, not some time after.
+        assert!(
+            !crate::sessions::procs::is_running(pid),
+            "the old program outlived the start"
+        );
+        let exit = first_rx
+            .recv_timeout(TIMEOUT)
+            .ok()
+            .and_then(|event| match event {
+                Event::Exit(exit) => Some(exit),
+                Event::Output(_) => first_rx.iter().find_map(|e| match e {
+                    Event::Exit(exit) => Some(exit),
+                    Event::Output(_) => None,
+                }),
+            });
+        assert_eq!(
+            exit.map(|e| e.by_itself),
+            Some(false),
+            "the old program's end was not Cerberus's"
+        );
+        assert!(manager.is_open(second));
+        manager.write(second, STILL.0).unwrap();
+        let (text, _) = collect(&manager, second, &second_rx, |t| t.contains(STILL.1));
+        assert!(text.contains(STILL.1), "output was {text:?}");
+        manager.kill(second);
+    }
+
+    fn chat_shell(manager: &PtyManager, tab: TabId, chat: &str) -> Result<SessionId, PtyError> {
+        let request = SpawnRequest {
+            program: SHELL.0.to_owned(),
+            args: SHELL.1.iter().map(|a| (*a).to_owned()).collect(),
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            claude_config_dir: None,
+            env: Vec::new(),
+            dirs: Vec::new(),
+            tab_env: Vec::new(),
+            owner: Some(Owner {
+                tab,
+                claude: true,
+                chat: Some(chat.to_owned()),
+            }),
+        };
+        manager.spawn(&request, |_| {}, |_| {}, || {})
+    }
+
+    #[test]
+    fn a_chat_another_tab_runs_is_not_started_again() {
+        let manager = PtyManager {
+            boot: Duration::ZERO,
+            ..PtyManager::default()
+        };
+        let first = chat_shell(&manager, 1, "chat-a").unwrap();
+
+        let other_tab = chat_shell(&manager, 2, "chat-a");
+        let same_tab = chat_shell(&manager, 1, "chat-a");
+        let other_chat = chat_shell(&manager, 3, "chat-b");
+
+        assert!(
+            matches!(other_tab, Err(PtyError::ChatOpen)),
+            "{other_tab:?}"
+        );
+        assert!(same_tab.is_ok(), "{same_tab:?}");
+        assert!(other_chat.is_ok(), "{other_chat:?}");
+        assert!(
+            !manager.is_open(first),
+            "the tab's own earlier start still runs"
+        );
+        manager.kill_all();
+    }
+
+    #[test]
+    fn two_tabs_starting_one_chat_at_once_get_one_start() {
+        let manager = Arc::new(PtyManager {
+            boot: Duration::ZERO,
+            ..PtyManager::default()
+        });
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let racers: Vec<_> = [1, 2]
+            .map(|tab| {
+                let (manager, gate) = (Arc::clone(&manager), Arc::clone(&gate));
+                thread::spawn(move || {
+                    gate.wait();
+                    chat_shell(&manager, tab, "chat-raced")
+                })
+            })
+            .into_iter()
+            .collect();
+        let results: Vec<_> = racers.into_iter().map(|r| r.join().unwrap()).collect();
+
+        let started = results.iter().filter(|r| r.is_ok()).count();
+        let refused = results
+            .iter()
+            .filter(|r| matches!(r, Err(PtyError::ChatOpen)))
+            .count();
+        assert_eq!((started, refused), (1, 1), "{results:?}");
+        manager.kill_all();
+    }
+
+    #[test]
+    fn programs_taken_before_a_start_are_closed_without_it() {
+        let manager = PtyManager::default();
+        let (old, _) = shell(&manager);
+        let open = manager.open_now();
+        let (new, _) = shell(&manager);
+
+        assert!(open.close());
+
+        assert!(!manager.is_open(old));
+        assert!(
+            manager.is_open(new),
+            "a program started after the snapshot was closed"
+        );
+        manager.kill(new);
+    }
+
+    #[test]
+    fn another_tabs_start_leaves_this_tabs_program_running() {
+        let manager = PtyManager::default();
+        let (kept, kept_rx) = tab_shell(&manager, 4, false);
+
+        let (other, _) = tab_shell(&manager, 5, false);
+        manager.write(kept, STILL.0).unwrap();
+        let (text, exit) = collect(&manager, kept, &kept_rx, |t| t.contains(STILL.1));
+
+        assert_eq!(exit, None, "the other tab's start ended this one");
+        assert!(text.contains(STILL.1), "output was {text:?}");
+        manager.kill(kept);
+        manager.kill(other);
+    }
+
+    #[test]
+    fn kill_returns_once_the_program_is_gone() {
+        let manager = PtyManager::default();
+        let (id, rx) = shell(&manager);
+        collect(&manager, id, &rx, |t| !t.is_empty());
+        let pid = manager.pid(id).unwrap();
+
+        manager.kill(id);
+
+        assert!(
+            !crate::sessions::procs::is_running(pid),
+            "kill returned before the program ended"
+        );
+        assert!(!manager.is_open(id));
+    }
+
+    #[test]
+    fn a_starting_claude_that_exits_on_the_close_is_not_held() {
+        let manager = PtyManager {
+            boot: Duration::from_secs(60),
+            ..PtyManager::default()
+        };
+        let (id, rx) = tab_shell(&manager, 3, true);
+        // Running for real, since a program closed while its console is still being set up may never hear the close.
+        manager.write(id, STILL.0).unwrap();
+        collect(&manager, id, &rx, |t| t.contains(STILL.1));
+        let closed = Instant::now();
+
+        manager.kill(id);
+
+        assert!(closed.elapsed() < HANG_UP_GRACE, "{:?}", closed.elapsed());
+    }
+
+    #[test]
+    fn only_running_claude_tabs_are_listed() {
+        let manager = PtyManager {
+            boot: Duration::ZERO,
+            ..PtyManager::default()
+        };
+        let (chat, _) = tab_shell(&manager, 1, true);
+        let (shell_tab, _) = tab_shell(&manager, 2, false);
+        let (loose, _) = shell(&manager);
+
+        assert_eq!(manager.claude_tabs(), vec![1]);
+        for id in [chat, shell_tab, loose] {
+            manager.kill(id);
+        }
+        assert!(manager.claude_tabs().is_empty());
+    }
+
+    /// Runs only inside the program a close test below starts: it reports how it took its console's close event.
+    #[cfg(windows)]
+    #[test]
+    fn close_test_program() {
+        use std::os::windows::process::CommandExt;
+
+        use windows_sys::Win32::System::Console::{CTRL_CLOSE_EVENT, SetConsoleCtrlHandler};
+
+        static MARK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        static STUBBORN: AtomicBool = AtomicBool::new(false);
+        unsafe extern "system" fn on_close(event: u32) -> i32 {
+            if event != CTRL_CLOSE_EVENT {
+                return 0;
+            }
+            if STUBBORN.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_secs(60));
+                return 1;
+            }
+            if let Some(mark) = MARK.get() {
+                let _ = std::fs::write(mark, "closed");
+            }
+            0
+        }
+        let Some(mode) = std::env::var_os(CLOSE_TEST) else {
+            return;
+        };
+        STUBBORN.store(mode == "stubborn", Ordering::SeqCst);
+        if let Some(mark) = std::env::var_os(CLOSE_MARK) {
+            let _ = MARK.set(PathBuf::from(mark));
+        }
+        // SAFETY: registers a handler that only touches statics.
+        unsafe { SetConsoleCtrlHandler(Some(on_close), 1) };
+        if mode == "stubborn" {
+            // Started with its own hidden console, like a chat's background shell, so the close never reaches it.
+            let mut child = std::process::Command::new("cmd")
+                .args(["/c", "ping -n 120 127.0.0.1 >nul"])
+                .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+                .spawn()
+                .unwrap();
+            println!("child-pid={}", child.id());
+            thread::spawn(move || child.wait());
+        }
+        println!("close-test-ready");
+        thread::sleep(Duration::from_secs(120));
+    }
+
+    #[cfg(windows)]
+    const CLOSE_TEST: &str = "CERBERUS_CLOSE_TEST";
+    #[cfg(windows)]
+    const CLOSE_MARK: &str = "CERBERUS_CLOSE_MARK";
+
+    #[cfg(windows)]
+    fn start_close_test(
+        manager: &PtyManager,
+        mode: &str,
+        mark: &Path,
+    ) -> (SessionId, Receiver<Event>, String) {
+        let exe = std::env::current_exe().unwrap();
+        let env = vec![
+            (CLOSE_TEST, OsString::from(mode)),
+            (CLOSE_MARK, mark.as_os_str().to_owned()),
+        ];
+        let args = ["--exact", "pty::tests::close_test_program", "--nocapture"];
+        let (id, rx) = start_as(manager, exe.to_str().unwrap(), &args, None, env);
+        let (text, exit) = collect(manager, id, &rx, |t| t.contains("close-test-ready"));
+        assert!(
+            exit.is_none() && text.contains("close-test-ready"),
+            "output was {text:?}"
+        );
+        (id, rx, text)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_closed_tab_gives_its_program_the_close_event_first() {
+        let manager = PtyManager::default();
+        let mark = std::env::temp_dir().join(format!("cerberus-close-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&mark);
+        let (id, _rx, _) = start_close_test(&manager, "graceful", &mark);
+        let closed = Instant::now();
+
+        manager.kill(id);
+
+        let heard = std::fs::read_to_string(&mark).ok();
+        let _ = std::fs::remove_file(&mark);
+        assert_eq!(
+            heard.as_deref(),
+            Some("closed"),
+            "the program never got its close event"
+        );
+        assert!(closed.elapsed() < HANG_UP_GRACE, "{:?}", closed.elapsed());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_ignores_the_close_is_ended_with_everything_it_started() {
+        let manager = PtyManager::default();
+        let mark =
+            std::env::temp_dir().join(format!("cerberus-stubborn-{}.txt", std::process::id()));
+        let (id, _rx, text) = start_close_test(&manager, "stubborn", &mark);
+        let child: u32 = text
+            .split("child-pid=")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|pid| pid.parse().ok())
+            .expect("no child pid");
+        let pid = manager.pid(id).unwrap();
+        let closed = Instant::now();
+
+        manager.kill(id);
+        let waited = closed.elapsed();
+        let left = [pid, child].map(crate::sessions::procs::is_running);
+        if left[1] {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &child.to_string()])
+                .output();
+        }
+
+        assert_eq!(
+            left,
+            [false, false],
+            "the program or its child outlived the close"
+        );
+        assert!(
+            waited >= HANG_UP_GRACE,
+            "ended before its grace: {waited:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_starting_claude_is_never_ended_by_force() {
+        let boot = HANG_UP_GRACE + Duration::from_secs(2);
+        let manager = PtyManager {
+            boot,
+            ..PtyManager::default()
+        };
+        let mark =
+            std::env::temp_dir().join(format!("cerberus-booting-{}.txt", std::process::id()));
+        let exe = std::env::current_exe().unwrap();
+        let env = vec![
+            (CLOSE_TEST, OsString::from("stubborn")),
+            (CLOSE_MARK, mark.as_os_str().to_owned()),
+        ];
+        let args = ["--exact", "pty::tests::close_test_program", "--nocapture"];
+        let owner = Some(Owner {
+            tab: 8,
+            claude: true,
+            chat: None,
+        });
+        let started = Instant::now();
+        let (id, rx) = start_as(&manager, exe.to_str().unwrap(), &args, owner, env);
+        let (text, _) = collect(&manager, id, &rx, |t| t.contains("close-test-ready"));
+        let child = text
+            .split("child-pid=")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|pid| pid.parse::<u32>().ok());
+
+        manager.kill(id);
+        let ended_after = started.elapsed();
+        if let Some(child) = child {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &child.to_string()])
+                .output();
+        }
+
+        assert!(
+            ended_after >= boot,
+            "forced to end {ended_after:?} after its start"
+        );
     }
 
     #[test]
@@ -687,7 +1318,7 @@ for %%a in (%*) do echo ARG=[%%~a]
 
         assert!(exit.is_some(), "the program outlived its tab");
         assert!(
-            closed.elapsed() < SIGNAL_GRACE * 4,
+            closed.elapsed() < HANG_UP_GRACE + TERM_GRACE * 3,
             "{:?}",
             closed.elapsed()
         );
@@ -737,9 +1368,10 @@ for %%a in (%*) do echo ARG=[%%~a]
             env: Vec::new(),
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner: None,
         };
 
-        let result = manager.spawn(&request, |_| {}, |_| {});
+        let result = manager.spawn(&request, |_| {}, |_| {}, || {});
 
         assert!(matches!(result, Err(PtyError::NotFound(_))));
     }
@@ -757,9 +1389,10 @@ for %%a in (%*) do echo ARG=[%%~a]
             env: Vec::new(),
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner: None,
         };
 
-        let result = manager.spawn(&request, |_| {}, |_| {});
+        let result = manager.spawn(&request, |_| {}, |_| {}, || {});
 
         assert!(matches!(result, Err(PtyError::NoSuchDir(_))));
     }
@@ -775,6 +1408,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             env: Vec::new(),
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner: None,
         })
         .unwrap()
     }
@@ -806,6 +1440,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             dirs: Vec::new(),
             // A managed name is refused when saved; this checks the order still protects it.
             tab_env: vec![var("API_URL", "http://localhost:9"), var("TERM", "dumb")],
+            owner: None,
         })
         .unwrap();
 
@@ -835,6 +1470,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             env: vec![("ZDOTDIR", OsString::from("/data/shell/zsh"))],
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner: None,
         })
         .unwrap();
 

@@ -18,7 +18,7 @@ use crate::cli_link::{self, LinkError, Linked};
 use crate::handover::{ContinueError, RunningTabs, continue_chat, move_to_folder, reopen_chat};
 use crate::live::Live;
 use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
-use crate::pty::{Exit, PtyError, PtyManager, SessionId, SpawnRequest};
+use crate::pty::{Exit, Owner, PtyError, PtyManager, SessionId, SpawnRequest};
 use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError};
 use crate::sessions::procs::Probes;
 use crate::sessions::shell::{HandChat, Keeper, Report, Shell, watch_shell};
@@ -34,6 +34,12 @@ struct Exited {
     exit_code: Option<u32>,
     /// A Claude tab's chat ended by itself, not by Cerberus stopping it, so the tab becomes a shell.
     ended: bool,
+}
+
+/// The program's output stopped while it still runs, so the tab can only start it again.
+#[derive(Serialize)]
+struct Lost {
+    lost: bool,
 }
 
 #[derive(Serialize)]
@@ -79,7 +85,7 @@ pub async fn list_programs() -> Vec<ProgramChoice> {
     blocking(move || Finder::from_env().choices()).await
 }
 
-/// Output arrives on `events` as raw bytes, a Claude tab's state as `{ state }`, and the exit as `{ exitCode, ended }`.
+/// Output arrives on `events` as raw bytes, then `{ state }`, `{ exitCode, ended }` or `{ lost }` as the program goes.
 #[tauri::command]
 pub async fn pty_spawn(
     app: AppHandle,
@@ -107,11 +113,22 @@ pub async fn pty_spawn(
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
         let saved = app.state::<Saved>();
         let mut resume = Resume::New;
+        let mut resumed = None;
         if let Some(home) = &claude_home {
             let session = tab.and_then(|t| saved.session_of(t));
             let ended = tab.is_some_and(|t| saved.is_ended(t));
             (request.args, resume) =
                 plan_resume(&request.args, home, &cwd, session.as_deref(), ended);
+            // Two `claude` processes on one chat would both write its file; the core also refuses a start racing this one.
+            if resume == Resume::Resuming
+                && let (Some(tab), Some(session)) = (tab, session.as_deref())
+                && runs_elsewhere(&manager, &saved, tab, session)
+            {
+                return Err(PtyError::ChatOpen.into());
+            }
+            if resume == Resume::Resuming {
+                resumed = session;
+            }
         }
         if resume == Resume::Ended {
             let shell = pick_shell(
@@ -135,6 +152,11 @@ pub async fn pty_spawn(
         }
         if let Some(tab) = tab {
             request.tab_env = saved.env_of(tab);
+            request.owner = Some(Owner {
+                tab,
+                claude: runs_claude,
+                chat: resumed.filter(|_| runs_claude),
+            });
         }
         // An unreadable profiles file is reported elsewhere; the shell still opens, as it did before.
         let suggest = accounts.load().is_ok_and(|p| p.suggestions);
@@ -189,6 +211,7 @@ pub async fn pty_spawn(
         // Dropped when the program exits, which ends the session-file watcher.
         let (stop, stopped) = mpsc::channel::<()>();
         let exit_events = events.clone();
+        let lost_events = events.clone();
         let state_events = events.clone();
         let running = Arc::clone(&app.state::<Arc<RunningTabs>>());
         let exit_running = Arc::clone(&running);
@@ -224,6 +247,11 @@ pub async fn pty_spawn(
                 };
                 if let Ok(body) = exited.body() {
                     let _ = exit_events.send(body);
+                }
+            },
+            move || {
+                if let Ok(body) = (Lost { lost: true }).body() {
+                    let _ = lost_events.send(body);
                 }
             },
         );
@@ -325,6 +353,15 @@ pub async fn pty_spawn(
     .await
 }
 
+/// Whether another tab's Claude Code, running or still closing, holds this chat under its id now.
+fn runs_elsewhere(manager: &PtyManager, saved: &Saved, tab: TabId, session: &str) -> bool {
+    manager.claude_tabs().into_iter().any(|other| {
+        other != tab
+            && !saved.is_ended(other)
+            && saved.session_of(other).as_deref() == Some(session)
+    })
+}
+
 /// Sends a `claude` started in a shell tab to the tab as it starts, works and ends, and keeps its chat in the saved tab.
 struct TabReport {
     keeper: Keeper,
@@ -423,6 +460,7 @@ fn link_shell(
         env: Vec::new(),
         dirs: Vec::new(),
         tab_env: Vec::new(),
+        owner: None,
     };
     let token = link_messages(app, accounts, &mut claude, shell.home, (shell.tab, true));
     let live_token = shell.account.and_then(|account| {

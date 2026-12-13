@@ -44,7 +44,7 @@ pub fn stop_since(pid: u32, since_ms: u64) {
 
 /// When the process behind `process` was created, in Unix milliseconds.
 #[cfg(windows)]
-fn created_ms(process: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
+pub fn created_ms(process: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::GetProcessTimes;
     // 100 ns ticks from 1601 to 1970.

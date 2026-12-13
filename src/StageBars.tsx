@@ -34,6 +34,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
         {(tab) => (
           <ExitBar
             label={tab().launch.label}
+            lost={tabs().programLost(tab().id)}
             canContinue={tab().launch.program === "agy"}
             onStart={(args) => {
               tabs().startAgain(tab().id, args);
