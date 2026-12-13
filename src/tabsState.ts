@@ -205,9 +205,17 @@ export function createTabs(
   const runOf = (id: TabId) => runs().get(id) ?? 1;
   // Arguments asked for one start only, such as Antigravity CLI's `--continue`.
   const startArgs = createStartArgs();
+  // Tabs whose program stopped sending output while it still ran; a new run clears the mark.
+  const [lost, setLost] = createSignal<ReadonlySet<TabId>>(new Set());
   const setRun = (id: TabId, run: number) => {
     // A new run is a new chat, which has drawn nothing yet.
     inputs.lastState.delete(id);
+    if (lost().has(id))
+      setLost((all) => {
+        const next = new Set(all);
+        next.delete(id);
+        return next;
+      });
     startArgs.ran(id, run);
     setRuns((all) => new Map(all).set(id, run));
   };
@@ -431,6 +439,10 @@ export function createTabs(
     endedHere: (id: TabId) => ended().has(id) && !onRemoved(id),
     isRunning,
     programDown,
+    programLost: (id: TabId) => lost().has(id),
+    markLost: (id: TabId) => {
+      setLost((all) => new Set(all).add(id));
+    },
     startAgain,
     select,
     windowFocused,

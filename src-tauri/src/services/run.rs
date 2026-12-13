@@ -127,6 +127,8 @@ impl Inner {
                     Inner::exited(&inner, id, generation);
                 }
             },
+            // A service's output is only logged, so one that goes quiet is left to its own exit.
+            || {},
         );
         match spawned {
             Ok(session) => {
@@ -185,6 +187,7 @@ impl Inner {
             env: Vec::new(),
             dirs: Vec::new(),
             tab_env: Vec::new(),
+            owner: None,
         })
     }
 
