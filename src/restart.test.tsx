@@ -258,6 +258,39 @@ test("a lost connection says so, and Restart ends the old program before the new
   expect(exitBar(root)).toBeNull();
 });
 
+test("a lost connection keeps its bar though the chat's watcher still reports", async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+
+  emit(spawned, 0, { lost: true }, { state: "working" }, { state: "idle" });
+  await settle();
+
+  expect(exitBar(root)?.textContent).toBe(
+    "Lost connection to Claude Code.Restart",
+  );
+});
+
+test("after a lost connection, the shell an ended chat leaves takes the keys", async () => {
+  const { root, spawned } = await app();
+  await open(root, "chat");
+  emit(spawned, 0, { lost: true }, { exitCode: 0, ended: true });
+  await settle();
+  await settle();
+  expect(spawned).toHaveLength(2);
+  const input = root.querySelector<HTMLTextAreaElement>(
+    ".tab-view.shown .xterm-helper-textarea",
+  );
+  if (!input) throw new Error("no terminal input");
+
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true }),
+  );
+  await settle();
+
+  // Enter went to the shell; it did not ask for another start.
+  expect(spawned).toHaveLength(2);
+});
+
 test("Start again after an exit kills nothing, since the core already ended the program", async () => {
   const { root, spawned, killed } = await app();
   await open(root, "chat");

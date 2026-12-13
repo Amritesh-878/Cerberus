@@ -102,6 +102,8 @@ export class PtySession {
   /** The core reported the exit or the start failed, so there is nothing left to kill. */
   #gone = false;
   #killed = false;
+  /** Output stopped while the program runs; its watcher's reports would only hide that from the tab. */
+  #lost = false;
   #drawn = 0;
 
   /** `tab` lets the core save the tab's chat and resume it on the next start. */
@@ -120,11 +122,13 @@ export class PtySession {
         console.warn("terminal: an unknown message was ignored");
       } else if ("state" in event) {
         // The session-file watcher can report once more after the exit; an ended tab stays done.
-        if (!this.#ended) handlers.state?.(event);
+        if (!this.#ended && !this.#lost) handlers.state?.(event);
       } else if ("chat" in event) {
-        if (!this.#ended) handlers.chat?.(event);
+        if (!this.#ended && !this.#lost) handlers.chat?.(event);
       } else if ("lost" in event) {
-        if (!this.#ended) handlers.lost?.();
+        if (this.#ended || this.#lost) return;
+        this.#lost = true;
+        handlers.lost?.();
       } else if ("exitCode" in event) {
         this.#ended = true;
         this.#gone = true;

@@ -251,6 +251,8 @@ export function TerminalView(props: {
               // Read once the chat's last bytes are drawn, and start the shell after, so its prompt is never cleared.
               term.write("", () => {
                 if (!heard(current)) return;
+                // A lost connection may have held keys back; the shell takes them.
+                down = false;
                 term.write(endedScreen(visibleLines(term)));
                 session = start(null);
               });

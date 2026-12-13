@@ -181,19 +181,25 @@ test("output as a plain array or a typed array is output, never an exit", async 
 test("a lost connection is reported, and kill still ends the program", async () => {
   const core = mockCore();
   let lost = 0;
+  const states: unknown[] = [];
   const session = new PtySession(SPEC, SIZE, {
     ...HANDLERS,
     lost: () => lost++,
+    state: (state) => states.push(state),
   });
   core.start(6);
   await settled();
 
-  channelOf(core)({ lost: true });
+  const send = channelOf(core);
+  send({ lost: true });
+  send({ lost: true });
+  send({ state: "working" });
   session.kill();
   session.kill();
   await settled();
 
   expect(lost).toBe(1);
+  expect(states).toEqual([]);
   expect(core.calls.filter((c) => c.cmd === "pty_kill")).toHaveLength(1);
 });
 
