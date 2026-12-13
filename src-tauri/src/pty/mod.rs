@@ -124,6 +124,8 @@ struct Session {
     boot: Duration,
     /// Set by the first close, so the exit it causes is not taken for one by itself.
     closing: Arc<AtomicBool>,
+    /// Set while a close is acting on it, so a second one waits rather than acting twice.
+    acting: AtomicBool,
     /// Set once the program has really exited, so nothing is signalled after its pid could be reused.
     ended: Arc<Ended>,
 }
@@ -251,6 +253,7 @@ impl PtyManager {
                 Duration::ZERO
             },
             closing: Arc::default(),
+            acting: AtomicBool::new(false),
             ended: Arc::default(),
         });
         // Registered before the waiter starts, or a fast exit would find nothing to close.
@@ -481,17 +484,34 @@ fn release(session: &Session) {
 /// Ends a program the way closing its terminal does, then its whole tree if it is still running; true once it has exited.
 fn close(session: &Session) -> bool {
     session.flow.close();
-    if session.closing.swap(true, Ordering::SeqCst) {
+    if session.acting.swap(true, Ordering::SeqCst) {
         // Another close is ending it; this one only waits.
         return session.ended.wait(session.boot + HANG_UP_GRACE + STOP_WAIT);
     }
+    // A program an earlier close could not end is ended by force again, with no second grace.
+    let gone = if session.closing.swap(true, Ordering::SeqCst) {
+        force(session)
+    } else {
+        hang_up(session) || force(session)
+    };
+    session.acting.store(false, Ordering::SeqCst);
+    gone
+}
+
+/// Closes the terminal and waits for the program to exit by itself; true if it did.
+fn hang_up(session: &Session) -> bool {
     // On Unix the close is a hangup, which this sends at once rather than when the last copy of the master is gone.
     #[cfg(unix)]
     let _ = lock(&session.killer).kill();
     release(session);
     // Forced to end while starting, Claude Code counts a failed start, and after a few turns its full-screen view off.
     let booting = session.boot.saturating_sub(session.started.elapsed());
-    if session.ended.wait(HANG_UP_GRACE.max(booting)) {
+    session.ended.wait(HANG_UP_GRACE.max(booting))
+}
+
+/// Ends the program's whole tree; true once the program has exited.
+fn force(session: &Session) -> bool {
+    if session.ended.is_set() {
         return true;
     }
     if let Some(pid) = session.pid {
