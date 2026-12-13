@@ -228,7 +228,8 @@ impl PtyManager {
             Ok(handles) => handles,
             Err(e) => {
                 let _ = child.kill();
-                let _ = child.wait();
+                // Still holding the tab's and the chat's locks, so nothing starts on them until this exit is real.
+                wait_for_exit(&mut *child);
                 return Err(pty_failed(e));
             }
         };
