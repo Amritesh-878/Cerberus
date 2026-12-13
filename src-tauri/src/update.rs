@@ -35,6 +35,8 @@ pub enum UpdateError {
     NoKey,
     #[error("check for updates first")]
     NotChecked,
+    #[error("an update is already downloading or installing")]
+    Installing,
     #[error("GitHub has no update information for Cerberus yet")]
     NoRelease,
     #[error("couldn't reach GitHub ({0})")]
@@ -87,9 +89,37 @@ fn with_causes(error: &dyn std::error::Error) -> String {
 pub struct Found {
     update: Mutex<Option<Update>>,
     wound_down: Arc<AtomicBool>,
+    installing: AtomicBool,
+}
+
+/// Held from the download to the restart, so a reopened Accounts can't start a second install over the first.
+struct Installing<'a>(&'a AtomicBool);
+
+impl Installing<'_> {
+    /// The install got as far as the restart, which nothing may overlap.
+    fn keep(self) {
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for Installing<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 impl Found {
+    fn start_install(&self) -> Result<Installing<'_>, UpdateError> {
+        self.installing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| Installing(&self.installing))
+            .map_err(|_| UpdateError::Installing)
+    }
+
+    fn is_installing(&self) -> bool {
+        self.installing.load(Ordering::SeqCst)
+    }
+
     fn keep(&self, update: Option<Update>) {
         *self.update.lock().unwrap_or_else(PoisonError::into_inner) = update;
     }
@@ -168,6 +198,10 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
     if !has_key(app.config().plugins.0.get("updater")) {
         return Err(UpdateError::NoKey);
     }
+    // A check would replace the update an install is using.
+    if found.is_installing() {
+        return Err(UpdateError::Installing);
+    }
     let wound_down = Arc::clone(&found.wound_down);
     let handle = app.clone();
     // Windows runs this just before it starts the installer and exits, which skips the app's own exit.
@@ -195,6 +229,7 @@ pub async fn update_install(
     found: State<'_, Found>,
     progress: Channel<String>,
 ) -> Result<(), UpdateError> {
+    let installing = found.start_install()?;
     let update = found.get().ok_or(UpdateError::NotChecked)?;
     let mut meter = Meter::default();
     // A closed page only loses the progress line; the update goes on.
@@ -212,12 +247,14 @@ pub async fn update_install(
     let installed = blocking(move || update.install(bytes)).await;
     match installed {
         Ok(()) => {
+            installing.keep();
             app.request_restart();
             Ok(())
         }
         Err(e) => {
             // The tabs already ended for an installer that then failed to start, so the old version starts again to bring them back.
             if found.wound_down.load(Ordering::SeqCst) {
+                installing.keep();
                 app.request_restart();
             }
             Err(e.into())
@@ -250,6 +287,27 @@ mod tests {
                 notes: String::new(),
             }
         );
+    }
+
+    #[test]
+    fn a_second_install_is_refused_until_the_first_fails_or_restarts() {
+        let found = Found::default();
+
+        let first = found.start_install().unwrap();
+        assert!(found.is_installing());
+        assert!(matches!(
+            found.start_install(),
+            Err(UpdateError::Installing)
+        ));
+
+        drop(first);
+        assert!(!found.is_installing());
+
+        found.start_install().unwrap().keep();
+        assert!(matches!(
+            found.start_install(),
+            Err(UpdateError::Installing)
+        ));
     }
 
     #[test]
