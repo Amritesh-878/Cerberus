@@ -23,10 +23,25 @@ pub enum Pulls {
     NotGitHub {
         remote: String,
     },
+    /// The branch only tracks `remote`, which is not origin, so its PRs could be another repo's.
+    Tracks {
+        remote: String,
+        /// `owner/name` when the remote is on GitHub.
+        repo: Option<String>,
+    },
 }
 
-/// The remote `branch` pushes to: its upstream's, else `remote.pushDefault`, else `origin`, never any other.
-fn push_remote(settings: &str, branch: Option<&str>) -> String {
+/// Where the push remote came from: set for pushing, the branch's upstream, or origin by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Chosen {
+    ForPush,
+    Upstream,
+    Default,
+}
+
+/// The remote `branch` pushes to, in git's order: `branch.<name>.pushRemote`, `remote.pushDefault`, its upstream, origin.
+fn push_remote(settings: &str, branch: Option<&str>) -> (String, Chosen) {
+    let mut push = None;
     let mut upstream = None;
     let mut push_default = None;
     for entry in settings.split('\0').filter(|e| !e.is_empty()) {
@@ -35,23 +50,28 @@ fn push_remote(settings: &str, branch: Option<&str>) -> String {
         // Git keeps the last of repeated settings, so the last one listed wins here too.
         if key == "remote.pushdefault" {
             push_default = Some(value);
-        } else if branch.is_some()
-            && key
-                .strip_prefix("branch.")
-                .and_then(|k| k.strip_suffix(".remote"))
-                == branch
-        {
-            upstream = Some(value);
+            continue;
+        }
+        let Some(name) = branch else { continue };
+        // Git lowercases the last part of a key, never the branch name in the middle.
+        match key.strip_prefix("branch.").and_then(|k| k.rsplit_once('.')) {
+            Some((b, "pushremote")) if b == name => push = Some(value),
+            Some((b, "remote")) if b == name => upstream = Some(value),
+            _ => {}
         }
     }
     // Only once the last value is known: `.` is a local upstream, not a remote.
     fn remote(value: Option<&str>) -> Option<&str> {
         value.filter(|v| !v.is_empty() && *v != ".")
     }
-    remote(upstream)
-        .or(remote(push_default))
-        .unwrap_or(DEFAULT_REMOTE)
-        .to_owned()
+    let (name, chosen) = if let Some(r) = remote(push).or(remote(push_default)) {
+        (r, Chosen::ForPush)
+    } else if let Some(r) = remote(upstream) {
+        (r, Chosen::Upstream)
+    } else {
+        (DEFAULT_REMOTE, Chosen::Default)
+    };
+    (name.to_owned(), chosen)
 }
 
 /// `owner/name` of a github.com remote in https, ssh or scp form, with or without `.git`; `None` for any other host.
@@ -106,10 +126,17 @@ fn label(repo: &str, folder_name: &str) -> String {
 
 /// Where the PRs of the repo holding `folder` come from; `folder_name` is its top folder's name.
 pub fn pulls(git: &Git, folder: &Path, branch: Option<&str>, folder_name: &str) -> Pulls {
-    let remote = push_remote(&git.push_settings(folder), branch);
+    let (remote, chosen) = push_remote(&git.push_settings(folder), branch);
     let Some(url) = git.remote_url(folder, &remote) else {
         return Pulls::NoRemote { remote };
     };
+    // A scaffold's `template` remote is tracked, never pushed to on purpose: its PRs are not this repo's.
+    if chosen == Chosen::Upstream && remote != DEFAULT_REMOTE {
+        return Pulls::Tracks {
+            repo: github_repo(&url),
+            remote,
+        };
+    }
     match github_repo(&url) {
         Some(repo) => Pulls::GitHub {
             label: label(&repo, folder_name),
@@ -123,7 +150,7 @@ pub fn pulls(git: &Git, folder: &Path, branch: Option<&str>, folder_name: &str) 
 pub fn github(git: &Git, folder: &Path, branch: Option<&str>) -> Option<String> {
     match pulls(git, folder, branch, "") {
         Pulls::GitHub { repo, .. } => Some(repo),
-        Pulls::NoRemote { .. } | Pulls::NotGitHub { .. } => None,
+        Pulls::NoRemote { .. } | Pulls::NotGitHub { .. } | Pulls::Tracks { .. } => None,
     }
 }
 
@@ -198,30 +225,54 @@ mod tests {
     }
 
     #[test]
-    fn the_branchs_upstream_remote_comes_first_then_push_default_then_origin() {
+    fn push_settings_come_first_then_the_upstream_then_origin_as_git_pushes() {
         let settings = "branch.feat.x.remote\nupstream\0remote.pushdefault\nfork\0branch.main.remote\norigin\0";
+        let pushed = |r: &str| (r.to_owned(), Chosen::ForPush);
+        let tracked = |r: &str| (r.to_owned(), Chosen::Upstream);
 
-        assert_eq!(push_remote(settings, Some("feat.x")), "upstream");
-        assert_eq!(push_remote(settings, Some("main")), "origin");
-        assert_eq!(push_remote(settings, Some("other")), "fork");
-        assert_eq!(push_remote(settings, None), "fork");
-        assert_eq!(push_remote("", Some("main")), "origin");
+        assert_eq!(push_remote(settings, Some("feat.x")), pushed("fork"));
+        assert_eq!(push_remote(settings, None), pushed("fork"));
+        assert_eq!(
+            push_remote("branch.feat.x.remote\nupstream\0", Some("feat.x")),
+            tracked("upstream")
+        );
+        assert_eq!(
+            push_remote(
+                "branch.main.pushremote\nmine\0remote.pushdefault\nfork\0",
+                Some("main")
+            ),
+            pushed("mine")
+        );
+        // Another branch's push setting is not this one's.
+        assert_eq!(
+            push_remote("branch.dev.pushremote\nmine\0", Some("main")),
+            ("origin".to_owned(), Chosen::Default)
+        );
+        assert_eq!(
+            push_remote("", Some("main")),
+            ("origin".to_owned(), Chosen::Default)
+        );
         // A local upstream or an empty value is no remote.
         assert_eq!(
             push_remote("branch.main.remote\n.\0", Some("main")),
-            "origin"
+            ("origin".to_owned(), Chosen::Default)
         );
-        assert_eq!(push_remote("branch.main.remote\0", Some("main")), "origin");
+        assert_eq!(
+            push_remote("branch.main.remote\0", Some("main")),
+            ("origin".to_owned(), Chosen::Default)
+        );
         assert_eq!(
             push_remote("remote.pushdefault\na\0remote.pushdefault\nb\0", None),
-            "b"
+            pushed("b")
         );
         // A later local or empty value replaces an earlier remote, so the next fallback applies.
-        let replaced =
-            "branch.main.remote\nupstream\0remote.pushdefault\nfork\0branch.main.remote\n.\0";
-        assert_eq!(push_remote(replaced, Some("main")), "fork");
+        let replaced = "branch.main.pushremote\nmine\0branch.main.remote\nup\0branch.main.pushremote\n.\0";
+        assert_eq!(push_remote(replaced, Some("main")), tracked("up"));
         let emptied = "branch.main.remote\nupstream\0branch.main.remote\0";
-        assert_eq!(push_remote(emptied, Some("main")), "origin");
+        assert_eq!(
+            push_remote(emptied, Some("main")),
+            ("origin".to_owned(), Chosen::Default)
+        );
     }
 
     #[test]
@@ -278,28 +329,81 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_tracking_another_remote_asks_that_remote_and_no_other() {
+    fn a_branch_that_only_tracks_a_template_remote_lists_no_prs_and_says_why() {
+        let dir = TestDir::new();
+        let repo = repo_with(
+            &dir,
+            &[("template", "https://github.com/example/prompts.git")],
+        );
+        sh(&repo, &["config", "branch.main.remote", "template"]);
+
+        assert_eq!(
+            pulls_of(&repo),
+            Pulls::Tracks {
+                remote: "template".to_owned(),
+                repo: Some("example/prompts".to_owned())
+            }
+        );
+        assert_eq!(github(&git(), &repo, Some("main")), None);
+        // Even with an origin beside it: the branch would still push to template.
+        sh(
+            &repo,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/example/AI-Interview.git",
+            ],
+        );
+        assert!(matches!(pulls_of(&repo), Pulls::Tracks { .. }));
+        // A remote chosen for pushing is asked, since the user picked it.
+        sh(&repo, &["config", "branch.main.pushRemote", "template"]);
+        assert_eq!(
+            github(&git(), &repo, Some("main")).as_deref(),
+            Some("example/prompts")
+        );
+        // A tracked remote that is gone gets no PRs, not origin's.
+        sh(&repo, &["config", "--unset", "branch.main.pushRemote"]);
+        sh(&repo, &["remote", "remove", "template"]);
+        sh(&repo, &["config", "branch.main.remote", "template"]);
+        assert_eq!(
+            pulls_of(&repo),
+            Pulls::NoRemote {
+                remote: "template".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn a_fork_whose_branch_pushes_to_origin_lists_the_forks_prs() {
         let dir = TestDir::new();
         let repo = repo_with(
             &dir,
             &[
-                ("origin", "https://github.com/example/AI-Interview.git"),
-                ("upstream", "ssh://git@github.com/team/AI-Interview.git"),
+                ("origin", "https://github.com/me/AI-Interview.git"),
+                ("upstream", "https://github.com/team/AI-Interview.git"),
             ],
         );
-        sh(&repo, &["config", "branch.main.remote", "upstream"]);
-
+        // Tracking origin, the common fork setup.
+        sh(&repo, &["config", "branch.main.remote", "origin"]);
         assert_eq!(
             github(&git(), &repo, Some("main")).as_deref(),
-            Some("team/AI-Interview")
+            Some("me/AI-Interview")
         );
-        // A branch tracking a remote that is gone gets no PRs, not origin's.
-        sh(&repo, &["remote", "remove", "upstream"]);
+        // Tracking upstream but pushing to origin, the triangular setup.
         sh(&repo, &["config", "branch.main.remote", "upstream"]);
+        sh(&repo, &["config", "remote.pushDefault", "origin"]);
+        assert_eq!(
+            github(&git(), &repo, Some("main")).as_deref(),
+            Some("me/AI-Interview")
+        );
+        // Tracking upstream alone: its PRs are the original's, so none are shown.
+        sh(&repo, &["config", "--unset", "remote.pushDefault"]);
         assert_eq!(
             pulls_of(&repo),
-            Pulls::NoRemote {
-                remote: "upstream".to_owned()
+            Pulls::Tracks {
+                remote: "upstream".to_owned(),
+                repo: Some("team/AI-Interview".to_owned())
             }
         );
     }
@@ -365,6 +469,15 @@ mod tests {
         assert_eq!(
             other,
             serde_json::json!({"kind": "notGitHub", "remote": "origin"})
+        );
+        let tracks = serde_json::to_value(Pulls::Tracks {
+            remote: "template".to_owned(),
+            repo: Some("o/n".to_owned()),
+        })
+        .unwrap();
+        assert_eq!(
+            tracks,
+            serde_json::json!({"kind": "tracks", "remote": "template", "repo": "o/n"})
         );
     }
 }

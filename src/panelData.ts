@@ -12,7 +12,9 @@ export type Pulls =
       label: string;
     }
   | { kind: "noRemote"; remote: string }
-  | { kind: "notGitHub"; remote: string };
+  | { kind: "notGitHub"; remote: string }
+  /** The branch only tracks a remote other than origin, such as a scaffold's `template`. */
+  | { kind: "tracks"; remote: string; repo: string | null };
 
 export type Changes =
   | { kind: "noGit" }
@@ -248,6 +250,10 @@ export function noPullsText(pulls: Pulls): string | null {
   }
   if (pulls.kind === "notGitHub") {
     return `${pulls.remote} is not on GitHub, so no pull requests`;
+  }
+  if (pulls.kind === "tracks") {
+    const where = pulls.repo === null ? "" : ` (${pulls.repo})`;
+    return `This branch tracks ${pulls.remote}${where}, not origin. No pull requests shown.`;
   }
   return null;
 }
