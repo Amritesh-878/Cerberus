@@ -155,11 +155,14 @@ pub fn run() {
             match payload.event() {
                 // A reload drops the page that owned every session; closed off this thread, as each close waits for its program.
                 PageLoadEvent::Started => {
-                    let app = webview.app_handle().clone();
-                    let closed = std::thread::Builder::new()
-                        .spawn(move || app.state::<PtyManager>().kill_all());
-                    if closed.is_err() {
-                        webview.state::<PtyManager>().kill_all();
+                    // Taken now, so a tab the new page starts meanwhile is never among them.
+                    let open = webview.state::<PtyManager>().open_now();
+                    let spare = open.clone();
+                    if std::thread::Builder::new()
+                        .spawn(move || open.close())
+                        .is_err()
+                    {
+                        spare.close();
                     }
                 }
                 PageLoadEvent::Finished => start_in_background(webview.app_handle()),

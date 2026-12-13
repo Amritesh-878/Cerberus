@@ -59,8 +59,6 @@ pub enum SpawnError {
     Pty(#[from] PtyError),
     #[error("the chat ended, and no shell is installed to open in its place")]
     NoShell,
-    #[error("this chat is already running in another tab; close it there first")]
-    ChatOpen,
 }
 
 /// Why Resume chat could not bring the tab's chat back.
@@ -115,17 +113,21 @@ pub async fn pty_spawn(
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
         let saved = app.state::<Saved>();
         let mut resume = Resume::New;
+        let mut resumed = None;
         if let Some(home) = &claude_home {
             let session = tab.and_then(|t| saved.session_of(t));
             let ended = tab.is_some_and(|t| saved.is_ended(t));
             (request.args, resume) =
                 plan_resume(&request.args, home, &cwd, session.as_deref(), ended);
-            // Two `claude` processes on one chat would both write its file.
+            // Two `claude` processes on one chat would both write its file; the core also refuses a start racing this one.
             if resume == Resume::Resuming
                 && let (Some(tab), Some(session)) = (tab, session.as_deref())
                 && runs_elsewhere(&manager, &saved, tab, session)
             {
-                return Err(SpawnError::ChatOpen);
+                return Err(PtyError::ChatOpen.into());
+            }
+            if resume == Resume::Resuming {
+                resumed = session;
             }
         }
         if resume == Resume::Ended {
@@ -153,6 +155,7 @@ pub async fn pty_spawn(
             request.owner = Some(Owner {
                 tab,
                 claude: runs_claude,
+                chat: resumed.filter(|_| runs_claude),
             });
         }
         // An unreadable profiles file is reported elsewhere; the shell still opens, as it did before.
@@ -350,7 +353,7 @@ pub async fn pty_spawn(
     .await
 }
 
-/// Whether another tab's running Claude Code holds this chat.
+/// Whether another tab's Claude Code, running or still closing, holds this chat under its id now.
 fn runs_elsewhere(manager: &PtyManager, saved: &Saved, tab: TabId, session: &str) -> bool {
     manager.claude_tabs().into_iter().any(|other| {
         other != tab

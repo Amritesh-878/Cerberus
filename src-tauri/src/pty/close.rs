@@ -18,7 +18,6 @@ impl Ended {
         self.changed.notify_all();
     }
 
-    #[cfg(any(unix, test))]
     pub fn is_set(&self) -> bool {
         *lock(&self.done)
     }
@@ -80,35 +79,56 @@ fn still_running(pid: u32) -> bool {
 
 /// Ends what is left of a program's tree once closing its terminal did not: every process it started, then itself.
 #[cfg(windows)]
-pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce(), _ended: &Ended) {
+pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) {
     use crate::sessions::procs::{descendants, stop_since};
+
+    use crate::sessions::procs::is_running;
 
     // Listed first, since a child whose parent is gone is found by no later walk.
     let below = descendants(pid, since_ms);
     root();
-    for child in below {
+    for &child in &below {
         stop_since(child, since_ms);
+    }
+    let deadline = std::time::Instant::now() + CHILDREN_WAIT;
+    let mut left: Vec<u32> = below;
+    while !left.is_empty() && std::time::Instant::now() < deadline {
+        left.retain(|&child| is_running(child));
+        thread::sleep(CHILD_POLL);
+    }
+    left.retain(|&child| is_running(child));
+    if !left.is_empty() {
+        eprintln!("pty: a closed tab's program left processes running: {left:?}");
     }
 }
 
-/// TERM, then KILL, to the program's process group (it leads its own) for as long as it keeps running.
+/// How long the ended processes of a tree have to be gone before the close reports them.
+#[cfg(windows)]
+const CHILDREN_WAIT: Duration = Duration::from_secs(2);
+#[cfg(windows)]
+const CHILD_POLL: Duration = Duration::from_millis(50);
+
+/// TERM, then KILL, to the program's process group (it leads its own) for as long as any of it keeps running.
 #[cfg(unix)]
-pub fn stop_tree(pid: u32, _since_ms: u64, _root: impl FnOnce(), ended: &Ended) {
+pub fn stop_tree(pid: u32, _since_ms: u64, _root: impl FnOnce()) {
     let Ok(group) = libc::pid_t::try_from(pid) else {
         return;
     };
-    for (signal, grace) in [
-        (libc::SIGTERM, super::TERM_GRACE),
-        (libc::SIGKILL, Duration::ZERO),
-    ] {
-        if ended.is_set() {
-            return;
-        }
-        // SAFETY: sends a signal and touches no memory; a group that is gone makes it fail harmlessly.
-        unsafe { libc::killpg(group, signal) };
-        if ended.wait(grace) {
-            return;
-        }
+    // SAFETY: signals only; while any member is alive the group's id cannot belong to another program.
+    let group_alive = || unsafe { libc::killpg(group, 0) } == 0;
+    if !group_alive() {
+        return;
+    }
+    // SAFETY: as above.
+    unsafe { libc::killpg(group, libc::SIGTERM) };
+    // The root's exit does not end the wait early: the rest of its group may still be running.
+    let deadline = std::time::Instant::now() + super::TERM_GRACE;
+    while group_alive() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if group_alive() {
+        // SAFETY: as above.
+        unsafe { libc::killpg(group, libc::SIGKILL) };
     }
 }
 

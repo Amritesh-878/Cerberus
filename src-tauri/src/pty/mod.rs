@@ -11,7 +11,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -64,6 +64,10 @@ pub enum PtyError {
     Thread(io::Error),
     #[error("no terminal session {0}")]
     NoSession(SessionId),
+    #[error("this tab's last program is still running; try again in a moment")]
+    StillRunning,
+    #[error("this chat is already running in another tab; close it there first")]
+    ChatOpen,
     #[error("terminal input failed: {0}")]
     Io(#[from] io::Error),
 }
@@ -98,11 +102,13 @@ pub struct SpawnRequest {
     pub owner: Option<Owner>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owner {
     pub tab: TabId,
     /// Claude Code, which is never closed while it is still starting.
     pub claude: bool,
+    /// The chat a Claude Code start resumes, which no other tab may be running.
+    pub chat: Option<String>,
 }
 
 struct Session {
@@ -136,6 +142,8 @@ pub struct PtyManager {
     next_id: AtomicU32,
     /// One lock per tab, held from ending its old program to registering the new one.
     starting: Mutex<HashMap<TabId, Arc<Mutex<()>>>>,
+    /// Held from checking a resumed chat is free to registering its start, so two tabs never both take it.
+    claiming: Mutex<()>,
     /// How long a Claude Code start is never ended by force.
     boot: Duration,
 }
@@ -146,6 +154,7 @@ impl Default for PtyManager {
             sessions: Sessions::default(),
             next_id: AtomicU32::default(),
             starting: Mutex::default(),
+            claiming: Mutex::default(),
             boot: CLAUDE_BOOT,
         }
     }
@@ -174,10 +183,22 @@ impl PtyManager {
         on_exit: impl FnOnce(Exit) + Send + 'static,
         on_lost: impl FnOnce() + Send + 'static,
     ) -> Result<SessionId, PtyError> {
-        let starting = request.owner.map(|owner| self.starting(owner.tab));
+        let starting = request.owner.as_ref().map(|owner| self.starting(owner.tab));
         let _starting = starting.as_deref().map(lock);
-        if let Some(owner) = request.owner {
-            self.close_tab(owner.tab);
+        if let Some(owner) = &request.owner
+            && !self.close_tab(owner.tab)
+        {
+            return Err(PtyError::StillRunning);
+        }
+        let chat = request
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.chat.as_deref());
+        let _claiming = chat.map(|_| lock(&self.claiming));
+        if let (Some(owner), Some(chat)) = (&request.owner, chat)
+            && self.runs_chat(chat, owner.tab)
+        {
+            return Err(PtyError::ChatOpen);
         }
         let command = command_for(request)?;
         let pair = native_pty_system()
@@ -221,10 +242,10 @@ impl PtyManager {
             killer: Mutex::new(child.clone_killer()),
             flow,
             pid: child.process_id(),
-            owner: request.owner,
+            owner: request.owner.clone(),
             started,
             started_ms,
-            boot: if request.owner.is_some_and(|owner| owner.claude) {
+            boot: if request.owner.as_ref().is_some_and(|owner| owner.claude) {
                 self.boot
             } else {
                 Duration::ZERO
@@ -240,7 +261,9 @@ impl PtyManager {
             on_lost,
         };
         if let Err(e) = self.start_threads(id, reader, child, &session, threads) {
-            self.kill(id);
+            // Out of the map first: with no waiter thread nothing else would ever take it out.
+            lock(&self.sessions).remove(&id);
+            close(&session);
             return Err(PtyError::Thread(e));
         }
         Ok(id)
@@ -341,12 +364,12 @@ impl PtyManager {
             .is_some_and(|session| !session.closing.load(Ordering::SeqCst))
     }
 
-    /// The tabs running Claude Code now, other than those being closed.
+    /// The tabs whose Claude Code may still be writing its chat, including any still being closed.
     pub fn claude_tabs(&self) -> Vec<TabId> {
         lock(&self.sessions)
             .values()
-            .filter(|session| !session.closing.load(Ordering::SeqCst))
-            .filter_map(|session| session.owner)
+            .filter(|session| !session.ended.is_set())
+            .filter_map(|session| session.owner.as_ref())
             .filter(|owner| owner.claude)
             .map(|owner| owner.tab)
             .collect()
@@ -354,18 +377,33 @@ impl PtyManager {
 
     /// Closes every program at once and returns when all are gone.
     pub fn kill_all(&self) {
-        let sessions: Vec<_> = lock(&self.sessions).values().cloned().collect();
-        close_together(sessions);
+        self.open_now().close();
     }
 
-    /// Ends whatever the tab still runs, so it never has two programs on one chat.
-    fn close_tab(&self, tab: TabId) {
+    /// The programs running now, to close later without touching any started after this call.
+    pub fn open_now(&self) -> Open {
+        Open(lock(&self.sessions).values().cloned().collect())
+    }
+
+    /// Ends whatever the tab still runs, so it never has two programs on one chat; false if one outlived it.
+    fn close_tab(&self, tab: TabId) -> bool {
         let sessions: Vec<_> = lock(&self.sessions)
             .values()
-            .filter(|session| session.owner.is_some_and(|owner| owner.tab == tab))
+            .filter(|session| session.owner.as_ref().is_some_and(|owner| owner.tab == tab))
             .cloned()
             .collect();
-        close_together(sessions);
+        close_together(sessions)
+    }
+
+    /// Whether another tab's start of this chat may still be running.
+    fn runs_chat(&self, chat: &str, tab: TabId) -> bool {
+        lock(&self.sessions).values().any(|session| {
+            !session.ended.is_set()
+                && session
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.tab != tab && owner.chat.as_deref() == Some(chat))
+        })
     }
 
     fn starting(&self, tab: TabId) -> Arc<Mutex<()>> {
@@ -395,7 +433,20 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn close_together(sessions: Vec<Arc<Session>>) {
+/// Programs taken by `open_now`, closed together.
+#[derive(Clone)]
+pub struct Open(Vec<Arc<Session>>);
+
+impl Open {
+    /// Returns once all are gone; false if one outlived its close.
+    pub fn close(self) -> bool {
+        close_together(self.0)
+    }
+}
+
+/// Closes each on its own thread, so one slow program does not hold the others; true once all have exited.
+fn close_together(sessions: Vec<Arc<Session>>) -> bool {
+    let mut gone = true;
     let closers: Vec<_> = sessions
         .into_iter()
         .filter_map(|session| {
@@ -403,31 +454,36 @@ fn close_together(sessions: Vec<Arc<Session>>) {
             match thread::Builder::new().spawn(move || close(&session)) {
                 Ok(closer) => Some(closer),
                 Err(_) => {
-                    close(&spare);
+                    gone &= close(&spare);
                     None
                 }
             }
         })
         .collect();
     for closer in closers {
-        let _ = closer.join();
+        gone &= closer.join().unwrap_or(false);
     }
+    gone
 }
 
 /// Lets go of the terminal: Windows closes the pseudo-console, which sends its programs the close event a window close does.
 fn release(session: &Session) {
     session.flow.close();
-    drop(lock(&session.writer).take());
+    // A write blocked on a program that reads nothing holds the writer; closing the terminal below fails that write.
+    match session.writer.try_lock() {
+        Ok(mut writer) => drop(writer.take()),
+        Err(TryLockError::Poisoned(writer)) => drop(writer.into_inner().take()),
+        Err(TryLockError::WouldBlock) => {}
+    }
     drop(lock(&session.master).take());
 }
 
-/// Ends a program the way closing its terminal does, then its whole tree if it is still running; blocks until it is gone.
-fn close(session: &Session) {
+/// Ends a program the way closing its terminal does, then its whole tree if it is still running; true once it has exited.
+fn close(session: &Session) -> bool {
     session.flow.close();
     if session.closing.swap(true, Ordering::SeqCst) {
         // Another close is ending it; this one only waits.
-        session.ended.wait(session.boot + HANG_UP_GRACE + STOP_WAIT);
-        return;
+        return session.ended.wait(session.boot + HANG_UP_GRACE + STOP_WAIT);
     }
     // On Unix the close is a hangup, which this sends at once rather than when the last copy of the master is gone.
     #[cfg(unix)]
@@ -436,19 +492,22 @@ fn close(session: &Session) {
     // Forced to end while starting, Claude Code counts a failed start, and after a few turns its full-screen view off.
     let booting = session.boot.saturating_sub(session.started.elapsed());
     if session.ended.wait(HANG_UP_GRACE.max(booting)) {
-        return;
+        return true;
     }
     if let Some(pid) = session.pid {
         // Fails only when the process already exited, which is the outcome wanted.
         let root = || drop(lock(&session.killer).kill());
-        stop_tree(pid, session.started_ms, root, &session.ended);
+        stop_tree(pid, session.started_ms, root);
     }
-    if !session.ended.wait(STOP_WAIT) {
+    // Left in the map, so the tab's next start or the app's quit tries again.
+    let gone = session.ended.wait(STOP_WAIT);
+    if !gone {
         eprintln!(
             "pty: a closed tab's program is still running: {:?}",
             session.pid
         );
     }
+    gone
 }
 
 fn command_for(request: &SpawnRequest) -> Result<CommandBuilder, PtyError> {
@@ -819,7 +878,11 @@ for %%a in (%*) do echo ARG=[%%~a]
     }
 
     fn tab_shell(manager: &PtyManager, tab: TabId, claude: bool) -> (SessionId, Receiver<Event>) {
-        let owner = Some(Owner { tab, claude });
+        let owner = Some(Owner {
+            tab,
+            claude,
+            chat: None,
+        });
         start_as(manager, SHELL.0, SHELL.1, owner, Vec::new())
     }
 
@@ -856,6 +919,68 @@ for %%a in (%*) do echo ARG=[%%~a]
         let (text, _) = collect(&manager, second, &second_rx, |t| t.contains(STILL.1));
         assert!(text.contains(STILL.1), "output was {text:?}");
         manager.kill(second);
+    }
+
+    fn chat_shell(manager: &PtyManager, tab: TabId, chat: &str) -> Result<SessionId, PtyError> {
+        let request = SpawnRequest {
+            program: SHELL.0.to_owned(),
+            args: SHELL.1.iter().map(|a| (*a).to_owned()).collect(),
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            claude_config_dir: None,
+            env: Vec::new(),
+            dirs: Vec::new(),
+            tab_env: Vec::new(),
+            owner: Some(Owner {
+                tab,
+                claude: true,
+                chat: Some(chat.to_owned()),
+            }),
+        };
+        manager.spawn(&request, |_| {}, |_| {}, || {})
+    }
+
+    #[test]
+    fn a_chat_another_tab_runs_is_not_started_again() {
+        let manager = PtyManager {
+            boot: Duration::ZERO,
+            ..PtyManager::default()
+        };
+        let first = chat_shell(&manager, 1, "chat-a").unwrap();
+
+        let other_tab = chat_shell(&manager, 2, "chat-a");
+        let same_tab = chat_shell(&manager, 1, "chat-a");
+        let other_chat = chat_shell(&manager, 3, "chat-b");
+
+        assert!(
+            matches!(other_tab, Err(PtyError::ChatOpen)),
+            "{other_tab:?}"
+        );
+        assert!(same_tab.is_ok(), "{same_tab:?}");
+        assert!(other_chat.is_ok(), "{other_chat:?}");
+        assert!(
+            !manager.is_open(first),
+            "the tab's own earlier start still runs"
+        );
+        manager.kill_all();
+    }
+
+    #[test]
+    fn programs_taken_before_a_start_are_closed_without_it() {
+        let manager = PtyManager::default();
+        let (old, _) = shell(&manager);
+        let open = manager.open_now();
+        let (new, _) = shell(&manager);
+
+        assert!(open.close());
+
+        assert!(!manager.is_open(old));
+        assert!(
+            manager.is_open(new),
+            "a program started after the snapshot was closed"
+        );
+        manager.kill(new);
     }
 
     #[test]
@@ -896,7 +1021,9 @@ for %%a in (%*) do echo ARG=[%%~a]
             ..PtyManager::default()
         };
         let (id, rx) = tab_shell(&manager, 3, true);
-        collect(&manager, id, &rx, |t| !t.is_empty());
+        // Running for real, since a program closed while its console is still being set up may never hear the close.
+        manager.write(id, STILL.0).unwrap();
+        collect(&manager, id, &rx, |t| t.contains(STILL.1));
         let closed = Instant::now();
 
         manager.kill(id);
@@ -1066,6 +1193,7 @@ for %%a in (%*) do echo ARG=[%%~a]
         let owner = Some(Owner {
             tab: 8,
             claude: true,
+            chat: None,
         });
         let started = Instant::now();
         let (id, rx) = start_as(&manager, exe.to_str().unwrap(), &args, owner, env);
