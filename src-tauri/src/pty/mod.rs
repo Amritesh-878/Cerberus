@@ -527,13 +527,13 @@ fn force(session: &Session) -> bool {
     if session.ended.is_set() {
         return true;
     }
-    if let Some(pid) = session.pid {
-        // Fails only when the process already exited, which is the outcome wanted.
-        let root = || drop(lock(&session.killer).kill());
-        stop_tree(pid, session.started_ms, root);
-    }
+    // Fails only when the process already exited, which is the outcome wanted.
+    let root = || drop(lock(&session.killer).kill());
+    let tree_gone = session
+        .pid
+        .is_none_or(|pid| stop_tree(pid, session.started_ms, root));
     // Left in the map, so the tab's next start or the app's quit tries again.
-    let gone = session.ended.wait(STOP_WAIT);
+    let gone = session.ended.wait(STOP_WAIT) && tree_gone;
     if !gone {
         eprintln!(
             "pty: a closed tab's program is still running: {:?}",

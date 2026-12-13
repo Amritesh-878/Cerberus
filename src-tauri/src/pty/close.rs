@@ -93,7 +93,7 @@ fn still_running(pid: u32) -> bool {
 
 /// Ends what is left of a program's tree once closing its terminal did not: every process it started, then itself.
 #[cfg(windows)]
-pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) {
+pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) -> bool {
     use crate::sessions::procs::descendants;
 
     // Opened first, since a child whose parent is gone is found by no later walk; a held handle keeps its pid from reuse.
@@ -102,12 +102,12 @@ pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) {
         .map(|child| Held::open(child, since_ms))
         .partition(Result::is_ok);
     // Listed again with the handles open: a pid reused before its open has another parent and drops out here.
+    // A failed listing comes back empty, so what drops out is reported unconfirmed, never ended unverified.
     let still = descendants(pid, since_ms);
-    let below: Vec<Held> = below
+    let (below, unverified): (Vec<Held>, Vec<Held>) = below
         .into_iter()
         .flatten()
-        .filter(|child| still.contains(&child.pid))
-        .collect();
+        .partition(|child| still.contains(&child.pid));
     root();
     for child in &below {
         child.terminate();
@@ -119,9 +119,16 @@ pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) {
         .map(|child| child.pid)
         .collect();
     left.extend(unknown.into_iter().filter_map(Result::err).flatten());
+    left.extend(
+        unverified
+            .iter()
+            .filter(|child| !child.wait_until(std::time::Instant::now()))
+            .map(|child| child.pid),
+    );
     if !left.is_empty() {
         eprintln!("pty: a closed tab's program may have left these running: {left:?}");
     }
+    left.is_empty()
 }
 
 /// How long the ended processes of a tree have, together, to be gone before the close reports them.
@@ -192,14 +199,14 @@ impl Drop for Held {
 
 /// TERM, then KILL, to the program's process group (it leads its own) for as long as any of it keeps running.
 #[cfg(unix)]
-pub fn stop_tree(pid: u32, _since_ms: u64, _root: impl FnOnce()) {
+pub fn stop_tree(pid: u32, _since_ms: u64, _root: impl FnOnce()) -> bool {
     let Ok(group) = libc::pid_t::try_from(pid) else {
-        return;
+        return true;
     };
     // SAFETY: signals only; while any member is alive the group's id cannot belong to another program.
     let group_alive = || unsafe { libc::killpg(group, 0) } == 0;
     if !group_alive() {
-        return;
+        return true;
     }
     // SAFETY: as above.
     unsafe { libc::killpg(group, libc::SIGTERM) };
@@ -212,6 +219,8 @@ pub fn stop_tree(pid: u32, _since_ms: u64, _root: impl FnOnce()) {
         // SAFETY: as above.
         unsafe { libc::killpg(group, libc::SIGKILL) };
     }
+    // KILL cannot be caught or ignored.
+    true
 }
 
 #[cfg(test)]
