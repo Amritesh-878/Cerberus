@@ -51,10 +51,24 @@ pub fn wait_for_exit(child: &mut (dyn portable_pty::Child + Send + Sync)) -> Opt
     }
 }
 
-/// `waitpid` returns only once the program has exited and reaps it, so its pid may already be another's.
+/// A `waitpid` that succeeds has reaped the program; one that fails is checked, so a program still running is waited for again.
 #[cfg(unix)]
 pub fn wait_for_exit(child: &mut (dyn portable_pty::Child + Send + Sync)) -> Option<u32> {
-    child.wait().ok().map(|status| status.exit_code())
+    loop {
+        match child.wait() {
+            Ok(status) => return Some(status.exit_code()),
+            // Unreaped, its pid is still its own, so the check cannot hit another program.
+            Err(e)
+                if child
+                    .process_id()
+                    .is_some_and(crate::sessions::procs::is_running) =>
+            {
+                eprintln!("pty: a wait failed while its program still runs: {e}");
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(_) => return None,
+        }
+    }
 }
 
 // The child's own handle is still open, so its pid cannot belong to another process yet.
@@ -87,8 +101,14 @@ pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) {
         .into_iter()
         .map(|child| Held::open(child, since_ms))
         .partition(Result::is_ok);
+    // Listed again with the handles open: a pid reused before its open has another parent and drops out here.
+    let still = descendants(pid, since_ms);
+    let below: Vec<Held> = below
+        .into_iter()
+        .flatten()
+        .filter(|child| still.contains(&child.pid))
+        .collect();
     root();
-    let below: Vec<Held> = below.into_iter().flatten().collect();
     for child in &below {
         child.terminate();
     }
