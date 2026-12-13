@@ -108,6 +108,13 @@ ends what the app started; on macOS and Linux a tab's programs get a hangup when
 
 Drag the sidebar's right edge to resize it, or double-click the edge to reset it.
 
+**Reordering.** Drag a project by its name, or a tab by its row, to move it; a line shows where it lands.
+A tab dropped on the lower half of a planner becomes its last sub-tab, and one dropped on a project's name
+goes to the end of that project. A tab moved to another project keeps running in its own folder, where its
+chat lives, so Cerberus asks first. Alt+Up and Alt+Down (Option on macOS) move the focused tab past its
+neighbour under the same planner or project, or the focused project past the next. The order is saved, and
+the rail shows projects in the same order.
+
 **Two tabs side by side.** Drag a tab from the sidebar onto either half of the chat area to show
 it on that side of the tab on screen; the half under the pointer lights up. Any two tabs can share
 the view. Drag the line between them to resize (the arrow keys move it when it has focus), and

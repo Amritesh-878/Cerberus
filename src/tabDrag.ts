@@ -1,6 +1,13 @@
-/** Where a tab dragged out of the sidebar is, so the chat area can offer to split with it. */
+/** Where a dragged tab or project is, for whatever it can land on. */
 export interface TabDragEvents {
   move: (x: number, y: number) => void;
+  drop: (x: number, y: number) => void;
+  cancel: () => void;
+}
+
+/** The chat area's side of a tab drag; over the sidebar the tab is being moved there, so no split is offered. */
+export interface StageDrag {
+  move: (x: number, y: number, overSidebar: boolean) => void;
   drop: (x: number, y: number) => void;
   cancel: () => void;
 }
@@ -21,7 +28,7 @@ const ABANDON_EVENTS = [
   "drop",
 ] as const;
 
-/** Pointer handlers for a tab's row, with pointer events since the webview's own drag and drop is the window's on Windows; `events` absent, the row doesn't drag. */
+/** Pointer handlers for a sidebar row, with pointer events since the webview's own drag and drop is the window's on Windows; `events` absent, the row doesn't drag. */
 export function tabDrag() {
   let start: { pointer: number; x: number; y: number } | undefined;
   let held: { row: HTMLElement; events: TabDragEvents } | undefined;

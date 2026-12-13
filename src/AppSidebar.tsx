@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { crossesOrganization, type Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { markOf } from "./board";
+import { placeProject, placeTab } from "./reorder";
 import { act as actOnService, foldServices, openServiceUrl } from "./services";
 import { ServicesRailIcon, ServicesSection } from "./ServicesSection";
 import { Sidebar } from "./Sidebar";
@@ -63,6 +64,12 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         onRemoveProject={tabs().forgetProject}
         onNewProject={app().launch.newProject}
         onDragTab={stage().dragTab}
+        onPlaceTab={(id, spot) =>
+          tabs().setTree(placeTab(tabs().tree(), id, spot))
+        }
+        onPlaceProject={(id, before) =>
+          tabs().setTree(placeProject(tabs().tree(), id, before))
+        }
         onAccounts={() => {
           app().setup.showPage("accounts");
           layout().setDrawer(false);
