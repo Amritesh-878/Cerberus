@@ -47,6 +47,9 @@ pub fn wait_for_exit(child: &mut (dyn portable_pty::Child + Send + Sync)) -> Opt
             thread::sleep(RECHECK);
             continue;
         }
+        if let Err(e) = &waited {
+            eprintln!("pty: a wait failed and the program's exit is unconfirmed: {e}");
+        }
         return waited.ok().map(|status| status.exit_code());
     }
 }
@@ -66,7 +69,10 @@ pub fn wait_for_exit(child: &mut (dyn portable_pty::Child + Send + Sync)) -> Opt
                 eprintln!("pty: a wait failed while its program still runs: {e}");
                 std::thread::sleep(Duration::from_millis(500));
             }
-            Err(_) => return None,
+            Err(e) => {
+                eprintln!("pty: a wait failed and the program's exit is unconfirmed: {e}");
+                return None;
+            }
         }
     }
 }
@@ -83,6 +89,10 @@ fn still_running(pid: u32) -> bool {
     unsafe {
         let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if process.is_null() {
+            eprintln!(
+                "pty: program {pid} could not be checked, so its exit is unconfirmed: {}",
+                std::io::Error::last_os_error()
+            );
             return false;
         }
         let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
