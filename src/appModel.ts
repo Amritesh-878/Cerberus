@@ -39,15 +39,14 @@ export function createAppModel() {
   const live = limits.live;
   const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
   const addDirs = createAddDirQueue({ inputs, setAlert });
-  // Told once per tab per run; only the file's size is read, at the end of a turn.
-  const bigNoted = new Set<TabId>();
+  // Told once per chat per run, so a new chat in the tab gets its own; only the file's size is read, at the end of a turn.
+  const bigNoted = new Set<string>();
   const noteBigChat = (id: TabId) => {
-    if (bigNoted.has(id)) return;
     chatSize(id).then(
-      (bytes) => {
-        const note = bigChatNote(bytes);
-        if (note === undefined || bigNoted.has(id)) return;
-        bigNoted.add(id);
+      (size) => {
+        const note = bigChatNote(size?.bytes ?? null);
+        if (!size || note === undefined || bigNoted.has(size.chat)) return;
+        bigNoted.add(size.chat);
         setAlert(id, note);
       },
       (error: unknown) => {

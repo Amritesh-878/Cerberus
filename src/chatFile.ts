@@ -8,9 +8,15 @@ export const BIG_CHAT_BYTES = 100 * 1024 * 1024;
 /** A resumed `claude` that exits this soon, before it reported anything, failed to start. */
 export const START_FAIL_MS = 60_000;
 
-/** The size of the tab's chat file in bytes, read from its metadata only; `null` without one. */
-export function chatSize(tab: TabId): Promise<number | null> {
-  return invoke<number | null>("tab_chat_size", { tab });
+/** The tab's chat and its file's size in bytes, read from its metadata only. */
+export interface ChatSize {
+  chat: string;
+  bytes: number;
+}
+
+/** `null` when the tab has no chat file on its account. */
+export function chatSize(tab: TabId): Promise<ChatSize | null> {
+  return invoke<ChatSize | null>("tab_chat_size", { tab });
 }
 
 /** The tab's next start is a new chat in its folder and account; the old chat stays on disk. */

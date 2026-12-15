@@ -97,9 +97,12 @@ function TabPane(props: {
           tabs().markResumeFailed(at, resumeFailedText(null));
           // The size only adds to the text, so a failed read leaves it without.
           chatSize(at).then(
-            (bytes) => {
+            (size) => {
               if (tabs().resumeFailure(at) !== undefined)
-                tabs().markResumeFailed(at, resumeFailedText(bytes));
+                tabs().markResumeFailed(
+                  at,
+                  resumeFailedText(size?.bytes ?? null),
+                );
             },
             (error: unknown) => {
               console.error("chat size not read:", error);
