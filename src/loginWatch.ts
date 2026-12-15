@@ -59,7 +59,12 @@ export function createLoginWatch(deps: {
     handed.set(id, login);
   };
   // The login a sign-in tab leaves is the one asked for, so it becomes the baseline; a later change is news.
+  // Bumped whenever a sign-in tab sets the baseline, so a read that began before then is dropped, not taken as news or as the baseline.
+  const versions = new Map<AccountId, number>();
+  const versionOf = (id: AccountId) => versions.get(id) ?? 0;
   const rebase = (id: AccountId) => {
+    versions.set(id, versionOf(id) + 1);
+    const version = versionOf(id);
     const login = handed.get(id);
     if (login) {
       handed.delete(id);
@@ -71,6 +76,7 @@ export function createLoginWatch(deps: {
     accountSignIn(id)
       .then(
         (now) => {
+          if (versionOf(id) !== version) return;
           known.set(id, now);
           if (notices().get(id)?.mark !== now?.mark) drop(id);
         },
@@ -94,7 +100,9 @@ export function createLoginWatch(deps: {
     signingIn = open;
   });
   const checkOne = async (account: Account, inSignIn: boolean) => {
+    const version = versionOf(account.id);
     const now = await accountSignIn(account.id);
+    if (versionOf(account.id) !== version) return;
     const had = known.has(account.id);
     const before = known.get(account.id) ?? null;
     known.set(account.id, now);

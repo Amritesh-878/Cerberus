@@ -131,18 +131,31 @@ test("a login changed outside a sign-in tab shows once on that account's tabs, u
 function createTestWatch(tabs: () => TreeTab[]) {
   const logins = new Map<number, SignIn | null>([[1, OLD]]);
   const asked: number[] = [];
+  // While `hold.on`, a read waits until `hold.release()` and returns the login the folder has then.
+  const waiting: (() => void)[] = [];
+  const hold = {
+    on: false,
+    release: () => {
+      for (const go of waiting.splice(0)) go();
+    },
+  };
   mockIPC((cmd, args) => {
     if (cmd !== "account_sign_in") return null;
     const id = Number(field(args, "id"));
     asked.push(id);
-    return logins.get(id) ?? null;
+    if (!hold.on) return logins.get(id) ?? null;
+    return new Promise((answer) => {
+      waiting.push(() => {
+        answer(logins.get(id) ?? null);
+      });
+    });
   });
   let watch: LoginWatch | undefined;
   const stop = createRoot((dispose) => {
     watch = createLoginWatch({ tabs, accounts: () => SAVED.accounts });
     return dispose;
   });
-  return { logins, asked, stop, watch: () => watch };
+  return { logins, asked, stop, watch: () => watch, hold };
 }
 
 const CLAUDE = CHOICES.find((c) => c.id === "claude") ?? CHOICES[0];
@@ -228,6 +241,32 @@ test("a sign-in tab's confirmed login is the baseline even when another lands be
   watch()?.confirmed(1, NEW);
   setTabs([claudeTab(3, 1)]);
   logins.set(1, { mark: "m3", shown: "third@example.com", email: null });
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(watch()?.changes().get(1)).toContain(
+    "third@example.com (was new@example.com)",
+  );
+  stop();
+});
+
+test("a check that began before a sign-in tab handed over its login is dropped, so a later change is still told", async () => {
+  const [tabs, setTabs] = createSignal<TreeTab[]>([
+    claudeTab(3, 1),
+    claudeTab(9, 1, true),
+  ]);
+  const { logins, stop, watch, hold } = createTestWatch(() => tabs());
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  // A check starts while the tab is open and its read waits.
+  hold.on = true;
+  logins.set(1, NEW);
+  await vi.advanceTimersByTimeAsync(10_000);
+  watch()?.confirmed(1, NEW);
+  setTabs([claudeTab(3, 1)]);
+  // An outside change lands, then the old read returns it.
+  logins.set(1, { mark: "m3", shown: "third@example.com", email: null });
+  hold.on = false;
+  hold.release();
   await vi.advanceTimersByTimeAsync(10_000);
 
   expect(watch()?.changes().get(1)).toContain(
