@@ -31,6 +31,7 @@ import {
   settledResize,
   type SpawnSpec,
 } from "./pty";
+import { START_FAIL_MS } from "./chatFile";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
 import { PROGRAM_MODES_OFF } from "./programModes";
@@ -142,6 +143,8 @@ export function TerminalView(props: {
   onExit: () => void;
   /** The program's output stopped while it still runs, so it can only be started again. */
   onLost?: () => void;
+  /** A resumed chat failed at start twice in a row, so Enter no longer starts it again. */
+  onResumeFailed?: () => void;
   /** Set for a program other than Claude Code: its exit offers Enter to start it again under this name. */
   restartLabel?: string;
   onRestart?: () => void;
@@ -225,8 +228,13 @@ export function TerminalView(props: {
     }, PTY_RESIZE_SETTLE_MS);
     // The program exited and the pane offers to start it again.
     let down = false;
+    // Resumes in a row that died before the chat reported anything; two stop Enter from repeating it.
+    let failedResumes = 0;
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
+      const startedAt = Date.now();
+      let resuming = false;
+      let reported = false;
       const size = { cols: term.cols, rows: term.rows };
       resizer.started(size);
       const current = new PtySession(
@@ -261,7 +269,16 @@ export function TerminalView(props: {
             const label = untrack(() => props.restartLabel);
             const shown =
               code === null ? "no exit code" : `code ${String(code)}`;
-            if (label === undefined) {
+            const failedAtStart =
+              resuming && !reported && Date.now() - startedAt < START_FAIL_MS;
+            failedResumes = failedAtStart ? failedResumes + 1 : 0;
+            if (label !== undefined && failedResumes >= 2) {
+              down = false;
+              term.write(
+                `\r\n\x1b[2m${label} exited (${shown}). Claude Code couldn't resume this chat.\x1b[0m\r\n`,
+              );
+              untrack(() => props.onResumeFailed)?.();
+            } else if (label === undefined) {
               term.write(`\r\n\x1b[2m[exited with ${shown}]\x1b[0m\r\n`);
             } else {
               down = true;
@@ -286,6 +303,9 @@ export function TerminalView(props: {
           },
           state: (state) => {
             if (!heard(current)) return;
+            // The chat came up, so a later exit is not a failed resume.
+            reported = true;
+            failedResumes = 0;
             if (notice() === RESUMING) setNotice(undefined);
             props.onState(state);
           },
@@ -308,6 +328,7 @@ export function TerminalView(props: {
           props.onEnded();
           showNotice(ENDED, MISSING_NOTICE_MS);
         } else if (resume === "resuming") {
+          resuming = true;
           showNotice(RESUMING, RESUMING_NOTICE_MS);
         } else {
           showNotice(MISSING, MISSING_NOTICE_MS);

@@ -14,6 +14,7 @@ import {
   SAVED,
   settle,
 } from "./harness";
+import { bigChatNote, resumeFailedText } from "./chatFile";
 import type { ProgramChoice } from "./pty";
 import type { SavedTree } from "./saved";
 
@@ -222,6 +223,108 @@ test('an exit with no code says so, never "undefined"', async () => {
   expect(paneText(root)).not.toContain("undefined");
 });
 
+// Every start resumes the tab's chat, as the core plans it for a tab with a saved one.
+async function resumingApp(size: number | null) {
+  const pty = ptyCore();
+  const calls: string[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    pty_spawn: (args: unknown) => ({
+      ...(pty.core.pty_spawn(args) as object),
+      resume: "resuming",
+    }),
+    list_programs: () => [...CHOICES, AGY],
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+    tab_chat_size: () => size,
+    tab_new_chat: (args: unknown) => {
+      calls.push(`new chat ${String(field(args, "tab"))}`);
+      return null;
+    },
+  });
+  return { root, spawned: pty.spawned, calls };
+}
+
+const MB = 1024 * 1024;
+
+test("a resume that dies at start twice stops offering Enter, says why, and offers a new chat or another try", async () => {
+  const { root, spawned, calls } = await resumingApp(157 * MB);
+  await open(root, "chat");
+
+  emit(spawned, 0, { exitCode: null, ended: false });
+  await settle();
+  expect(paneText(root)).toContain("Press Enter to start it again.");
+  click(exitBar(root) as HTMLElement, "Start again");
+  await settle();
+  expect(spawned).toHaveLength(2);
+
+  emit(spawned, 1, { exitCode: null, ended: false });
+  await settle();
+  await settle();
+
+  expect(paneText(root)).toContain(
+    "Claude Code exited (no exit code). Claude Code couldn't resume this chat.",
+  );
+  expect(exitBar(root)?.textContent).toContain(
+    "Claude Code couldn't resume this chat. Its file is 157 MB, which may be too big to load.",
+  );
+  // Enter in the pane no longer starts it again.
+  const area = root.querySelector<HTMLTextAreaElement>(
+    ".tab-view.shown .xterm-helper-textarea",
+  );
+  area?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true }),
+  );
+  await settle();
+  expect(spawned).toHaveLength(2);
+
+  click(exitBar(root) as HTMLElement, "New chat in this tab");
+  await settle();
+  await settle();
+  expect(calls).toEqual(["new chat 4"]);
+  expect(spawned).toHaveLength(3);
+  expect(exitBar(root)).toBeNull();
+});
+
+test("Try again starts the chat once more, and a failure says so again instead of looping", async () => {
+  const { root, spawned } = await resumingApp(3 * MB);
+  await open(root, "chat");
+  for (const nth of [0, 1]) {
+    emit(spawned, nth, { exitCode: 1, ended: false });
+    await settle();
+    if (nth === 0) click(exitBar(root) as HTMLElement, "Start again");
+    await settle();
+  }
+  // A small file is not named as the cause.
+  expect(exitBar(root)?.textContent).toBe(
+    "Claude Code couldn't resume this chat.New chat in this tabTry again",
+  );
+
+  click(exitBar(root) as HTMLElement, "Try again");
+  await settle();
+  emit(spawned, 2, { exitCode: 1, ended: false });
+  await settle();
+
+  expect(spawned).toHaveLength(3);
+  expect(exitBar(root)?.textContent).toContain(
+    "Claude Code couldn't resume this chat.",
+  );
+});
+
+test("a resumed chat that came up before it exited offers Enter as before", async () => {
+  const { root, spawned } = await resumingApp(null);
+  await open(root, "chat");
+  for (const nth of [0, 1]) {
+    emit(spawned, nth, { state: "idle" }, { exitCode: 0, ended: false });
+    await settle();
+    if (nth === 0) click(exitBar(root) as HTMLElement, "Start again");
+    await settle();
+  }
+
+  expect(exitBar(root)?.textContent).toContain("Start again");
+  expect(paneText(root)).toContain("Press Enter to start it again.");
+});
+
 test("output that Tauri sends as a plain array is drawn, and the tab keeps running", async () => {
   const { root, spawned, killed } = await app();
   await open(root, "chat");
@@ -375,4 +478,35 @@ test("closing a tab with no account checks every account, since it ran in the de
 
   expect(root.querySelectorAll(".tab-row")).toHaveLength(2);
   expect(new Set(checked)).toEqual(new Set([0, 1]));
+});
+
+test("a chat past 100 MB gets a one-time note at the end of a turn, and a smaller one none", async () => {
+  const { root, spawned } = await resumingApp(120 * MB);
+  await open(root, "chat");
+  const alert = () => root.querySelector(".tab-alert span")?.textContent;
+
+  emit(spawned, 0, { state: "idle" });
+  await settle();
+  await settle();
+  expect(alert()).toBe(
+    "This chat is 120 MB. Compact it or start a new one soon; very large chats can fail to resume.",
+  );
+  click(root.querySelector(".tab-alert") as HTMLElement, "Dismiss");
+  await settle();
+
+  emit(spawned, 0, { state: "working" }, { state: "idle" });
+  await settle();
+  await settle();
+  expect(alert()).toBeUndefined();
+});
+
+test("the size words: none below 100 MB, rounded megabytes above", () => {
+  expect(bigChatNote(null)).toBeUndefined();
+  expect(bigChatNote(99 * MB)).toBeUndefined();
+  expect(resumeFailedText(99 * MB)).toBe(
+    "Claude Code couldn't resume this chat.",
+  );
+  expect(resumeFailedText(100 * MB)).toBe(
+    "Claude Code couldn't resume this chat. Its file is 100 MB, which may be too big to load.",
+  );
 });

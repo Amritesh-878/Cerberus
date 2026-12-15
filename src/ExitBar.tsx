@@ -10,16 +10,33 @@ export function ExitBar(props: {
   lost?: boolean;
   /** Antigravity CLI can also pick up its last chat in the folder. */
   canContinue: boolean;
+  /** The chat failed to resume twice in a row: why, and the way to a new chat instead. */
+  failed?: string;
+  onNewChat?: () => void;
   onStart: (args: string[]) => void;
 }) {
   return (
     <div class="sign-in-bar exit-bar">
       <span>
-        {props.lost
-          ? `Lost connection to ${props.label}.`
-          : `${props.label} exited.`}
+        {props.failed ??
+          (props.lost
+            ? `Lost connection to ${props.label}.`
+            : `${props.label} exited.`)}
       </span>
       <span class="exit-actions">
+        <Show when={props.failed !== undefined && props.onNewChat}>
+          {(onNewChat) => (
+            <button
+              type="button"
+              title="A new chat in this folder and account; the old one stays on disk and in Find chat"
+              onClick={() => {
+                onNewChat()();
+              }}
+            >
+              New chat in this tab
+            </button>
+          )}
+        </Show>
         <Show when={props.canContinue}>
           <button
             type="button"
@@ -37,7 +54,11 @@ export function ExitBar(props: {
             props.onStart([]);
           }}
         >
-          {props.lost ? "Restart" : "Start again"}
+          {props.failed !== undefined
+            ? "Try again"
+            : props.lost
+              ? "Restart"
+              : "Start again"}
         </button>
       </span>
     </div>

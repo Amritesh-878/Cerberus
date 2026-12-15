@@ -207,12 +207,22 @@ export function createTabs(
   const startArgs = createStartArgs();
   // Tabs whose program stopped sending output while it still ran; a new run clears the mark.
   const [lost, setLost] = createSignal<ReadonlySet<TabId>>(new Set());
+  // Tabs whose chat failed to resume twice in a row, with what their bar says; a new run clears it.
+  const [resumeFailed, setResumeFailed] = createSignal<
+    ReadonlyMap<TabId, string>
+  >(new Map());
   const setRun = (id: TabId, run: number) => {
     // A new run is a new chat, which has drawn nothing yet.
     inputs.lastState.delete(id);
     if (lost().has(id))
       setLost((all) => {
         const next = new Set(all);
+        next.delete(id);
+        return next;
+      });
+    if (resumeFailed().has(id))
+      setResumeFailed((all) => {
+        const next = new Map(all);
         next.delete(id);
         return next;
       });
@@ -440,6 +450,10 @@ export function createTabs(
     isRunning,
     programDown,
     programLost: (id: TabId) => lost().has(id),
+    resumeFailure: (id: TabId) => resumeFailed().get(id),
+    markResumeFailed: (id: TabId, text: string) => {
+      setResumeFailed((all) => new Map(all).set(id, text));
+    },
     markLost: (id: TabId) => {
       setLost((all) => new Set(all).add(id));
     },

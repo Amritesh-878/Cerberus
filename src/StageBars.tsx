@@ -3,6 +3,7 @@ import { For, Show } from "solid-js";
 import type { Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { markOf } from "./board";
+import { newChat } from "./chatFile";
 import { ExitBar } from "./ExitBar";
 import { HandNote } from "./HandNote";
 import { LiveBanner } from "./LiveBanner";
@@ -36,6 +37,21 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             label={tab().launch.label}
             lost={tabs().programLost(tab().id)}
             canContinue={tab().launch.program === "agy"}
+            failed={tabs().resumeFailure(tab().id)}
+            onNewChat={() => {
+              const id = tab().id;
+              newChat(id).then(
+                () => {
+                  tabs().startAgain(id);
+                },
+                (error: unknown) => {
+                  tabs().setAlert(
+                    id,
+                    `Could not start a new chat: ${String(error)}`,
+                  );
+                },
+              );
+            }}
             onStart={(args) => {
               tabs().startAgain(tab().id, args);
             }}

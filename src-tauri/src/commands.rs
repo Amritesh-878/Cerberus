@@ -574,6 +574,29 @@ pub async fn resume_chat(app: AppHandle, tab: TabId) -> Result<(), ResumeError> 
     .await
 }
 
+/// Lets a tab whose chat would not resume start a new chat in the same folder and account.
+#[tauri::command]
+pub async fn tab_new_chat(app: AppHandle, tab: TabId) {
+    blocking(move || app.state::<Saved>().forget_session(tab)).await;
+}
+
+/// The size of the tab's chat file in bytes, or `None` when it has none on its account.
+#[tauri::command]
+pub async fn tab_chat_size(app: AppHandle, tab: TabId) -> Option<u64> {
+    blocking(move || {
+        let saved = app.state::<Saved>();
+        let accounts = app.state::<Accounts>();
+        let saved_tab = saved.tab(tab)?;
+        let session = saved.session_of(tab)?;
+        let home = accounts.chat_home(saved_tab.account).ok()?;
+        let cwd = saved_tab
+            .cwd
+            .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
+        crate::sessions::chat_size(&home, &cwd, &session)
+    })
+    .await
+}
+
 /// Waits for a stopped tab's shell and the `claude` started in it to end, so the tab can resume that chat as a Claude tab.
 #[tauri::command]
 pub async fn reopen_as_claude(app: AppHandle, tab: TabId) -> Result<(), ContinueError> {
