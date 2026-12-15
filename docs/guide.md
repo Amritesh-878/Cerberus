@@ -36,8 +36,8 @@ missing (Claude Code, or an account) and **Finish setup** reopens it there.
 
 An account is one Claude sign-in, kept in its own folder (`~/.claude`, `~/.claude-work`). Claude Code
 saves each chat in the folder of the account it ran on, so a chat id resumes only there. Cerberus
-remembers which account has each chat: Find chat, `claude --resume <id>` in a shell tab, and a
-restart all open a chat on its own account.
+remembers which account has each chat: Find chat and a restart open a chat on its own account, and
+`claude --resume <id>` in a shell tab says which account has it.
 
 Accounts are for one person's own use: a plan's limits assume ordinary individual use, and Cerberus
 is not a way to share, pool or rotate subscriptions. It never signs in for you and never switches
@@ -47,6 +47,13 @@ accounts by itself; a chat moves to another account only when you click.
 example when one account hits its limit. The copy left behind is never deleted. Between accounts of
 two organizations, Claude can't reuse the chat's earlier thinking, so it rereads the chat and the
 first replies are slower.
+
+**A login changed outside Cerberus.** Each account folder holds one login, and every tab on the
+account uses it. When `/login` typed in a tab signs the folder in to another login, that account's
+tabs show "Main is now signed in to `<email>` · `<plan>` (was `<email>`). All Main tabs use this
+login. To use another account for a chat, use Move to." once, with **Dismiss**. Nothing is blocked.
+Claude Code then shows "This session belongs to another account" when a chat started on the old
+login resumes; **Move to** the account that still has that login avoids it.
 
 **Accounts** (the person button at the bottom of the sidebar) adds, renames or removes accounts,
 and sets **New tabs use** (the account New tab and Start a task pick unless you choose another
@@ -306,8 +313,11 @@ followed. Tracking follows the tab's own account: a `claude` you start with anot
 Shell tabs put Cerberus's own `claude` first on their PATH. It runs the real `claude` with
 your arguments and the tab's Cerberus settings, so the chat has messages and live cards like any
 Claude Code tab, and it types nothing. PowerShell and zsh put it first again after your profile.
-`claude --resume <id>` for a chat on another account opens that chat in a new tab on its account;
-the shell prints "It's on Work. Opened it in a new tab."
+`claude --resume <id>` for a chat the tab's own account doesn't have asks Cerberus where it is.
+If another tab has it open, Cerberus switches to that tab. If another account has it, the tab says
+"That chat is on Main." with **Move it to Work**, which copies the newest copy of the chat into the
+tab's account and folder, as Move to does; run `claude --resume <id>` again to open it. A chat no
+account has is reported as such. Cerberus finds the chat by its file name only and never opens it.
 
 A `claude` started another way (by full path, or from a shell that puts its own folder first)
 has no message helper. The bar above the tab says "Started by hand: messages need a Claude tab."
@@ -386,8 +396,11 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
 - **Changes:** one row per repo among the tab's folders, the main folder's first: lines added and
   removed on the branch since it left the remote's default branch (`origin/HEAD`, else `main` or
   `master`), uncommitted and untracked files included. PRs come from the GitHub repo of the remote
-  the branch pushes to (its upstream's remote, else `remote.pushDefault`, else `origin`) and never
-  from any other remote; with no such remote, or one off GitHub, the row says so and lists no PRs.
+  the branch pushes to, in git's order (`branch.<name>.pushRemote`, else `remote.pushDefault`, else
+  its upstream's remote, else `origin`), and never from any other remote; with no such remote, or one
+  off GitHub, the row says so and lists no PRs. A branch that only tracks a remote other than
+  `origin`, such as a template's, lists none either: "This branch tracks template (owner/prompts),
+  not origin. No pull requests shown." and no **Create PR**.
   PR rows show `owner/name #15` when that repo's name differs from the folder's. **Create PR**
   opens a shell tab in the folder with `gh pr create --fill --repo github.com/<owner>/<name>` typed; nothing runs until you press
   Enter. The code button beside it opens the folder in VS Code, whose Source Control view shows
@@ -474,7 +487,10 @@ The gear on the Environment card edits the tab on screen. Nothing changes until 
   the chat is idle with nothing typed in its input, and the tab says "Added <folder> to the chat"
   (one folder per save; the rest apply on the next start). `/add-dir` is handled by Claude Code
   itself and never reaches the model; it is the only command Cerberus sends with Enter. Removing
-  one applies on the next start.
+  one applies on the next start. A restart types nothing: saved folders go in as `--add-dir`.
+  Claude Code asks you to trust an added folder that your folder trust doesn't cover. Open a Claude
+  Code tab in that folder once and accept its trust prompt, which Claude Code saves per repo, so
+  later starts don't ask.
 - **A new main folder** restarts the tab there. A Claude Code chat is copied to the new folder's
   project on the same account and resumes with `claude --resume`, so it keeps its history; the old
   folder keeps its copy. If the chat is working, the dialog asks first. A shell tab just restarts

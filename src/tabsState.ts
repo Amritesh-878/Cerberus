@@ -56,6 +56,12 @@ export interface Opening {
   side: Side;
 }
 
+/** A note over one tab, with at most one button besides Dismiss. */
+export interface TabAlert {
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
 /** The saved tabs, which one is shown, and each tab's run, alert and state on the board. */
 export function createTabs(
   setup: AppSetup,
@@ -229,14 +235,14 @@ export function createTabs(
     startArgs.ran(id, run);
     setRuns((all) => new Map(all).set(id, run));
   };
-  const [alerts, setAlerts] = createSignal<ReadonlyMap<TabId, string>>(
+  const [alerts, setAlerts] = createSignal<ReadonlyMap<TabId, TabAlert>>(
     new Map(),
   );
-  const setAlert = (id: TabId, alert: string | undefined) => {
+  const setAlert = (id: TabId, alert: string | TabAlert | undefined) => {
     setAlerts((all) => {
       const next = new Map(all);
       if (alert === undefined) next.delete(id);
-      else next.set(id, alert);
+      else next.set(id, typeof alert === "string" ? { text: alert } : alert);
       return next;
     });
   };

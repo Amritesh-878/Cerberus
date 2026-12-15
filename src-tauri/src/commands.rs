@@ -15,7 +15,9 @@ use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Messages;
 use crate::cli_link::{self, LinkError, Linked};
-use crate::handover::{ContinueError, RunningTabs, continue_chat, move_to_folder, reopen_chat};
+use crate::handover::{
+    ContinueError, RunningTabs, continue_chat, move_to_folder, reopen_chat, take_chat,
+};
 use crate::live::Live;
 use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
 use crate::pty::{Exit, Owner, PtyError, PtyManager, SessionId, SpawnRequest};
@@ -933,6 +935,27 @@ pub async fn continue_on_account(
             signed_in,
             tab,
             account,
+        )
+    })
+    .await
+}
+
+/// Copies a chat `claude --resume` asked for in `tab` from the account holding it to the tab's own.
+#[tauri::command]
+pub async fn chat_take(
+    app: AppHandle,
+    tab: TabId,
+    from: AccountId,
+    session: String,
+) -> Result<(), ContinueError> {
+    blocking(move || {
+        take_chat(
+            &app.state::<Saved>(),
+            &app.state::<Accounts>(),
+            &app.state::<Arc<RunningTabs>>(),
+            tab,
+            from,
+            &session,
         )
     })
     .await

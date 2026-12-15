@@ -2,7 +2,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::sessions::{SLUG_MAX, find_chat, is_session_id, parse_session_file, slug, transcript};
+use crate::sessions::{
+    SLUG_MAX, find_chat, is_session_id, newest_chat, parse_session_file, slug, transcript,
+};
 
 // A copy lands under this suffix first, so a half copy is never mistaken for a chat.
 const IN_PROGRESS: &str = "cerberus-copy";
@@ -69,6 +71,27 @@ pub fn copy_to_folder(
     copy_chat_with(config, config, from_cwd, Some(to_cwd), id, running_by, ops)
 }
 
+/// Copies the newest copy of a chat in `from`, whatever its project, to `to_cwd`'s project in `to`.
+pub fn copy_newest(
+    from: &Path,
+    to: &Path,
+    to_cwd: &str,
+    id: &str,
+    running_by: &dyn Fn(u32, Option<u64>) -> bool,
+) -> Result<(), CarryError> {
+    if !is_session_id(id) {
+        return Err(CarryError::Missing);
+    }
+    let source = newest_chat(from, id).ok_or(CarryError::Missing)?;
+    let ops = Ops {
+        copy: &mut |source, target| fs::copy(source, target).map(|_| ()),
+        rename: &mut |source, target| fs::rename(source, target),
+    };
+    // A folder too long to name its project keeps the source's, which `--resume` from there finds.
+    let to_cwd = (slug(to_cwd).len() <= SLUG_MAX).then_some(to_cwd);
+    copy_source(&source, to, to_cwd, id, running_by, ops)
+}
+
 /// `to_cwd` names another folder's project; `None` keeps the chat's own project.
 fn copy_chat_with(
     from: &Path,
@@ -85,6 +108,17 @@ fn copy_chat_with(
     let source = transcript(from, cwd, id)
         .or_else(|| find_chat(from, id))
         .ok_or(CarryError::Missing)?;
+    copy_source(&source, to, to_cwd, id, running_by, ops)
+}
+
+fn copy_source(
+    source: &Path,
+    to: &Path,
+    to_cwd: Option<&str>,
+    id: &str,
+    running_by: &dyn Fn(u32, Option<u64>) -> bool,
+    ops: Ops<'_>,
+) -> Result<(), CarryError> {
     // The same name as the source's, so a long cwd's hashed folder matches without recomputing the hash.
     let project = match to_cwd {
         None => source
@@ -114,7 +148,7 @@ fn copy_chat_with(
         if source_folder.is_dir() {
             copy_tree(&source_folder, &temp_folder, copy)?;
         }
-        copy(&source, &temp)
+        copy(source, &temp)
     })();
     if let Err(e) = copied {
         let _ = remove(&temp, &temp_folder);

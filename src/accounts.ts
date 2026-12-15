@@ -173,6 +173,7 @@ export interface SignIn {
   mark: string;
   /** "email · Plan"; `null` when Claude Code saved neither. */
   shown: string | null;
+  email: string | null;
 }
 
 /** `null` until the account's folder holds a login. */

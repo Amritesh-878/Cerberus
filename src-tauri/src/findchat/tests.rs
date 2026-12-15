@@ -581,3 +581,42 @@ fn bench_first_list_then_search() {
         "first list {first:?} ({listed} chats), cached list {again:?}, text search {text:?} ({matched} chats)"
     );
 }
+
+#[test]
+fn a_chat_is_found_by_its_file_name_on_the_account_with_its_newest_copy() {
+    let dir = TestDir::new();
+    let main = dir.path().join(".claude-main");
+    let work = dir.path().join(".claude-work");
+    // Not a transcript at all: only the name is looked at.
+    put(&main, r"C:\code\api", ONE, "not json");
+    std::thread::sleep(Duration::from_millis(20));
+    put(&work, r"C:\code\other", ONE, "not json");
+    let sources = [
+        Source {
+            account: Some(0),
+            config_dir: main.clone(),
+        },
+        Source {
+            account: Some(1),
+            config_dir: work,
+        },
+    ];
+    let open = HashMap::from([(TWO.to_owned(), 7)]);
+
+    assert_eq!(
+        holder(&sources, &ONE.to_ascii_uppercase(), &open),
+        Some(Held {
+            account: Some(1),
+            open_in: None
+        })
+    );
+    put(&main, r"C:\code\api", TWO, "");
+    assert_eq!(
+        holder(&sources, TWO, &open),
+        Some(Held {
+            account: Some(0),
+            open_in: Some(7)
+        })
+    );
+    assert_eq!(holder(&sources, THREE, &open), None);
+}

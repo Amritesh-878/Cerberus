@@ -109,6 +109,8 @@ pub struct Account {
 pub struct SignIn {
     pub mark: String,
     pub shown: Option<String>,
+    /// What a later change says the account was signed in to.
+    pub email: Option<String>,
 }
 
 /// One usage window as last reported: percent used and when it resets, in Unix seconds.
@@ -687,6 +689,7 @@ impl Accounts {
             login::read(&self.config_file(&account.config_dir)).map(|login| SignIn {
                 mark: login.mark(),
                 shown: login.shown(),
+                email: login.email,
             }),
         )
     }
