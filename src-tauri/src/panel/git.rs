@@ -231,7 +231,7 @@ impl Git {
                 "config",
                 "-z",
                 "--get-regexp",
-                r"^(branch\..*\.remote|remote\.pushdefault)$",
+                r"^(branch\..*\.(remote|pushremote)|remote\.pushdefault)$",
             ],
         )
         .unwrap_or_default()

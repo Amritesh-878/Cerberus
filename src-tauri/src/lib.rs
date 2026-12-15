@@ -210,6 +210,7 @@ pub fn run() {
             commands::tree_load,
             commands::tree_save,
             commands::continue_on_account,
+            commands::chat_take,
             commands::install_cli,
             commands::cli_state,
             panel::panel_changes,

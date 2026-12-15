@@ -17,6 +17,12 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
     const id = tabs().shown();
     return id === undefined ? undefined : tabs().alerts().get(id);
   };
+  const loginChange = () => {
+    const account = tabs().shownTab()?.launch.account;
+    if (!account) return undefined;
+    const text = app().logins.changes().get(account.id);
+    return text === undefined ? undefined : { account: account.id, text };
+  };
   const cacheHint = () => {
     const id = tabs().shown();
     const shownLive = app()
@@ -49,7 +55,9 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               <SignInBar
                 account={account()}
                 shown={tabs().shown() === tab.id}
-                onDone={() => {
+                onDone={(login) => {
+                  // Before the close, so the watcher never reads a later login as this one.
+                  if (login) app().logins.confirmed(account().id, login);
                   tabs().close(tab.id);
                 }}
               />
@@ -58,15 +66,44 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
         )}
       </For>
       <Show when={alert()}>
-        {(text) => (
+        {(shownAlert) => (
           <div class="tab-alert" role="alert">
-            <span>{text()}</span>
+            <span>{shownAlert().text}</span>
             <span class="spacer" />
+            <Show when={shownAlert().action}>
+              {(action) => (
+                <button
+                  type="button"
+                  class="go"
+                  onClick={() => {
+                    action().run();
+                  }}
+                >
+                  {action().label}
+                </button>
+              )}
+            </Show>
             <button
               type="button"
               onClick={() => {
                 const id = tabs().shown();
                 if (id !== undefined) tabs().setAlert(id, undefined);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </Show>
+      <Show when={loginChange()}>
+        {(change) => (
+          <div class="tab-alert login-change" role="alert">
+            <span>{change().text}</span>
+            <span class="spacer" />
+            <button
+              type="button"
+              onClick={() => {
+                app().logins.dismiss(change().account);
               }}
             >
               Dismiss

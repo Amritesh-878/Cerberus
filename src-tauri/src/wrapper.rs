@@ -125,10 +125,20 @@ pub fn run() -> ExitCode {
     if let Some(link) = &link
         && let Some(id) = resume_id(&args)
         && !config_dir().is_some_and(|dir| holds(&dir, &id))
-        && let Some((0, opened)) = link.ask(RESUME, &id)
+        && let Some(answer) = link.ask(RESUME, &id)
     {
-        println!("{opened}");
-        return ExitCode::SUCCESS;
+        match answer {
+            (0, said) => {
+                println!("{said}");
+                return ExitCode::SUCCESS;
+            }
+            // The app looked in every account, so its reason beats Claude Code's own "not found".
+            (code, why) if !why.is_empty() => {
+                eprintln!("claude: {why}");
+                return ExitCode::from(u8::try_from(code).unwrap_or(1));
+            }
+            _ => {}
+        }
     }
     let mut command = Command::new(&real);
     if let Some(link) = &link {
