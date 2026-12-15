@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { resetText } from "./board";
 import type { Segment } from "./live";
-import { keptNote, resetShort, usageRow, usageRowTitle } from "./usageRows";
+import { keptNote, usageRow, usageRowTitle, weekReset } from "./usageRows";
 
 const NOW = 1_000_000;
 const HOUR = 3600;
@@ -43,7 +43,8 @@ test("each percent turns amber at the warning line and red at 100", () => {
   });
 });
 
-test("the row shows the sooner reset: its time within a day, else only its weekday", () => {
+test("the Resets column is the 5-hour reset alone, even when the weekly one comes sooner", () => {
+  // A weekly reset beside "Weekly 27%" read as that window's time, so the column never shows it.
   const row = usageRow(
     segment({ used: 20, resetsAt: NOW + 2 * HOUR }),
     segment({ used: 30, resetsAt: NOW + HOUR }),
@@ -52,25 +53,20 @@ test("the row shows the sooner reset: its time within a day, else only its weekd
   );
   expect(row).toMatchObject({
     kind: "read",
-    resets: resetText(NOW + HOUR),
+    resets: resetText(NOW + 2 * HOUR),
     keptAt: null,
   });
 
-  // With no 5-hour reading, the weekly reset days away is the only one left.
+  // With no 5-hour reading there is no 5-hour reset to show.
   const weekly = usageRow(
     segment({}),
     segment({ used: 30, resetsAt: NOW + 3 * DAY }),
     NOW,
     85,
   );
-  expect(weekly).toMatchObject({ kind: "read", fiveHour: null });
-  expect(resetShort(NOW + 3 * DAY, NOW, "en-US")).toBe(
-    new Date((NOW + 3 * DAY) * 1000).toLocaleDateString("en-US", {
-      weekday: "short",
-    }),
-  );
-  expect(resetShort(NOW + HOUR, NOW, "en-US")).toBe(
-    resetText(NOW + HOUR, "en-US"),
+  expect(weekly).toMatchObject({ kind: "read", fiveHour: null, resets: "" });
+  expect(weekReset(NOW + 3 * DAY, "en-US")).toBe(
+    `${new Date((NOW + 3 * DAY) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${resetText(NOW + 3 * DAY, "en-US")}`,
   );
 });
 
@@ -108,6 +104,11 @@ test("the row's title gives each window in full", () => {
   const five = segment({ used: 24, resetsAt: NOW + 2 * HOUR + 600 });
   expect(usageRowTitle("work", five, segment({}), NOW)).toBe(
     `work\n5-hour: 24% · resets ${resetText(NOW + 2 * HOUR + 600)}, in 2h 10m\nWeekly: no reading`,
+  );
+  // The weekly reset goes in the title with its date, since the row has no room for it.
+  const week = segment({ used: 27, resetsAt: NOW + 3 * DAY });
+  expect(usageRowTitle("work", five, week, NOW)).toBe(
+    `work\n5-hour: 24% · resets ${resetText(NOW + 2 * HOUR + 600)}, in 2h 10m\nWeekly: 27% · resets ${weekReset(NOW + 3 * DAY)}, in 3d 0h`,
   );
   expect(usageRowTitle("keys", segment({ silent: true }), undefined, NOW)).toBe(
     "keys: this plan doesn't report usage",

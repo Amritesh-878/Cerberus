@@ -28,7 +28,6 @@ import {
 } from "./live";
 import type { SavedTree } from "./saved";
 import { clearPoint, shownFinished } from "./taskFold";
-import { resetShort } from "./usageRows";
 
 const desktop = vi.hoisted(() => ({ sent: [] as unknown[] }));
 vi.mock("@tauri-apps/plugin-notification", async (original) => ({
@@ -250,12 +249,7 @@ test("each window is one labelled bar with a segment per account, and a row per 
 
   const rows = usageRows(root);
   expect([...rows.keys()]).toEqual(["personal", "work"]);
-  const nowS = Math.floor(Date.now() / 1000);
-  expect(cells(rows.get("work"))).toEqual([
-    "87%",
-    "41%",
-    resetShort(RESET, nowS),
-  ]);
+  expect(cells(rows.get("work"))).toEqual(["87%", "41%", resetText(RESET)]);
   expect(
     rows.get("work")?.querySelector(".usage-use")?.classList.contains("warn"),
   ).toBe(true);
@@ -353,12 +347,7 @@ test("a silent plan, a reading kept from before a restart and a window with no r
   const rows = usageRows(root);
   expect(cells(rows.get("personal"))).toEqual(["doesn't report usage"]);
   // The weekly window has no reading, so the row shows "none" there and the 5-hour reset.
-  const nowS = Math.floor(Date.now() / 1000);
-  expect(cells(rows.get("work"))).toEqual([
-    "30%",
-    "none",
-    resetShort(RESET, nowS),
-  ]);
+  expect(cells(rows.get("work"))).toEqual(["30%", "none", resetText(RESET)]);
   expect(rows.get("work")?.classList.contains("kept")).toBe(true);
   expect(rows.get("work")?.getAttribute("title")).toMatch(
     new RegExp(`\\nWeekly: no reading\\nas of ${at}$`),
@@ -418,12 +407,7 @@ test("a 5-hour window that reset says so, and every segment keeps its slot", asy
   });
   await settle();
 
-  const nowS = Math.floor(Date.now() / 1000);
-  expect(cells(usageRows(root).get("work"))).toEqual([
-    "reset",
-    "40%",
-    resetShort(RESET + 86_400, nowS),
-  ]);
+  expect(cells(usageRows(root).get("work"))).toEqual(["reset", "40%", ""]);
   // The core's order is the accounts' order, and the bar draws it as given.
   const [five] = bars(root);
   expect(five?.map((s) => s.getAttribute("title")?.split(":")[0])).toEqual([

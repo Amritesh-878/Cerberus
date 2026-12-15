@@ -356,8 +356,9 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
 - **Usage:** two bars, **5-hour** and **Weekly**, each with a segment per account in the account's
   colour, in the accounts' order, so each account keeps its slot and colour; an account with no
   reading keeps its slot, empty. Each comes from the newest reply of any tab on that account. Under the bars,
-  one row per account gives its 5-hour and weekly use and its sooner reset ("6:40 pm", or the day when
-  it is a day or more away). A segment and a percentage turn amber at the warning percentage and red
+  one row per account gives its 5-hour and weekly use and when its 5-hour window resets ("6:40 pm").
+  The weekly reset is in the row's tooltip with its date ("Weekly: 27% · resets Dec 21, 5:30 am"),
+  since a 240 px panel has no room for both. A segment and a percentage turn amber at the warning percentage and red
   at 100%. Hover a segment to mark its account's row, or a row to mark its segments; keyboard focus
   does the same, and a row's tooltip gives both windows in full ("5-hour: 62% · resets 6:40 pm, in
   2h 10m"). The last numbers are kept in the profiles file (numbers and times only), so after a

@@ -172,7 +172,9 @@ function UsageRows(props: {
           <span />
           <span>5-hour</span>
           <span>Weekly</span>
-          <span>Resets</span>
+          <span title="When the 5-hour window resets; each row's tooltip has the weekly reset">
+            Resets
+          </span>
         </div>
         <For each={props.profiles.accounts}>
           {(account) => {
