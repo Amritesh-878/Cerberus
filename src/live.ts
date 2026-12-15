@@ -145,7 +145,7 @@ export interface Segment {
   silent: boolean;
 }
 
-/** Every account's use of each window, the soonest reset first, then the accounts with no reading. */
+/** Every account's use of each window, in the accounts' order, read or not. */
 export interface Pool {
   fiveHour: Segment[];
   sevenDay: Segment[];

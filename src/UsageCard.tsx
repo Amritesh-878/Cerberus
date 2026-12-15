@@ -26,6 +26,7 @@ import {
 import type { PanelState } from "./panelPrefs";
 import { TokenUsage } from "./TokenUsage";
 import {
+  FIVE_HOUR_EMPTY,
   keptNote,
   segmentsOf,
   type UseCell,
@@ -68,7 +69,7 @@ function linkHandlers(linked: Linked, account: () => AccountId) {
   };
 }
 
-/** One window's bar: a segment per account in its colour, the soonest reset first. */
+/** One window's bar: a segment per account in its colour, in the accounts' order, so each keeps its slot. */
 function PoolBar(props: {
   label: string;
   segments: Segment[];
@@ -141,7 +142,7 @@ function PoolBar(props: {
   );
 }
 
-function UseText(props: { cell: UseCell | null }) {
+function UseText(props: { cell: UseCell | null; empty: string }) {
   return (
     <span
       class="usage-use"
@@ -151,7 +152,7 @@ function UseText(props: { cell: UseCell | null }) {
         full: props.cell?.level === "full",
       }}
     >
-      {props.cell?.text ?? "none"}
+      {props.cell?.text ?? props.empty}
     </span>
   );
 }
@@ -223,8 +224,11 @@ function UsageRows(props: {
                   <Match when={read()}>
                     {(now) => (
                       <>
-                        <UseText cell={now().fiveHour} />
-                        <UseText cell={now().weekly} />
+                        <UseText
+                          cell={now().fiveHour}
+                          empty={FIVE_HOUR_EMPTY}
+                        />
+                        <UseText cell={now().weekly} empty="none" />
                         <span class="usage-reset">{now().resets}</span>
                       </>
                     )}

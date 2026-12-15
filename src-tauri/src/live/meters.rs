@@ -54,7 +54,7 @@ pub struct Segment {
     pub silent: bool,
 }
 
-/// Every account's use of each window, one bar per window, the soonest reset first.
+/// Every account's use of each window, one bar per window, in the accounts' order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pool {
@@ -192,10 +192,10 @@ impl Meters {
 }
 
 impl Meters {
-    /// Each account in `accounts` gets a segment; readings come first by soonest reset, then the ones without one.
+    /// Each account in `accounts` gets a segment in that order, read or not, so its slot and colour never move.
     pub fn pool(&self, accounts: &[AccountId], now_s: u64) -> Pool {
         let bar = |pick: fn(&Kept) -> Option<(u64, Window)>| {
-            let mut segments: Vec<Segment> = accounts
+            accounts
                 .iter()
                 .map(|&account| {
                     let kept = self.by_account.get(&account).and_then(pick);
@@ -210,10 +210,7 @@ impl Meters {
                         silent: self.silent(account),
                     }
                 })
-                .collect();
-            // Stable, so accounts with no reading keep the app's order.
-            segments.sort_by_key(|s| (s.resets_at.is_none(), s.resets_at));
-            segments
+                .collect()
         };
         Pool {
             five_hour: bar(|k| k.five_hour),
@@ -488,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pool_shows_every_account_soonest_reset_first_and_the_unread_ones_last() {
+    fn the_pool_keeps_the_accounts_order_whatever_resets_first_or_goes_unread() {
         let mut meters = Meters::default();
         let mut later = status(1, Some(30.0), None);
         later.five_hour = Some(Window {
@@ -510,10 +507,11 @@ mod tests {
 
         let pool = meters.pool(&[1, 2, 3, 4], NOW);
 
+        // The accounts' order, though 2 resets first and 4's window has reset.
         let order: Vec<_> = pool.five_hour.iter().map(|s| (s.account, s.used)).collect();
         assert_eq!(
             order,
-            [(2, Some(70.0)), (1, Some(30.0)), (3, None), (4, None)]
+            [(1, Some(30.0)), (2, Some(70.0)), (3, None), (4, None)]
         );
         assert_eq!(
             pool.five_hour[3].last_reading,
@@ -522,12 +520,20 @@ mod tests {
         );
         assert_eq!(pool.five_hour[2].last_reading, None, "never read");
         assert_eq!(
-            pool.five_hour[0].last_reading,
+            pool.five_hour[1].last_reading,
             Some(2),
             "a running reading says when it came too"
         );
         let week: Vec<_> = pool.seven_day.iter().map(|s| s.account).collect();
-        assert_eq!(week, [2, 1, 3, 4]);
+        assert_eq!(week, [1, 2, 3, 4]);
+        // Another order of accounts is kept as given, an unread one in its own slot.
+        let order: Vec<_> = meters
+            .pool(&[4, 3, 2, 1], NOW)
+            .five_hour
+            .iter()
+            .map(|s| s.account)
+            .collect();
+        assert_eq!(order, [4, 3, 2, 1]);
     }
 
     #[test]

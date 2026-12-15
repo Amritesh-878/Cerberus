@@ -400,6 +400,36 @@ test("a reading past its reset reads as no reading since it came, in the text, t
   expect(currentUse(past, nowS)).toBeNull();
 });
 
+test("a 5-hour window that reset says it starts on the next reply, and every segment keeps its slot", async () => {
+  const live = liveCore();
+  const root = await renderApp(live.profiles, live.core);
+  await open(root, "planner");
+  await emitEvent("live", {
+    ...VIEW,
+    pool: {
+      fiveHour: [segment(1, {}), segment(0, { used: 20, resetsAt: RESET })],
+      sevenDay: [
+        segment(1, { used: 40, resetsAt: RESET + 86_400 }),
+        segment(0, { used: 10, resetsAt: RESET + 86_400 }),
+      ],
+    },
+  });
+  await settle();
+
+  const nowS = Math.floor(Date.now() / 1000);
+  expect(cells(usageRows(root).get("work"))).toEqual([
+    "reset · on next reply",
+    "40%",
+    resetShort(RESET + 86_400, nowS),
+  ]);
+  // The core's order is the accounts' order, and the bar draws it as given.
+  const [five] = bars(root);
+  expect(five?.map((s) => s.getAttribute("title")?.split(":")[0])).toEqual([
+    "work",
+    "personal",
+  ]);
+});
+
 test("segmentText reads plainly", () => {
   expect(
     segmentText("work", segment(1, { used: 12.4, resetsAt: 3600 }), 0),
