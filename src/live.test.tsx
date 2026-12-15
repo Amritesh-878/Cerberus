@@ -402,7 +402,7 @@ test("a reading past its reset reads as no reading since it came, in the text, t
   expect(currentUse(past, nowS)).toBeNull();
 });
 
-test("a 5-hour window that reset says it starts on the next reply, and every segment keeps its slot", async () => {
+test("a 5-hour window that reset says so, and every segment keeps its slot", async () => {
   const live = liveCore();
   const root = await renderApp(live.profiles, live.core);
   await open(root, "planner");
@@ -420,7 +420,7 @@ test("a 5-hour window that reset says it starts on the next reply, and every seg
 
   const nowS = Math.floor(Date.now() / 1000);
   expect(cells(usageRows(root).get("work"))).toEqual([
-    "reset · on next reply",
+    "reset",
     "40%",
     resetShort(RESET + 86_400, nowS),
   ]);

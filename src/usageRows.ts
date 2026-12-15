@@ -57,8 +57,8 @@ function clockOf(ms: number): string {
   return resetText(Math.floor(ms / 1000));
 }
 
-/** A 5-hour window that has reset starts again with the account's next reply. */
-export const FIVE_HOUR_EMPTY = "reset · on next reply";
+/** A 5-hour window that has reset starts again with the account's next reply; short, so the row fits a 240 px panel. */
+export const FIVE_HOUR_EMPTY = "reset";
 
 /** An account's row from its two segments: both percents and the sooner reset, or why there is none. */
 export function usageRow(

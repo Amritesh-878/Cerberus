@@ -363,8 +363,8 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   2h 10m"). The last numbers are kept in the profiles file (numbers and times only), so after a
   restart an account's segments and row show dimmed, with "Dimmed rows: last reading" and the time they came
   under the rows, until a new reply. An account with no reading for the window now running is a grey
-  segment, with "reset · on next reply" in its row's 5-hour column (the next window starts with its
-  next reply) and "none" in the weekly one; with neither window read, the row says "no reading since 3:10 pm",
+  segment, with "reset" in its row's 5-hour column (the next window starts with that account's next
+  reply) and "none" in the weekly one; with neither window read, the row says "no reading since 3:10 pm",
   or "no reading yet" until a tab on it has had a reply. An account signed in with an API key never
   reports one, and after a few replies its row says it doesn't report usage.
 - **Tokens,** under the rows, starts folded to one line: the range and every account's total ("Today
