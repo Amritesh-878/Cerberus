@@ -28,6 +28,7 @@ import {
 import {
   type HandChat,
   PtySession,
+  type Resume,
   settledResize,
   type SpawnSpec,
 } from "./pty";
@@ -233,8 +234,9 @@ export function TerminalView(props: {
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
       const startedAt = Date.now();
-      let resuming = false;
       let reported = false;
+      let exited = false;
+      let answered: Resume | undefined;
       const size = { cols: term.cols, rows: term.rows };
       resizer.started(size);
       const current = new PtySession(
@@ -266,27 +268,35 @@ export function TerminalView(props: {
               });
               return;
             }
+            exited = true;
             const label = untrack(() => props.restartLabel);
             const shown =
               code === null ? "no exit code" : `code ${String(code)}`;
-            const failedAtStart =
-              resuming && !reported && Date.now() - startedAt < START_FAIL_MS;
-            failedResumes = failedAtStart ? failedResumes + 1 : 0;
-            if (label !== undefined && failedResumes >= 2) {
-              down = false;
-              term.write(
-                `\r\n\x1b[2m${label} exited (${shown}). Claude Code couldn't resume this chat.\x1b[0m\r\n`,
-              );
-              untrack(() => props.onResumeFailed)?.();
-            } else if (label === undefined) {
-              term.write(`\r\n\x1b[2m[exited with ${shown}]\x1b[0m\r\n`);
-            } else {
-              down = true;
-              term.write(
-                `\r\n\x1b[2m${label} exited (${shown}). Press Enter to start it again.\x1b[0m\r\n`,
-              );
-            }
-            props.onExit();
+            const atStart = !reported && Date.now() - startedAt < START_FAIL_MS;
+            const settle = (resume: Resume) => {
+              if (!heard(current)) return;
+              const failedAtStart = resume === "resuming" && atStart;
+              failedResumes = failedAtStart ? failedResumes + 1 : 0;
+              const exitLine = `\r\n\x1b[2m${label ?? ""} exited (${shown}).`;
+              if (label !== undefined && failedResumes >= 2) {
+                down = false;
+                term.write(
+                  `${exitLine} Claude Code couldn't resume this chat.\x1b[0m\r\n`,
+                );
+                untrack(() => props.onResumeFailed)?.();
+              } else if (label === undefined) {
+                term.write(`\r\n\x1b[2m[exited with ${shown}]\x1b[0m\r\n`);
+              } else {
+                down = true;
+                term.write(
+                  `${exitLine} Press Enter to start it again.\x1b[0m\r\n`,
+                );
+              }
+              props.onExit();
+            };
+            // The exit can arrive before the start's own answer; then whether it resumed is read once that is in.
+            if (answered === undefined) void current.resume.then(settle);
+            else settle(answered);
           },
           lost: () => {
             if (!heard(current)) return;
@@ -323,13 +333,14 @@ export function TerminalView(props: {
         if (heard(current)) term.write(`\x1b[31m${String(error)}\x1b[0m\r\n`);
       });
       void current.resume.then((resume) => {
+        answered = resume;
         if (!heard(current) || resume === "new") return;
         if (resume === "ended") {
           props.onEnded();
           showNotice(ENDED, MISSING_NOTICE_MS);
         } else if (resume === "resuming") {
-          resuming = true;
-          showNotice(RESUMING, RESUMING_NOTICE_MS);
+          // A program that already exited is not resuming any more.
+          if (!exited) showNotice(RESUMING, RESUMING_NOTICE_MS);
         } else {
           showNotice(MISSING, MISSING_NOTICE_MS);
         }

@@ -227,6 +227,8 @@ test('an exit with no code says so, never "undefined"', async () => {
 async function resumingApp(size: number | null) {
   const pty = ptyCore();
   const calls: string[] = [];
+  // The chat the core reports for the tab; a test changes it as a new chat would.
+  const chat = { id: "11111111-1111-4111-8111-111111111111" };
   const root = await renderApp(() => SAVED, {
     ...pty.core,
     pty_spawn: (args: unknown) => ({
@@ -236,13 +238,14 @@ async function resumingApp(size: number | null) {
     list_programs: () => [...CHOICES, AGY],
     tree_load: () => ({ tree: TREE, notice: null }),
     tree_save: () => null,
-    tab_chat_size: () => size,
+    tab_chat_size: () =>
+      size === null ? null : { chat: chat.id, bytes: size },
     tab_new_chat: (args: unknown) => {
       calls.push(`new chat ${String(field(args, "tab"))}`);
       return null;
     },
   });
-  return { root, spawned: pty.spawned, calls };
+  return { root, spawned: pty.spawned, calls, chat };
 }
 
 const MB = 1024 * 1024;
@@ -284,6 +287,41 @@ test("a resume that dies at start twice stops offering Enter, says why, and offe
   expect(calls).toEqual(["new chat 4"]);
   expect(spawned).toHaveLength(3);
   expect(exitBar(root)).toBeNull();
+});
+
+test("a resume whose exit arrives before the start's own answer still counts toward the guard", async () => {
+  const pty = ptyCore();
+  const held: (() => void)[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    // The answer waits until the test lets it go, so the exit can come first.
+    pty_spawn: (args: unknown) =>
+      new Promise((answer) => {
+        const reply = {
+          ...(pty.core.pty_spawn(args) as object),
+          resume: "resuming",
+        };
+        held.push(() => {
+          answer(reply);
+        });
+      }),
+    list_programs: () => [...CHOICES, AGY],
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  for (const nth of [0, 1]) {
+    emit(pty.spawned, nth, { exitCode: 1, ended: false });
+    await settle();
+    held[nth]?.();
+    await settle();
+    if (nth === 0) click(exitBar(root) as HTMLElement, "Start again");
+    await settle();
+  }
+
+  expect(exitBar(root)?.textContent).toContain(
+    "Claude Code couldn't resume this chat.",
+  );
 });
 
 test("Try again starts the chat once more, and a failure says so again instead of looping", async () => {
@@ -480,24 +518,30 @@ test("closing a tab with no account checks every account, since it ran in the de
   expect(new Set(checked)).toEqual(new Set([0, 1]));
 });
 
-test("a chat past 100 MB gets a one-time note at the end of a turn, and a smaller one none", async () => {
-  const { root, spawned } = await resumingApp(120 * MB);
+test("a chat past 100 MB gets a note once at the end of a turn, and a new chat in the tab its own", async () => {
+  const { root, spawned, chat } = await resumingApp(120 * MB);
   await open(root, "chat");
   const alert = () => root.querySelector(".tab-alert span")?.textContent;
+  const NOTE =
+    "This chat is 120 MB. Compact it or start a new one soon; very large chats can fail to resume.";
 
   emit(spawned, 0, { state: "idle" });
   await settle();
   await settle();
-  expect(alert()).toBe(
-    "This chat is 120 MB. Compact it or start a new one soon; very large chats can fail to resume.",
-  );
+  expect(alert()).toBe(NOTE);
   click(root.querySelector(".tab-alert") as HTMLElement, "Dismiss");
   await settle();
 
   emit(spawned, 0, { state: "working" }, { state: "idle" });
   await settle();
   await settle();
-  expect(alert()).toBeUndefined();
+  expect(alert(), "the same chat is told once").toBeUndefined();
+
+  chat.id = "22222222-2222-4222-8222-222222222222";
+  emit(spawned, 0, { state: "working" }, { state: "idle" });
+  await settle();
+  await settle();
+  expect(alert()).toBe(NOTE);
 });
 
 test("the size words: none below 100 MB, rounded megabytes above", () => {
