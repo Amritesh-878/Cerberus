@@ -69,7 +69,7 @@ test("the bar says to sign in and press Done, which closes the tab", async () =>
 test("a login that appears opens the popup with the account, email and plan", async () => {
   const { done } = mount();
   await checks();
-  login = { mark: "m1", shown: "user@example.com · Team" };
+  login = { mark: "m1", shown: "user@example.com · Team", email: "user@example.com" };
   await checks();
 
   expect(popup()?.textContent).toContain(
@@ -82,12 +82,12 @@ test("a login that appears opens the popup with the account, email and plan", as
 test("Keep the tab open closes the popup for good", async () => {
   mount();
   await checks();
-  login = { mark: "m1", shown: null };
+  login = { mark: "m1", shown: null, email: null };
   await checks();
   expect(popup()?.textContent).toContain("Signed in to Work");
 
   button("Keep the tab open").click();
-  login = { mark: "m2", shown: null };
+  login = { mark: "m2", shown: null, email: null };
   await checks(3);
 
   expect(popup()).toBeNull();
@@ -96,7 +96,7 @@ test("Keep the tab open closes the popup for good", async () => {
 test("Escape keeps the tab open", async () => {
   const { done } = mount();
   await checks();
-  login = { mark: "m1", shown: null };
+  login = { mark: "m1", shown: null, email: null };
   await checks();
 
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -107,12 +107,12 @@ test("Escape keeps the tab open", async () => {
 });
 
 test("a folder signed in before the tab opened asks nothing until its login changes", async () => {
-  login = { mark: "m1", shown: "old@example.com" };
+  login = { mark: "m1", shown: "old@example.com", email: "old@example.com" };
   mount();
   await checks(3);
   expect(popup()).toBeNull();
 
-  login = { mark: "m2", shown: "new@example.com · Pro" };
+  login = { mark: "m2", shown: "new@example.com · Pro", email: "new@example.com" };
   await checks();
 
   expect(popup()?.textContent).toContain("as new@example.com · Pro");
@@ -131,7 +131,7 @@ test("a tab closed before the login appears stops watching and asks nothing", as
   dispose = undefined;
   const before = reads;
 
-  login = { mark: "m1", shown: null };
+  login = { mark: "m1", shown: null, email: null };
   await checks(3);
 
   expect(reads).toBe(before);
@@ -141,7 +141,7 @@ test("a tab closed before the login appears stops watching and asks nothing", as
 test("a login that appears while the tab is hidden shows when the tab comes back", async () => {
   const { setShown } = mount(false);
   await checks();
-  login = { mark: "m1", shown: null };
+  login = { mark: "m1", shown: null, email: null };
   await checks();
   expect(document.querySelector(".sign-in-bar")).toBeNull();
 

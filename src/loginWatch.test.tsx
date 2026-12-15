@@ -1,0 +1,188 @@
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { createRoot } from "solid-js";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { SignIn } from "./accounts";
+import {
+  button,
+  CHOICES,
+  cleanup,
+  field,
+  open,
+  ptyCore,
+  renderApp,
+  SAVED,
+  settle,
+} from "./harness";
+import {
+  createLoginWatch,
+  loginChangeText,
+  type LoginWatch,
+} from "./loginWatch";
+import type { SavedTree } from "./saved";
+import { tabFor } from "./tab";
+import type { TreeTab } from "./tree";
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await cleanup();
+});
+
+const OLD: SignIn = {
+  mark: "m1",
+  shown: "old@example.com · Pro",
+  email: "old@example.com",
+};
+const NEW: SignIn = {
+  mark: "m2",
+  shown: "new@example.com · Max",
+  email: "new@example.com",
+};
+
+test("only another login is news, said with the old email", () => {
+  expect(loginChangeText("Main", OLD, NEW)).toBe(
+    "Main is now signed in to new@example.com · Max (was old@example.com). All Main tabs use this login. To use another account for a chat, use Move to.",
+  );
+  // The same ids with another email or plan shown are the same login.
+  expect(
+    loginChangeText("Main", OLD, { ...OLD, shown: "x@example.com" }),
+  ).toBeUndefined();
+  expect(loginChangeText("Main", OLD, null)).toBeUndefined();
+  expect(loginChangeText("Main", null, { ...NEW, shown: null })).toBe(
+    "Main is now signed in to another login. All Main tabs use this login. To use another account for a chat, use Move to.",
+  );
+});
+
+const TREE: SavedTree = {
+  projects: [{ id: 1, name: "alpha", folder: String.raw`C:\code\alpha` }],
+  tabs: [
+    {
+      id: 3,
+      projectId: 1,
+      parentId: null,
+      title: "planner",
+      program: "claude",
+      cwd: null,
+      account: 1,
+    },
+    {
+      id: 4,
+      projectId: 1,
+      parentId: null,
+      title: "coder",
+      program: "claude",
+      cwd: null,
+      account: 0,
+    },
+  ],
+  nextId: 5,
+};
+
+async function watching() {
+  const logins = new Map<number, SignIn | null>([
+    [0, OLD],
+    [1, OLD],
+  ]);
+  const asked: unknown[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...ptyCore().core,
+    tree_load: () => ({ tree: TREE, notice: null }),
+    account_sign_in: (args: unknown) => {
+      asked.push(field(args, "id"));
+      return logins.get(Number(field(args, "id"))) ?? null;
+    },
+  });
+  await open(root, "planner");
+  await settle();
+  return { root, logins, asked };
+}
+
+const bar = (root: HTMLElement) =>
+  root.querySelector(".login-change span")?.textContent;
+
+test("a login changed outside a sign-in tab shows once on that account's tabs, until dismissed", async () => {
+  const { root, logins } = await watching();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(bar(root)).toBeUndefined();
+
+  logins.set(1, NEW);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await settle();
+
+  expect(bar(root)).toContain("work is now signed in to new@example.com · Max");
+  // Account 0's tab has its own login, so it shows nothing.
+  await open(root, "coder");
+  expect(bar(root)).toBeUndefined();
+  await open(root, "planner");
+  button(root.querySelector(".login-change") ?? root, "Dismiss").click();
+  await settle();
+  expect(bar(root)).toBeUndefined();
+
+  // The same login on later checks is not told again.
+  await vi.advanceTimersByTimeAsync(30_000);
+  await settle();
+  expect(bar(root)).toBeUndefined();
+});
+
+function watchAlone(tabs: () => TreeTab[]) {
+  const logins = new Map<number, SignIn | null>([[1, OLD]]);
+  const asked: number[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd !== "account_sign_in") return null;
+    const id = Number(field(args, "id"));
+    asked.push(id);
+    return logins.get(id) ?? null;
+  });
+  let watch: LoginWatch | undefined;
+  const stop = createRoot((dispose) => {
+    watch = createLoginWatch({ tabs, accounts: () => SAVED.accounts });
+    return dispose;
+  });
+  return { logins, asked, stop, watch: () => watch };
+}
+
+const CLAUDE = CHOICES.find((c) => c.id === "claude") ?? CHOICES[0];
+
+function claudeTab(id: number, account: number, signIn = false): TreeTab {
+  const tab =
+    CLAUDE &&
+    tabFor(CLAUDE, {
+      account: SAVED.accounts.find((a) => a.id === account) ?? null,
+      cwd: null,
+      signIn,
+    });
+  if (!tab) throw new Error("no tab");
+  return {
+    id,
+    projectId: signIn ? null : 1,
+    parentId: null,
+    title: "t",
+    launch: tab,
+  };
+}
+
+test("a sign-in tab's own login is the one asked for, so it is not told", async () => {
+  const { logins, stop, watch } = watchAlone(() => [
+    claudeTab(3, 1),
+    claudeTab(9, 1, true),
+  ]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  logins.set(1, NEW);
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(watch()?.changes().size).toBe(0);
+  stop();
+});
+
+test("only accounts that open tabs use are read", async () => {
+  const { asked, stop } = watchAlone(() => [claudeTab(3, 1)]);
+  await vi.advanceTimersByTimeAsync(20_000);
+
+  expect(asked.length).toBeGreaterThan(1);
+  expect(new Set(asked)).toEqual(new Set([1]));
+  stop();
+});

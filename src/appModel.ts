@@ -12,6 +12,7 @@ import type { Elsewhere } from "./chatSearch";
 import { applyEnvironment, type EnvironmentChange } from "./environment";
 import { shortcutFor } from "./keys";
 import { createLimitMoves } from "./limitMoves";
+import { createLoginWatch } from "./loginWatch";
 import { createMessaging } from "./messaging";
 import { followOpenRequests } from "./open";
 import { createSidebarState } from "./sidebarState";
@@ -36,6 +37,10 @@ export function createAppModel() {
   // A started task's prompt, typed once its chat is ready.
   const prefills = new Prefills();
   const limits = createLimitMoves(setup, tabs, prefills);
+  const logins = createLoginWatch({
+    tabs: () => tabs.tree().tabs,
+    accounts: () => setup.profiles()?.accounts,
+  });
   const live = limits.live;
   const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
   const addDirs = createAddDirQueue({ inputs, setAlert });
@@ -206,6 +211,7 @@ export function createAppModel() {
     launch,
     prefills,
     limits,
+    logins,
     live,
     tasks,
     cacheHints,

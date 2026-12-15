@@ -17,6 +17,12 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
     const id = tabs().shown();
     return id === undefined ? undefined : tabs().alerts().get(id);
   };
+  const loginChange = () => {
+    const account = tabs().shownTab()?.launch.account;
+    if (!account) return undefined;
+    const text = app().logins.changes().get(account.id);
+    return text === undefined ? undefined : { account: account.id, text };
+  };
   const cacheHint = () => {
     const id = tabs().shown();
     const shownLive = app()
@@ -80,6 +86,22 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               onClick={() => {
                 const id = tabs().shown();
                 if (id !== undefined) tabs().setAlert(id, undefined);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </Show>
+      <Show when={loginChange()}>
+        {(change) => (
+          <div class="tab-alert login-change" role="alert">
+            <span>{change().text}</span>
+            <span class="spacer" />
+            <button
+              type="button"
+              onClick={() => {
+                app().logins.dismiss(change().account);
               }}
             >
               Dismiss
