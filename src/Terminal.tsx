@@ -140,6 +140,8 @@ export function TerminalView(props: {
   focused?: boolean;
   onState: (state: LiveState) => void;
   onExit: () => void;
+  /** The program's output stopped while it still runs, so it can only be started again. */
+  onLost?: () => void;
   /** Set for a program other than Claude Code: its exit offers Enter to start it again under this name. */
   restartLabel?: string;
   onRestart?: () => void;
@@ -249,22 +251,38 @@ export function TerminalView(props: {
               // Read once the chat's last bytes are drawn, and start the shell after, so its prompt is never cleared.
               term.write("", () => {
                 if (!heard(current)) return;
+                // A lost connection may have held keys back; the shell takes them.
+                down = false;
                 term.write(endedScreen(visibleLines(term)));
                 session = start(null);
               });
               return;
             }
-            const shown = code === null ? "unknown" : String(code);
             const label = untrack(() => props.restartLabel);
+            const shown =
+              code === null ? "no exit code" : `code ${String(code)}`;
             if (label === undefined) {
-              term.write(`\r\n\x1b[2m[exited with code ${shown}]\x1b[0m\r\n`);
+              term.write(`\r\n\x1b[2m[exited with ${shown}]\x1b[0m\r\n`);
             } else {
               down = true;
               term.write(
-                `\r\n\x1b[2m${label} exited (code ${shown}). Press Enter to start it again.\x1b[0m\r\n`,
+                `\r\n\x1b[2m${label} exited (${shown}). Press Enter to start it again.\x1b[0m\r\n`,
               );
             }
             props.onExit();
+          },
+          lost: () => {
+            if (!heard(current)) return;
+            if (notice() === RESUMING) setNotice(undefined);
+            const label = untrack(() => props.restartLabel);
+            // Keys reach nothing now; Enter starts the program again, and the core ends the old one first.
+            down = label !== undefined;
+            const what = label ?? "the program";
+            const next = down ? " Press Enter to restart it." : "";
+            term.write(
+              `\r\n\x1b[2mLost connection to ${what}.${next}\x1b[0m\r\n`,
+            );
+            untrack(() => props.onLost)?.();
           },
           state: (state) => {
             if (!heard(current)) return;

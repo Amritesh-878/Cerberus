@@ -142,6 +142,22 @@ pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
     found.next().is_none().then_some(only)
 }
 
+/// The chat's newest copy in any project of the account, by modified time, since a move leaves the older one behind.
+pub fn newest_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
+    if !is_session_id(session_id) {
+        return None;
+    }
+    let file = format!("{session_id}.jsonl");
+    fs::read_dir(config_dir.join("projects"))
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join(&file))
+        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
+        .filter(|(_, p)| p.is_file())
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, p)| p)
+}
+
 /// A folder as the disk spells it, each part in its real case; anything that isn't there stays as given.
 pub fn on_disk_case(folder: &str) -> String {
     // Only Windows and macOS file systems ignore case, so only there can a typed case differ from the disk's.

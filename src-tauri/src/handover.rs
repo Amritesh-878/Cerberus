@@ -7,7 +7,7 @@ use serde::{Serialize, Serializer};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
 use crate::saved::{Saved, TabId};
-use crate::sessions::carry::{CarryError, copy_chat, copy_to_folder};
+use crate::sessions::carry::{CarryError, copy_chat, copy_newest, copy_to_folder};
 use crate::sessions::procs::Probes;
 
 // Long enough for a closed tab's `claude` to finish exiting, short enough to answer a click.
@@ -242,6 +242,32 @@ fn continue_within(
     copy_chat(&from, &to, &cwd, &id, &running.probes.running_by)?;
     // The chat goes on under the new account, so the tab resumes it there instead of opening the shell.
     saved.set_ended(tab, false);
+    Ok(())
+}
+
+// One take at a time, so two tabs moving one chat never share its staging files.
+static TAKING: Mutex<()> = Mutex::new(());
+
+/// Copies the newest copy of a chat `from` holds to the tab's own account and folder, for a `claude --resume <id>` typed in that tab.
+pub fn take_chat(
+    saved: &Saved,
+    accounts: &Accounts,
+    running: &RunningTabs,
+    tab: TabId,
+    from: AccountId,
+    id: &str,
+) -> Result<(), ContinueError> {
+    let saved_tab = saved.tab(tab).ok_or(ContinueError::NoTab)?;
+    let source = accounts.chat_home(Some(from))?;
+    let to = accounts.chat_home(saved_tab.account)?;
+    if saved_tab.account == Some(from) || source == to {
+        return Err(ContinueError::SameAccount);
+    }
+    let cwd = saved_tab
+        .cwd
+        .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
+    let _taking = TAKING.lock().unwrap_or_else(PoisonError::into_inner);
+    copy_newest(&source, &to, &cwd, id, &running.probes.running_by)?;
     Ok(())
 }
 
@@ -492,6 +518,56 @@ mod tests {
 
         assert!(!world.saved.is_ended(2));
         assert_eq!(world.saved.session_of(2).as_deref(), Some(ID));
+    }
+
+    #[test]
+    fn a_chat_on_another_account_is_copied_to_the_tab_that_asked_for_it() {
+        let world = world();
+        let mut tree = world.saved.load().unwrap().tree;
+        let mut shell = tree.tabs[0].clone();
+        shell.id = 3;
+        shell.program = "shell".to_owned();
+        shell.account = Some(1);
+        tree.tabs.push(shell);
+        tree.next_id = 4;
+        world.saved.save(tree).unwrap();
+        let take =
+            |tab, from| take_chat(&world.saved, &world.accounts, &world.running, tab, from, ID);
+
+        assert!(matches!(take(2, 0), Err(ContinueError::SameAccount)));
+        assert!(matches!(take(9, 0), Err(ContinueError::NoTab)));
+        // A newer copy in another folder's project is the one taken, into the tab's own folder.
+        let newer = world
+            .dir
+            .path()
+            .join(".claude-personal")
+            .join("projects")
+            .join(slug(r"C:\work\moved"));
+        fs::create_dir_all(&newer).unwrap();
+        thread::sleep(Duration::from_millis(20));
+        fs::write(newer.join(format!("{ID}.jsonl")), "{\"newest\":true}\n").unwrap();
+        take(3, 0).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(world.copied(ID)).unwrap(),
+            "{\"newest\":true}\n"
+        );
+        let home = world.dir.path().join(".claude-personal");
+        assert!(
+            crate::sessions::transcript(&home, CWD, ID).is_some(),
+            "the original stays"
+        );
+        assert!(matches!(
+            take_chat(
+                &world.saved,
+                &world.accounts,
+                &world.running,
+                3,
+                0,
+                "not-an-id"
+            ),
+            Err(ContinueError::Carry(CarryError::Missing))
+        ));
     }
 
     #[test]

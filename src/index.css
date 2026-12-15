@@ -507,6 +507,27 @@ button {
   border-top-width: 1px;
 }
 
+/* Where a dragged tab or project would land: a line between rows, or an outline on the row or header it goes under. */
+.tab-row.drop-before,
+section.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.tab-row.drop-after,
+section.drop-after {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.tab-row.drop-into,
+.project.drop-into {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tab-row.dragging,
+section.dragging {
+  opacity: 0.5;
+}
+
 .rename {
   min-width: 0;
   height: 22px;

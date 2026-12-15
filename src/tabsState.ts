@@ -56,6 +56,12 @@ export interface Opening {
   side: Side;
 }
 
+/** A note over one tab, with at most one button besides Dismiss. */
+export interface TabAlert {
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
 /** The saved tabs, which one is shown, and each tab's run, alert and state on the board. */
 export function createTabs(
   setup: AppSetup,
@@ -205,20 +211,28 @@ export function createTabs(
   const runOf = (id: TabId) => runs().get(id) ?? 1;
   // Arguments asked for one start only, such as Antigravity CLI's `--continue`.
   const startArgs = createStartArgs();
+  // Tabs whose program stopped sending output while it still ran; a new run clears the mark.
+  const [lost, setLost] = createSignal<ReadonlySet<TabId>>(new Set());
   const setRun = (id: TabId, run: number) => {
     // A new run is a new chat, which has drawn nothing yet.
     inputs.lastState.delete(id);
+    if (lost().has(id))
+      setLost((all) => {
+        const next = new Set(all);
+        next.delete(id);
+        return next;
+      });
     startArgs.ran(id, run);
     setRuns((all) => new Map(all).set(id, run));
   };
-  const [alerts, setAlerts] = createSignal<ReadonlyMap<TabId, string>>(
+  const [alerts, setAlerts] = createSignal<ReadonlyMap<TabId, TabAlert>>(
     new Map(),
   );
-  const setAlert = (id: TabId, alert: string | undefined) => {
+  const setAlert = (id: TabId, alert: string | TabAlert | undefined) => {
     setAlerts((all) => {
       const next = new Map(all);
       if (alert === undefined) next.delete(id);
-      else next.set(id, alert);
+      else next.set(id, typeof alert === "string" ? { text: alert } : alert);
       return next;
     });
   };
@@ -431,6 +445,10 @@ export function createTabs(
     endedHere: (id: TabId) => ended().has(id) && !onRemoved(id),
     isRunning,
     programDown,
+    programLost: (id: TabId) => lost().has(id),
+    markLost: (id: TabId) => {
+      setLost((all) => new Set(all).add(id));
+    },
     startAgain,
     select,
     windowFocused,

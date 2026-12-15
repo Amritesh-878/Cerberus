@@ -8,7 +8,7 @@ import {
 } from "./services";
 import type { SidebarState } from "./sidebarState";
 import { dropSide, type Side as Half } from "./split";
-import type { TabDragEvents } from "./tabDrag";
+import type { StageDrag } from "./tabDrag";
 import type { Tabs } from "./tabsState";
 import type { TabId } from "./tree";
 
@@ -92,11 +92,13 @@ export function createStageState(
       setDropping(undefined);
     });
   };
-  const dragTab = (id: TabId): TabDragEvents => ({
-    move: (x, y) => {
+  const dragTab = (id: TabId): StageDrag => ({
+    move: (x, y, overSidebar) => {
       setGhost({ id, x, y });
       setDropping(
-        dropInto(id) === undefined ? undefined : { side: overStage(x, y) },
+        overSidebar || dropInto(id) === undefined
+          ? undefined
+          : { side: overStage(x, y) },
       );
     },
     drop: (x, y) => {

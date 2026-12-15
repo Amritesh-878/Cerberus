@@ -153,6 +153,18 @@ function matches(chord: KeyChord, keys: string): boolean {
   );
 }
 
+/** Alt+Up or Alt+Down (Option on macOS) on a focused sidebar row or project moves it up or down. */
+export function moveStep(chord: KeyChord): 1 | -1 | undefined {
+  if (matches(chord, "Option+ArrowUp")) return -1;
+  if (matches(chord, "Option+ArrowDown")) return 1;
+  return undefined;
+}
+
+function moveKeys(platform: Platform): readonly string[] {
+  const alt = platform === "mac" ? "Option" : "Alt";
+  return [`${alt}+Up`, `${alt}+Down`];
+}
+
 export function shortcutFor(
   chord: KeyChord,
   platform: Platform = PLATFORM,
@@ -265,6 +277,7 @@ export function shortcutSheet(
         keys: chords.filter(([s]) => s === shortcut).map(([, keys]) => keys),
       })),
       { does: "Rename the focused tab or project", keys: [RENAME_KEY] },
+      { does: "Move the focused tab or project", keys: moveKeys(platform) },
     ],
   };
   const claude: SheetSection = {

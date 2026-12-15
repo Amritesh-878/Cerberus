@@ -45,6 +45,8 @@ export interface SessionHandlers {
   output: (bytes: Uint8Array) => void;
   /** `ended`: a Claude chat ended by itself, so the core runs the shell when the tab starts again. */
   exit: (code: number | null, ended: boolean) => void;
+  /** The program's output stopped while it still runs; only a new start brings it back. */
+  lost?: () => void;
   /** A Claude tab's chat state, or that of a `claude` started in a shell tab; other programs report none. */
   state?: (state: LiveState) => void;
   chat?: (chat: HandChat) => void;
@@ -53,6 +55,24 @@ export interface SessionHandlers {
 interface Exited {
   exitCode: number | null;
   ended?: boolean;
+}
+
+interface Lost {
+  lost: boolean;
+}
+
+/** What a session's channel carries; output can come as a plain array (see `outputBytes`). */
+type SessionEvent =
+  ArrayBuffer | number[] | Exited | Lost | LiveState | HandChat;
+
+/** Output bytes, or `undefined`; after one failed custom-protocol fetch Tauri sends output of 1 KiB or more as a number array. */
+export function outputBytes(event: unknown): Uint8Array | undefined {
+  if (event instanceof ArrayBuffer) return new Uint8Array(event);
+  if (ArrayBuffer.isView(event))
+    return new Uint8Array(event.buffer, event.byteOffset, event.byteLength);
+  if (Array.isArray(event) && event.every((n) => typeof n === "number"))
+    return Uint8Array.from(event);
+  return undefined;
 }
 
 /** `missing`: the saved chat is gone, so a new one started; `ended`: the chat ended, so the shell runs. */
@@ -77,7 +97,13 @@ export class PtySession {
   /** How a dropped path is typed for the program that started, which after an ended chat is the shell. */
   readonly quoting: Promise<PathQuoting>;
   #tail: Promise<unknown>;
+  /** Nothing more is sent: the program exited, failed to start, or was killed. */
   #ended = false;
+  /** The core reported the exit or the start failed, so there is nothing left to kill. */
+  #gone = false;
+  #killed = false;
+  /** Output stopped while the program runs; its watcher's reports would only hide that from the tab. */
+  #lost = false;
   #drawn = 0;
 
   /** `tab` lets the core save the tab's chat and resume it on the next start. */
@@ -87,21 +113,30 @@ export class PtySession {
     handlers: SessionHandlers,
     tab: number | null = null,
   ) {
-    const events = new Channel<ArrayBuffer | Exited | LiveState | HandChat>(
-      (event) => {
-        if (event instanceof ArrayBuffer) {
-          handlers.output(new Uint8Array(event));
-        } else if ("state" in event) {
-          // The session-file watcher can report once more after the exit; an ended tab stays done.
-          if (!this.#ended) handlers.state?.(event);
-        } else if ("chat" in event) {
-          if (!this.#ended) handlers.chat?.(event);
-        } else {
-          this.#ended = true;
-          handlers.exit(event.exitCode, event.ended ?? false);
-        }
-      },
-    );
+    const events = new Channel<SessionEvent>((event) => {
+      const bytes = outputBytes(event);
+      if (bytes) {
+        handlers.output(bytes);
+      } else if (typeof event !== "object" || Array.isArray(event)) {
+        // Only the core's own messages end a session; anything else is never taken for an exit.
+        console.warn("terminal: an unknown message was ignored");
+      } else if ("state" in event) {
+        // The session-file watcher can report once more after the exit; an ended tab stays done.
+        if (!this.#ended && !this.#lost) handlers.state?.(event);
+      } else if ("chat" in event) {
+        if (!this.#ended && !this.#lost) handlers.chat?.(event);
+      } else if ("lost" in event) {
+        if (this.#ended || this.#lost) return;
+        this.#lost = true;
+        handlers.lost?.();
+      } else if ("exitCode" in event) {
+        this.#ended = true;
+        this.#gone = true;
+        handlers.exit(event.exitCode, event.ended ?? false);
+      } else {
+        console.warn("terminal: an unknown message was ignored");
+      }
+    });
     const { account, ...request } = spec;
     const spawned = invoke<Spawned>("pty_spawn", {
       request: { ...request, ...size },
@@ -121,6 +156,7 @@ export class PtySession {
     );
     this.#tail = this.started.catch(() => {
       this.#ended = true;
+      this.#gone = true;
     });
   }
 
@@ -146,8 +182,10 @@ export class PtySession {
       });
   }
 
+  /** Ends the program unless the core already reported its exit; the core waits for its whole tree. */
   kill(): void {
-    if (this.#ended) return;
+    if (this.#gone || this.#killed) return;
+    this.#killed = true;
     this.#ended = true;
     // Not queued: a write stuck on a program that ignores its input must not keep the tab alive.
     this.started

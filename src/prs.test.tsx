@@ -224,6 +224,30 @@ test("a repo with no remote to list PRs from says so and offers no Create PR, an
   expect(prRow(root, 12).textContent).toContain("example/alpha-app #12");
 });
 
+test("a branch that only tracks a template remote names it and offers no PRs or Create PR", async () => {
+  const core = prsCore();
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    panel_changes: (args: unknown) => ({
+      ...repo("plans", PLANS, "main"),
+      root: String(field(args, "folder")),
+      pulls: { kind: "tracks", remote: "template", repo: "example/prompts" },
+    }),
+  });
+  await open(root, "planner");
+
+  expect(changesCard(root).textContent).toContain(
+    "This branch tracks template (example/prompts), not origin. No pull requests shown.",
+  );
+  expect(changesCard(root).querySelectorAll(".pr-row")).toHaveLength(0);
+  expect(core.calls.filter((c) => c.cmd === "panel_prs")).toEqual([]);
+  expect(
+    [...changesCard(root).querySelectorAll("button")].filter(
+      (b) => b.textContent === "Create PR",
+    ),
+  ).toEqual([]);
+});
+
 test("a remote off GitHub lists no PRs and says why", async () => {
   const core = prsCore();
   const root = await renderApp(core.profiles, {
