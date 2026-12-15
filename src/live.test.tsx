@@ -796,12 +796,18 @@ test("the finished fold counts from the last clear, and a restarted chat's count
   const done = [doneTask("b2", 20_000), doneTask("b1", 10_000)];
   const point = clearPoint(done, 27);
 
-  expect(point).toEqual({ through: 20_000, count: 27 });
+  expect(point).toEqual({ ids: new Set(["b2", "b1"]), count: 27 });
   expect(shownFinished(done, 27, undefined)).toEqual({ rows: done, count: 27 });
   expect(shownFinished(done, 27, point)).toEqual({ rows: [], count: 0 });
   const later = [doneTask("b3", 30_000), ...done];
   expect(shownFinished(later, 28, point)).toEqual({
     rows: [later[0]],
+    count: 1,
+  });
+  // A task that finished later with an earlier time, as after the clock moved back, still shows.
+  const earlier = [doneTask("b4", 5_000), ...done];
+  expect(shownFinished(earlier, 28, point)).toEqual({
+    rows: [earlier[0]],
     count: 1,
   });
   // Fewer finished than at the clear: the chat restarted, so all of its own show.

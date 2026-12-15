@@ -3,9 +3,10 @@ import { createSignal } from "solid-js";
 import type { RunningTask } from "./live";
 import type { TabId } from "./tree";
 
-/** Where Clear finished was pressed: the newest finish it hid, and how many had finished by then. */
+/** Where Clear finished was pressed: the finished tasks it hid, by id, and how many had finished by then. */
 export interface Cleared {
-  through: number;
+  // Ids, not finish times, so a clock moved back cannot hide a task that finishes later.
+  ids: ReadonlySet<string>;
   count: number;
 }
 
@@ -19,7 +20,7 @@ export function shownFinished(
   const point = cleared && cleared.count <= finished ? cleared : undefined;
   if (!point) return { rows: [...done], count: finished };
   return {
-    rows: done.filter((t) => (t.ended ?? 0) > point.through),
+    rows: done.filter((t) => !point.ids.has(t.id)),
     count: finished - point.count,
   };
 }
@@ -29,8 +30,7 @@ export function clearPoint(
   done: readonly RunningTask[],
   finished: number,
 ): Cleared {
-  const through = Math.max(0, ...done.map((t) => t.ended ?? 0));
-  return { through, count: finished };
+  return { ids: new Set(done.map((t) => t.id)), count: finished };
 }
 
 // Cerberus's view only, kept in memory for this run: Claude Code's files are never changed.
