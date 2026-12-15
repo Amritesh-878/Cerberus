@@ -202,17 +202,63 @@ test("a chat opens in a new tab on its account, in the project holding its folde
   expect(activeTitle(root)).toBe("Claude Code · personal");
 });
 
-test("claude --resume for another account's chat opens it in a new tab there, as Find chat does", async () => {
+test("claude --resume for another account's chat says where it is, and its button copies it to the tab's account", async () => {
+  let refuse = false;
+  const find = findCore();
+  const root = await renderApp(() => SAVED, {
+    ...find.core,
+    chat_take: (args: unknown) => {
+      find.calls.push({ cmd: "chat_take", args });
+      if (refuse) throw new Error("the other account has this chat open");
+      return null;
+    },
+  });
+  const typed = {
+    kind: "account",
+    tab: 3,
+    id: ELSEWHERE.id,
+    from: 0,
+    text: "That chat is on personal.",
+    moveLabel: "Move it to work",
+  };
+
+  await emitEvent("chat-elsewhere", typed);
+  await settle();
+
+  const bar = () => root.querySelector(".tab-alert");
+  expect(bar()?.textContent).toContain("That chat is on personal.");
+  // Nothing opens or moves until the click.
+  expect(find.of("chat_resume")).toEqual([]);
+  expect(find.of("chat_take")).toEqual([]);
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  click(bar() ?? root, "Move it to work");
+  await settle();
+
+  expect(find.of("chat_take")).toEqual([
+    { tab: 3, from: 0, session: ELSEWHERE.id },
+  ]);
+  expect(bar()?.textContent).toContain(
+    `Moved. Run claude --resume ${ELSEWHERE.id} again to open it here.`,
+  );
+  refuse = true;
+  await emitEvent("chat-elsewhere", typed);
+  await settle();
+  click(bar() ?? root, "Move it to work");
+  await settle();
+  expect(bar()?.textContent).toContain(
+    "Could not move the chat: Error: the other account has this chat open",
+  );
+});
+
+test("claude --resume for a chat another tab has open switches to that tab", async () => {
   const find = findCore();
   const root = await renderApp(() => SAVED, find.core);
 
-  await emitEvent("chat-elsewhere", ELSEWHERE);
-  await settle();
+  await emitEvent("chat-elsewhere", { kind: "open", tab: 3 });
   await settle();
 
-  expect(find.of("chat_resume")).toEqual([{ tab: 4, session: ELSEWHERE.id }]);
-  expect(field(find.pty.spawned.at(-1), "account")).toBe(0);
-  expect(activeTitle(root)).toBe("Claude Code · personal");
+  expect(activeTitle(root)).toBe("planner");
+  expect(root.querySelector(".tab-alert")).toBeNull();
 });
 
 test("a chat whose folder is gone asks for one, then moves the chat there before it resumes", async () => {

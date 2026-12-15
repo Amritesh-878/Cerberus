@@ -7,7 +7,8 @@ import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
 import { createChatInputs } from "./chatInput";
-import type { FoundChat } from "./chatSearch";
+import { takeChat } from "./carry";
+import type { Elsewhere } from "./chatSearch";
 import { applyEnvironment, type EnvironmentChange } from "./environment";
 import { shortcutFor } from "./keys";
 import { createLimitMoves } from "./limitMoves";
@@ -157,13 +158,33 @@ export function createAppModel() {
     window.addEventListener("keydown", onShortcut, true);
     // The macOS Help menu item sends this, since its Cmd+/ never reaches the page.
     const fromMenu = listen("show-shortcuts", () => setSheet((open) => !open));
-    // `claude --resume` in a shell tab named another account's chat; it opens as Find chat would open it.
-    const elsewhere = listen<FoundChat>("chat-elsewhere", (event) => {
-      const from = shown();
-      launch.openFound(event.payload).catch((error: unknown) => {
-        if (from !== undefined)
-          setAlert(from, `Couldn't open the chat: ${String(error)}`);
+    // `claude --resume` in a shell tab named a chat another tab has open, or another account holds.
+    const elsewhere = listen<Elsewhere>("chat-elsewhere", (event) => {
+      const found = event.payload;
+      if (found.kind === "open") {
+        if (tabs.tabById(found.tab)) tabs.select(found.tab);
+        return;
+      }
+      const moved = () => {
+        setAlert(
+          found.tab,
+          `Moved. Run claude --resume ${found.id} again to open it here.`,
+        );
+      };
+      const failed = (error: unknown) => {
+        setAlert(found.tab, `Could not move the chat: ${String(error)}`);
+      };
+      setAlert(found.tab, {
+        text: found.text,
+        action: {
+          label: found.moveLabel,
+          run: () => {
+            setAlert(found.tab, "Moving the chat…");
+            takeChat(found.tab, found.from, found.id).then(moved, failed);
+          },
+        },
       });
+      tabs.select(found.tab);
     });
     onCleanup(() => {
       window.removeEventListener("keydown", onShortcut, true);

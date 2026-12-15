@@ -46,6 +46,21 @@ export function closeFind(): Promise<void> {
 }
 
 /** Gives a saved, not yet started tab the found chat to resume. */
+/** Where a chat typed with `claude --resume <id>` is: open in another tab, or held by another account. */
+export type Elsewhere =
+  | { kind: "open"; tab: TabId }
+  | {
+      kind: "account";
+      /** The tab it was typed in, which the move copies the chat to. */
+      tab: TabId;
+      id: string;
+      from: AccountId;
+      /** "That chat is on Main." */
+      text: string;
+      /** "Move it to Work" */
+      moveLabel: string;
+    };
+
 export function resumeFound(tab: TabId, session: string): Promise<void> {
   return invoke("chat_resume", { tab, session });
 }

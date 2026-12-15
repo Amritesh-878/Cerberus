@@ -45,3 +45,12 @@ export function continueOnAccount(
 ): Promise<void> {
   return invoke("continue_on_account", { tab, account });
 }
+
+/** Copies a chat `claude --resume` asked for in `tab` from the account holding it to the tab's own. */
+export function takeChat(
+  tab: TabId,
+  from: AccountId,
+  session: string,
+): Promise<void> {
+  return invoke("chat_take", { tab, from, session });
+}

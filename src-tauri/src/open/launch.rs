@@ -1,9 +1,10 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::accounts::Accounts;
-use crate::findchat;
+use crate::accounts::{AccountId, Accounts};
+use crate::findchat::{self, Held};
 use crate::open::shell::{arguments, checked, own_arguments, say};
 use crate::open::{
     BAD_USAGE, Checked, Command, MISSED, Spec, Target, opening, parse, pipe, resolve, usage_for,
@@ -11,7 +12,7 @@ use crate::open::{
 use crate::saved::{Saved, TabId};
 use crate::wrapper;
 
-/// Asks the page to open a chat found on another account, as Find chat would.
+/// Tells the page where a chat typed with `claude --resume <id>` is: open in another tab, or on another account.
 const CHAT_ELSEWHERE: &str = "chat-elsewhere";
 
 /// The last tab asked for, held until the page takes it, so a request made while it loads is kept.
@@ -110,31 +111,70 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
     if kind != wrapper::RESUME {
         return None;
     }
-    // Not found anywhere: the wrapper runs `claude` itself, which says so.
-    let Some(found) = findchat::app::owner_of(app, value) else {
-        return Some((MISSED, String::new()));
+    let Some(held) = findchat::app::holder_of(app, value) else {
+        return Some((
+            MISSED,
+            "That chat is not in any account's folder.".to_owned(),
+        ));
     };
-    let name = found
-        .account
-        .and_then(|id| {
-            app.state::<Accounts>()
-                .load()
-                .ok()?
-                .accounts
-                .into_iter()
-                .find(|a| a.id == id)
-        })
-        .map(|a| a.name);
-    let said = match (found.open_in, name) {
-        (Some(_), _) => "It's open in another tab. Switched to it.".to_owned(),
-        (None, Some(name)) => format!("It's on {name}. Opened it in a new tab."),
-        (None, None) => "Opened it in a new tab.".to_owned(),
+    let (said, shown) = match elsewhere(app, tab, value, &held) {
+        Some(found) => found,
+        // On this tab's own account after all: the wrapper runs `claude` itself.
+        None => return Some((MISSED, String::new())),
     };
-    if let Err(e) = app.emit(CHAT_ELSEWHERE, found) {
-        return Some((MISSED, format!("could not open the chat: {e}")));
+    if let Err(e) = app.emit(CHAT_ELSEWHERE, shown) {
+        return Some((MISSED, format!("could not show where the chat is: {e}")));
     }
     focus(app);
     Some((0, said))
+}
+
+/// What the page shows for a chat another tab or account has, and what the shell prints.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Elsewhere {
+    /// Another tab has it open, and the page switches to that tab.
+    Open { tab: TabId },
+    /// Another account holds it; `tab` asked, and its bar offers the move.
+    #[serde(rename_all = "camelCase")]
+    Account {
+        tab: TabId,
+        id: String,
+        from: AccountId,
+        text: String,
+        move_label: String,
+    },
+}
+
+fn elsewhere(app: &AppHandle, tab: TabId, id: &str, held: &Held) -> Option<(String, Elsewhere)> {
+    if let Some(open) = held.open_in {
+        let said = "It's open in another tab. Switched to it.".to_owned();
+        return Some((said, Elsewhere::Open { tab: open }));
+    }
+    let from = held.account?;
+    let own = app.state::<Saved>().tab(tab)?.account;
+    if own == Some(from) {
+        return None;
+    }
+    let accounts = app.state::<Accounts>().load().ok()?.accounts;
+    let name = |id: AccountId| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone());
+    let from_name = name(from)?;
+    let to_name = own
+        .and_then(name)
+        .unwrap_or_else(|| "this tab's account".to_owned());
+    let text = format!("That chat is on {from_name}.");
+    let move_label = format!("Move it to {to_name}");
+    let said = format!("{text} To resume it here, use {move_label} above.");
+    Some((
+        said,
+        Elsewhere::Account {
+            tab,
+            id: id.to_ascii_lowercase(),
+            from,
+            text,
+            move_label,
+        },
+    ))
 }
 
 /// Lets `cerberus open` resolve against the live tree, which can be up to a save delay ahead of the file.

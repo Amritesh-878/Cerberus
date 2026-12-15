@@ -448,9 +448,18 @@ fn by_text(meta: Meta, snippet: Option<String>, exact: u32, query: &Query) -> Ma
     }
 }
 
-/// The chat with this id in any account, as Find chat lists it; a moved chat's newest copy is the one in use.
-pub fn locate(sources: &[Source], id: &str, open: &HashMap<String, TabId>) -> Option<Found> {
-    let (path, account, stamp) = list(sources)
+/// Where a chat is, found by its file's name alone, so no transcript is opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// The account holding its newest copy, since a moved chat leaves the older one behind.
+    pub account: Option<AccountId>,
+    /// A tab that already has this chat.
+    pub open_in: Option<TabId>,
+}
+
+/// The account and tab that have the chat with this id, or `None` when no account folder holds it.
+pub fn holder(sources: &[Source], id: &str, open: &HashMap<String, TabId>) -> Option<Held> {
+    let (_, account, _) = list(sources)
         .into_iter()
         .filter(|(path, _, _)| {
             path.file_stem()
@@ -458,21 +467,9 @@ pub fn locate(sources: &[Source], id: &str, open: &HashMap<String, TabId>) -> Op
                 .is_some_and(|stem| stem.eq_ignore_ascii_case(id))
         })
         .max_by_key(|f| f.2.modified)?;
-    let meta = meta_at(&path).ok()?;
-    let id = path.file_stem()?.to_str()?.to_owned();
-    Some(Found {
+    Some(Held {
         account,
-        title: meta.title.unwrap_or_else(|| "Untitled chat".to_owned()),
-        folder_exists: meta.folder.as_ref().is_some_and(|f| Path::new(f).is_dir()),
-        folder: meta.folder,
-        last: meta.last.unwrap_or(stamp.modified),
-        group: Group::Text,
-        score: 0,
-        place: Place::Text,
-        marks: Vec::new(),
-        snippet: None,
-        open_in: open.get(&id).copied(),
-        id,
+        open_in: open.get(&id.to_ascii_lowercase()).copied(),
     })
 }
 

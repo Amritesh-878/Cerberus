@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::accounts::{Accounts, AccountsError};
 use crate::blocking::blocking;
-use crate::findchat::{Batch, ChatFinder, Found, Source, locate};
+use crate::findchat::{Batch, ChatFinder, Held, Source, holder};
 use crate::saved::{Saved, TabId};
 use crate::sessions::transcript;
 
@@ -76,9 +76,9 @@ pub fn chat_find_close(finder: State<'_, ChatFinder>) {
 }
 
 /// The account that has this chat, for a `claude --resume` typed in a tab on another one.
-pub fn owner_of(app: &AppHandle, id: &str) -> Option<Found> {
+pub fn holder_of(app: &AppHandle, id: &str) -> Option<Held> {
     let sources = sources(&app.state::<Accounts>()).ok()?;
-    locate(&sources, id, &app.state::<Saved>().open_sessions())
+    holder(&sources, id, &app.state::<Saved>().open_sessions())
 }
 
 /// Gives a new, not yet started tab a found chat to resume, once its transcript is where the tab will look.

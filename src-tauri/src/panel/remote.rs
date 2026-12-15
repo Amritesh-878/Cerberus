@@ -266,7 +266,8 @@ mod tests {
             pushed("b")
         );
         // A later local or empty value replaces an earlier remote, so the next fallback applies.
-        let replaced = "branch.main.pushremote\nmine\0branch.main.remote\nup\0branch.main.pushremote\n.\0";
+        let replaced =
+            "branch.main.pushremote\nmine\0branch.main.remote\nup\0branch.main.pushremote\n.\0";
         assert_eq!(push_remote(replaced, Some("main")), tracked("up"));
         let emptied = "branch.main.remote\nupstream\0branch.main.remote\0";
         assert_eq!(

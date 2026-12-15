@@ -58,10 +58,23 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
         )}
       </For>
       <Show when={alert()}>
-        {(text) => (
+        {(shownAlert) => (
           <div class="tab-alert" role="alert">
-            <span>{text()}</span>
+            <span>{shownAlert().text}</span>
             <span class="spacer" />
+            <Show when={shownAlert().action}>
+              {(action) => (
+                <button
+                  type="button"
+                  class="go"
+                  onClick={() => {
+                    action().run();
+                  }}
+                >
+                  {action().label}
+                </button>
+              )}
+            </Show>
             <button
               type="button"
               onClick={() => {
