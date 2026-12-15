@@ -188,6 +188,12 @@ right panel shows only **Environment** (folder and branch) and **Changes**.
   shell exits works the same way. Claude Code tabs are different: an ended chat becomes a shell
   and its menu offers **Resume chat**. A `claude` that exits before its chat starts, for example
   with an error as it opens, ends nothing: the tab offers **Start again**, which resumes its chat.
+  If a resumed chat dies as it starts twice in a row, Enter stops starting it again and the bar
+  says "Claude Code couldn't resume this chat", adding the file's size when it is 100 MB or more.
+  **New chat in this tab** starts a fresh `claude` in the same folder and account (the old chat
+  stays on disk and in Find chat); **Try again** resumes it once more. A chat whose file passes
+  100 MB gets a one-time note at the end of a turn: compact it or start a new one, since very large
+  chats can fail to resume. Only the file's size is read, never its contents.
 - **A tab runs one program at a time.** Start again, Restart and a move first close the tab's old
   program the way closing a terminal window does, give it 2 seconds to exit, then end it and
   everything it started. A Claude Code that started less than 12 seconds ago gets until then to
@@ -340,13 +346,16 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   relative to the tab's. A click shows the file in the file pane (below). The row's **<>** button is
   **Open in VS Code**; without VS Code it opens the file's folder instead, since opening a file the
   chat wrote, such as a script, could run it.
-- **Background tasks:** the chat's background shells and subagents, running ones first, then the last
-  20 finished, each by Claude Code's short description (kept in memory only, never the command), its
-  kind, and how long it ran (counted from when Cerberus first saw it, since Claude Code gives no start
-  time). A click types `/tasks` into the chat for you to send, where Claude Code shows the output.
+- **Background tasks:** the chat's background shells and subagents, running ones on top, then the
+  finished ones folded under "27 finished" (closed at first; open it for the last 20), each by Claude
+  Code's short description (kept in memory only, never the command), its kind, and how long it ran
+  (counted from when Cerberus first saw it, since Claude Code gives no start time). **Clear
+  finished** hides the ones finished so far in this tab, until Cerberus restarts; one that finishes
+  later still shows. It changes Cerberus's list only, never Claude Code's files. A click types `/tasks` into the chat for you to send, where Claude Code shows the output.
   There is no stop button: Claude Code offers no way to stop one from outside the chat.
 - **Usage:** two bars, **5-hour** and **Weekly**, each with a segment per account in the account's
-  colour, the soonest reset first, from the newest reply of any tab on that account. Under the bars,
+  colour, in the accounts' order, so each account keeps its slot and colour; an account with no
+  reading keeps its slot, empty. Each comes from the newest reply of any tab on that account. Under the bars,
   one row per account gives its 5-hour and weekly use and its sooner reset ("6:40 pm", or the day when
   it is a day or more away). A segment and a percentage turn amber at the warning percentage and red
   at 100%. Hover a segment to mark its account's row, or a row to mark its segments; keyboard focus
@@ -354,7 +363,8 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   2h 10m"). The last numbers are kept in the profiles file (numbers and times only), so after a
   restart an account's segments and row show dimmed, with "Dimmed rows: last reading" and the time they came
   under the rows, until a new reply. An account with no reading for the window now running is a grey
-  segment and "none" in its row; with neither window read, the row says "no reading since 3:10 pm",
+  segment, with "reset · on next reply" in its row's 5-hour column (the next window starts with its
+  next reply) and "none" in the weekly one; with neither window read, the row says "no reading since 3:10 pm",
   or "no reading yet" until a tab on it has had a reply. An account signed in with an API key never
   reports one, and after a few replies its row says it doesn't report usage.
 - **Tokens,** under the rows, starts folded to one line: the range and every account's total ("Today
