@@ -50,12 +50,36 @@ export function createLoginWatch(deps: {
       return next;
     });
   };
-  // Accounts a sign-in tab was open for at any moment since the last check, so one closed between checks still counts.
-  const signingIn = new Set<AccountId>();
+  // Accounts with a sign-in tab open, and those whose tab just closed while the login it confirmed is read.
+  let signingIn = new Set<AccountId>();
+  const rebasing = new Set<AccountId>();
+  // The login a sign-in tab leaves is the one asked for, so it becomes the baseline; a later change is news.
+  const rebase = (id: AccountId) => {
+    rebasing.add(id);
+    accountSignIn(id)
+      .then(
+        (now) => {
+          known.set(id, now);
+          if (notices().get(id)?.mark !== now?.mark) drop(id);
+        },
+        (error: unknown) => {
+          console.error("login not read:", error);
+        },
+      )
+      .finally(() => {
+        rebasing.delete(id);
+      });
+  };
   createEffect(() => {
-    for (const t of deps.tabs())
-      if (t.launch.signIn && t.launch.account)
-        signingIn.add(t.launch.account.id);
+    const open = new Set(
+      deps
+        .tabs()
+        .flatMap((t) =>
+          t.launch.signIn && t.launch.account ? [t.launch.account.id] : [],
+        ),
+    );
+    for (const id of signingIn) if (!open.has(id)) rebase(id);
+    signingIn = open;
   });
   const checkOne = async (account: Account, inSignIn: boolean) => {
     const now = await accountSignIn(account.id);
@@ -85,16 +109,13 @@ export function createLoginWatch(deps: {
         known.delete(id);
         drop(id);
       }
-    const seen = new Set(signingIn);
-    signingIn.clear();
-    for (const t of tabs)
-      if (t.launch.signIn && t.launch.account)
-        signingIn.add(t.launch.account.id);
     void Promise.all(
       used.map((a) =>
-        checkOne(a, seen.has(a.id)).catch((error: unknown) => {
-          console.error("login not checked:", error);
-        }),
+        checkOne(a, signingIn.has(a.id) || rebasing.has(a.id)).catch(
+          (error: unknown) => {
+            console.error("login not checked:", error);
+          },
+        ),
       ),
     ).then(() => {
       if (!stopped) timer = setTimeout(check, CHECK_MS);
