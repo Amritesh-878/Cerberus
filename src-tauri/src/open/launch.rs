@@ -111,11 +111,16 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
     if kind != wrapper::RESUME {
         return None;
     }
-    let Some(held) = findchat::app::holder_of(app, value) else {
-        return Some((
-            MISSED,
-            "That chat is not in any account's folder.".to_owned(),
-        ));
+    let held = match findchat::app::holder_of(app, value) {
+        Ok(Some(held)) => held,
+        Ok(None) => {
+            return Some((
+                MISSED,
+                "That chat is not in any account's folder.".to_owned(),
+            ));
+        }
+        // Not looked at, so the wrapper runs `claude` itself, which says whether it has the chat.
+        Err(_) => return Some((MISSED, String::new())),
     };
     let (said, shown) = match elsewhere(app, tab, value, &held) {
         Some(found) => found,

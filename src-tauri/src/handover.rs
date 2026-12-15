@@ -7,7 +7,7 @@ use serde::{Serialize, Serializer};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
 use crate::saved::{Saved, TabId};
-use crate::sessions::carry::{CarryError, copy_chat, copy_to_folder};
+use crate::sessions::carry::{CarryError, copy_chat, copy_newest, copy_to_folder};
 use crate::sessions::procs::Probes;
 
 // Long enough for a closed tab's `claude` to finish exiting, short enough to answer a click.
@@ -245,7 +245,10 @@ fn continue_within(
     Ok(())
 }
 
-/// Copies a chat that only `from` holds to the tab's own account, for a `claude --resume <id>` typed in that tab.
+// One take at a time, so two tabs moving one chat never share its staging files.
+static TAKING: Mutex<()> = Mutex::new(());
+
+/// Copies the newest copy of a chat `from` holds to the tab's own account and folder, for a `claude --resume <id>` typed in that tab.
 pub fn take_chat(
     saved: &Saved,
     accounts: &Accounts,
@@ -263,7 +266,8 @@ pub fn take_chat(
     let cwd = saved_tab
         .cwd
         .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
-    copy_chat(&source, &to, &cwd, id, &running.probes.running_by)?;
+    let _taking = TAKING.lock().unwrap_or_else(PoisonError::into_inner);
+    copy_newest(&source, &to, &cwd, id, &running.probes.running_by)?;
     Ok(())
 }
 
@@ -532,9 +536,22 @@ mod tests {
 
         assert!(matches!(take(2, 0), Err(ContinueError::SameAccount)));
         assert!(matches!(take(9, 0), Err(ContinueError::NoTab)));
+        // A newer copy in another folder's project is the one taken, into the tab's own folder.
+        let newer = world
+            .dir
+            .path()
+            .join(".claude-personal")
+            .join("projects")
+            .join(slug(r"C:\work\moved"));
+        fs::create_dir_all(&newer).unwrap();
+        thread::sleep(Duration::from_millis(20));
+        fs::write(newer.join(format!("{ID}.jsonl")), "{\"newest\":true}\n").unwrap();
         take(3, 0).unwrap();
 
-        assert!(world.copied(ID).is_file());
+        assert_eq!(
+            fs::read_to_string(world.copied(ID)).unwrap(),
+            "{\"newest\":true}\n"
+        );
         let home = world.dir.path().join(".claude-personal");
         assert!(
             crate::sessions::transcript(&home, CWD, ID).is_some(),
