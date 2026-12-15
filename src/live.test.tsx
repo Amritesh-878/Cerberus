@@ -18,6 +18,7 @@ import {
   elapsedText,
   currentUse,
   type LiveView,
+  type RunningTask,
   meterLevel,
   resetWhen,
   type Segment,
@@ -26,6 +27,7 @@ import {
   warningText,
 } from "./live";
 import type { SavedTree } from "./saved";
+import { clearPoint, shownFinished } from "./taskFold";
 import { resetShort } from "./usageRows";
 
 const desktop = vi.hoisted(() => ({ sent: [] as unknown[] }));
@@ -708,12 +710,102 @@ test("the tasks card lists running then finished tasks by description, and a cli
     /^general-purposesubagent · general-purpose · running1m 1[4-6]s$/,
   );
   expect(rows[1]).toMatch(/^Run the dev servershell · running1m 1[4-6]s$/);
-  expect(rows[2]).toBe("Build the appshell · done1m 02s");
-  expect(tasks.textContent).toContain("3 finished in all");
+  // Finished ones start folded under their count.
+  expect(rows).toHaveLength(2);
+  click(tasks, "3 finished");
+  await settle();
+  const opened = [...tasks.querySelectorAll(".task-row")].map(
+    (r) => r.textContent,
+  );
+  expect(opened[2]).toBe("Build the appshell · done1m 02s");
+  expect(tasks.textContent).toContain("Showing the last 1");
 
   click(tasks, "Build the appshell · done1m 02s");
   await settle();
   expect(live.writes).toEqual(["\x1b[200~/tasks\x1b[201~"]);
+});
+
+function taskView(done: RunningTask[], finished: number) {
+  return {
+    ...VIEW,
+    tabs: [
+      {
+        ...VIEW.tabs[0],
+        tasks: [
+          {
+            id: "b9",
+            kind: "shell",
+            label: "shell",
+            description: "Watch the tests",
+            since: Date.now() - 5_000,
+            ended: null,
+          },
+        ],
+        done,
+        finished,
+      },
+    ],
+  };
+}
+
+const doneTask = (id: string, ended: number): RunningTask => ({
+  id,
+  kind: "shell",
+  label: "shell",
+  description: `Task ${id}`,
+  since: ended - 1_000,
+  ended,
+});
+
+test("Clear finished hides what finished so far, keeps the running one, and shows a task that finishes after", async () => {
+  const live = liveCore();
+  const root = await renderApp(live.profiles, live.core);
+  await open(root, "planner");
+  await emitEvent(
+    "live",
+    taskView([doneTask("b2", 20_000), doneTask("b1", 10_000)], 27),
+  );
+  await settle();
+  const tasks = card(root, "Background tasks");
+  const titles = () =>
+    [...tasks.querySelectorAll(".task-row .row-main")].map(
+      (r) => r.textContent,
+    );
+  expect(tasks.textContent).toContain("27 finished");
+
+  click(tasks, "Clear finished");
+  await settle();
+
+  expect(titles()).toEqual(["Watch the tests"]);
+  expect(tasks.textContent).not.toContain("finished");
+  // A task finishing after the clear still shows, alone in the count.
+  await emitEvent(
+    "live",
+    taskView(
+      [doneTask("b3", 30_000), doneTask("b2", 20_000), doneTask("b1", 10_000)],
+      28,
+    ),
+  );
+  await settle();
+  click(tasks, "1 finished");
+  await settle();
+  expect(titles()).toEqual(["Watch the tests", "Task b3"]);
+});
+
+test("the finished fold counts from the last clear, and a restarted chat's count starts over", () => {
+  const done = [doneTask("b2", 20_000), doneTask("b1", 10_000)];
+  const point = clearPoint(done, 27);
+
+  expect(point).toEqual({ through: 20_000, count: 27 });
+  expect(shownFinished(done, 27, undefined)).toEqual({ rows: done, count: 27 });
+  expect(shownFinished(done, 27, point)).toEqual({ rows: [], count: 0 });
+  const later = [doneTask("b3", 30_000), ...done];
+  expect(shownFinished(later, 28, point)).toEqual({
+    rows: [later[0]],
+    count: 1,
+  });
+  // Fewer finished than at the clear: the chat restarted, so all of its own show.
+  expect(shownFinished([doneTask("c1", 5_000)], 1, point).count).toBe(1);
 });
 
 test("the warning text, elapsed time and time to a reset", () => {
