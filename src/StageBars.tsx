@@ -55,7 +55,9 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               <SignInBar
                 account={account()}
                 shown={tabs().shown() === tab.id}
-                onDone={() => {
+                onDone={(login) => {
+                  // Before the close, so the watcher never reads a later login as this one.
+                  if (login) app().logins.confirmed(account().id, login);
                   tabs().close(tab.id);
                 }}
               />

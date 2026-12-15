@@ -216,6 +216,26 @@ test("a change made after a sign-in tab closed is told, though the tab was open 
   stop();
 });
 
+test("a sign-in tab's confirmed login is the baseline even when another lands before any read", async () => {
+  const [tabs, setTabs] = createSignal<TreeTab[]>([
+    claudeTab(3, 1),
+    claudeTab(9, 1, true),
+  ]);
+  const { logins, stop, watch } = createTestWatch(() => tabs());
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  // The tab saw NEW arrive and hands it over as it closes; C lands before the watcher reads anything.
+  watch()?.confirmed(1, NEW);
+  setTabs([claudeTab(3, 1)]);
+  logins.set(1, { mark: "m3", shown: "third@example.com", email: null });
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(watch()?.changes().get(1)).toContain(
+    "third@example.com (was new@example.com)",
+  );
+  stop();
+});
+
 test("a notice whose login was replaced goes, and one still current stays", async () => {
   const [tabs, setTabs] = createSignal<TreeTab[]>([claudeTab(3, 1)]);
   const { logins, stop, watch } = createTestWatch(() => tabs());

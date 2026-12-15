@@ -53,8 +53,20 @@ export function createLoginWatch(deps: {
   // Accounts with a sign-in tab open, and those whose tab just closed while the login it confirmed is read.
   let signingIn = new Set<AccountId>();
   const rebasing = new Set<AccountId>();
+  // Logins sign-in tabs saw arrive, handed over as they close, so no read can mistake a later login for them.
+  const handed = new Map<AccountId, SignIn>();
+  const confirmed = (id: AccountId, login: SignIn) => {
+    handed.set(id, login);
+  };
   // The login a sign-in tab leaves is the one asked for, so it becomes the baseline; a later change is news.
   const rebase = (id: AccountId) => {
+    const login = handed.get(id);
+    if (login) {
+      handed.delete(id);
+      known.set(id, login);
+      if (notices().get(id)?.mark !== login.mark) drop(id);
+      return;
+    }
     rebasing.add(id);
     accountSignIn(id)
       .then(
@@ -126,7 +138,7 @@ export function createLoginWatch(deps: {
     stopped = true;
     clearTimeout(timer);
   });
-  return { changes, dismiss: drop, check };
+  return { changes, dismiss: drop, check, confirmed };
 }
 
 export type LoginWatch = ReturnType<typeof createLoginWatch>;

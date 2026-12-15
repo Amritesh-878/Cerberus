@@ -62,7 +62,7 @@ test("the bar says to sign in and press Done, which closes the tab", async () =>
     "Sign in, then press Done. Claude Code's own welcome screens can be skipped.",
   );
   button("Done").click();
-  expect(done).toHaveBeenCalledOnce();
+  expect(done).toHaveBeenCalledExactlyOnceWith(undefined);
   expect(popup()).toBeNull();
 });
 
@@ -80,7 +80,8 @@ test("a login that appears opens the popup with the account, email and plan", as
     "Signed in to Work as user@example.com · Team",
   );
   button("Done").click();
-  expect(done).toHaveBeenCalledOnce();
+  // The login it saw goes with Done, so the app takes it as the one asked for.
+  expect(done).toHaveBeenCalledExactlyOnceWith(login);
 });
 
 test("Keep the tab open closes the popup for good", async () => {

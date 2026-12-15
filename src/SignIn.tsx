@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 
-import { type AccountId, accountSignIn } from "./accounts";
+import { type AccountId, accountSignIn, type SignIn } from "./accounts";
 import { backdropDismiss } from "./backdrop";
 import { keepInside } from "./ShortcutsSheet";
 
@@ -86,9 +86,10 @@ export function SignInBar(props: {
   account: { id: AccountId; name: string };
   /** The tab is on screen, so the bar and the popup show. */
   shown: boolean;
-  onDone: () => void;
+  /** `login`: the one this tab saw arrive, so the app takes it as asked for. */
+  onDone: (login: SignIn | undefined) => void;
 }) {
-  const [signedIn, setSignedIn] = createSignal<{ shown: string | null }>();
+  const [signedIn, setSignedIn] = createSignal<SignIn>();
   const [kept, setKept] = createSignal(false);
   const popup = () => (kept() ? undefined : signedIn());
   onMount(() => {
@@ -105,7 +106,7 @@ export function SignInBar(props: {
           // The login the folder had when the tab opened is not news; a new or different one is.
           if (first === undefined) first = mark;
           else if (login && mark !== first) {
-            setSignedIn({ shown: login.shown });
+            setSignedIn(login);
             return;
           }
           timer = setTimeout(check, CHECK_MS);
@@ -132,7 +133,7 @@ export function SignInBar(props: {
           type="button"
           class="go"
           onClick={() => {
-            props.onDone();
+            props.onDone(signedIn());
           }}
         >
           Done
@@ -144,7 +145,7 @@ export function SignInBar(props: {
             account={props.account.name}
             shown={login().shown}
             onDone={() => {
-              props.onDone();
+              props.onDone(signedIn());
             }}
             onKeep={() => {
               setKept(true);
