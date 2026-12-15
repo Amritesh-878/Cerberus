@@ -48,6 +48,23 @@ pub fn spare_children_on_exit() {
     }
 }
 
+/// Starts later programs outside the job, so the update installer outlives the app while the job still ends every tab.
+#[cfg(windows)]
+pub fn start_outside_job() {
+    use windows_sys::Win32::System::JobObjects::{
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    };
+
+    if let Some(&job) = JOB.get()
+        && let Err(e) = set_limits(
+            job as windows_sys::Win32::Foundation::HANDLE,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+        )
+    {
+        eprintln!("the update installer may close with the app: {e}");
+    }
+}
+
 #[cfg(windows)]
 fn set_limits(job: windows_sys::Win32::Foundation::HANDLE, flags: u32) -> io::Result<()> {
     use std::mem::{size_of, zeroed};
@@ -85,6 +102,9 @@ pub fn end_children_with_app() -> io::Result<()> {
 #[cfg(not(windows))]
 pub fn spare_children_on_exit() {}
 
+#[cfg(not(windows))]
+pub fn start_outside_job() {}
+
 #[cfg(all(test, windows))]
 mod tests {
     use std::io::{BufRead, BufReader};
@@ -111,6 +131,16 @@ mod tests {
             .args(["/c", "ping -n 120 127.0.0.1 >nul"])
             .spawn()
             .unwrap();
+        if mode == "update" {
+            println!("early-pid={}", child.id());
+            start_outside_job();
+            child = Command::new("cmd")
+                .args(["/c", "ping -n 120 127.0.0.1 >nul"])
+                .spawn()
+                .unwrap();
+            println!("child-pid={}", child.id());
+            std::process::exit(0);
+        }
         println!("child-pid={}", child.id());
         if mode == "exit" {
             spare_children_on_exit();
@@ -134,6 +164,16 @@ mod tests {
     }
 
     fn start_parent(mode: &str) -> (Child, u32) {
+        let (parent, pids) = start_parent_reporting(mode);
+        (parent, pids.child)
+    }
+
+    struct Pids {
+        early: Option<u32>,
+        child: u32,
+    }
+
+    fn start_parent_reporting(mode: &str) -> (Child, Pids) {
         let mut parent = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "job::tests::job_test_parent", "--nocapture"])
             .env(AS_PARENT, mode)
@@ -142,14 +182,20 @@ mod tests {
             .unwrap();
         let stdout = parent.stdout.take().unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
-        let child_pid: u32 = BufReader::new(stdout)
+        let mut early = None;
+        let child = BufReader::new(stdout)
             .lines()
             .map_while(Result::ok)
             .take_while(|_| Instant::now() < deadline)
-            .find_map(|line| line.strip_prefix("child-pid=").map(str::to_owned))
-            .and_then(|pid| pid.trim().parse().ok())
+            .find_map(|line| {
+                if let Some(pid) = line.strip_prefix("early-pid=") {
+                    early = pid.trim().parse().ok();
+                }
+                line.strip_prefix("child-pid=")
+                    .and_then(|pid| pid.trim().parse().ok())
+            })
             .expect("the parent never reported its child");
-        (parent, child_pid)
+        (parent, Pids { early, child })
     }
 
     #[test]
@@ -181,5 +227,28 @@ mod tests {
             .output();
 
         assert!(survived, "the child ended with its parent's normal exit");
+    }
+
+    #[test]
+    fn before_an_update_a_later_program_outlives_the_app_and_an_earlier_one_ends() {
+        let (mut parent, pids) = start_parent_reporting("update");
+
+        parent.wait().unwrap();
+        let installer_survived = !ended_within(pids.child, Duration::from_secs(2));
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pids.child.to_string()])
+            .output();
+        let early = pids
+            .early
+            .expect("the parent never reported its first child");
+
+        assert!(
+            installer_survived,
+            "the program started for the update ended with the app"
+        );
+        assert!(
+            ended_within(early, Duration::from_secs(10)),
+            "a tab's program outlived the app"
+        );
     }
 }

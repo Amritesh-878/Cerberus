@@ -179,6 +179,7 @@ function StagePage(props: { app: AppModel; profiles: Profiles }) {
           onProfiles={setup().changed}
           onOpen={launch().openSetupTab}
           onMoveTabs={props.app.limits.moveTabsOff}
+          tabsRunning={props.app.tabs.startedIds().length > 0}
           onClose={() => {
             setup().showPage(undefined);
           }}

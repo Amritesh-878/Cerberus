@@ -1750,6 +1750,24 @@ kbd {
   gap: 6px;
 }
 
+.update-setting {
+  max-width: 480px;
+  font-size: 13px;
+}
+
+/* Release notes can run long; they scroll inside the section instead of pushing Done down. */
+.update-notes {
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .setting-warning {
   margin: 8px 0 0;
   font-size: 12px;

@@ -858,6 +858,24 @@ WSLg, but not yet on a full desktop.
   yours alone (0600).
 - As on macOS, a tab's programs get a hangup when its terminal closes, a crash included.
 
+## Updates
+
+**Accounts > About** shows the version you run and **Check for updates**. Cerberus asks GitHub
+only when you press that button: nothing checks on start or on a timer. The check reads
+`latest.json` from the newest published release of
+[Amritesh-878/Cerberus](https://github.com/Amritesh-878/Cerberus/releases), and carries no account,
+tab or usage data. Drafts and prereleases are never offered.
+
+When there is a newer version, it shows with its release notes. **Update and restart** downloads it,
+checks that it is signed with Cerberus's update key (anything else is refused and nothing is
+installed), installs it and starts Cerberus again. With tabs running it says so first, with Cancel.
+Restarting for an update never marks a chat ended, so your tabs come back and resume their chats.
+On Windows the installer shows its progress window while it replaces the app.
+
+Updates work for the Windows setup, the macOS app and the Linux AppImage. A .deb or AUR install says
+"Installed by your package manager. Update it there." Versions without the button need one new
+install by hand.
+
 ## Where data lives
 
 | | Windows | macOS | Linux |
