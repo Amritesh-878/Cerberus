@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 
 import { Card, Note } from "./Cards";
-import { CodeIcon } from "./icons";
+import { ChevronIcon, CodeIcon } from "./icons";
 import {
   elapsedText,
   openOutput,
@@ -9,6 +9,12 @@ import {
   type TabLive,
 } from "./live";
 import type { PanelState } from "./panelPrefs";
+import {
+  clearedOf,
+  clearFinished,
+  clearPoint,
+  shownFinished,
+} from "./taskFold";
 import type { TabId } from "./tree";
 
 /** Milliseconds since the epoch, ticking each second so a running task's time moves. */
@@ -110,8 +116,58 @@ export function OutputsCard(props: {
   );
 }
 
-/** The shown chat's background shells and subagents, with how long each has run. */
+/** One background task: what it is, whether it runs, and how long it ran. */
+function TaskRow(props: {
+  task: RunningTask;
+  now: number;
+  canType: boolean;
+  onType: (text: string) => void;
+}) {
+  const task = () => props.task;
+  return (
+    <button
+      type="button"
+      class="card-row task-row"
+      classList={{ done: task().ended !== null }}
+      disabled={!props.canType}
+      title={
+        props.canType
+          ? "Types /tasks for you to send"
+          : "Open the running chat to see its tasks"
+      }
+      onClick={() => {
+        props.onType("/tasks");
+      }}
+    >
+      <span class="row-icon">
+        <span
+          class="mark"
+          classList={{
+            working: task().ended === null,
+            idle: task().ended !== null,
+          }}
+        />
+      </span>
+      <span class="row-text">
+        <span class="row-main">{task().description ?? task().label}</span>
+        <span class="row-detail">
+          {task().kind === "subagent" && task().label !== "subagent"
+            ? `subagent · ${task().label}`
+            : task().label}
+          {task().ended === null ? " · running" : " · done"}
+        </span>
+      </span>
+      <span class="row-meta">
+        {elapsedText((task().ended ?? props.now) - task().since)}
+      </span>
+    </button>
+  );
+}
+
+/** The shown chat's background shells and subagents: running ones on top, finished ones folded under a count. */
 export function TasksCard(props: {
+  /** The shown tab, which a Clear finished belongs to. */
+  tab: TabId | undefined;
   live: TabLive | undefined;
   liveOn: boolean;
   state: PanelState;
@@ -120,14 +176,15 @@ export function TasksCard(props: {
   onType: (text: string) => void;
 }) {
   const now = createSecondClock();
-  const running = () => props.live?.tasks ?? [];
-  // Running first, then finished, each newest first.
-  const rows = () => [
-    ...running().slice().reverse(),
-    ...(props.live?.done ?? []),
-  ];
-  const ranFor = (task: RunningTask) =>
-    elapsedText((task.ended ?? now()) - task.since);
+  const [open, setOpen] = createSignal(false);
+  // Newest first.
+  const running = () => (props.live?.tasks ?? []).slice().reverse();
+  const finished = () =>
+    shownFinished(
+      props.live?.done ?? [],
+      props.live?.finished ?? 0,
+      clearedOf(props.tab),
+    );
   return (
     <Card
       id="tasks"
@@ -145,50 +202,64 @@ export function TasksCard(props: {
           when={props.live}
           fallback={<Note>Restart the chat to list its tasks</Note>}
         >
-          <For each={rows()} fallback={<Note>None yet</Note>}>
-            {(task) => (
-              <button
-                type="button"
-                class="card-row task-row"
-                classList={{ done: task.ended !== null }}
-                disabled={!props.canType}
-                title={
-                  props.canType
-                    ? "Types /tasks for you to send"
-                    : "Open the running chat to see its tasks"
-                }
-                onClick={() => {
-                  props.onType("/tasks");
-                }}
-              >
-                <span class="row-icon">
-                  <span
-                    class="mark"
-                    classList={{
-                      working: task.ended === null,
-                      idle: task.ended !== null,
-                    }}
-                  />
-                </span>
-                <span class="row-text">
-                  <span class="row-main">{task.description ?? task.label}</span>
-                  <span class="row-detail">
-                    {task.kind === "subagent" && task.label !== "subagent"
-                      ? `subagent · ${task.label}`
-                      : task.label}
-                    {task.ended === null ? " · running" : " · done"}
-                  </span>
-                </span>
-                <span class="row-meta">{ranFor(task)}</span>
-              </button>
-            )}
-          </For>
           <Show
-            when={(props.live?.finished ?? 0) > (props.live?.done.length ?? 0)}
+            when={running().length > 0 || finished().count > 0}
+            fallback={<Note>None yet</Note>}
           >
-            <p class="card-note faint">
-              {props.live?.finished} finished in all
-            </p>
+            <For each={running()}>
+              {(task) => (
+                <TaskRow
+                  task={task}
+                  now={now()}
+                  canType={props.canType}
+                  onType={props.onType}
+                />
+              )}
+            </For>
+            <Show when={finished().count > 0}>
+              <div class="task-fold" classList={{ folded: !open() }}>
+                <button
+                  type="button"
+                  class="token-fold"
+                  aria-expanded={open()}
+                  onClick={() => setOpen((was) => !was)}
+                >
+                  {finished().count} finished
+                  <ChevronIcon />
+                </button>
+                <span class="spacer" />
+                <button
+                  type="button"
+                  class="row-button"
+                  title="Hides the tasks finished so far, in Cerberus only"
+                  onClick={() => {
+                    const tab = props.tab;
+                    const live = props.live;
+                    if (tab === undefined || !live) return;
+                    clearFinished(tab, clearPoint(live.done, live.finished));
+                  }}
+                >
+                  Clear finished
+                </button>
+              </div>
+              <Show when={open()}>
+                <For each={finished().rows}>
+                  {(task) => (
+                    <TaskRow
+                      task={task}
+                      now={now()}
+                      canType={props.canType}
+                      onType={props.onType}
+                    />
+                  )}
+                </For>
+                <Show when={finished().count > finished().rows.length}>
+                  <p class="card-note faint">
+                    Showing the last {finished().rows.length}
+                  </p>
+                </Show>
+              </Show>
+            </Show>
           </Show>
         </Show>
       </Show>

@@ -356,6 +356,7 @@ export function Panel(props: {
               onOpenFile={props.onOpenFile}
             />
             <TasksCard
+              tab={props.tab?.id}
               canType={props.canType}
               onType={props.onType}
               live={props.live.tabs.find((t) => t.tab === props.tab?.id)}

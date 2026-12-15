@@ -6,6 +6,7 @@ import { createAddDirQueue } from "./addDirQueue";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
+import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
 import { takeChat } from "./carry";
 import type { Elsewhere } from "./chatSearch";
@@ -44,6 +45,21 @@ export function createAppModel() {
   const live = limits.live;
   const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
   const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
+  // Told once per chat per run, so a new chat in the tab gets its own; only the file's size is read, at the end of a turn.
+  const bigNoted = new Set<string>();
+  const noteBigChat = (id: TabId) => {
+    chatSize(id).then(
+      (size) => {
+        const note = bigChatNote(size?.bytes ?? null);
+        if (!size || note === undefined || bigNoted.has(size.chat)) return;
+        bigNoted.add(size.chat);
+        setAlert(id, note);
+      },
+      (error: unknown) => {
+        console.error("chat size not read:", error);
+      },
+    );
+  };
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 
@@ -237,6 +253,7 @@ export function createAppModel() {
       if (state.state === "idle") {
         tasks.checkHandoff(id);
         addDirs.send(id, true);
+        noteBigChat(id);
       }
       tabs.notify(id, state);
       tabs.setBoard((b) => reported(b, id, state, shown()));

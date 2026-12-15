@@ -126,6 +126,12 @@ pub fn transcript(config_dir: &Path, cwd: &str, session_id: &str) -> Option<Path
         .find(|p| p.is_file())
 }
 
+/// The size of the chat's file in bytes, from its metadata alone, so nothing of it is read.
+pub fn chat_size(config_dir: &Path, cwd: &str, session_id: &str) -> Option<u64> {
+    let file = transcript(config_dir, cwd, session_id)?;
+    fs::metadata(file).ok().map(|m| m.len())
+}
+
 /// The chat's transcript in the one project of the account that holds its id, for a move that only needs the file.
 pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
     if !is_session_id(session_id) {
@@ -517,6 +523,17 @@ mod tests {
             plan_resume(&[], dir.path(), r"C:\work\app", Some(gone), false),
             (Vec::new(), Resume::Missing)
         );
+    }
+
+    #[test]
+    fn a_chats_size_comes_from_its_file_and_none_without_one() {
+        let dir = TestDir::new();
+        let folder = dir.path().join("projects").join("C--work-app");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("{SESSION}.jsonl")), "x".repeat(1234)).unwrap();
+
+        assert_eq!(chat_size(dir.path(), r"C:\work\app", SESSION), Some(1234));
+        assert_eq!(chat_size(dir.path(), r"C:\work\other", SESSION), None);
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { crossesOrganization, type Profiles } from "./accounts";
 import { AccountsScreen } from "./AccountsScreen";
 import type { AppModel } from "./appModel";
 import { exited } from "./board";
+import { chatSize, resumeFailedText } from "./chatFile";
 import { createFileDrop } from "./dropListener";
 import { Home } from "./Home";
 import { ProgramIcon } from "./icons";
@@ -90,6 +91,23 @@ function TabPane(props: {
           const at = id();
           tabs().markLost(at);
           tabs().setBoard((b) => exited(b, at));
+        }}
+        onResumeFailed={() => {
+          const at = id();
+          tabs().markResumeFailed(at, resumeFailedText(null));
+          // The size only adds to the text, so a failed read leaves it without.
+          chatSize(at).then(
+            (size) => {
+              if (tabs().resumeFailure(at) !== undefined)
+                tabs().markResumeFailed(
+                  at,
+                  resumeFailedText(size?.bytes ?? null),
+                );
+            },
+            (error: unknown) => {
+              console.error("chat size not read:", error);
+            },
+          );
         }}
         onEnded={() => {
           tabs().chatEnded(id());
