@@ -69,7 +69,11 @@ test("the bar says to sign in and press Done, which closes the tab", async () =>
 test("a login that appears opens the popup with the account, email and plan", async () => {
   const { done } = mount();
   await checks();
-  login = { mark: "m1", shown: "user@example.com · Team", email: "user@example.com" };
+  login = {
+    mark: "m1",
+    shown: "user@example.com · Team",
+    email: "user@example.com",
+  };
   await checks();
 
   expect(popup()?.textContent).toContain(
@@ -112,7 +116,11 @@ test("a folder signed in before the tab opened asks nothing until its login chan
   await checks(3);
   expect(popup()).toBeNull();
 
-  login = { mark: "m2", shown: "new@example.com · Pro", email: "new@example.com" };
+  login = {
+    mark: "m2",
+    shown: "new@example.com · Pro",
+    email: "new@example.com",
+  };
   await checks();
 
   expect(popup()?.textContent).toContain("as new@example.com · Pro");
