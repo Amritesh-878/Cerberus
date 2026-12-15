@@ -43,7 +43,7 @@ export function createAppModel() {
   });
   const live = limits.live;
   const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
-  const addDirs = createAddDirQueue({ inputs, setAlert });
+  const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 

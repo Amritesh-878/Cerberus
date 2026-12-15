@@ -303,6 +303,34 @@ test("a later start passes the saved folders with the spawn request", async () =
   expect(field(field(spawn, "request"), "dirs")).toEqual([PLANS]);
 });
 
+test("a restart passes saved folders as --add-dir and types nothing, even one still queued", async () => {
+  const env = envCore([PLANS]);
+  const root = await renderApp(() => PROFILES, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "working" });
+  await settle();
+  click(root, "Edit environment");
+  await settle();
+  click(dialog(), "Add folder…");
+  await settle();
+  click(dialog(), "Save");
+  await settle();
+  expect(env.writes, "queued while the chat works").toEqual([]);
+
+  emit(env.pty.spawned, 0, { exitCode: 1 });
+  await settle();
+  click(root.querySelector(".exit-bar") ?? root, "Start again");
+  await settle();
+  await settle();
+  emit(env.pty.spawned, 1, { state: "idle" });
+  await settle();
+
+  expect(field(field(env.pty.spawned.at(-1), "request"), "dirs")).toEqual([
+    PLANS,
+  ]);
+  expect(env.writes).toEqual([]);
+});
+
 test("a new main folder restarts the tab there after the core carries the chat", async () => {
   const env = envCore([BETA]);
   const root = await renderApp(() => PROFILES, env.core);
