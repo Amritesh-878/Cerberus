@@ -3487,7 +3487,15 @@ button.card-row:focus-visible,
   transition: transform 150ms ease;
 }
 
-.token-usage.folded .token-fold svg {
+.task-fold {
+  display: flex;
+  align-items: center;
+  margin: 6px 0 2px;
+  font-size: 12px;
+}
+
+.token-usage.folded .token-fold svg,
+.task-fold.folded .token-fold svg {
   transform: rotate(-90deg);
 }
 

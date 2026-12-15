@@ -24,7 +24,7 @@ export type UsageRow =
       kind: "read";
       fiveHour: UseCell | null;
       weekly: UseCell | null;
-      /** The sooner of the two resets: its clock time, or only its weekday when a day or more away. */
+      /** The 5-hour reset's time, never the weekly one, which a 240 px row has no room for; empty with no 5-hour reading. */
       resets: string;
       /** When a reading kept from before a restart came, as "9:54 pm". */
       keptAt: string | null;
@@ -41,21 +41,21 @@ function cell(
     : { text: percentText(used), level: meterLevel(used, warnAt) };
 }
 
-/** "6:40 pm" within a day, else the weekday alone ("Thu"), so the row stays one short line. */
-export function resetShort(
-  resetsAt: number,
-  nowS: number,
-  locale?: string,
-): string {
-  if (resetsAt - nowS < 86_400) return resetText(resetsAt, locale);
-  return new Date(resetsAt * 1000).toLocaleDateString(locale, {
-    weekday: "short",
+/** The weekly reset in a row's title, with its date so it is never read as a time today: "Dec 21, 5:30 am". */
+export function weekReset(resetsAt: number, locale?: string): string {
+  const date = new Date(resetsAt * 1000).toLocaleDateString(locale, {
+    month: "short",
+    day: "numeric",
   });
+  return `${date}, ${resetText(resetsAt, locale)}`;
 }
 
 function clockOf(ms: number): string {
   return resetText(Math.floor(ms / 1000));
 }
+
+/** A 5-hour window that has reset starts again with the account's next reply; short, so the row fits a 240 px panel. */
+export const FIVE_HOUR_EMPTY = "reset";
 
 /** An account's row from its two segments: both percents and the sooner reset, or why there is none. */
 export function usageRow(
@@ -74,13 +74,14 @@ export function usageRow(
       text: last === 0 ? "no reading yet" : `no reading since ${clockOf(last)}`,
     };
   }
-  const soonest = Math.min(...read.map((s) => s.resetsAt ?? Infinity));
+  const fiveReset =
+    fiveHour && currentUse(fiveHour, nowS) !== null ? fiveHour.resetsAt : null;
   const kept = read.find((s) => s.asOf !== null)?.asOf ?? null;
   return {
     kind: "read",
     fiveHour: cell(fiveHour, nowS, warnAt),
     weekly: cell(weekly, nowS, warnAt),
-    resets: resetShort(soonest, nowS),
+    resets: fiveReset === null ? "" : resetText(fiveReset),
     keptAt: kept === null ? null : clockOf(kept),
   };
 }
@@ -95,7 +96,11 @@ function windowLine(
   if (!segment || used === null || segment.resetsAt === null) {
     return `${label}: no reading`;
   }
-  return `${label}: ${percentText(used)} · resets ${resetWhen(segment.resetsAt, nowS)}, ${untilText(segment.resetsAt, nowS)}`;
+  const when =
+    label === "Weekly"
+      ? weekReset(segment.resetsAt)
+      : resetWhen(segment.resetsAt, nowS);
+  return `${label}: ${percentText(used)} · resets ${when}, ${untilText(segment.resetsAt, nowS)}`;
 }
 
 /** The row's hover text: the account, then each window's use and reset in full. */

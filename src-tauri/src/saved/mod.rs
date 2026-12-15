@@ -369,6 +369,19 @@ impl Saved {
         }
     }
 
+    /// Starts the tab's next run on a new chat; the old one stays on disk, where Find chat still lists it.
+    pub fn forget_session(&self, tab: TabId) {
+        let Ok(live) = self.live() else { return };
+        let changed = {
+            let mut snapshot = lock(&live.snapshot);
+            let dropped = snapshot.sessions.remove(&tab).is_some();
+            snapshot.ended.remove(&tab) || dropped
+        };
+        if changed {
+            live.changed();
+        }
+    }
+
     /// Marks or clears a tab's chat as ended; a tab that is not saved is ignored.
     /// Whether the tab is saved, so the flag is kept; a setup tab or a store with saving off keeps nothing.
     pub fn set_ended(&self, tab: TabId, ended: bool) -> bool {
@@ -1075,6 +1088,34 @@ pub(crate) mod tests {
         saved.set_session(3, "--dangerously-skip-permissions");
 
         assert_eq!(saved.session_of(3), None);
+    }
+
+    #[test]
+    fn a_forgotten_chat_leaves_the_tab_with_none_and_not_ended() {
+        let dir = TestDir::new();
+        let path = dir.path().join("tree.db");
+        let saved = Saved::open(&path, |_| {});
+        saved.save(two_projects()).unwrap();
+        saved.set_session(3, "0f6c3a52-7d1e-4b8a-9c2f-5e4d3b2a1f00");
+        saved.set_ended(3, true);
+        saved.set_session(6, SESSION);
+
+        saved.forget_session(3);
+        saved.flush();
+
+        assert_eq!(saved.session_of(3), None);
+        assert!(!saved.is_ended(3));
+        // The file is held exclusively, so the first store lets go before the restart reads it.
+        drop(saved);
+        let reopened = Saved::open(&path, |_| {});
+        assert!(reopened.load().is_ok());
+        assert_eq!(
+            reopened.session_of(6).as_deref(),
+            Some(SESSION),
+            "kept chats read back"
+        );
+        assert_eq!(reopened.session_of(3), None, "saved to disk too");
+        assert!(!reopened.is_ended(3));
     }
 
     fn rejected(change: impl FnOnce(&mut SavedTree)) -> bool {

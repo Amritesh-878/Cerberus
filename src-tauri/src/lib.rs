@@ -180,6 +180,8 @@ pub fn run() {
             commands::pty_ack,
             commands::pty_kill,
             commands::resume_chat,
+            commands::tab_new_chat,
+            commands::tab_chat_size,
             commands::reopen_as_claude,
             commands::tab_env,
             commands::tab_has_chat,
