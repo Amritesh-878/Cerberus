@@ -307,10 +307,11 @@ followed. Tracking follows the tab's own account: a `claude` you start with anot
 Shell tabs put Cerberus's own `claude` first on their PATH. It runs the real `claude` with
 your arguments and the tab's Cerberus settings, so the chat has messages and live cards like any
 Claude Code tab, and it types nothing. PowerShell and zsh put it first again after your profile.
-`claude --resume <id>` for a chat another tab has open switches to that tab. For a chat on another
-account, the tab says "That chat is on Main." with **Move it to Work**, which copies the chat to
-the tab's account as Move to does; run `claude --resume <id>` again to open it. A chat no account
-has is reported as such. Cerberus finds the chat by its file name only and never opens it.
+`claude --resume <id>` for a chat the tab's own account doesn't have asks Cerberus where it is.
+If another tab has it open, Cerberus switches to that tab. If another account has it, the tab says
+"That chat is on Main." with **Move it to Work**, which copies the newest copy of the chat into the
+tab's account and folder, as Move to does; run `claude --resume <id>` again to open it. A chat no
+account has is reported as such. Cerberus finds the chat by its file name only and never opens it.
 
 A `claude` started another way (by full path, or from a shell that puts its own folder first)
 has no message helper. The bar above the tab says "Started by hand: messages need a Claude tab."
