@@ -1,4 +1,10 @@
-import { createSignal, onCleanup } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js";
 
 import {
   type Account,
@@ -28,43 +34,65 @@ export function createLoginWatch(deps: {
   tabs: () => readonly TreeTab[];
   accounts: () => readonly Account[] | undefined;
 }) {
-  const [changes, setChanges] = createSignal<ReadonlyMap<AccountId, string>>(
-    new Map(),
+  // Each notice with the login it is about, so a later login makes it stale.
+  const [notices, setNotices] = createSignal<
+    ReadonlyMap<AccountId, { mark: string; text: string }>
+  >(new Map());
+  const changes = createMemo(
+    () => new Map([...notices()].map(([id, n]) => [id, n.text])),
   );
   const known = new Map<AccountId, SignIn | null>();
-  const dismiss = (account: AccountId) => {
-    setChanges((all) => {
+  const drop = (account: AccountId) => {
+    if (!notices().has(account)) return;
+    setNotices((all) => {
       const next = new Map(all);
       next.delete(account);
       return next;
     });
   };
-  const checkOne = async (account: Account, signingIn: boolean) => {
+  // Accounts a sign-in tab was open for at any moment since the last check, so one closed between checks still counts.
+  const signingIn = new Set<AccountId>();
+  createEffect(() => {
+    for (const t of deps.tabs())
+      if (t.launch.signIn && t.launch.account)
+        signingIn.add(t.launch.account.id);
+  });
+  const checkOne = async (account: Account, inSignIn: boolean) => {
     const now = await accountSignIn(account.id);
     const had = known.has(account.id);
     const before = known.get(account.id) ?? null;
     known.set(account.id, now);
-    // The first reading is the baseline, and a sign-in tab's own login is the one asked for.
-    if (!had || signingIn) return;
     const text = loginChangeText(account.name, before, now);
-    if (text !== undefined)
-      setChanges((all) => new Map(all).set(account.id, text));
+    // The first reading is the baseline, and a sign-in tab's own login is the one asked for.
+    if (had && !inSignIn && text !== undefined && now !== null) {
+      setNotices((all) =>
+        new Map(all).set(account.id, { mark: now.mark, text }),
+      );
+    } else if (notices().get(account.id)?.mark !== now?.mark) {
+      drop(account.id);
+    }
   };
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const check = () => {
-    const tabs = deps.tabs();
-    const used = (deps.accounts() ?? []).filter((a) =>
+    const tabs = untrack(deps.tabs);
+    const used = (untrack(deps.accounts) ?? []).filter((a) =>
       tabs.some((t) => t.launch.account?.id === a.id),
     );
-    // An account back in use later starts from a new baseline.
+    // An account back in use later starts from a new baseline, with no notice from before.
     for (const id of known.keys())
-      if (!used.some((a) => a.id === id)) known.delete(id);
-    const signingIn = (id: AccountId) =>
-      tabs.some((t) => t.launch.signIn && t.launch.account?.id === id);
+      if (!used.some((a) => a.id === id)) {
+        known.delete(id);
+        drop(id);
+      }
+    const seen = new Set(signingIn);
+    signingIn.clear();
+    for (const t of tabs)
+      if (t.launch.signIn && t.launch.account)
+        signingIn.add(t.launch.account.id);
     void Promise.all(
       used.map((a) =>
-        checkOne(a, signingIn(a.id)).catch((error: unknown) => {
+        checkOne(a, seen.has(a.id)).catch((error: unknown) => {
           console.error("login not checked:", error);
         }),
       ),
@@ -77,7 +105,7 @@ export function createLoginWatch(deps: {
     stopped = true;
     clearTimeout(timer);
   });
-  return { changes, dismiss, check };
+  return { changes, dismiss: drop, check };
 }
 
 export type LoginWatch = ReturnType<typeof createLoginWatch>;

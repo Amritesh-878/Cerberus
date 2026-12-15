@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { createRoot } from "solid-js";
+import { createRoot, createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { SignIn } from "./accounts";
@@ -128,7 +128,7 @@ test("a login changed outside a sign-in tab shows once on that account's tabs, u
   expect(bar(root)).toBeUndefined();
 });
 
-function watchAlone(tabs: () => TreeTab[]) {
+function createTestWatch(tabs: () => TreeTab[]) {
   const logins = new Map<number, SignIn | null>([[1, OLD]]);
   const asked: number[] = [];
   mockIPC((cmd, args) => {
@@ -166,7 +166,7 @@ function claudeTab(id: number, account: number, signIn = false): TreeTab {
 }
 
 test("a sign-in tab's own login is the one asked for, so it is not told", async () => {
-  const { logins, stop, watch } = watchAlone(() => [
+  const { logins, stop, watch } = createTestWatch(() => [
     claudeTab(3, 1),
     claudeTab(9, 1, true),
   ]);
@@ -178,8 +178,41 @@ test("a sign-in tab's own login is the one asked for, so it is not told", async 
   stop();
 });
 
+test("a sign-in tab closed between two checks still counts as asked for", async () => {
+  const [tabs, setTabs] = createSignal<TreeTab[]>([claudeTab(3, 1)]);
+  const { logins, stop, watch } = createTestWatch(() => tabs());
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  setTabs([claudeTab(3, 1), claudeTab(9, 1, true)]);
+  await vi.advanceTimersByTimeAsync(2_000);
+  logins.set(1, NEW);
+  setTabs([claudeTab(3, 1)]);
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(watch()?.changes().size).toBe(0);
+  stop();
+});
+
+test("a notice whose login was replaced goes, and one still current stays", async () => {
+  const [tabs, setTabs] = createSignal<TreeTab[]>([claudeTab(3, 1)]);
+  const { logins, stop, watch } = createTestWatch(() => tabs());
+  await vi.advanceTimersByTimeAsync(10_000);
+  logins.set(1, NEW);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(watch()?.changes().get(1)).toContain("new@example.com");
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(watch()?.changes().size, "the same login keeps it").toBe(1);
+
+  // Signed in again through a sign-in tab: the old notice no longer says what is true.
+  setTabs([claudeTab(3, 1), claudeTab(9, 1, true)]);
+  logins.set(1, { mark: "m3", shown: "third@example.com", email: null });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(watch()?.changes().size).toBe(0);
+  stop();
+});
+
 test("only accounts that open tabs use are read", async () => {
-  const { asked, stop } = watchAlone(() => [claudeTab(3, 1)]);
+  const { asked, stop } = createTestWatch(() => [claudeTab(3, 1)]);
   await vi.advanceTimersByTimeAsync(20_000);
 
   expect(asked.length).toBeGreaterThan(1);
