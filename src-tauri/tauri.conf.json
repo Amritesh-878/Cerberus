@@ -23,7 +23,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBMDc1RjdDQzYxRjc3MEMKUldRTWR4L0dmRjhIaXVISzhCLy9KcWtWMG84Smh1R04vRUxnNnBiNFlRTmI2b2dlR0hMQmY0TjQK",
       "endpoints": [
         "https://github.com/Amritesh-878/Cerberus/releases/latest/download/latest.json"
       ],
