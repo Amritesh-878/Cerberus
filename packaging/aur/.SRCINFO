@@ -1,6 +1,6 @@
 pkgbase = cerberus-bin
 	pkgdesc = Desktop terminal built around the Claude Code CLI
-	pkgver = 1.1.2
+	pkgver = 1.1.3
 	pkgrel = 1
 	url = https://github.com/Amritesh-878/Cerberus
 	arch = x86_64
@@ -12,9 +12,9 @@ pkgbase = cerberus-bin
 	conflicts = cerberus
 	options = !strip
 	options = !debug
-	source = https://github.com/Amritesh-878/Cerberus/releases/download/v1.1.2/Cerberus_1.1.2_amd64.deb
-	source = LICENSE-1.1.2::https://raw.githubusercontent.com/Amritesh-878/Cerberus/v1.1.2/LICENSE
-	sha256sums = fbf0be2e0b5ec00eebdfac46c7bcd84e5bf27f794d8f816ecc53fc933f0e9301
+	source = https://github.com/Amritesh-878/Cerberus/releases/download/v1.1.3/Cerberus_1.1.3_amd64.deb
+	source = LICENSE-1.1.3::https://raw.githubusercontent.com/Amritesh-878/Cerberus/v1.1.3/LICENSE
+	sha256sums = b62a93df342454e9a08201cffd70ad83739b1ebf9f8790777adbdc86c61410e5
 	sha256sums = c256919bcba411f107ff4baee32fdc504c172fb2469dbb12153811b3aa604c21
 
 pkgname = cerberus-bin
