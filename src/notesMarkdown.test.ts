@@ -98,3 +98,28 @@ test("GitHub's hidden comment is dropped, and Windows line ends are read", () =>
     },
   ]);
 });
+
+test("a comment inside code is part of the code", () => {
+  expect(parseNotes("```html\n<!-- keep -->\n```\n\nuse `<!-- x -->`")).toEqual(
+    [
+      { kind: "code", text: "<!-- keep -->" },
+      {
+        kind: "paragraph",
+        inlines: [text("use "), { kind: "code", text: "<!-- x -->" }],
+      },
+    ],
+  );
+});
+
+test("a comment over several lines is dropped", () => {
+  expect(parseNotes("one\n<!-- a\n## b -->\ntwo")).toEqual([
+    { kind: "paragraph", inlines: [text("one two")] },
+  ]);
+});
+
+test("only a fence as long as the one that opened a block closes it", () => {
+  expect(parseNotes("````\n```sh\necho ok\n```\n````\nafter")).toEqual([
+    { kind: "code", text: "```sh\necho ok\n```" },
+    { kind: "paragraph", inlines: [text("after")] },
+  ]);
+});

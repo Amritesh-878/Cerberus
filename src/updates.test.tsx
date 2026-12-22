@@ -1,5 +1,7 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { createUpdates } from "./updateState";
 import {
   button,
   cleanup,
@@ -453,4 +455,30 @@ test("a package manager's install says to update there and offers no button", as
   );
   expect(section(root).querySelector("button")).toBeNull();
   expect(calls).toEqual(["update_about"]);
+});
+
+test("Review keeps the news while Accounts can't open, as during setup", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "update_running") return NOTHING;
+    return cmd === "update_install" ? refuse("no network") : null;
+  });
+  let open = false;
+  const updates = createUpdates({ shown: () => open, show: () => undefined });
+  updates.install({
+    kind: "confirming",
+    found: { kind: "available", version: "1.1.3", notes: "" },
+    running: NOTHING,
+    downloaded: false,
+    clicked: true,
+  });
+  await settle();
+
+  updates.review();
+  expect(updates.card()?.title).toBe("Update failed");
+  expect(updates.note()).toBe("Update failed");
+
+  open = true;
+  updates.review();
+  expect(updates.card()).toBeUndefined();
+  clearMocks();
 });

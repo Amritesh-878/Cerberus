@@ -69,25 +69,49 @@ function finished(draft: Draft): Block {
   };
 }
 
+/** `line` with its comments dropped, code spans kept whole, and whether a comment is still open at its end. */
+function withoutComments(line: string, inComment: boolean): [string, boolean] {
+  let rest = line;
+  if (inComment) {
+    const end = rest.indexOf("-->");
+    if (end < 0) return ["", true];
+    rest = rest.slice(end + 3);
+  }
+  let open = false;
+  const kept = rest.replace(/`[^`]+`|<!--.*?(-->|$)/g, (found, end) => {
+    if (found.startsWith("`")) return found;
+    open = end !== "-->";
+    return "";
+  });
+  return [kept, open];
+}
+
 /** The Markdown release notes use: headings, lists, paragraphs, code, bold and web links; anything else stays text. */
 export function parseNotes(markdown: string): Block[] {
   const blocks: Block[] = [];
   let draft: Draft | undefined;
-  let code: string[] | undefined;
+  let code: { fence: string; lines: string[] } | undefined;
+  let inComment = false;
   const flush = () => {
     if (draft) blocks.push(finished(draft));
     draft = undefined;
   };
-  const lines = markdown.replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
-  for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      flush();
-      if (code) blocks.push({ kind: "code", text: code.join("\n") });
-      code = code ? undefined : [];
+  for (const raw of markdown.split(/\r?\n/)) {
+    if (code) {
+      const closing = /^\s*(`{3,})\s*$/.exec(raw)?.[1];
+      if (closing !== undefined && closing.length >= code.fence.length) {
+        blocks.push({ kind: "code", text: code.lines.join("\n") });
+        code = undefined;
+      } else code.lines.push(raw);
       continue;
     }
-    if (code) {
-      code.push(line);
+    const [line, commentOpen] = withoutComments(raw, inComment);
+    inComment = commentOpen;
+    if (line.trim() === "" && raw.trim() !== "") continue;
+    const fence = /^\s*(`{3,})[^`]*$/.exec(line)?.[1];
+    if (fence !== undefined) {
+      flush();
+      code = { fence, lines: [] };
       continue;
     }
     const heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1];
@@ -120,6 +144,6 @@ export function parseNotes(markdown: string): Block[] {
     open?.lines.push(line.trim());
   }
   flush();
-  if (code) blocks.push({ kind: "code", text: code.join("\n") });
+  if (code) blocks.push({ kind: "code", text: code.lines.join("\n") });
   return blocks;
 }

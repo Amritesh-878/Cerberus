@@ -133,6 +133,8 @@ export function createUpdates(page: {
     },
     review: () => {
       page.show();
+      // Setup can't be left for Accounts, so the news stays until it can be read there.
+      if (!page.shown()) return;
       setCardOpen(false);
       setFailedUnseen(false);
       setStep((now) =>
