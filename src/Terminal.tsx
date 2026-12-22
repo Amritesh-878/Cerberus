@@ -163,6 +163,8 @@ export function TerminalView(props: {
   onSender?: (sender: Sender) => () => void;
   /** The chat's extra folders, which Claude Code may ask to trust. */
   dirs?: readonly string[];
+  /** Another note holds the hint back; the screen is read again once it goes. */
+  trustHeld?: boolean;
   /** Claude Code's trust question about one of `dirs` is on screen; it is only read, never answered. */
   onTrustPrompt?: (folder: string) => void;
   /** The user typed or pasted text into the program. */
@@ -243,6 +245,15 @@ export function TerminalView(props: {
       const folder = promptedFolder(visibleLines(term), dirs);
       if (folder !== undefined) untrack(() => props.onTrustPrompt)?.(folder);
     }, TRUST_SCAN_MS);
+    createEffect(
+      on(
+        () => props.trustHeld ?? false,
+        (held) => {
+          if (!held) trustScan.call();
+        },
+        { defer: true },
+      ),
+    );
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
       const startedAt = Date.now();

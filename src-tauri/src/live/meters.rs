@@ -100,8 +100,8 @@ impl Meters {
                     (
                         k.account,
                         Kept {
-                            five_hour: window(k.at, k.five_hour),
-                            seven_day: window(k.at, k.seven_day),
+                            five_hour: window(k.five_hour_at.unwrap_or(k.at), k.five_hour),
+                            seven_day: window(k.seven_day_at.unwrap_or(k.at), k.seven_day),
                         },
                     )
                 })
@@ -121,17 +121,24 @@ impl Meters {
         };
         self.by_account
             .iter()
-            .map(|(&account, kept)| KeptUsage {
-                account,
-                at: kept
+            .map(|(&account, kept)| {
+                let at = kept
                     .five_hour
                     .into_iter()
                     .chain(kept.seven_day)
                     .map(|(at, _)| at)
                     .max()
-                    .unwrap_or(0),
-                five_hour: saved(kept.five_hour),
-                seven_day: saved(kept.seven_day),
+                    .unwrap_or(0);
+                let older =
+                    |w: Option<(u64, Window)>| w.map(|(own, _)| own).filter(|&own| own < at);
+                KeptUsage {
+                    account,
+                    at,
+                    five_hour: saved(kept.five_hour),
+                    seven_day: saved(kept.seven_day),
+                    five_hour_at: older(kept.five_hour),
+                    seven_day_at: older(kept.seven_day),
+                }
             })
             .collect()
     }
@@ -380,6 +387,8 @@ mod tests {
             &[KeptUsage {
                 account: 2,
                 at: 5,
+                five_hour_at: None,
+                seven_day_at: None,
                 five_hour: Some(UsageWindow {
                     used: 40.0,
                     resets_at: RESET,
@@ -470,7 +479,12 @@ mod tests {
         );
         // A window the new report left out keeps its old time.
         assert_eq!(after.seven_day.and_then(|w| w.as_of), Some(5_000));
-        assert_eq!(restarted.kept()[0].at, 9_500);
+        let kept = restarted.kept();
+        assert_eq!(kept[0].at, 9_500);
+        // Saved and restored again, each window still has its own time.
+        let again = Meters::restored(&kept, 20_000).view(NOW)[0].clone();
+        assert_eq!(again.five_hour.and_then(|w| w.as_of), Some(9_500));
+        assert_eq!(again.seven_day.and_then(|w| w.as_of), Some(5_000));
     }
 
     #[test]

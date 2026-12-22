@@ -10,6 +10,7 @@ import {
   SAVED,
   settle,
 } from "./harness";
+import { readingTime } from "./live";
 import type { SavedTree } from "./saved";
 import {
   type AccountTokens,
@@ -139,7 +140,11 @@ test("the Usage card lists tokens per account and model for the picked range, pr
   expect(fold?.textContent).toBe("TokensToday $3.10");
   expect(section.querySelector(".token-account")).toBeNull();
   expect(section.querySelector(".token-ranges")).toBeNull();
-  expect(fold?.title).toMatch(/^counted \d{1,2}:\d{2}/);
+  // The minute may turn between the count and this line.
+  const now = Date.now();
+  expect(
+    [now, now - 60_000].map((at) => `counted ${readingTime(at)}`),
+  ).toContain(fold?.title);
   fold?.click();
   await settle();
   expect(fold?.title).toBe("");

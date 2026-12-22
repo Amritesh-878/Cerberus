@@ -3,6 +3,16 @@ const PROMPT = "thissessionhasn'tworkedherebefore";
 /** A long path wraps over at most this many rows of a narrow pane. */
 const MOST_ROWS = 8;
 
+/** Box borders, slashes and case evened out, and spaces kept, so two folders that differ by one stay apart. */
+function spaced(text: string): string {
+  return text
+    .replace(/[\u2500-\u257f]/g, "")
+    .replace(/\\/g, "/")
+    .trim()
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
 // Spaces and box borders go, since a wrapped row is padded and a dialog may be framed.
 function bare(text: string): string {
   return text
@@ -19,7 +29,10 @@ export function promptedFolder(
 ): string | undefined {
   const rows = lines.map(bare);
   if (!rows.join("").includes(PROMPT)) return undefined;
-  return dirs.find((dir) => {
+  const whole = lines.map(spaced);
+  const exact = dirs.find((dir) => whole.includes(spaced(dir)));
+  if (exact !== undefined) return exact;
+  const wrapped = dirs.filter((dir) => {
     const path = bare(dir).replace(/\/+$/, "");
     return rows.some((_, start) => {
       let joined = "";
@@ -31,6 +44,7 @@ export function promptedFolder(
       return false;
     });
   });
+  return wrapped.length === 1 ? wrapped[0] : undefined;
 }
 
 /** The line under the tab that says how to stop the question. */

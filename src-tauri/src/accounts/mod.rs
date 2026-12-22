@@ -132,6 +132,12 @@ pub struct KeptUsage {
     pub at: u64,
     pub five_hour: Option<UsageWindow>,
     pub seven_day: Option<UsageWindow>,
+    /// Set only when the 5-hour window's own report is older than `at`; a file from before this has neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour_at: Option<u64>,
+    /// The same for the weekly window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seven_day_at: Option<u64>,
 }
 
 /// The right panel: whether it shows, its width, and the cards folded to their title.
@@ -1374,6 +1380,8 @@ mod tests {
         let kept = |account| KeptUsage {
             account,
             at: 1_000,
+            five_hour_at: None,
+            seven_day_at: None,
             five_hour: Some(UsageWindow {
                 used: 42.5,
                 resets_at: 2_000,

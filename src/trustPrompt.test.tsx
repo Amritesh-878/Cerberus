@@ -36,6 +36,12 @@ test("the prompt's folder is found whole, wrapped or framed, and only among the 
   expect(asked(String.raw`D:\Plans`, ASKS)).toBeUndefined();
   expect(asked(String.raw`C:\code\Plans\old`, ASKS)).toBeUndefined();
   expect(asked(PLANS, "some other question")).toBeUndefined();
+
+  const joined = String.raw`C:\code\myapp\Plans`;
+  expect(promptedFolder([PLANS, ASKS], [joined, PLANS])).toBe(PLANS);
+  // Wrapped, the two read alike, so neither is guessed.
+  const halves = [String.raw`C:\code\my`, String.raw`app\Plans`, ASKS];
+  expect(promptedFolder(halves, [joined, PLANS])).toBeUndefined();
 });
 
 const TREE: SavedTree = {
@@ -86,4 +92,27 @@ test("the trust question shows one hint, whose button opens a tab there and answ
   ask();
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(hint()).toBeNull();
+});
+
+test("a hint held back by another note shows once that note is dismissed, with no new output", async () => {
+  const pty = ptyCore();
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    tab_chat_size: () => ({ chat: "a", bytes: 900_000_000 }),
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  const hint = () => root.querySelector<HTMLElement>(".tab-alert");
+  emit(pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(hint()).not.toBeNull();
+  emit(pty.spawned, 0, [
+    ...new TextEncoder().encode(`${PLANS}\r\n${ASKS}\r\n`),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(hint()?.textContent).not.toContain("hasn't trusted");
+
+  click(hint() ?? root, "Dismiss");
+  await expect.poll(() => hint()?.textContent).toContain(trustHint("work"));
 });

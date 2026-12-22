@@ -135,6 +135,7 @@ function TabPane(props: {
           tabs().hands.heard(id(), chat);
         }}
         dirs={props.tab.launch.spec.dirs}
+        trustHeld={tabs().alerts().has(id())}
         onTrustPrompt={hintTrust}
         onTyper={(type) => props.app.inputs.bindTyper(id(), type)}
         onDropper={(drop) => props.app.inputs.bindDropper(id(), drop)}
