@@ -44,25 +44,39 @@ pub struct Running {
 pub struct Work {
     outputs: VecDeque<(String, u64)>,
     running: BTreeMap<String, Running>,
-    done: VecDeque<String>,
+    /// When each running subagent's own hook said it started, which only a later report can undo.
+    started: BTreeMap<String, u64>,
+    /// Finished ids and when each finished.
+    done: VecDeque<(String, u64)>,
     recent: VecDeque<Running>,
     finished: u32,
+    /// The newest list's time: hooks run side by side, so an older one can arrive after it.
+    listed_at: u64,
 }
 
 impl Work {
     /// A written file goes to the top; one written again moves up rather than listing twice.
     pub fn wrote(&mut self, wrote: &Wrote) {
+        let known = self.outputs.iter().find(|(path, _)| path == &wrote.path);
+        let at = known.map_or(wrote.at, |(_, at)| wrote.at.max(*at));
         self.outputs.retain(|(path, _)| path != &wrote.path);
-        self.outputs.push_front((wrote.path.clone(), wrote.at));
+        let place = self.outputs.iter().take_while(|(_, other)| *other > at);
+        let place = place.count();
+        self.outputs.insert(place, (wrote.path.clone(), at));
         self.outputs.truncate(MOST_OUTPUTS);
     }
 
     /// The list as a turn ended: new running tasks join, and any that left it finished.
     pub fn listed(&mut self, tasks: &Tasks) {
+        if tasks.at < self.listed_at {
+            return;
+        }
+        self.listed_at = tasks.at;
         let gone: Vec<String> = self
             .running
             .keys()
             .filter(|id| !tasks.tasks.iter().any(|t| &t.id == *id && t.running))
+            .filter(|id| !self.started_after(id, tasks.at))
             .cloned()
             .collect();
         for id in gone {
@@ -88,14 +102,37 @@ impl Work {
                 agent_type: event.agent_type.clone(),
                 description: None,
             };
+            self.started_again(&event.id, event.at);
             self.start(&task, event.at);
-        } else {
+            if self.running.contains_key(&event.id) {
+                let started = self.started.entry(event.id.clone()).or_default();
+                *started = event.at.max(*started);
+            }
+        } else if !self.started_after(&event.id, event.at) {
             self.finish(&event.id, event.at);
         }
     }
 
+    fn started_after(&self, id: &str, at: u64) -> bool {
+        self.started.get(id).is_some_and(|&started| started > at)
+    }
+
+    /// A chat can continue a finished subagent under its old id, which only a start newer than its finish shows.
+    fn started_again(&mut self, id: &str, at: u64) {
+        self.done.retain(|(done, ended)| done != id || *ended >= at);
+        if self.started.get(id).is_some_and(|&started| started < at)
+            && let Some(row) = self.running.get_mut(id)
+        {
+            row.since = at;
+        }
+    }
+
+    fn is_done(&self, id: &str) -> bool {
+        self.done.iter().any(|(done, _)| done == id)
+    }
+
     fn start(&mut self, task: &Task, at: u64) {
-        if self.running.contains_key(&task.id) || self.done.contains(&task.id) {
+        if self.running.contains_key(&task.id) || self.is_done(&task.id) {
             return;
         }
         let label = match task.kind {
@@ -119,16 +156,19 @@ impl Work {
     }
 
     fn finish(&mut self, id: &str, at: u64) {
-        if self.done.iter().any(|d| d == id) {
+        if let Some((_, ended)) = self.done.iter_mut().find(|(done, _)| done == id) {
+            *ended = at.max(*ended);
             return;
         }
+        self.started.remove(id);
         if let Some(mut row) = self.running.remove(id) {
             row.ended = Some(at.max(row.since));
             self.recent.push_front(row);
             self.recent.truncate(MOST_RECENT);
+            // Only a task that had a row counts: compacting's own subagent reports a stop and no start.
+            self.finished = self.finished.saturating_add(1);
         }
-        self.finished = self.finished.saturating_add(1);
-        self.done.push_back(id.to_owned());
+        self.done.push_back((id.to_owned(), at));
         if self.done.len() > MOST_DONE {
             self.done.pop_front();
         }
@@ -333,6 +373,109 @@ mod tests {
         assert_eq!(work.running()[0].description.as_deref(), Some("about a9"));
         work.ended(150);
         assert_eq!(work.recent()[0].ended, Some(150));
+    }
+
+    fn agent(started: bool, at: u64) -> Subagent {
+        Subagent {
+            at,
+            id: "a1".into(),
+            agent_type: Some("general-purpose".into()),
+            started,
+        }
+    }
+
+    #[test]
+    fn a_list_from_before_a_subagent_started_does_not_finish_it() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 20));
+        work.listed(&listed(10, vec![]));
+
+        assert_eq!(work.running().len(), 1);
+        assert_eq!(work.finished(), 0);
+    }
+
+    #[test]
+    fn an_older_list_neither_ends_nor_revives_what_a_newer_one_said() {
+        let mut work = Work::default();
+        work.listed(&listed(20, vec![task("b2", TaskKind::Shell, true)]));
+        work.listed(&listed(10, vec![task("b1", TaskKind::Shell, true)]));
+
+        let running: Vec<String> = work.running().into_iter().map(|r| r.id).collect();
+        assert_eq!(running, ["b2"]);
+        assert_eq!(work.finished(), 0);
+    }
+
+    #[test]
+    fn a_subagent_that_starts_again_shows_as_running() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 1));
+        work.subagent(&agent(false, 2));
+        work.subagent(&agent(true, 3));
+
+        assert_eq!(work.running().len(), 1);
+        assert_eq!(work.running()[0].since, 3);
+
+        work.subagent(&agent(false, 4));
+        assert!(work.running().is_empty());
+        assert_eq!(work.finished(), 2);
+    }
+
+    #[test]
+    fn the_last_runs_stop_arriving_after_the_next_start_ends_nothing() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 1));
+        work.subagent(&agent(true, 3));
+        work.subagent(&agent(false, 2));
+
+        assert_eq!(work.running().len(), 1);
+    }
+
+    #[test]
+    fn an_older_start_never_moves_a_running_subagents_own_back() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 5));
+        work.subagent(&agent(true, 1));
+        work.subagent(&agent(false, 3));
+
+        assert_eq!(work.running().len(), 1, "that stop was an earlier run's");
+    }
+
+    #[test]
+    fn a_second_stop_moves_the_finish_on_without_counting_twice() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 1));
+        work.subagent(&agent(false, 2));
+        work.subagent(&agent(false, 6));
+        work.subagent(&agent(true, 4));
+
+        assert!(
+            work.running().is_empty(),
+            "it stopped again after that start"
+        );
+        assert_eq!(work.finished(), 1);
+    }
+
+    #[test]
+    fn a_start_arriving_after_its_own_stop_shows_nothing_running() {
+        let mut work = Work::default();
+        work.subagent(&agent(false, 2));
+        work.subagent(&agent(true, 1));
+
+        assert!(work.running().is_empty());
+        assert_eq!(
+            work.finished(),
+            0,
+            "a finish with no known task counts none"
+        );
+    }
+
+    #[test]
+    fn an_older_write_never_goes_above_a_newer_one() {
+        let mut work = Work::default();
+        work.wrote(&wrote(r"C:\work\new.ts", 5));
+        work.wrote(&wrote(r"C:\work\old.ts", 4));
+
+        assert_eq!(work.outputs(&native(r"C:\work"))[0].name, "new.ts");
     }
 
     #[test]

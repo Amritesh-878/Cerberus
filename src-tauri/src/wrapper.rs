@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Mutex, PoisonError};
 
+use crate::accounts::same_dir;
+use crate::bridge::wire;
+use crate::live::event as live;
 use crate::open::pipe;
 use crate::programs::Finder;
 use crate::saved::TabId;
@@ -21,6 +24,8 @@ pub const BIN_VAR: &str = "CERBERUS_BIN";
 pub const ARGS_VAR: &str = "CERBERUS_CLAUDE_ARGS";
 /// The shell tab's id, so the app knows which tab a wrapped `claude` runs in.
 pub const TAB_VAR: &str = "CERBERUS_TAB";
+/// The tab's account folder; a `claude` given another one is some other account's chat.
+pub const HOME_VAR: &str = "CERBERUS_CLAUDE_DIR";
 /// The app's request pipe; a test build's differs from the installed app's.
 pub const PIPE_VAR: &str = "CERBERUS_PIPE";
 /// Tells the app the tab's `claude` came through the wrapper: `[STARTED, tab, pid]`.
@@ -52,7 +57,18 @@ struct Link {
     tab: String,
     pipe: String,
     flags: Vec<String>,
+    home: Option<PathBuf>,
 }
+
+/// What ties a `claude` to the tab, all of it taken off one that runs under another account folder.
+const TIES: [&str; 6] = [
+    ARGS_VAR,
+    TAB_VAR,
+    live::PIPE_VAR,
+    live::TOKEN_VAR,
+    wire::BRIDGE_VAR,
+    wire::TOKEN_VAR,
+];
 
 impl Link {
     fn from_env() -> Option<Self> {
@@ -61,7 +77,22 @@ impl Link {
             tab: env::var(TAB_VAR).ok()?,
             pipe: env::var(PIPE_VAR).ok()?,
             flags,
+            home: env::var_os(HOME_VAR).map(PathBuf::from),
         })
+    }
+
+    /// Whether a `claude` using `config_dir` is on the tab's own account.
+    fn is_for(&self, config_dir: Option<&Path>) -> bool {
+        match (&self.home, config_dir) {
+            (Some(home), Some(dir)) => same_dir(home, dir),
+            _ => false,
+        }
+    }
+
+    /// A `claude` that this one starts is not the tab's chat, so it runs plain.
+    fn dress(&self, command: &mut Command) {
+        command.args(&self.flags);
+        command.env_remove(ARGS_VAR).env_remove(TAB_VAR);
     }
 
     fn ask(&self, request: &str, value: &str) -> Option<(i32, String)> {
@@ -129,10 +160,18 @@ pub fn run() -> ExitCode {
         eprintln!("claude: Claude Code is not installed, or not on PATH");
         return ExitCode::from(127);
     };
-    let link = Link::from_env();
+    let config_dir = config_dir();
+    let mut command = Command::new(&real);
+    let link = Link::from_env().filter(|link| {
+        let own = link.is_for(config_dir.as_deref());
+        if !own {
+            untie(&mut command);
+        }
+        own
+    });
     if let Some(link) = &link
         && let Some(id) = resume_id(&args)
-        && let Some(answer) = if !config_dir().is_some_and(|dir| holds(&dir, &id)) {
+        && let Some(answer) = if !config_dir.is_some_and(|dir| holds(&dir, &id)) {
             link.ask(RESUME, &id)
         } else if forks(&args) {
             None
@@ -153,15 +192,19 @@ pub fn run() -> ExitCode {
             _ => {}
         }
     }
-    let mut command = Command::new(&real);
     if let Some(link) = &link {
-        command.args(&link.flags);
-        // A `claude` that this one starts is not the tab's chat, so it runs plain.
-        command.env_remove(ARGS_VAR).env_remove(TAB_VAR);
+        link.dress(&mut command);
         let _ = link.ask(STARTED, &std::process::id().to_string());
     }
     command.args(&args);
     start(command)
+}
+
+/// Runs as if typed outside Cerberus, so nothing it does counts under, or speaks for, the tab's account.
+fn untie(command: &mut Command) {
+    for name in TIES {
+        command.env_remove(name);
+    }
 }
 
 /// The first `claude` on PATH that is not this program, under whatever name or link it was found.
@@ -251,7 +294,7 @@ impl Wrapped {
 /// What a shell tab gets so a `claude` typed in it is the tab's own chat: the wrapper first on PATH, and the tab's flags.
 pub fn shell_env(
     bin: &Path,
-    tab: TabId,
+    (tab, home): (TabId, &Path),
     pipe: String,
     flags: &[String],
     path: Option<OsString>,
@@ -265,6 +308,7 @@ pub fn shell_env(
         (BIN_VAR, bin.into()),
         (TAB_VAR, tab.to_string().into()),
         (PIPE_VAR, pipe.into()),
+        (HOME_VAR, home.into()),
         (
             ARGS_VAR,
             serde_json::to_string(flags).unwrap_or_default().into(),
@@ -509,6 +553,50 @@ mod tests {
         assert!(error.contains("cerberus.com"), "{error}");
     }
 
+    #[test]
+    fn only_a_claude_on_the_tabs_own_account_folder_keeps_the_tabs_links() {
+        let own = std::env::temp_dir().join("cerberus-acc-a");
+        let other = std::env::temp_dir().join("cerberus-acc-b");
+        let link = Link {
+            tab: "3".to_owned(),
+            pipe: "pipe".to_owned(),
+            flags: strings(&["--settings=/d/tab-3.json"]),
+            home: Some(own.clone()),
+        };
+        let mut slashed = own.clone().into_os_string();
+        slashed.push("/");
+
+        assert!(link.is_for(Some(&own)));
+        assert!(link.is_for(Some(Path::new(&slashed))));
+        assert!(!link.is_for(Some(&other)));
+        assert!(!link.is_for(None));
+    }
+
+    #[test]
+    fn a_claude_on_another_account_folder_gets_no_flag_and_no_token() {
+        let mut command = Command::new("claude");
+        untie(&mut command);
+
+        assert_eq!(command.get_args().count(), 0);
+        let mut removed: Vec<&str> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .filter_map(|(name, _)| name.to_str())
+            .collect();
+        removed.sort_unstable();
+        assert_eq!(
+            removed,
+            [
+                "CERBERUS_BRIDGE",
+                "CERBERUS_BRIDGE_TOKEN",
+                "CERBERUS_CLAUDE_ARGS",
+                "CERBERUS_LIVE_PIPE",
+                "CERBERUS_LIVE_TOKEN",
+                "CERBERUS_TAB",
+            ]
+        );
+    }
+
     fn strings(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
     }
@@ -520,13 +608,14 @@ mod tests {
         let path = env::join_paths([&rest]).unwrap();
         let flags = strings(&["--mcp-config=/d/mcp.json", "--settings=/d/tab-3.json"]);
 
-        let env = shell_env(&bin, 3, "pipe".to_owned(), &flags, Some(path));
+        let env = shell_env(&bin, (3, &rest), "pipe".to_owned(), &flags, Some(path));
 
         let get = |name: &str| env.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone());
         let dirs: Vec<PathBuf> = env::split_paths(&get("PATH").unwrap()).collect();
-        assert_eq!(dirs, [bin.clone(), rest]);
+        assert_eq!(dirs, [bin.clone(), rest.clone()]);
         assert_eq!(get(TAB_VAR), Some("3".into()));
         assert_eq!(get(PIPE_VAR), Some("pipe".into()));
+        assert_eq!(get(HOME_VAR), Some(rest.into()));
         let read: Vec<String> =
             serde_json::from_str(get(ARGS_VAR).unwrap().to_str().unwrap()).unwrap();
         assert_eq!(read, flags);

@@ -14,6 +14,9 @@ const SESSION_2_1_331: &str = include_str!("fixtures/session-2.1.331.jsonl");
 /// The same steps on 2.1.337, each in a new `claude --continue`; the share is of the auto-compact window.
 const SESSION_2_1_337: &str = include_str!("fixtures/session-2.1.337.jsonl");
 
+/// A reply, `/clear`, a reply, in one tab on 2.1.355.
+const CLEAR_2_1_355: &str = include_str!("fixtures/session-2.1.355-clear.jsonl");
+
 /// The fixture's paths in this platform's spelling: `C:\fake\x` is `/fake/x` on Unix.
 fn native(text: &str) -> String {
     if cfg!(windows) {
@@ -43,8 +46,12 @@ fn steps(recording: &str) -> Vec<Step> {
 
 /// What the helper would send for each step, handed to the core in order, as the pipe can't promise.
 fn play(live: &Live, token: &str, steps: &[Step]) {
+    play_from(live, token, steps, 1);
+}
+
+fn play_from(live: &Live, token: &str, steps: &[Step], from: u64) {
     let core = live.core.as_ref().unwrap();
-    for (at, step) in (1_u64..).zip(steps) {
+    for (at, step) in (from..).zip(steps) {
         let event = if step.status {
             status_from(step.input.as_bytes(), at).map(Event::Status)
         } else {
@@ -99,7 +106,7 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
         "an API key reports no limits, so three replies mark it silent: {meter:?}"
     );
 
-    play(&fx.live, &ticket.token, &steps[compact..]);
+    play_from(&fx.live, &ticket.token, &steps[compact..], 100);
     let view = fx.live.view();
 
     assert_eq!(view.tabs[0].context, Some(0.0));
@@ -108,6 +115,7 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
         view.tabs[0].tasks.is_empty(),
         "compacting's subagent stop, with no start, leaves no task behind"
     );
+    assert_eq!(view.tabs[0].finished, 0, "nor a finished one with no row");
     assert_eq!(
         fx.live.last_reply(7).as_deref(),
         Some("OK."),
@@ -115,6 +123,48 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
     );
     let shown = serde_json::to_string(&view).unwrap();
     assert!(!shown.contains("summary"), "{shown}");
+}
+
+#[test]
+fn a_recorded_clear_empties_the_card_until_the_new_chat_replies() {
+    let fx = start(85);
+    let ticket = fx
+        .live
+        .register(7, 2, Path::new(&native(r"C:\fake\work")), fx.dir.path())
+        .unwrap();
+    let steps = steps(CLEAR_2_1_355);
+    let first = steps[0].input.clone();
+    let session = |input: &str| {
+        let input: Value = serde_json::from_str(input).unwrap();
+        input["session_id"].as_str().unwrap().to_owned()
+    };
+    let clear = steps
+        .iter()
+        .position(|s| session(&s.input) != session(&first))
+        .expect("the recording has a /clear");
+
+    play(&fx.live, &ticket.token, &steps[..clear]);
+    let before = &fx.live.view().tabs[0];
+    assert_eq!(before.context, Some(47.0));
+    assert!(before.cache_expires_at.is_some());
+    assert!(fx.live.last_reply(7).is_some());
+
+    play_from(&fx.live, &ticket.token, &steps[clear..=clear], 100);
+    let cleared = &fx.live.view().tabs[0];
+    assert_eq!(
+        (
+            cleared.context,
+            cleared.context_tokens,
+            cleared.cache_expires_at
+        ),
+        (None, None, None)
+    );
+    assert_eq!(fx.live.last_reply(7), None);
+
+    play_from(&fx.live, &ticket.token, &steps[clear + 1..], 200);
+    let next = &fx.live.view().tabs[0];
+    assert_eq!(next.context, Some(47.0));
+    assert!(fx.live.last_reply(7).is_some());
 }
 
 #[test]
@@ -141,7 +191,7 @@ fn on_2_1_337_the_count_is_the_reply_usage_not_the_share_of_a_million() {
     );
     assert_eq!(tab.context_tokens, Some(241_200));
 
-    play(&fx.live, &ticket.token, &steps[compact..]);
+    play_from(&fx.live, &ticket.token, &steps[compact..], 100);
 
     assert_eq!(fx.live.view().tabs[0].context_tokens, Some(0));
 }

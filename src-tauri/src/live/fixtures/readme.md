@@ -22,5 +22,6 @@ covered by the hand-written fixtures in `event.rs` and `meters.rs`.
    Without a test build, run each step as its own `claude --continue "<step>"` in a console with
    `CLAUDE_CONFIG_DIR=<folder>/acc-a` (2.1.337 was recorded so, `--permission-mode acceptEdits` for the
    Write); each resume adds a status line from before the reply.
+   `session-<version>-clear.jsonl` is `say hello`, `/clear`, `say hello` instead.
 4. `python record/scrub.py <folder> session-<version>.jsonl`, read the result, and add a test in
    `replay.rs`.

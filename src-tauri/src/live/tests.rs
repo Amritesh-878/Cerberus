@@ -718,3 +718,133 @@ fn bench_a_minute_of_status_lines() {
         started.elapsed() / 1_000
     );
 }
+
+/// `FAKE_INPUT` as another chat, with its 5-hour share and nothing in its context yet.
+fn status_of(session: &str, used: f64) -> String {
+    let mut input: serde_json::Value = serde_json::from_str(FAKE_INPUT).unwrap();
+    input["session_id"] = json!(session);
+    input["rate_limits"]["five_hour"]["used_percentage"] = json!(used);
+    input.to_string()
+}
+
+#[test]
+fn an_older_status_line_never_replaces_a_newer_ones_numbers() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    let older = FAKE_INPUT.replace("42.5", "12.5");
+
+    send_at(&fx.live, &ticket.token, FAKE_INPUT, 20);
+    send_at(&fx.live, &ticket.token, &older, 10);
+
+    assert_eq!(fx.live.view().tabs[0].context, Some(42.5));
+}
+
+#[test]
+fn an_ended_shell_chat_leaves_no_numbers_and_no_reply() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    let env = Env {
+        messages: true,
+        ..env_of(&ticket)
+    };
+    status_line(&env, FAKE_INPUT, false);
+    hook(&env, crate::live::hooks::tests::FAKE_STOP);
+    next_view_where(&fx.views, |v| {
+        v.tabs[0].context.is_some() && !v.tabs[0].tasks.is_empty()
+    });
+
+    fx.live.chat_ended(7);
+
+    let tab = &fx.live.view().tabs[0];
+    assert_eq!(
+        (tab.context, tab.context_tokens, tab.cache_expires_at),
+        (None, None, None)
+    );
+    assert_eq!(fx.live.last_reply(7), None);
+}
+
+/// Both tabs on account 2, tab 7 having crossed the line and tab 8 having replied below it.
+fn two_tabs_one_warned(fx: &Fixture) -> (Ticket, Ticket) {
+    let add = |tab| {
+        fx.live
+            .register(tab, 2, fx.dir.path(), fx.dir.path())
+            .unwrap()
+    };
+    let (warned, other) = (add(7), add(8));
+    send_at(&fx.live, &other.token, &status_of("two", 50.0), 10);
+    send_at(&fx.live, &warned.token, &status_of("one", 90.0), 20);
+    assert_eq!(fx.live.view().warnings[0].tab, 7);
+    (warned, other)
+}
+
+#[test]
+fn a_warning_goes_to_another_tab_on_the_account_when_its_own_moves_or_closes() {
+    let moved = start(85);
+    two_tabs_one_warned(&moved);
+    moved
+        .live
+        .register(7, 3, moved.dir.path(), moved.dir.path())
+        .unwrap();
+    assert_eq!(moved.live.view().warnings[0].tab, 8);
+
+    let closed = start(85);
+    let (warned, _) = two_tabs_one_warned(&closed);
+    closed.live.closed(&warned.token);
+    assert_eq!(closed.live.view().warnings[0].tab, 8);
+}
+
+#[test]
+fn a_shell_that_runs_no_chat_is_never_given_the_warning() {
+    let fx = start(85);
+    let (warned, other) = two_tabs_one_warned(&fx);
+    fx.live.closed(&other.token);
+    fx.live
+        .register(9, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    fx.live.closed(&warned.token);
+
+    assert_eq!(fx.live.view().warnings[0].tab, 7, "no chat to hand it to");
+}
+
+#[test]
+fn a_warning_leaves_a_shell_whose_chat_ended_for_a_chat_still_running() {
+    let fx = start(85);
+    two_tabs_one_warned(&fx);
+    assert_eq!(fx.live.view().warnings[0].tab, 7);
+
+    fx.live.chat_ended(7);
+
+    assert_eq!(fx.live.view().warnings[0].tab, 8);
+}
+
+#[test]
+fn the_new_chats_reply_stays_when_its_clear_is_reported_late() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    let reply = |text: &str, at| {
+        fx.live.core.as_ref().unwrap().receive(event::Line {
+            token: ticket.token.clone(),
+            event: event::Event::Tasks(Tasks {
+                at,
+                tasks: Vec::new(),
+                reply: Some(text.to_owned()),
+            }),
+        });
+    };
+    send_at(&fx.live, &ticket.token, &status_of("one", 10.0), 10);
+    reply("old", 11);
+    reply("new", 30);
+
+    send_at(&fx.live, &ticket.token, &status_of("two", 10.0), 20);
+
+    assert_eq!(fx.live.last_reply(7).as_deref(), Some("new"));
+}

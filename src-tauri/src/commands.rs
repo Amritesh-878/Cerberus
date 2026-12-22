@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::accounts::{
     AccountId, Accounts, AccountsError, AuthState, AuthStatus, Candidate, Deletes, LoginFacts,
-    PanelPrefs, Profiles, Removal, SetupStep, SignIn,
+    PanelPrefs, Profiles, Removal, SetupStep, SignIn, Unread,
 };
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
@@ -520,7 +520,7 @@ fn link_shell(
     request.env.extend(claude.env);
     request.env.extend(wrapper::shell_env(
         shell.bin,
-        shell.tab,
+        (shell.tab, shell.home),
         pipe,
         &claude.args,
         path,
@@ -690,19 +690,23 @@ pub async fn pty_kill(app: AppHandle, id: SessionId) {
 }
 
 #[tauri::command]
-pub async fn load_profiles(app: AppHandle) -> Result<Profiles, AccountsError> {
+pub async fn load_profiles(app: AppHandle) -> Result<Profiles, Unread> {
     blocking(move || {
         let accounts = app.state::<Accounts>();
-        accounts.load()
+        accounts.load().map_err(Unread::from)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn reset_profiles(app: AppHandle) -> Result<Profiles, AccountsError> {
+pub async fn reset_profiles(app: AppHandle) -> Result<Profiles, Unread> {
     blocking(move || {
+        // Unread tabs may name any account id, so no new account could be kept off them.
+        app.state::<Saved>()
+            .load()
+            .map_err(|e| Unread::from(AccountsError::TabsUnread(e.to_string())))?;
         let accounts = app.state::<Accounts>();
-        accounts.reset()
+        accounts.reset().map_err(Unread::from)
     })
     .await
 }
@@ -733,7 +737,7 @@ pub async fn add_account(
 ) -> Result<Profiles, AccountsError> {
     blocking(move || {
         let accounts = app.state::<Accounts>();
-        accounts.add(&name, config_dir)
+        accounts.add_from(app.state::<Saved>().free_account(), &name, config_dir)
     })
     .await
 }

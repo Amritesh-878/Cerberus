@@ -10,7 +10,11 @@ import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
 import { takeChat } from "./carry";
 import type { Elsewhere } from "./chatSearch";
-import { applyEnvironment, type EnvironmentChange } from "./environment";
+import {
+  applyEnvironment,
+  dirsFull,
+  type EnvironmentChange,
+} from "./environment";
 import { shortcutFor } from "./keys";
 import { createLimitMoves } from "./limitMoves";
 import { createLoginWatch } from "./loginWatch";
@@ -296,6 +300,11 @@ export function createAppModel() {
       if (id === undefined || !tab || applying().has(id)) return;
       const dirs = tab.launch.spec.dirs ?? [];
       if (tab.launch.spec.cwd === folder || dirs.includes(folder)) return;
+      const full = dirsFull(dirs);
+      if (full !== undefined) {
+        setAlert(id, full);
+        return;
+      }
       saveEnvironment(id, {
         title: tab.title,
         cwd: tab.launch.spec.cwd,

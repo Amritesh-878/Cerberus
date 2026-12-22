@@ -727,7 +727,12 @@ test("a project with no tabs is removed without asking", async () => {
 test("an unreadable accounts file offers to start fresh", async () => {
   const root = await renderApp(
     () => {
-      throw new Error("the accounts file is not valid");
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- the core rejects with this object
+      throw {
+        reason: "the accounts file is not valid",
+        help: "Start fresh to set up your accounts again.",
+        startFresh: true,
+      };
     },
     { reset_profiles: () => EMPTY },
   );
@@ -741,6 +746,29 @@ test("an unreadable accounts file offers to start fresh", async () => {
   await settled();
 
   expect(root.querySelector("h1")?.textContent).toBe("Set up Cerberus");
+});
+
+test("a newer version's accounts file offers no fresh start, and Try again reads it once more", async () => {
+  let reads = 0;
+  const root = await renderApp(() => {
+    reads += 1;
+    if (reads > 1) return SAVED;
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- the core rejects with this object
+    throw {
+      reason: "the accounts file is version 4, which this app does not know",
+      help: "A newer Cerberus wrote it. Install the newest version.",
+      startFresh: false,
+    };
+  });
+
+  expect(root.textContent).toContain("version 4");
+  expect(root.textContent).toContain("Install the newest version.");
+  expect(() => button(root, "Start fresh")).toThrow();
+  click(root, "Try again");
+  await settled();
+  await settled();
+
+  expect(root.querySelector(".app")).not.toBeNull();
 });
 
 test("the sidebar edge resizes the sidebar and saves the width with the prefs", async () => {
