@@ -14,6 +14,8 @@ export interface LimitHit {
   offers: AccountId[];
   /** `clock` from the chat's limit record, which ends when the chat leaves `limited`; `meter` from a full 5-hour window. */
   source: "clock" | "meter";
+  /** When the reading or the limit report came, in Unix milliseconds. */
+  asOf: number;
 }
 
 /** The text typed into a chat moved off a limit, so its request carries on once the user presses Enter. */

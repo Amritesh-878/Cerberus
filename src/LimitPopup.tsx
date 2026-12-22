@@ -9,7 +9,7 @@ import {
 import { backdropDismiss } from "./backdrop";
 import { AccountDot } from "./icons";
 import { type LimitHit, limitText, signedInOffers } from "./limits";
-import { percentText, warningText } from "./live";
+import { percentText, readingTime, warningText } from "./live";
 import { keepInside } from "./ShortcutsSheet";
 import type { Statuses } from "./statuses";
 
@@ -80,6 +80,9 @@ export function LimitPopup(props: {
                 })}
           </h2>
         </div>
+        <p class="limit-fine limit-as-of">
+          As of {readingTime(props.hit.asOf)}
+        </p>
         <p id="limit-text" class="limit-text">
           <Show
             when={offered().length > 0}

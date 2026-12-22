@@ -37,9 +37,11 @@ import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
+import { promptedFolder } from "./trustPrompt";
 import { attachWheel } from "./wheel";
 
 const FIT_INTERVAL_MS = 30;
+const TRUST_SCAN_MS = 500;
 // Quiet time before the program hears of a new size; each resize makes Claude Code redraw its screen.
 const PTY_RESIZE_SETTLE_MS = 120;
 // Long enough for a large chat to load; the first state report usually ends it sooner.
@@ -159,6 +161,12 @@ export function TerminalView(props: {
   onDropper?: (drop: (paths: readonly string[]) => void) => () => void;
   /** Hands over the one way to send a local command with Enter (only `/add-dir`), and whether the input is empty. */
   onSender?: (sender: Sender) => () => void;
+  /** The chat's extra folders, which Claude Code may ask to trust. */
+  dirs?: readonly string[];
+  /** Another note holds the hint back; the screen is read again once it goes. */
+  trustHeld?: boolean;
+  /** Claude Code's trust question about one of `dirs` is on screen; it is only read, never answered. */
+  onTrustPrompt?: (folder: string) => void;
   /** The user typed or pasted text into the program. */
   onTyping?: () => void;
 }) {
@@ -231,6 +239,21 @@ export function TerminalView(props: {
     let down = false;
     // Resumes in a row that died before the chat reported anything; two stop Enter from repeating it.
     let failedResumes = 0;
+    const trustScan = throttle(() => {
+      const dirs = untrack(() => props.dirs) ?? [];
+      if (disposed || kind !== "claude" || dirs.length === 0) return;
+      const folder = promptedFolder(visibleLines(term), dirs);
+      if (folder !== undefined) untrack(() => props.onTrustPrompt)?.(folder);
+    }, TRUST_SCAN_MS);
+    createEffect(
+      on(
+        () => props.trustHeld ?? false,
+        (held) => {
+          if (!held) trustScan.call();
+        },
+        { defer: true },
+      ),
+    );
     const start = (firstInput: string | null): PtySession => {
       let input = firstInput;
       const startedAt = Date.now();
@@ -247,6 +270,7 @@ export function TerminalView(props: {
             if (!heard(current)) return;
             term.write(bytes, () => {
               current.drawn(bytes.length);
+              trustScan.call();
               // After the first draw, so it follows xterm's answer to ConPTY's cursor query.
               if (input) current.write(input);
               input = null;
@@ -455,6 +479,7 @@ export function TerminalView(props: {
       clearTimeout(noticeTimer);
       observer.disconnect();
       refit.cancel();
+      trustScan.cancel();
       resizer.cancel();
       element.removeEventListener("paste", onPaste, true);
       subscriptions.forEach((subscription) => {

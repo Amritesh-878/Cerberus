@@ -27,7 +27,7 @@ use crate::accounts::{AccountId, KeptUsage};
 use crate::bridge::link;
 use crate::live::event::{Event, Line, MOST_LINE, PIPE_VAR, TOKEN_VAR, Tasks};
 pub use crate::live::meters::{DEFAULT_WARN_AT, Meter, Pool, Warning};
-use crate::live::meters::{Meters, Warner, worth_keeping};
+use crate::live::meters::{LastReply, Meters, Warner, worth_keeping};
 pub use crate::live::settings::Shell;
 use crate::live::work::{Output, Running, Work};
 use crate::saved::TabId;
@@ -108,6 +108,8 @@ struct State {
     /// Each tab's last finished reply, only from tabs with messages on, in memory only.
     replies: HashMap<TabId, String>,
     meters: Meters,
+    /// Per tab, from its running `claude`.
+    last_reply: HashMap<TabId, LastReply>,
     /// What the profiles file was last given, so a tick that only moves the report time skips the write.
     written: Vec<KeptUsage>,
     warner: Warner,
@@ -179,12 +181,15 @@ impl Live {
         {
             let mut state = core.state();
             state.links.retain(|_, l| l.tab != tab);
+            state.last_reply.remove(&tab);
             state.links.insert(token.clone(), Link { tab, account });
-            state
+            let (folder, work) = state
                 .work
                 .entry(tab)
-                .or_insert_with(|| (cwd.to_path_buf(), Work::default()))
-                .0 = cwd.to_path_buf();
+                .or_insert_with(|| (cwd.to_path_buf(), Work::default()));
+            *folder = cwd.to_path_buf();
+            // A restart can register before the old exit lands, and that exit then finds no link to end its tasks.
+            work.ended(now_ms());
             state.tabs.insert(
                 tab,
                 TabLive {
@@ -216,8 +221,22 @@ impl Live {
             };
             state.tabs.remove(&link.tab);
             state.replies.remove(&link.tab);
+            state.last_reply.remove(&link.tab);
             // Its tasks ended with its `claude`.
             if let Some((_, work)) = state.work.get_mut(&link.tab) {
+                work.ended(now_ms());
+            }
+        }
+        core.changed();
+    }
+
+    /// A `claude` started in a shell tab ended while the shell runs on, so its tasks ended with it.
+    pub fn chat_ended(&self, tab: TabId) {
+        let Some(core) = &self.core else { return };
+        {
+            let mut state = core.state();
+            state.last_reply.remove(&tab);
+            if let Some((_, work)) = state.work.get_mut(&tab) {
                 work.ended(now_ms());
             }
         }
@@ -397,7 +416,10 @@ impl Core {
                 shown.cache_expires_at = status.cache_expires_at.or(shown.cache_expires_at);
                 shown.model = status.model.clone().or(shown.model.take());
             }
-            state.meters.report(account, &status);
+            let replied = state.last_reply.entry(tab).or_default().replied(&status);
+            if replied {
+                state.meters.report(account, &status);
+            }
             let after = state.meters.kept();
             let keep = worth_keeping(&state.written, &after).then(|| {
                 state.written.clone_from(&after);
@@ -405,7 +427,8 @@ impl Core {
             });
             let crossed = status
                 .five_hour
-                .is_some_and(|w| state.warner.check(account, tab, w, warn_at));
+                .filter(|_| replied)
+                .is_some_and(|w| state.warner.check(account, tab, w, status.at, warn_at));
             (crossed.then_some(account), keep)
         };
         let (warned, kept) = warned;

@@ -314,11 +314,11 @@ test("hovering a segment marks its account's row, hovering a row marks its segme
   expect(usageRows(root).get("work")?.tabIndex).toBe(0);
 });
 
-test("a silent plan, a reading kept from before a restart and a window with no reading since each say so", async () => {
+test("a silent plan, a reading over 15 minutes old and a window with no reading since each say so", async () => {
   const live = liveCore();
   const root = await renderApp(live.profiles, live.core);
   await open(root, "planner");
-  const keptAt = Date.now() - 600_000;
+  const keptAt = Date.now() - 20 * 60_000;
   await emitEvent("live", {
     ...VIEW,
     pool: {
@@ -350,14 +350,14 @@ test("a silent plan, a reading kept from before a restart and a window with no r
   expect(cells(rows.get("work"))).toEqual(["30%", "none", resetText(RESET)]);
   expect(rows.get("work")?.classList.contains("kept")).toBe(true);
   expect(rows.get("work")?.getAttribute("title")).toMatch(
-    new RegExp(`\\nWeekly: no reading\\nas of ${at}$`),
+    new RegExp(`\\nWeekly: no reading\\nlast reading ${at}$`),
   );
   expect(card(root, "Usage").querySelector(".usage-kept")?.textContent).toBe(
     `Dimmed rows: last reading ${at}`,
   );
   expect(
     card(root, "Usage").querySelector(".card-title")?.getAttribute("title"),
-  ).toContain("an account updates after a reply in one of its tabs");
+  ).toContain("shows after the next reply here");
 });
 
 test("a reading past its reset reads as no reading since it came, in the text, the bar and the row", async () => {
@@ -428,11 +428,16 @@ test("segmentText reads plainly", () => {
   expect(resetWhen(3600, 0, "en-US")).toBe(resetText(3600, "en-US"));
 });
 
+// Readings come only with a reply in a Cerberus tab, so each warning says when its own came.
+const WARNED_AT = Date.UTC(2099, 0, 1, 7, 44);
+const WARNED_TEXT = resetText(Math.floor(WARNED_AT / 1000));
+
 const WARNING = {
   account: 1,
   tab: 3,
   used: 87.2,
   resetsAt: RESET,
+  asOf: WARNED_AT,
   offers: [0],
 };
 
@@ -458,6 +463,9 @@ test("the warning is a popup over its tab, and its account button moves the chat
     /^work is at 87%, resets /,
   );
   expect(popup()?.textContent).toContain("Move planner to:");
+  expect(popup()?.querySelector(".limit-as-of")?.textContent).toBe(
+    `As of ${WARNED_TEXT}`,
+  );
   expect(popup()?.textContent).toContain("Stops anything it started.");
   expect(desktop.sent, "its tab is on screen").toEqual([]);
   // The first account below the line is the default.
@@ -488,6 +496,7 @@ test("Not now leaves a bar whose Show opens the popup again, and Dismiss tells t
   expect(popup()).toBeNull();
   const bar = root.querySelector<HTMLElement>(".live-warning");
   expect(bar?.textContent).toContain("work is at 87%, resets ");
+  expect(bar?.textContent).toContain(`· as of ${WARNED_TEXT}`);
   expect(() => button(bar ?? root, "Move to personal")).toThrow();
   click(bar ?? root, "Show");
   await settle();
@@ -581,6 +590,7 @@ test("the core's warning event sends one desktop notification naming the account
     tab: 3,
     used: 87.2,
     resetsAt: RESET,
+    asOf: WARNED_AT,
     offers: [],
   });
   await settle();

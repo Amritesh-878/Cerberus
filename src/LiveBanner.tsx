@@ -2,7 +2,7 @@ import { createSignal, For, onCleanup, Show } from "solid-js";
 
 import { type AccountId, type Profiles, savedColor } from "./accounts";
 import { AccountDot } from "./icons";
-import { type LiveWarning, warningText } from "./live";
+import { type LiveWarning, readingTime, warningText } from "./live";
 
 /** The low-limit warnings whose popup was put off: Show opens it again over its tab, Dismiss ends it for the window. */
 export function LiveBanner(props: {
@@ -29,7 +29,10 @@ export function LiveBanner(props: {
             id={warning.account}
             color={savedColor(props.profiles, warning.account)}
           />
-          <span>{warningText(nameOf(warning.account), warning)}</span>
+          <span>
+            {warningText(nameOf(warning.account), warning)} · as of{" "}
+            {readingTime(warning.asOf)}
+          </span>
           <span class="spacer" />
           <Show when={props.showable(warning)}>
             {(title) => (

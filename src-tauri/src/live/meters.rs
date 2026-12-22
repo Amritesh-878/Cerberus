@@ -100,8 +100,8 @@ impl Meters {
                     (
                         k.account,
                         Kept {
-                            five_hour: window(k.at, k.five_hour),
-                            seven_day: window(k.at, k.seven_day),
+                            five_hour: window(k.five_hour_at.unwrap_or(k.at), k.five_hour),
+                            seven_day: window(k.seven_day_at.unwrap_or(k.at), k.seven_day),
                         },
                     )
                 })
@@ -121,17 +121,24 @@ impl Meters {
         };
         self.by_account
             .iter()
-            .map(|(&account, kept)| KeptUsage {
-                account,
-                at: kept
+            .map(|(&account, kept)| {
+                let at = kept
                     .five_hour
                     .into_iter()
                     .chain(kept.seven_day)
                     .map(|(at, _)| at)
                     .max()
-                    .unwrap_or(0),
-                five_hour: saved(kept.five_hour),
-                seven_day: saved(kept.seven_day),
+                    .unwrap_or(0);
+                let older =
+                    |w: Option<(u64, Window)>| w.map(|(own, _)| own).filter(|&own| own < at);
+                KeptUsage {
+                    account,
+                    at,
+                    five_hour: saved(kept.five_hour),
+                    seven_day: saved(kept.seven_day),
+                    five_hour_at: older(kept.five_hour),
+                    seven_day_at: older(kept.seven_day),
+                }
             })
             .collect()
     }
@@ -219,6 +226,41 @@ impl Meters {
     }
 }
 
+/// What a tab's last reply reported, to tell a reply from a status line that only ran again.
+#[derive(Debug, Default)]
+pub struct LastReply {
+    five_hour: Option<Window>,
+    seven_day: Option<Window>,
+    context_tokens: Option<u64>,
+    cache_expires_at: Option<u64>,
+}
+
+impl LastReply {
+    /// Whether `status` carries limits from a new reply; an idle tab repeats its old ones with a new time.
+    pub fn replied(&mut self, status: &Status) -> bool {
+        if status.five_hour.is_none() && status.seven_day.is_none() {
+            return false;
+        }
+        // A window goes missing once it resets and the count empties on `/clear`, neither of which is a reply.
+        let tokens = status.context_tokens.filter(|&t| t > 0);
+        let changes = [
+            changed(&mut self.five_hour, status.five_hour),
+            changed(&mut self.seven_day, status.seven_day),
+            changed(&mut self.context_tokens, tokens),
+            changed(&mut self.cache_expires_at, status.cache_expires_at),
+        ];
+        changes.contains(&true)
+    }
+}
+
+fn changed<T: PartialEq>(last: &mut Option<T>, now: Option<T>) -> bool {
+    let differs = now.is_some() && *last != now;
+    if differs {
+        *last = now;
+    }
+    differs
+}
+
 /// A changed number or reset is written at once; only a newer report time waits a minute per account.
 pub fn worth_keeping(written: &[KeptUsage], now: &[KeptUsage]) -> bool {
     written.len() != now.len()
@@ -250,6 +292,8 @@ pub struct Warning {
     pub tab: TabId,
     pub used: f64,
     pub resets_at: u64,
+    /// When the reading came, in Unix milliseconds; usage outside Cerberus shows only with a later reply here.
+    pub as_of: u64,
     /// Other accounts not known to be past the line, in the order given.
     pub offers: Vec<AccountId>,
 }
@@ -258,13 +302,21 @@ pub struct Warning {
 #[derive(Debug, Default)]
 pub struct Warner {
     warned: HashMap<AccountId, u64>,
-    open: BTreeMap<AccountId, (TabId, Window)>,
+    open: BTreeMap<AccountId, (TabId, Window, u64)>,
 }
 
 impl Warner {
     /// True the first time this account's window reaches `warn_at`; the window's reset time keys it.
-    pub fn check(&mut self, account: AccountId, tab: TabId, window: Window, warn_at: u8) -> bool {
-        if window.used < f64::from(warn_at) {
+    pub fn check(
+        &mut self,
+        account: AccountId,
+        tab: TabId,
+        window: Window,
+        at_ms: u64,
+        warn_at: u8,
+    ) -> bool {
+        // A reading of a window that had reset when it came says nothing about the window now running.
+        if window.used < f64::from(warn_at) || window.resets_at.saturating_mul(1000) <= at_ms {
             return false;
         }
         if self
@@ -273,13 +325,14 @@ impl Warner {
             .is_some_and(|&warned| warned.abs_diff(window.resets_at) <= SAME_WINDOW_S)
         {
             // Same window: a banner still showing follows the newer use, a dismissed one stays gone.
-            if let Some((_, shown)) = self.open.get_mut(&account) {
+            if let Some((_, shown, seen)) = self.open.get_mut(&account) {
                 shown.used = window.used;
+                *seen = at_ms;
             }
             return false;
         }
         self.warned.insert(account, window.resets_at);
-        self.open.insert(account, (tab, window));
+        self.open.insert(account, (tab, window, at_ms));
         true
     }
 
@@ -297,12 +350,13 @@ impl Warner {
     ) -> Vec<Warning> {
         self.open
             .iter()
-            .filter(|(_, (_, w))| w.resets_at > now_s)
-            .map(|(&account, &(tab, w))| Warning {
+            .filter(|(_, (_, w, _))| w.resets_at > now_s)
+            .map(|(&account, &(tab, w, as_of))| Warning {
                 account,
                 tab,
                 used: w.used,
                 resets_at: w.resets_at,
+                as_of,
                 offers: offers(meters, accounts, account, warn_at, now_s),
             })
             .collect()
@@ -340,6 +394,7 @@ mod tests {
 
     const NOW: u64 = 1_762_700_000;
     const RESET: u64 = NOW + 3_600;
+    const SEEN: u64 = NOW * 1000;
 
     fn status(at: u64, five: Option<f64>, seven: Option<f64>) -> Status {
         Status {
@@ -367,6 +422,8 @@ mod tests {
             &[KeptUsage {
                 account: 2,
                 at: 5,
+                five_hour_at: None,
+                seven_day_at: None,
                 five_hour: Some(UsageWindow {
                     used: 40.0,
                     resets_at: RESET,
@@ -457,7 +514,12 @@ mod tests {
         );
         // A window the new report left out keeps its old time.
         assert_eq!(after.seven_day.and_then(|w| w.as_of), Some(5_000));
-        assert_eq!(restarted.kept()[0].at, 9_500);
+        let kept = restarted.kept();
+        assert_eq!(kept[0].at, 9_500);
+        // Saved and restored again, each window still has its own time.
+        let again = Meters::restored(&kept, 20_000).view(NOW)[0].clone();
+        assert_eq!(again.five_hour.and_then(|w| w.as_of), Some(9_500));
+        assert_eq!(again.seven_day.and_then(|w| w.as_of), Some(5_000));
     }
 
     #[test]
@@ -558,15 +620,15 @@ mod tests {
         let mut warner = Warner::default();
         let at = |used, resets_at| Window { used, resets_at };
 
-        assert!(!warner.check(1, 7, at(84.9, RESET), 85));
-        assert!(warner.check(1, 7, at(85.0, RESET), 85));
-        assert!(!warner.check(1, 8, at(90.0, RESET), 85));
+        assert!(!warner.check(1, 7, at(84.9, RESET), SEEN, 85));
+        assert!(warner.check(1, 7, at(85.0, RESET), SEEN, 85));
+        assert!(!warner.check(1, 8, at(90.0, RESET), SEEN, 85));
         warner.dismiss(1);
-        assert!(!warner.check(1, 7, at(95.0, RESET), 85));
+        assert!(!warner.check(1, 7, at(95.0, RESET), SEEN, 85));
         // The next window warns again.
-        assert!(warner.check(1, 7, at(86.0, RESET + 18_000), 85));
+        assert!(warner.check(1, 7, at(86.0, RESET + 18_000), SEEN, 85));
         // Another account has its own.
-        assert!(warner.check(2, 9, at(86.0, RESET), 85));
+        assert!(warner.check(2, 9, at(86.0, RESET), SEEN, 85));
     }
 
     #[test]
@@ -574,12 +636,12 @@ mod tests {
         let mut warner = Warner::default();
         let at = |used, resets_at| Window { used, resets_at };
 
-        assert!(warner.check(1, 7, at(86.0, RESET), 85));
-        assert!(!warner.check(1, 7, at(88.0, RESET + 90), 85));
-        assert!(!warner.check(1, 7, at(91.0, RESET - SAME_WINDOW_S), 85));
+        assert!(warner.check(1, 7, at(86.0, RESET), SEEN, 85));
+        assert!(!warner.check(1, 7, at(88.0, RESET + 90), SEEN, 85));
+        assert!(!warner.check(1, 7, at(91.0, RESET - SAME_WINDOW_S), SEEN, 85));
         let shown = warner.view(&Meters::default(), &[1], 85, NOW);
         assert_eq!(shown[0].used, 91.0, "the banner follows the newer use");
-        assert!(warner.check(1, 7, at(86.0, RESET + SAME_WINDOW_S + 1), 85));
+        assert!(warner.check(1, 7, at(86.0, RESET + SAME_WINDOW_S + 1), SEEN, 85));
     }
 
     #[test]
@@ -589,10 +651,10 @@ mod tests {
             used,
             resets_at: RESET,
         };
-        warner.check(1, 7, at(86.0), 85);
+        warner.check(1, 7, at(86.0), SEEN, 85);
         warner.dismiss(1);
 
-        assert!(!warner.check(1, 7, at(97.0), 85));
+        assert!(!warner.check(1, 7, at(97.0), SEEN, 85));
         assert!(warner.view(&Meters::default(), &[1], 85, NOW).is_empty());
     }
 
@@ -610,6 +672,7 @@ mod tests {
                 used: 88.0,
                 resets_at: RESET,
             },
+            SEEN,
             85,
         );
 
@@ -622,6 +685,7 @@ mod tests {
                 tab: 7,
                 used: 88.0,
                 resets_at: RESET,
+                as_of: SEEN,
                 // 2 is at the line, 4 has not reported.
                 offers: vec![3, 4],
             }]
@@ -636,12 +700,33 @@ mod tests {
             used: 90.0,
             resets_at: RESET,
         };
-        warner.check(1, 7, w, 85);
-        warner.check(2, 8, w, 85);
+        warner.check(1, 7, w, SEEN, 85);
+        warner.check(2, 8, w, SEEN, 85);
 
         assert_eq!(warner.view(&meters, &[1, 2], 85, RESET).len(), 0);
         warner.dismiss(1);
         let left = warner.view(&meters, &[1, 2], 85, NOW);
         assert_eq!(left.iter().map(|w| w.account).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn a_reading_from_after_its_reset_never_warns_and_a_warning_keeps_its_newest_time() {
+        let mut warner = Warner::default();
+        let full = Window {
+            used: 95.0,
+            resets_at: RESET,
+        };
+
+        assert!(
+            !warner.check(1, 7, full, RESET * 1000, 85),
+            "came at the reset"
+        );
+        assert!(!warner.check(1, 7, full, (RESET + 60) * 1000, 85));
+        assert!(warner.view(&Meters::default(), &[1], 85, NOW).is_empty());
+
+        assert!(warner.check(1, 7, full, SEEN, 85));
+        assert!(!warner.check(1, 7, full, SEEN + 60_000, 85));
+        let shown = warner.view(&Meters::default(), &[1], 85, NOW);
+        assert_eq!(shown[0].as_of, SEEN + 60_000);
     }
 }

@@ -12,6 +12,7 @@ function hit(change: Partial<LimitHit> = {}): LimitHit {
     resetsAt: AHEAD,
     offers: [0],
     source: "meter",
+    asOf: NOW * 1000,
     ...change,
   };
 }

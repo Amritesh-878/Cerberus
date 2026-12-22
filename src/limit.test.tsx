@@ -12,12 +12,14 @@ import {
   SAVED,
   settle,
 } from "./harness";
+import { resetText } from "./board";
 import type { SavedTree } from "./saved";
 
 afterEach(cleanup);
 
 const FOLDER = String.raw`C:\code\alpha`;
 const RESET = 1_900_000_000;
+const SEEN = (RESET - 600) * 1000;
 const PASTED = "\x1b[200~continue\x1b[201~";
 
 /** One project with a Claude tab on "work" (account 1); "personal" (0) is below the line. */
@@ -210,6 +212,7 @@ test("a move from the low-limit popup types continue too, in one click", async (
     tab: 2,
     used: 90,
     resetsAt: RESET,
+    asOf: SEEN,
     offers: [0],
   };
   await emitEvent("live", {
@@ -239,12 +242,24 @@ test("a meter's 5-hour window at 100% opens the popup for the tab that reported 
     tabs: [],
     meters: [],
     pool: { fiveHour: [], sevenDay: [] },
-    warnings: [{ account: 1, tab: 2, used: 100, resetsAt: RESET, offers: [0] }],
+    warnings: [
+      {
+        account: 1,
+        tab: 2,
+        used: 100,
+        resetsAt: RESET,
+        asOf: SEEN,
+        offers: [0],
+      },
+    ],
   };
 
   await emitEvent("live", full);
   await settle();
   expect(popup()?.textContent).toContain("Move planner to:");
+  expect(popup()?.querySelector(".limit-as-of")?.textContent).toBe(
+    `As of ${resetText(Math.floor(SEEN / 1000))}`,
+  );
   click(popup() ?? root, "Not now");
   await settle();
   await emitEvent("live", {
@@ -302,6 +317,7 @@ test("a later live view refreshes the shown popup's offers without opening anoth
     tab: 2,
     used: 100,
     resetsAt: RESET,
+    asOf: SEEN,
     offers: [0],
   };
   await emitEvent("live", {

@@ -417,6 +417,50 @@ fn only_a_file_the_chat_wrote_can_be_opened_and_a_closed_tabs_tasks_end() {
 }
 
 #[test]
+fn a_chat_started_in_a_shell_ends_its_tasks_while_the_shell_runs_on() {
+    let fx = start(85);
+    let shell = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    hook(&env_of(&shell), crate::live::hooks::tests::FAKE_STOP);
+    next_view_where(&fx.views, |v| v.tabs[0].tasks.len() == 2);
+
+    fx.live.chat_ended(7);
+    let view = next_view_where(&fx.views, |v| v.tabs[0].tasks.is_empty());
+
+    let tab = &view.tabs[0];
+    assert_eq!(tab.done.len(), 2);
+    assert!(
+        tab.done
+            .iter()
+            .all(|t| t.ended.is_some_and(|e| e >= t.since)),
+        "each shows how long it ran"
+    );
+}
+
+#[test]
+fn a_restart_that_registers_before_the_old_exit_still_ends_the_old_tasks() {
+    let fx = start(85);
+    let old = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    hook(&env_of(&old), crate::live::hooks::tests::FAKE_STOP);
+    next_view_where(&fx.views, |v| v.tabs[0].tasks.len() == 2);
+
+    let _new = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    fx.live.closed(&old.token);
+    let view = next_view_where(&fx.views, |v| !v.tabs.is_empty());
+
+    assert!(view.tabs[0].tasks.is_empty());
+    assert_eq!(view.tabs[0].finished, 2);
+}
+
+#[test]
 fn without_an_editor_a_written_file_is_shown_in_its_folder_never_run() {
     let script = Path::new("/work/tools/run.cmd");
 
@@ -547,11 +591,74 @@ fn on_profiles(dir: &TestDir) -> (Live, Arc<Mutex<u32>>) {
 }
 
 /// A status line every 300 ms, its numbers unchanged, for each tick counted from the first.
+/// Sends one status line as `token`'s tab would at `at`.
+fn send_at(live: &Live, token: &str, input: &str, at: u64) {
+    live.core.as_ref().unwrap().receive(event::Line {
+        token: token.to_owned(),
+        event: event::Event::Status(event::status_from(input.as_bytes(), at).unwrap()),
+    });
+}
+
+#[test]
+fn an_idle_tabs_repeat_neither_moves_the_time_nor_replaces_another_tabs_reading() {
+    let fx = start(85);
+    let dir = fx.dir.path();
+    let idle = fx.live.register(7, 2, dir, dir).unwrap().token;
+    let busy = fx.live.register(8, 2, dir, dir).unwrap().token;
+    let old = FAKE_INPUT.replace("87.2", "44");
+    let reading = || {
+        let segment = fx.live.view().pool.five_hour[1];
+        (segment.used, segment.last_reading)
+    };
+
+    send_at(&fx.live, &idle, &old, 1_000);
+    send_at(&fx.live, &idle, &old, 2_000);
+    assert_eq!(reading(), (Some(44.0), Some(1_000)), "no reply came");
+
+    send_at(&fx.live, &busy, &FAKE_INPUT.replace("87.2", "91"), 3_000);
+    fx.live.dismiss(2);
+    send_at(&fx.live, &idle, &old, 4_000);
+    // `/clear` empties the count, and a window that reset is left out; neither is a reply.
+    let mut quiet = event::status_from(old.as_bytes(), 5_000).unwrap();
+    quiet.context_tokens = Some(0);
+    quiet.five_hour = None;
+    fx.live.core.as_ref().unwrap().receive(event::Line {
+        token: idle,
+        event: event::Event::Status(quiet),
+    });
+    assert_eq!(reading(), (Some(91.0), Some(3_000)));
+    assert_eq!(fx.live.view().pool.seven_day[1].last_reading, Some(3_000));
+}
+
+#[test]
+fn a_reply_with_the_same_percentages_still_moves_the_time() {
+    let fx = start(95);
+    let dir = fx.dir.path();
+    let token = fx.live.register(7, 2, dir, dir).unwrap().token;
+    let at = || fx.live.view().pool.five_hour[1].last_reading;
+
+    send_at(&fx.live, &token, FAKE_INPUT, 1_000);
+    send_at(
+        &fx.live,
+        &token,
+        &FAKE_INPUT.replace("80000", "80500"),
+        2_000,
+    );
+    assert_eq!(at(), Some(2_000), "the context grew");
+    let cached = FAKE_INPUT
+        .replace("80000", "80500")
+        .replace("4102444000", "4102444060");
+    send_at(&fx.live, &token, &cached, 3_000);
+    assert_eq!(at(), Some(3_000), "the prompt cache was renewed");
+}
+
 fn stream(live: &Live, token: &str, ticks: std::ops::Range<u64>) {
     let core = live.core.as_ref().unwrap();
     for tick in ticks {
-        let status =
+        let mut status =
             crate::live::event::status_from(FAKE_INPUT.as_bytes(), 1_000_000 + tick * 300).unwrap();
+        // The limits stay while each reply adds to the context.
+        status.context_tokens = Some(85_000 + tick);
         core.receive(event::Line {
             token: token.to_owned(),
             event: event::Event::Status(status),

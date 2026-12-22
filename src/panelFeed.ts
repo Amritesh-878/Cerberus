@@ -58,6 +58,9 @@ export type Loaded<T> = { value: T } | { error: string } | undefined;
 /** Measured at 0.2 to 0.7 s of git per poll on Windows; the core holds `gh` to once a minute per repo. */
 export const POLL_MS = 10_000;
 
+/** Focus can flicker as windows switch, so a reload waits until it has stayed this long. */
+export const FOCUS_SETTLE_MS = 300;
+
 interface Slot<T> {
   get: () => Loaded<T>;
   /** Resolves to the value only if it was the newest ask and is still for the tab on screen. */
@@ -112,6 +115,8 @@ export function createPanelFeed(
   every = POLL_MS,
   /** Changes whenever a chat links to the bridge or leaves it, which is when Cerberus's own server comes or goes. */
   links: () => unknown = () => undefined,
+  /** Whether the window has the focus; gaining it reloads the connectors and skills once. */
+  windowFocused: () => boolean = () => true,
 ): PanelFeed {
   const keyOf = (t: Target) =>
     JSON.stringify([t.tab, t.folder, t.account, t.dirs]);
@@ -232,7 +237,7 @@ export function createPanelFeed(
         void skills.load(key, () => panelSkills(t.account, folder));
       }
       if (folder === null) return;
-      // Only git can change under a running chat often enough to poll; config and skills reload on a tab change.
+      // Only git can change under a running chat often enough to poll; config and skills reload on a tab change or window focus.
       // A read slower than the poll is not stacked on, since each one holds a core thread until git or gh answers.
       const timer = setInterval(() => {
         if (!document.hidden && !reading) read();
@@ -256,6 +261,31 @@ export function createPanelFeed(
         void connectors.load(key, () =>
           panelConnectors(t.account, t.folder, t.tab),
         );
+      },
+      { defer: true },
+    ),
+  );
+
+  // Connectors and skills are often added in another window while this tab stays shown.
+  createEffect(
+    on(
+      windowFocused,
+      (focused) => {
+        if (!focused) return;
+        const timer = setTimeout(() => {
+          const key = untrack(current);
+          const t = untrack(target);
+          if (key === undefined || t === undefined || t.otherCli === true) {
+            return;
+          }
+          void connectors.load(key, () =>
+            panelConnectors(t.account, t.folder, t.tab),
+          );
+          void skills.load(key, () => panelSkills(t.account, t.folder));
+        }, FOCUS_SETTLE_MS);
+        onCleanup(() => {
+          clearTimeout(timer);
+        });
       },
       { defer: true },
     ),

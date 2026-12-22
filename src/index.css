@@ -903,6 +903,11 @@ section.dragging {
   border-bottom: 1px solid var(--line);
 }
 
+.tab-alert button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .cache-hint button {
   flex: none;
   white-space: nowrap;
@@ -2054,6 +2059,11 @@ pre {
   font-weight: 600;
 }
 
+/* Only a meter gives way in a narrow panel, so a header button never passes the card's edge. */
+.card-head > :not(.meter) {
+  flex-shrink: 0;
+}
+
 .card-title {
   display: flex;
   gap: 6px;
@@ -2574,6 +2584,7 @@ button.card-row:focus-visible,
 }
 
 .card.fixed .card-head .meter {
+  min-width: 0;
   margin: 0;
 }
 
@@ -3446,11 +3457,8 @@ button.card-row:focus-visible,
 
 .usage-kept {
   margin: 2px 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 11px;
   color: var(--faint);
-  white-space: nowrap;
 }
 
 .token-usage {

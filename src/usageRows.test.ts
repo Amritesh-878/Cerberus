@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { resetText } from "./board";
 import type { Segment } from "./live";
-import { keptNote, usageRow, usageRowTitle, weekReset } from "./usageRows";
+import { readingsNote, usageRow, usageRowTitle, weekReset } from "./usageRows";
 
 const NOW = 1_000_000;
 const HOUR = 3600;
@@ -54,7 +54,8 @@ test("the Resets column is the 5-hour reset alone, even when the weekly one come
   expect(row).toMatchObject({
     kind: "read",
     resets: resetText(NOW + 2 * HOUR),
-    keptAt: null,
+    readAt: null,
+    stale: false,
   });
 
   // With no 5-hour reading there is no 5-hour reset to show.
@@ -70,7 +71,7 @@ test("the Resets column is the 5-hour reset alone, even when the weekly one come
   );
 });
 
-test("a silent plan, no reading yet, no reading since and a kept reading each read plainly", () => {
+test("a silent plan, no reading yet, no reading since and a reading's age each read plainly", () => {
   expect(usageRow(segment({ silent: true }), segment({}), NOW, 85)).toEqual({
     kind: "silent",
   });
@@ -89,15 +90,46 @@ test("a silent plan, no reading yet, no reading since and a kept reading each re
     kind: "unread",
     text: `no reading since ${resetText(NOW - HOUR)}`,
   });
-  const asOf = (NOW - 600) * 1000;
-  expect(
+  const read = (at: number, kept = false) =>
     usageRow(
-      segment({ used: 5, resetsAt: NOW + HOUR, asOf }),
+      segment({
+        used: 5,
+        resetsAt: NOW + HOUR,
+        lastReading: at * 1000,
+        asOf: kept ? at * 1000 : null,
+      }),
       segment({}),
       NOW,
       85,
-    ),
-  ).toMatchObject({ kind: "read", keptAt: resetText(NOW - 600) });
+    );
+  // Every row says when its reading came; one older than 15 minutes dims, kept from before a restart or not.
+  expect(read(NOW - 60)).toMatchObject({
+    readAt: resetText(NOW - 60),
+    stale: false,
+  });
+  expect(read(NOW - 600, true)).toMatchObject({
+    readAt: resetText(NOW - 600),
+    stale: false,
+  });
+  expect(read(NOW - 15 * 60)).toMatchObject({ stale: false });
+  expect(read(NOW - 15 * 60 - 1)).toMatchObject({
+    readAt: resetText(NOW - 15 * 60 - 1),
+    stale: true,
+  });
+});
+
+test("a row's time is its newer window's, since one status line carries both", () => {
+  const row = usageRow(
+    segment({
+      used: 5,
+      resetsAt: NOW + HOUR,
+      lastReading: (NOW - HOUR) * 1000,
+    }),
+    segment({ used: 9, resetsAt: NOW + DAY, lastReading: (NOW - 60) * 1000 }),
+    NOW,
+    85,
+  );
+  expect(row).toMatchObject({ readAt: resetText(NOW - 60), stale: false });
 });
 
 test("the row's title gives each window in full", () => {
@@ -116,19 +148,42 @@ test("the row's title gives each window in full", () => {
   expect(usageRowTitle("new", segment({}), segment({}), NOW)).toBe(
     "new: no reading yet",
   );
+  const at = (s: number) =>
+    segment({ used: 24, resetsAt: NOW + HOUR, lastReading: s * 1000 });
+  expect(usageRowTitle("work", at(NOW - 60), undefined, NOW)).toMatch(
+    new RegExp(`\nas of ${resetText(NOW - 60)}$`),
+  );
+  expect(usageRowTitle("work", at(NOW - HOUR), undefined, NOW)).toMatch(
+    new RegExp(`\nlast reading ${resetText(NOW - HOUR)}$`),
+  );
 });
 
-test("the kept line names the time when every kept reading shares one", () => {
-  const asOf = (NOW - 600) * 1000;
-  const kept = (account: number, at: number) =>
-    segment({ account, used: 5, resetsAt: NOW + HOUR, asOf: at });
+test("the line under the rows gives every row's time and how old the dimmed ones are", () => {
+  const read = (account: number, at: number) =>
+    segment({ account, used: 5, resetsAt: NOW + HOUR, lastReading: at * 1000 });
   const pool = (fiveHour: Segment[]) => ({ fiveHour, sevenDay: [] });
-  const accounts = [{ id: 1 }, { id: 2 }];
-  expect(keptNote(accounts, pool([]), NOW)).toBeUndefined();
-  expect(keptNote(accounts, pool([kept(1, asOf), kept(2, asOf)]), NOW)).toBe(
-    `Dimmed rows: last reading ${resetText(NOW - 600)}`,
+  const accounts = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const fresh = NOW - 60;
+  const later = NOW - 30;
+  const old = NOW - HOUR;
+  expect(readingsNote(accounts, pool([]), NOW)).toBeUndefined();
+  expect(readingsNote(accounts, pool([read(1, fresh)]), NOW)).toBe(
+    `As of ${resetText(fresh)}`,
   );
   expect(
-    keptNote(accounts, pool([kept(1, asOf), kept(2, asOf - 3_600_000)]), NOW),
-  ).toBe("Dimmed rows: from before a restart");
+    readingsNote(accounts, pool([read(2, later), read(1, fresh)]), NOW),
+  ).toBe(`As of ${resetText(fresh)} to ${resetText(later)}`);
+  expect(
+    readingsNote(accounts, pool([read(1, fresh), read(2, old)]), NOW),
+  ).toBe(`As of ${resetText(fresh)} · dimmed: last reading ${resetText(old)}`);
+  expect(readingsNote(accounts, pool([read(2, old)]), NOW)).toBe(
+    `Dimmed rows: last reading ${resetText(old)}`,
+  );
+  expect(
+    readingsNote(
+      accounts,
+      pool([read(1, old), read(2, old - HOUR), read(3, fresh)]),
+      NOW,
+    ),
+  ).toBe(`As of ${resetText(fresh)} · dimmed: over 15 min old`);
 });

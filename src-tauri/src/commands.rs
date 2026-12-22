@@ -377,6 +377,9 @@ struct TabReport {
 impl Report for TabReport {
     fn chat(&mut self, chat: &HandChat) {
         self.keeper.chat(chat);
+        if matches!(chat, HandChat::Ended { .. }) {
+            self.app.state::<Live>().chat_ended(self.keeper.tab);
+        }
         let chat = match chat {
             HandChat::Started { cwd, .. } => HandChat::Started {
                 cwd: cwd.clone(),

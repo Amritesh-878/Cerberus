@@ -4,7 +4,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { field } from "./harness";
 import type { Written } from "./panelData";
-import { createPanelFeed, POLL_MS, type Target } from "./panelFeed";
+import {
+  createPanelFeed,
+  FOCUS_SETTLE_MS,
+  POLL_MS,
+  type Target,
+} from "./panelFeed";
 
 let dispose: (() => void) | undefined;
 
@@ -71,13 +76,15 @@ function core(options: { hold?: boolean; written?: Written[] } = {}) {
 function feedFor(initial: Target | undefined) {
   const [target, setTarget] = createSignal(initial);
   const [links, setLinks] = createSignal(0);
+  const [focused, setFocused] = createSignal(true);
   const feed = createRoot((stop) => {
     dispose = stop;
-    return createPanelFeed(target, POLL_MS, links);
+    return createPanelFeed(target, POLL_MS, links, focused);
   });
   return {
     feed,
     setTarget,
+    setFocused,
     linkChanged: () => setLinks((n) => n + 1),
   };
 }
@@ -86,6 +93,37 @@ async function flush(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
   await vi.advanceTimersByTimeAsync(0);
 }
+
+test("gaining the focus reads connectors and skills once, after it settles", async () => {
+  const { calls } = core();
+  const { setFocused, setTarget } = feedFor(A);
+  await flush();
+  calls.length = 0;
+
+  setFocused(false);
+  await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS);
+  expect(calls).toEqual([]);
+  // Flickers while windows switch count as one.
+  setFocused(true);
+  await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS - 1);
+  setFocused(false);
+  setFocused(true);
+  await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS - 1);
+  expect(calls).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls.sort()).toEqual([
+    String.raw`panel_connectors C:\a`,
+    String.raw`panel_skills C:\a`,
+  ]);
+
+  setTarget({ ...B, otherCli: true });
+  await flush();
+  calls.length = 0;
+  setFocused(false);
+  setFocused(true);
+  await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS);
+  expect(calls).toEqual([]);
+});
 
 test("a feed reads every card once on start, then only git on each poll", async () => {
   const { calls } = core();

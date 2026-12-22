@@ -371,9 +371,11 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   since a 240 px panel has no room for both. A segment and a percentage turn amber at the warning percentage and red
   at 100%. Hover a segment to mark its account's row, or a row to mark its segments; keyboard focus
   does the same, and a row's tooltip gives both windows in full ("5-hour: 62% · resets 6:40 pm, in
-  2h 10m"). The last numbers are kept in the profiles file (numbers and times only), so after a
-  restart an account's segments and row show dimmed, with "Dimmed rows: last reading" and the time they came
-  under the rows, until a new reply. An account with no reading for the window now running is a grey
+  2h 10m") and when they came ("as of 12:44 pm"). Use in another terminal, on claude.ai or on a phone
+  shows only after the account's next reply in Cerberus, so a row whose reading is over 15 minutes old
+  dims, and the line under the rows gives every row's time ("As of 12:44 pm · dimmed: last reading
+  11:02 am"). The last numbers are kept in the profiles file (numbers and times only), so a restart
+  shows them with their time until a new reply. An account with no reading for the window now running is a grey
   segment, with "reset" in its row's 5-hour column (the next window starts with that account's next
   reply) and "none" in the weekly one; with neither window read, the row says "no reading since 3:10 pm",
   or "no reading yet" until a tab on it has had a reply. An account signed in with an API key never
@@ -488,9 +490,10 @@ The gear on the Environment card edits the tab on screen. Nothing changes until 
   (one folder per save; the rest apply on the next start). `/add-dir` is handled by Claude Code
   itself and never reaches the model; it is the only command Cerberus sends with Enter. Removing
   one applies on the next start. A restart types nothing: saved folders go in as `--add-dir`.
-  Claude Code asks you to trust an added folder that your folder trust doesn't cover. Open a Claude
-  Code tab in that folder once and accept its trust prompt, which Claude Code saves per repo, so
-  later starts don't ask.
+  Claude Code asks at every start about an added folder the account hasn't trusted, and that answer
+  holds for one session. Open a Claude Code tab on that account in that folder once and accept its
+  trust prompt, which Claude Code saves per account and repo, so later starts don't ask. When the
+  question shows, a line over the tab says so, with **Open a tab there**; Cerberus never answers it.
 - **A new main folder** restarts the tab there. A Claude Code chat is copied to the new folder's
   project on the same account and resumes with `claude --resume`, so it keeps its history; the old
   folder keeps its copy. If the chat is working, the dialog asks first. A shell tab just restarts
@@ -526,7 +529,7 @@ Claude Code runs status lines in PowerShell; there Cerberus leaves your status l
 Context card says the chat can't report.
 
 **Warn when an account passes N% of its 5-hour limit** (Accounts, under Claude tabs; 90% by
-default) shows a popup over the tab that crossed it: "work is at 87%, resets 6:40 pm". It comes
+default) shows a popup over the tab that crossed it: "work is at 87%, resets 6:40 pm", with when that reading came ("As of 6:02 pm"). It comes
 once per account per 5-hour window. When that tab isn't on screen, or the window isn't focused, the
 popup waits for it and, with desktop alerts on, a notification says so. Like the limit popup below, it has one **Move to
 <account>** button for each signed-in account below the line, the one with the most of its 5-hour window left

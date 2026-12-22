@@ -1,0 +1,143 @@
+import { afterEach, expect, test } from "vitest";
+
+import {
+  cleanup,
+  click,
+  emit,
+  field,
+  open,
+  ptyCore,
+  renderApp,
+  SAVED,
+  settle,
+} from "./harness";
+import type { SavedTree } from "./saved";
+import { promptedFolder, trustHint } from "./trustPrompt";
+
+afterEach(cleanup);
+
+const PLANS = String.raw`C:\code\my app\Plans`;
+const OTHER = String.raw`C:\code\Plans`;
+const ASKS = "This session hasn't worked here before.";
+
+test("the prompt's folder is found whole, wrapped or framed, and only among the tab's own", () => {
+  const dirs = [OTHER, PLANS];
+  const asked = (...lines: string[]) => promptedFolder(lines, dirs);
+  expect(asked("Adding a new directory:", PLANS, ASKS)).toBe(PLANS);
+  expect(asked(`\u2502 ${PLANS}   \u2502`, `\u2502 ${ASKS} \u2502`)).toBe(
+    PLANS,
+  );
+  expect(
+    asked(String.raw`  C:\code\my   `, String.raw`  app\Plans  `, ASKS),
+  ).toBe(PLANS);
+  expect(
+    asked("c:/code/plans/", "This session hasn\u2019t worked", "here before."),
+  ).toBe(OTHER);
+  expect(asked(String.raw`D:\Plans`, ASKS)).toBeUndefined();
+  expect(asked(String.raw`C:\code\Plans\old`, ASKS)).toBeUndefined();
+  expect(asked(PLANS, "some other question")).toBeUndefined();
+
+  const joined = String.raw`C:\code\myapp\Plans`;
+  expect(promptedFolder([PLANS, ASKS], [joined, PLANS])).toBe(PLANS);
+  // Wrapped, the two read alike, so neither is guessed.
+  const halves = [String.raw`C:\code\my`, String.raw`app\Plans`, ASKS];
+  expect(promptedFolder(halves, [joined, PLANS])).toBeUndefined();
+});
+
+const TREE: SavedTree = {
+  projects: [{ id: 1, name: "alpha", folder: String.raw`C:\code\alpha` }],
+  tabs: [
+    {
+      id: 2,
+      projectId: 1,
+      parentId: null,
+      title: "chat",
+      program: "claude",
+      cwd: String.raw`C:\code\alpha`,
+      account: 1,
+      dirs: [PLANS, OTHER],
+    },
+  ],
+  nextId: 3,
+};
+
+test("the trust question shows one hint, whose button opens a tab there and answers nothing", async () => {
+  const pty = ptyCore();
+  const writes: unknown[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    pty_write: (args: unknown) => writes.push(args),
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  const ask = () => {
+    emit(pty.spawned, 0, [
+      ...new TextEncoder().encode(`${PLANS}\r\n${ASKS}\r\n`),
+    ]);
+  };
+  const hint = () => root.querySelector<HTMLElement>(".tab-alert");
+  ask();
+  await expect.poll(() => hint()?.textContent).toContain(trustHint("work"));
+
+  click(hint() ?? root, "Open a tab there");
+  await settle();
+
+  expect(writes).toEqual([]);
+  expect(pty.spawned).toHaveLength(2);
+  expect(field(field(pty.spawned[1], "request"), "cwd")).toBe(PLANS);
+  expect(field(pty.spawned[1], "account")).toBe(1);
+
+  await open(root, "chat");
+  ask();
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(hint()).toBeNull();
+});
+
+test("a hint held back by another note shows once that note is dismissed, with no new output", async () => {
+  const pty = ptyCore();
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    tab_chat_size: () => ({ chat: "a", bytes: 900_000_000 }),
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  const hint = () => root.querySelector<HTMLElement>(".tab-alert");
+  emit(pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(hint()).not.toBeNull();
+  emit(pty.spawned, 0, [
+    ...new TextEncoder().encode(`${PLANS}\r\n${ASKS}\r\n`),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(hint()?.textContent).not.toContain("hasn't trusted");
+
+  click(hint() ?? root, "Dismiss");
+  await expect.poll(() => hint()?.textContent).toContain(trustHint("work"));
+});
+
+test("a second folder's question replaces the first one's hint, so its button opens the folder asked about", async () => {
+  const pty = ptyCore();
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  const hint = () => root.querySelector<HTMLElement>(".tab-alert");
+  const ask = (folder: string) => {
+    emit(pty.spawned, 0, [
+      ...new TextEncoder().encode(`\x1b[2J\x1b[H${folder}\r\n${ASKS}\r\n`),
+    ]);
+  };
+  ask(PLANS);
+  await expect.poll(() => hint()?.textContent).toContain(trustHint("work"));
+  ask(OTHER);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+
+  click(hint() ?? root, "Open a tab there");
+  await settle();
+
+  expect(field(field(pty.spawned[1], "request"), "cwd")).toBe(OTHER);
+});
