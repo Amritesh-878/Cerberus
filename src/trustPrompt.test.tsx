@@ -55,7 +55,7 @@ const TREE: SavedTree = {
       program: "claude",
       cwd: String.raw`C:\code\alpha`,
       account: 1,
-      dirs: [PLANS],
+      dirs: [PLANS, OTHER],
     },
   ],
   nextId: 3,
@@ -115,4 +115,29 @@ test("a hint held back by another note shows once that note is dismissed, with n
 
   click(hint() ?? root, "Dismiss");
   await expect.poll(() => hint()?.textContent).toContain(trustHint("work"));
+});
+
+test("a second folder's question replaces the first one's hint, so its button opens the folder asked about", async () => {
+  const pty = ptyCore();
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  const hint = () => root.querySelector<HTMLElement>(".tab-alert");
+  const ask = (folder: string) => {
+    emit(pty.spawned, 0, [
+      ...new TextEncoder().encode(`\x1b[2J\x1b[H${folder}\r\n${ASKS}\r\n`),
+    ]);
+  };
+  ask(PLANS);
+  await expect.poll(() => hint()?.textContent).toContain(trustHint("work"));
+  ask(OTHER);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+
+  click(hint() ?? root, "Open a tab there");
+  await settle();
+
+  expect(field(field(pty.spawned[1], "request"), "cwd")).toBe(OTHER);
 });

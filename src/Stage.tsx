@@ -13,6 +13,7 @@ import { ServiceOutput } from "./ServiceOutput";
 import { SplitEdge } from "./SidebarEdge";
 import { newTabLabel, setupGaps, stepFor } from "./steps";
 import { tabKind } from "./tab";
+import type { TabAlert } from "./tabsState";
 import { TerminalView } from "./Terminal";
 import type { TabId, TreeTab } from "./tree";
 import { trustHint } from "./trustPrompt";
@@ -34,8 +35,12 @@ function TabPane(props: {
   const moving = () => limits().moving().get(props.id);
   // Once per folder, so a dismissed hint stays gone while its question is still on screen.
   const hinted = new Set<string>();
+  let hint: TabAlert | undefined;
   const hintTrust = (folder: string) => {
-    if (hinted.has(folder) || tabs().alerts().has(id())) return;
+    // A start can ask about several folders in turn: the newest question's hint replaces the last, but no other note.
+    const showing = tabs().alerts().get(id());
+    if (hinted.has(folder) || (showing !== undefined && showing !== hint))
+      return;
     hinted.add(folder);
     const open = {
       label: "Open a tab there",
@@ -44,11 +49,12 @@ function TabPane(props: {
         props.app.launch.openTabIn(folder, "claude");
       },
     };
-    tabs().setAlert(id(), {
+    hint = {
       text: trustHint(props.tab.launch.account?.name ?? "This account"),
       // A tab outside every project has nowhere to put a tab beside it.
       action: props.tab.projectId === null ? undefined : open,
-    });
+    };
+    tabs().setAlert(id(), hint);
   };
   return (
     <Show
