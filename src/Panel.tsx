@@ -88,6 +88,7 @@ export function Panel(props: {
   onType: (text: string) => void;
   /** The bridge's latest report, which changes as chats link and unlink. */
   links: unknown;
+  windowFocused: boolean;
   live: LiveView;
   /** The file the file pane shows, if any. */
   openedFile?: string;
@@ -121,7 +122,12 @@ export function Panel(props: {
       otherCli: otherCli(),
     };
   };
-  const feed = createPanelFeed(target, POLL_MS, () => props.links);
+  const feed = createPanelFeed(
+    target,
+    POLL_MS,
+    () => props.links,
+    () => props.windowFocused,
+  );
   const [failed, setFailed] = createSignal<string>();
   const act = (doing: Promise<void>) => {
     doing.then(

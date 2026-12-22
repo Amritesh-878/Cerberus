@@ -554,3 +554,25 @@ test("the size words: none below 100 MB, rounded megabytes above", () => {
     "Claude Code couldn't resume this chat. Its file is 100 MB, which may be too big to load.",
   );
 });
+
+test.each(["agent", "shell"])(
+  "large output sent as a number array shows as output in the %s tab, with no exit",
+  async (title) => {
+    const { root, spawned, killed } = await app();
+    await open(root, title);
+    // After one failed custom-protocol fetch, Tauri sends 1 KiB or more this way.
+    const bytes = new TextEncoder().encode(
+      `${"working\r\n".repeat(200)}still here`,
+    );
+    expect(bytes.length).toBeGreaterThan(1024);
+
+    emit(spawned, 0, [...bytes], [...bytes]);
+    await settle();
+
+    expect(paneText(root)).toContain("still here");
+    expect(paneText(root)).not.toContain("exited");
+    expect(exitBar(root)).toBeNull();
+    expect(spawned).toHaveLength(1);
+    expect(killed).toEqual([]);
+  },
+);

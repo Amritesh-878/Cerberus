@@ -139,8 +139,10 @@ test("the Usage card lists tokens per account and model for the picked range, pr
   expect(fold?.textContent).toBe("TokensToday $3.10");
   expect(section.querySelector(".token-account")).toBeNull();
   expect(section.querySelector(".token-ranges")).toBeNull();
+  expect(fold?.title).toMatch(/^counted \d{1,2}:\d{2}/);
   fold?.click();
   await settle();
+  expect(fold?.title).toBe("");
   expect(fold?.getAttribute("aria-expanded")).toBe("true");
   expect(saved.at(-1)?.expanded).toEqual(["tokens"]);
   const rows = () =>

@@ -15,6 +15,7 @@ import { newTabLabel, setupGaps, stepFor } from "./steps";
 import { tabKind } from "./tab";
 import { TerminalView } from "./Terminal";
 import type { TabId, TreeTab } from "./tree";
+import { trustHint } from "./trustPrompt";
 import { Walkthrough } from "./Walkthrough";
 
 // CodeMirror loads with the first file opened, so startup stays as small as before.
@@ -31,6 +32,24 @@ function TabPane(props: {
   const limits = () => props.app.limits;
   const id = () => props.id;
   const moving = () => limits().moving().get(props.id);
+  // Once per folder, so a dismissed hint stays gone while its question is still on screen.
+  const hinted = new Set<string>();
+  const hintTrust = (folder: string) => {
+    if (hinted.has(folder) || tabs().alerts().has(id())) return;
+    hinted.add(folder);
+    const open = {
+      label: "Open a tab there",
+      run: () => {
+        tabs().setAlert(id(), undefined);
+        props.app.launch.openTabIn(folder, "claude");
+      },
+    };
+    tabs().setAlert(id(), {
+      text: trustHint(props.tab.launch.account?.name ?? "This account"),
+      // A tab outside every project has nowhere to put a tab beside it.
+      action: props.tab.projectId === null ? undefined : open,
+    });
+  };
   return (
     <Show
       when={!tabs().onRemoved(id()) && tabs().runOf(id()) !== 0}
@@ -115,6 +134,8 @@ function TabPane(props: {
         onChat={(chat) => {
           tabs().hands.heard(id(), chat);
         }}
+        dirs={props.tab.launch.spec.dirs}
+        onTrustPrompt={hintTrust}
         onTyper={(type) => props.app.inputs.bindTyper(id(), type)}
         onDropper={(drop) => props.app.inputs.bindDropper(id(), drop)}
         onTyping={() => {

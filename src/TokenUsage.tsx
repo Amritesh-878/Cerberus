@@ -3,6 +3,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { type Profiles, savedColor } from "./accounts";
 import { Note } from "./Cards";
 import { AccountDot, ChevronIcon } from "./icons";
+import { readingTime } from "./live";
 import type { PanelState } from "./panelPrefs";
 import {
   type AccountTokens,
@@ -30,12 +31,14 @@ function TokensLine(props: { tokens: Tokens }) {
 /** Tokens per account and model for today, 7 or 30 days, with an API price estimate; folded to its total at first. */
 export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
   const [counts, setCounts] = createSignal<AccountTokens[]>();
+  const [countedAt, setCountedAt] = createSignal<number>();
   const [error, setError] = createSignal<string>();
   const [range, setRange] = createSignal<Range>("today");
   const load = () => {
     usageTokens().then(
       (found) => {
         setCounts(found);
+        setCountedAt(Date.now());
         setError(undefined);
       },
       (failed: unknown) => setError(String(failed)),
@@ -65,6 +68,13 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
     return `${label ?? ""} ${cost}`;
   };
 
+  const counted = () => {
+    const at = countedAt();
+    return open() || at === undefined
+      ? undefined
+      : `counted ${readingTime(at)}`;
+  };
+
   return (
     <section
       class="token-usage"
@@ -76,6 +86,7 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
           type="button"
           class="token-fold"
           aria-expanded={open()}
+          title={counted()}
           onClick={() => {
             props.state.toggleCard("tokens");
           }}
