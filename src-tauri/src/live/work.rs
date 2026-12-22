@@ -105,7 +105,8 @@ impl Work {
             self.started_again(&event.id, event.at);
             self.start(&task, event.at);
             if self.running.contains_key(&event.id) {
-                self.started.insert(event.id.clone(), event.at);
+                let started = self.started.entry(event.id.clone()).or_default();
+                *started = event.at.max(*started);
             }
         } else if !self.started_after(&event.id, event.at) {
             self.finish(&event.id, event.at);
@@ -155,7 +156,8 @@ impl Work {
     }
 
     fn finish(&mut self, id: &str, at: u64) {
-        if self.is_done(id) {
+        if let Some((_, ended)) = self.done.iter_mut().find(|(done, _)| done == id) {
+            *ended = at.max(*ended);
             return;
         }
         self.started.remove(id);
@@ -426,6 +428,31 @@ mod tests {
         work.subagent(&agent(false, 2));
 
         assert_eq!(work.running().len(), 1);
+    }
+
+    #[test]
+    fn an_older_start_never_moves_a_running_subagents_own_back() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 5));
+        work.subagent(&agent(true, 1));
+        work.subagent(&agent(false, 3));
+
+        assert_eq!(work.running().len(), 1, "that stop was an earlier run's");
+    }
+
+    #[test]
+    fn a_second_stop_moves_the_finish_on_without_counting_twice() {
+        let mut work = Work::default();
+        work.subagent(&agent(true, 1));
+        work.subagent(&agent(false, 2));
+        work.subagent(&agent(false, 6));
+        work.subagent(&agent(true, 4));
+
+        assert!(
+            work.running().is_empty(),
+            "it stopped again after that start"
+        );
+        assert_eq!(work.finished(), 1);
     }
 
     #[test]

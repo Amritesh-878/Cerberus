@@ -474,7 +474,7 @@ impl From<AccountsError> for Unread {
                 "A newer Cerberus wrote it. Install the newest version and open that instead. Nothing was changed."
             }
             AccountsError::TabsUnread(_) => {
-                "Your accounts can't start fresh until the saved tabs can be read. If a newer Cerberus wrote them, install the newest version. Nothing was changed."
+                "Your accounts can't start fresh until the saved tabs can be read. If a newer Cerberus wrote them, install the newest version. Otherwise close anything using them. Then start Cerberus again. Nothing was changed."
             }
             _ => {
                 "Check that you can open the file and that no other program is holding it, then try again. Nothing was changed."

@@ -8,7 +8,7 @@ use serde::{Serialize, Serializer};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
 use crate::saved::{Saved, TabId};
-use crate::sessions::carry::{CarryError, copy_chat, copy_newest, copy_to_folder};
+use crate::sessions::carry::{CarryError, bring_newest, copy_chat, copy_newest, copy_to_folder};
 use crate::sessions::newest_chat;
 use crate::sessions::procs::Probes;
 
@@ -283,12 +283,12 @@ fn continue_within(
     let cwd = saved_tab
         .cwd
         .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
-    let from = match from {
-        Some(from) => from,
-        None => newest_home(accounts, &to, &id).ok_or(ContinueError::NoChat)?,
-    };
-    if from != to {
-        copy_chat(&from, &to, &cwd, &id, &running.probes.running_by)?;
+    let running_by = &running.probes.running_by;
+    if let Some(from) = from {
+        copy_chat(&from, &to, &cwd, &id, running_by)?;
+    } else {
+        let from = newest_home(accounts, &to, &id).ok_or(ContinueError::NoChat)?;
+        bring_newest(&from, &to, &cwd, &id, running_by)?;
     }
     // The chat goes on under the new account, so the tab resumes it there instead of opening the shell.
     saved.set_ended(tab, false);
@@ -479,6 +479,73 @@ mod tests {
         w.continue_to(1, true).unwrap();
 
         assert!(w.copied(ID).exists());
+    }
+
+    /// `world`, its accounts file lost and `work` added again as account 1, with the only copies of `ID` those written after.
+    fn world_with_a_lost_account(running: RunningTabs) -> World {
+        let w = world_with(running);
+        fs::write(w.dir.path().join("app").join("profiles.json"), "{ damaged").unwrap();
+        w.accounts.reset().unwrap();
+        w.accounts
+            .add_from(1, "work", w.dir.path().join(".claude-work"))
+            .unwrap();
+        fs::remove_dir_all(w.dir.path().join(".claude-personal")).unwrap();
+        w
+    }
+
+    /// Writes a copy of the chat in the `work` account, `age` seconds old.
+    fn write_copy(w: &World, project: &str, text: &str, age: u64) {
+        let dir = w.dir.path().join(".claude-work").join("projects");
+        fs::create_dir_all(dir.join(project)).unwrap();
+        let file = dir.join(project).join(format!("{ID}.jsonl"));
+        fs::write(&file, text).unwrap();
+        let written = std::time::SystemTime::now() - Duration::from_secs(age);
+        let file = fs::File::options().write(true).open(file).unwrap();
+        file.set_modified(written).unwrap();
+    }
+
+    #[test]
+    fn a_lost_accounts_chat_in_another_project_is_brought_to_the_tabs_own() {
+        let w = world_with_a_lost_account(quiet());
+        write_copy(&w, "C--elsewhere", "newest", 0);
+
+        w.continue_to(1, true).unwrap();
+
+        assert_eq!(fs::read_to_string(w.copied(ID)).unwrap(), "newest");
+    }
+
+    #[test]
+    fn a_lost_accounts_newest_copy_is_carried_over_an_older_one_in_the_tabs_project() {
+        let w = world_with_a_lost_account(quiet());
+        write_copy(&w, &slug(CWD), "older", 600);
+        write_copy(&w, "C--elsewhere", "newest", 0);
+
+        w.continue_to(1, true).unwrap();
+
+        assert_eq!(fs::read_to_string(w.copied(ID)).unwrap(), "newest");
+    }
+
+    #[test]
+    fn a_lost_accounts_chat_open_elsewhere_is_not_moved_even_with_nothing_to_copy() {
+        let w = world_with_a_lost_account(RunningTabs::with(Probes {
+            below: nothing_below,
+            is_running: nothing_running,
+            running_by: |_, _| true,
+            stop: stop_nothing,
+        }));
+        write_copy(&w, &slug(CWD), "here", 0);
+        let sessions = w.dir.path().join(".claude-work").join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::write(
+            sessions.join("4242.json"),
+            format!(r#"{{"pid":4242,"sessionId":"{ID}","cwd":"x","status":"idle"}}"#),
+        )
+        .unwrap();
+
+        assert!(matches!(
+            w.continue_to(1, true),
+            Err(ContinueError::Carry(CarryError::OpenOnTarget))
+        ));
     }
 
     struct World {

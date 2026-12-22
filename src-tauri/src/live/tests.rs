@@ -811,3 +811,40 @@ fn a_shell_that_runs_no_chat_is_never_given_the_warning() {
 
     assert_eq!(fx.live.view().warnings[0].tab, 7, "no chat to hand it to");
 }
+
+#[test]
+fn a_warning_leaves_a_shell_whose_chat_ended_for_a_chat_still_running() {
+    let fx = start(85);
+    two_tabs_one_warned(&fx);
+    assert_eq!(fx.live.view().warnings[0].tab, 7);
+
+    fx.live.chat_ended(7);
+
+    assert_eq!(fx.live.view().warnings[0].tab, 8);
+}
+
+#[test]
+fn the_new_chats_reply_stays_when_its_clear_is_reported_late() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    let reply = |text: &str, at| {
+        fx.live.core.as_ref().unwrap().receive(event::Line {
+            token: ticket.token.clone(),
+            event: event::Event::Tasks(Tasks {
+                at,
+                tasks: Vec::new(),
+                reply: Some(text.to_owned()),
+            }),
+        });
+    };
+    send_at(&fx.live, &ticket.token, &status_of("one", 10.0), 10);
+    reply("old", 11);
+    reply("new", 30);
+
+    send_at(&fx.live, &ticket.token, &status_of("two", 10.0), 20);
+
+    assert_eq!(fx.live.last_reply(7).as_deref(), Some("new"));
+}

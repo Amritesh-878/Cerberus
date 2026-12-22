@@ -432,7 +432,11 @@ impl Core {
             ..
         } = &mut *state;
         warner.follow(
-            |tab, account| tabs.get(&tab).is_some_and(|t| t.account == account),
+            |tab, account| {
+                // A tab starting again has reported nothing yet and keeps its warning; one whose chat ended doesn't.
+                let ended = heard.get(&tab).is_some_and(|h| h.session.is_none());
+                !ended && tabs.get(&tab).is_some_and(|t| t.account == account)
+            },
             |account| {
                 let chats = |tab: &TabId| heard.get(tab).is_some_and(|h| h.session.is_some());
                 let on = |t: &&TabLive| t.account == account && chats(&t.tab);
@@ -488,7 +492,7 @@ impl Core {
             }
             heard.status_at = status.at;
             let new_chat = heard.is_new_chat(&status);
-            if new_chat {
+            if new_chat && heard.reply_at <= status.at {
                 state.replies.remove(&tab);
             }
             if let Some(shown) = state.tabs.get_mut(&tab) {
