@@ -334,7 +334,15 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
 }
 
 /// What this start does. A check is noted before it asks GitHub, so one that fails uses up its day too.
-fn begin_start(accounts: &Accounts, now: u64) -> Result<StartStep, AccountsError> {
+/// `updates_itself` is false for a .deb or AUR install and a build with no update key, which are never asked either.
+fn begin_start(
+    accounts: &Accounts,
+    updates_itself: bool,
+    now: u64,
+) -> Result<StartStep, AccountsError> {
+    if !updates_itself {
+        return Ok(StartStep::Nothing);
+    }
     let profiles = accounts.load()?;
     let step = start_step(profiles.check_updates, profiles.updates_checked, now);
     if step == StartStep::Check {
@@ -349,14 +357,16 @@ pub async fn update_on_start(
     app: AppHandle,
     found: State<'_, Found>,
 ) -> Result<OnStart, UpdateError> {
-    if !has_key(app.config().plugins.0.get("updater")) || blocking(package_managed).await {
-        return Ok(OnStart::Nothing);
-    }
+    let keyed = has_key(app.config().plugins.0.get("updater"));
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let handle = app.clone();
-    match blocking(move || begin_start(&handle.state::<Accounts>(), now)).await? {
+    let begin = move || {
+        let updates_itself = keyed && !package_managed();
+        begin_start(&handle.state::<Accounts>(), updates_itself, now)
+    };
+    match blocking(begin).await? {
         StartStep::Ask => return Ok(OnStart::Ask),
         StartStep::Nothing => return Ok(OnStart::Nothing),
         StartStep::Check => {}
@@ -626,7 +636,7 @@ mod tests {
         let dir = TestDir::new();
         let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
         let now = 10 * START_CHECK_EVERY_S;
-        let begin = |at| begin_start(&accounts, at).unwrap();
+        let begin = |at| begin_start(&accounts, true, at).unwrap();
 
         assert_eq!(begin(now), StartStep::Ask);
         assert_eq!(begin(now), StartStep::Ask, "no answer is not a yes");
@@ -640,6 +650,19 @@ mod tests {
 
         accounts.set_check_updates(false).unwrap();
         assert_eq!(begin(now + 9 * START_CHECK_EVERY_S), StartStep::Nothing);
+    }
+
+    #[test]
+    fn an_install_that_cant_update_itself_is_never_asked_and_never_checks() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        let now = 10 * START_CHECK_EVERY_S;
+        let begin = || begin_start(&accounts, false, now).unwrap();
+
+        assert_eq!(begin(), StartStep::Nothing);
+        accounts.set_check_updates(true).unwrap();
+        assert_eq!(begin(), StartStep::Nothing);
+        assert_eq!(accounts.load().unwrap().updates_checked, None);
     }
 
     #[test]
