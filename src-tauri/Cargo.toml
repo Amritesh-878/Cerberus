@@ -29,6 +29,10 @@ tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-updater = "2.14.1"
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "test-util"] }
 
 [profile.release]
 codegen-units = 1

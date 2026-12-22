@@ -1,42 +1,35 @@
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { render } from "solid-js/web";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   button,
   cleanup,
   click,
+  field,
+  open,
+  ptyCore,
   renderApp,
   SAVED,
   sendOn,
   settle,
 } from "./harness";
-import { UpdateSetting } from "./UpdateSetting";
 
-let dispose: (() => void) | undefined;
+let now = 0;
+
+beforeEach(() => {
+  now = 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+});
 
 afterEach(async () => {
-  dispose?.();
-  dispose = undefined;
   await cleanup();
-  clearMocks();
+  vi.restoreAllMocks();
 });
 
 const ABOUT = { version: "1.1.2", packageManaged: false };
+const NOTHING = { tabs: [], services: [] };
+const ONE_TAB = { tabs: [4], services: [] };
 
 type Answer = (args: unknown) => unknown;
-
-/** A fake updater: `about`, `check` and `install` answer as the core would, and every call is recorded. */
-function core(answers: Record<string, Answer> = {}): string[] {
-  const calls: string[] = [];
-  mockIPC((cmd, args) => {
-    calls.push(cmd);
-    const answer = answers[cmd];
-    if (answer) return answer(args);
-    return cmd === "update_about" ? ABOUT : null;
-  });
-  return calls;
-}
 
 /** The core's errors reach the webview as their message string. */
 function refuse(reason: string): Promise<never> {
@@ -44,194 +37,399 @@ function refuse(reason: string): Promise<never> {
   return Promise.reject(reason);
 }
 
-async function mount(tabsRunning = false): Promise<HTMLElement> {
-  const root = document.createElement("div");
-  document.body.append(root);
-  dispose = render(() => <UpdateSetting tabsRunning={tabsRunning} />, root);
+const never = () => new Promise(() => undefined);
+
+const TREE = {
+  tree: {
+    projects: [{ id: 1, name: "alpha", path: "C:\\code\\alpha" }],
+    tabs: [
+      {
+        id: 2,
+        projectId: 1,
+        parentId: null,
+        title: "shell",
+        program: "powershell",
+        cwd: "C:\\code\\alpha",
+        account: 0,
+      },
+    ],
+    nextId: 3,
+  },
+  ended: [],
+  notice: null,
+};
+
+/** The app on its Accounts page over a fake updater, with every update call recorded. */
+async function accounts(
+  answers: Record<string, Answer> = {},
+): Promise<{ root: HTMLElement; calls: string[] }> {
+  const calls: string[] = [];
+  const updater: Record<string, Answer> = {
+    update_about: () => ABOUT,
+    update_check: () => AVAILABLE,
+    update_running: () => NOTHING,
+    update_install: never,
+    ...answers,
+  };
+  const core = Object.fromEntries(
+    Object.entries(updater).map(([cmd, answer]): [string, Answer] => [
+      cmd,
+      (args) => {
+        calls.push(cmd);
+        return answer(args);
+      },
+    ]),
+  );
+  const root = await renderApp(() => SAVED, {
+    ...ptyCore().core,
+    tree_load: () => TREE,
+    ...core,
+  });
+  click(root, "Accounts");
   await settle();
-  return root;
+  return { root, calls };
+}
+
+function section(root: HTMLElement): HTMLElement {
+  const found = root.querySelector<HTMLElement>(".update-setting");
+  if (!found) throw new Error("no update section");
+  return found;
+}
+
+const status = (root: HTMLElement) =>
+  section(root).querySelector("[role=status]")?.textContent;
+
+/** Checks, then opens the second step, and waits until it takes clicks. */
+async function toStepTwo(root: HTMLElement): Promise<void> {
+  click(root, "Check for updates");
+  await settle();
+  click(root, "Update to 1.1.3…");
+  await settle();
+  now += 1_000;
 }
 
 const AVAILABLE = {
   kind: "available",
   version: "1.1.3",
-  notes: "* fix(live): count tokens\n* feat(panel): a card",
+  notes: "## New\n* **Tabs** `resume`, see https://github.com/a/b/pull/1",
 };
 
-test("the version shows and nothing asks GitHub until the button is pressed", async () => {
-  const calls = core({ update_check: () => ({ kind: "upToDate" }) });
-  const root = await mount();
+test("opening Accounts shows the version, and nothing asks GitHub until the button is pressed", async () => {
+  const { root, calls } = await accounts({
+    update_check: () => ({ kind: "upToDate" }),
+  });
 
-  expect(root.textContent).toContain("Cerberus 1.1.2");
+  expect(section(root).textContent).toContain("Cerberus 1.1.2");
   expect(calls).toEqual(["update_about"]);
 
   click(root, "Check for updates");
   await settle();
 
   expect(calls).toEqual(["update_about", "update_check"]);
-  expect(root.querySelector("[role=status]")?.textContent).toBe(
-    "Cerberus is up to date",
-  );
+  expect(status(root)).toBe("Cerberus is up to date");
   expect(button(root, "Check for updates").disabled).toBe(false);
 });
 
 test("checking says so until GitHub answers", async () => {
   let answer: (checked: unknown) => void = () => undefined;
-  core({
+  const { root } = await accounts({
     update_check: () =>
       new Promise((resolve) => {
         answer = resolve;
       }),
   });
-  const root = await mount();
 
   click(root, "Check for updates");
   await settle();
 
-  expect(root.querySelector("[role=status]")?.textContent).toBe("Checking…");
+  expect(status(root)).toBe("Checking…");
   expect(() => button(root, "Check for updates")).toThrow();
 
   answer({ kind: "upToDate" });
   await settle();
 
-  expect(root.textContent).toContain("Cerberus is up to date");
+  expect(status(root)).toBe("Cerberus is up to date");
 });
 
-test("an update shows its version and notes, and installing shows the progress lines", async () => {
-  let progress: unknown;
-  const calls = core({
-    update_check: () => AVAILABLE,
-    update_install: (args) => {
-      progress = args;
-      return new Promise(() => undefined);
+test("the notes are drawn as elements, and a link opens through the core", async () => {
+  const opened: unknown[] = [];
+  const { root } = await accounts({
+    update_open_link: (args) => {
+      opened.push(field(args, "url"));
+      return null;
     },
   });
-  const root = await mount();
-
   click(root, "Check for updates");
   await settle();
 
-  expect(root.textContent).toContain("1.1.3 is available");
-  expect(root.querySelector(".update-notes")?.textContent).toBe(
-    AVAILABLE.notes,
-  );
-  expect(() => button(root, "Check for updates")).toThrow();
+  const notes = section(root).querySelector(".update-notes");
+  expect(notes?.querySelector("h4")?.textContent).toBe("New");
+  expect(notes?.querySelector("li strong")?.textContent).toBe("Tabs");
+  expect(notes?.querySelector("li code")?.textContent).toBe("resume");
+  const link = notes?.querySelector("a");
+  expect(link?.textContent).toBe("https://github.com/a/b/pull/1");
+  // Without an address of its own, no click or menu can take the window there.
+  expect(link?.hasAttribute("href")).toBe(false);
 
-  click(root, "Update and restart");
+  link?.click();
   await settle();
 
-  expect(calls).toContain("update_install");
-  expect(root.querySelector("[role=status]")?.textContent).toBe("Downloading…");
-
-  sendOn(progress, "progress", "Downloading: 4.2 of 9.8 MB");
-  await settle();
-  expect(root.querySelector("[role=status]")?.textContent).toBe(
-    "Downloading: 4.2 of 9.8 MB",
-  );
-
-  sendOn(progress, "progress", "Installing…");
-  await settle();
-  expect(root.querySelector("[role=status]")?.textContent).toBe("Installing…");
+  expect(opened).toEqual(["https://github.com/a/b/pull/1"]);
 });
 
-test("with tabs running, the restart is explained first and Cancel keeps the update offered", async () => {
-  const calls = core({
-    update_check: () => AVAILABLE,
-    update_install: () => new Promise(() => undefined),
+test("HTML in the notes stays text", async () => {
+  const { root } = await accounts({
+    update_check: () => ({ ...AVAILABLE, notes: "* <img src=x onerror=y>" }),
   });
-  const root = await mount(true);
   click(root, "Check for updates");
   await settle();
 
-  click(root, "Update and restart");
+  expect(section(root).querySelector("img")).toBeNull();
+  expect(section(root).querySelector("li")?.textContent).toBe(
+    "<img src=x onerror=y>",
+  );
+});
+
+test("the two steps have their own names, and the second takes the keyboard and says what ends", async () => {
+  const { root, calls } = await accounts({
+    update_running: () => ({
+      tabs: [4],
+      services: [
+        { id: 0, name: "api" },
+        { id: 1, name: "tunnel" },
+      ],
+    }),
+  });
+  click(root, "Check for updates");
+  await settle();
+  expect(section(root).textContent).toContain("1.1.3 is available");
+
+  click(root, "Update to 1.1.3…");
   await settle();
 
-  expect(root.querySelector("[role=status]")?.textContent).toBe(
-    "Cerberus will restart. Your tabs come back and resume their chats.",
+  const confirm = section(root).querySelector(".update-confirm");
+  expect(confirm?.textContent).toContain("Step 2 of 2: Cerberus will restart.");
+  expect(confirm?.textContent).toContain(
+    "Your tabs come back and resume their chats.",
   );
+  expect(confirm?.textContent).toContain("Text you haven't sent is lost");
+  expect(confirm?.textContent).toContain("Services that stop: api, tunnel.");
+  expect(() => button(root, "Update to 1.1.3…")).toThrow();
+  expect(document.activeElement).toBe(button(root, "Restart and update now"));
   expect(calls).not.toContain("update_install");
 
   click(root, "Cancel");
   await settle();
 
-  expect(root.textContent).toContain("1.1.3 is available");
+  expect(button(root, "Update to 1.1.3…")).toBeTruthy();
+  expect(calls).not.toContain("update_install");
+});
+
+test("with nothing running, the second step names no tabs or services", async () => {
+  const { root } = await accounts();
+  await toStepTwo(root);
+
+  const confirm = section(root).querySelector(".update-confirm")?.textContent;
+  expect(confirm).toContain("Cerberus will restart.");
+  expect(confirm).not.toContain("tabs");
+  expect(confirm).not.toContain("Services");
+});
+
+test("a double-click or a held Enter on the first step doesn't go through the second", async () => {
+  const { root, calls } = await accounts({ update_running: () => ONE_TAB });
+  click(root, "Check for updates");
+  await settle();
+  click(root, "Update to 1.1.3…");
+  await settle();
+
+  now += 300;
+  click(root, "Restart and update now");
+  await settle();
   expect(calls).not.toContain("update_install");
 
-  click(root, "Update and restart");
-  await settle();
-  click(root, "Update and restart");
-  await settle();
+  const held = new KeyboardEvent("keydown", {
+    key: "Enter",
+    repeat: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  button(root, "Restart and update now").dispatchEvent(held);
+  expect(held.defaultPrevented).toBe(true);
 
+  now += 700;
+  click(root, "Restart and update now");
+  await settle();
   expect(calls).toContain("update_install");
 });
 
-test("a failed check gives its reason and the button to try again", async () => {
-  core({
-    update_check: () => refuse("couldn't reach GitHub (dns error)"),
+test("the restart is agreed for what was running when it was asked", async () => {
+  let sent: unknown;
+  const { root } = await accounts({
+    update_running: () => ONE_TAB,
+    update_install: (args) => {
+      sent = args;
+      return never();
+    },
   });
-  const root = await mount();
+  await toStepTwo(root);
+  click(root, "Restart and update now");
+  await settle();
+
+  expect(field(sent, "agreed")).toEqual(ONE_TAB);
+  expect(status(root)).toBe("Downloading…");
+
+  sendOn(sent, "progress", "Downloading: 4.2 of 9.8 MB");
+  await settle();
+  expect(status(root)).toBe("Downloading: 4.2 of 9.8 MB");
+});
+
+test("leaving Accounts keeps the progress in the top bar, and coming back shows it", async () => {
+  let sent: unknown;
+  const { root } = await accounts({
+    update_install: (args) => {
+      sent = args;
+      return never();
+    },
+  });
+  await toStepTwo(root);
+  click(root, "Restart and update now");
+  await settle();
+
+  click(root, "Done");
+  await open(root, "shell");
+  sendOn(sent, "progress", "Downloading: 4.2 of 9.8 MB");
+  await settle();
+
+  expect(root.querySelector(".update-setting")).toBeNull();
+  expect(root.querySelector(".bar .update-note")?.textContent).toBe(
+    "Downloading: 4.2 of 9.8 MB",
+  );
+
+  root.querySelector<HTMLButtonElement>(".bar .update-note")?.click();
+  await settle();
+
+  expect(status(root)).toBe("Downloading: 4.2 of 9.8 MB");
+  expect(() => button(root, "Check for updates")).toThrow();
+});
+
+test("something started during the download is asked about before the restart", async () => {
+  const sent: unknown[] = [];
+  let answer: (running: unknown) => void = () => undefined;
+  const { root } = await accounts({
+    update_install: (args) => {
+      sent.push(field(args, "agreed"));
+      return sent.length === 1
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : never();
+    },
+  });
+  await toStepTwo(root);
+  click(root, "Restart and update now");
+  await settle();
+  click(root, "Done");
+  await open(root, "shell");
+  const typing = document.createElement("textarea");
+  root.append(typing);
+  typing.focus();
+
+  answer(ONE_TAB);
+  await settle();
+
+  expect(document.activeElement).toBe(typing);
+  const note = root.querySelector<HTMLButtonElement>(".bar .update-note");
+  expect(note?.textContent).toBe("Restart to update…");
+
+  note?.click();
+  await settle();
+
+  expect(section(root).textContent).toContain("1.1.3 is downloaded.");
+  expect(section(root).textContent).toContain("Text you haven't sent is lost");
+  expect(document.activeElement).toBe(button(root, "Restart and update now"));
+
+  now += 1_000;
+  click(root, "Restart and update now");
+  await settle();
+
+  expect(sent).toEqual([NOTHING, ONE_TAB]);
+});
+
+test("a second step that comes back by itself leaves a field being typed in alone", async () => {
+  let answer: (running: unknown) => void = () => undefined;
+  const { root } = await accounts({
+    update_install: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  await toStepTwo(root);
+  click(root, "Restart and update now");
+  await settle();
+  const picker = root.querySelector<HTMLElement>(".defaults select");
+  picker?.focus();
+
+  answer(ONE_TAB);
+  await settle();
+
+  expect(section(root).querySelector(".update-confirm")).not.toBeNull();
+  expect(document.activeElement).toBe(picker);
+});
+
+test("a failed check gives its reason and the button to try again", async () => {
+  const { root } = await accounts({
+    update_check: () => refuse("GitHub didn't answer within 30 seconds"),
+  });
 
   click(root, "Check for updates");
   await settle();
 
-  expect(root.querySelector(".error")?.textContent).toBe(
-    "Couldn't check for updates: couldn't reach GitHub (dns error).",
+  expect(section(root).querySelector(".error")?.textContent).toBe(
+    "Couldn't check for updates: GitHub didn't answer within 30 seconds.",
   );
   expect(button(root, "Check for updates").disabled).toBe(false);
 });
 
-test("a failed install gives its reason", async () => {
-  core({
-    update_check: () => AVAILABLE,
+test("a download that fails while another tab shows says so, and can be tried again", async () => {
+  let fail: (reason: string) => void = () => undefined;
+  const { root } = await accounts({
     update_install: () =>
-      refuse(
-        "the download failed its signature check, so nothing was installed. The update was signed for version 1.1.3 but the update endpoint announced version 1.1.4.",
-      ),
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
   });
-  const root = await mount();
+  await toStepTwo(root);
+  click(root, "Restart and update now");
+  await settle();
+  click(root, "Done");
+  await open(root, "shell");
+
+  fail("the download stopped: nothing arrived for 60 seconds");
+  await settle();
+
+  const note = root.querySelector<HTMLButtonElement>(".bar .update-note");
+  expect(note?.textContent).toBe("Update failed");
+  note?.click();
+  await settle();
+
+  expect(root.querySelector(".bar .update-note")).toBeNull();
+  expect(section(root).querySelector(".error")?.textContent).toBe(
+    "Couldn't update: the download stopped: nothing arrived for 60 seconds.",
+  );
+
   click(root, "Check for updates");
   await settle();
-
-  click(root, "Update and restart");
-  await settle();
-
-  expect(root.querySelector(".error")?.textContent).toBe(
-    "Couldn't update: the download failed its signature check, so nothing was installed. The update was signed for version 1.1.3 but the update endpoint announced version 1.1.4.",
-  );
+  expect(button(root, "Update to 1.1.3…")).toBeTruthy();
 });
 
 test("a package manager's install says to update there and offers no button", async () => {
-  const calls = core({
+  const { root, calls } = await accounts({
     update_about: () => ({ version: "1.1.2", packageManaged: true }),
   });
-  const root = await mount();
 
-  expect(root.textContent).toContain(
+  expect(section(root).textContent).toContain(
     "Installed by your package manager. Update it there.",
   );
-  expect(root.querySelector("button")).toBeNull();
-  expect(calls).toEqual(["update_about"]);
-});
-
-test("starting Cerberus and opening Accounts never checks for updates", async () => {
-  const calls: string[] = [];
-  const recorded = (cmd: string, answer: unknown): Answer => {
-    return () => {
-      calls.push(cmd);
-      return answer;
-    };
-  };
-  const root = await renderApp(() => SAVED, {
-    update_about: recorded("update_about", ABOUT),
-    update_check: recorded("update_check", { kind: "upToDate" }),
-    update_install: recorded("update_install", null),
-  });
-
-  click(root, "Accounts");
-  await settle();
-
-  expect(root.querySelector(".update-setting")?.textContent).toContain(
-    "Cerberus 1.1.2",
-  );
+  expect(section(root).querySelector("button")).toBeNull();
   expect(calls).toEqual(["update_about"]);
 });

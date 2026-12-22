@@ -451,6 +451,15 @@ impl PtyManager {
         self.open_now().close();
     }
 
+    /// The programs running now; each start has a new id.
+    pub fn running(&self) -> Vec<SessionId> {
+        lock(&self.sessions)
+            .iter()
+            .filter(|(_, session)| !session.ended.is_set())
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// The programs running now, to close later without touching any started after this call.
     pub fn open_now(&self) -> Open {
         Open(lock(&self.sessions).values().cloned().collect())

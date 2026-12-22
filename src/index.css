@@ -785,7 +785,8 @@ section.dragging {
   text-decoration: underline;
 }
 
-.handoff-ready {
+.handoff-ready,
+.update-note {
   height: 24px;
   padding: 0 10px;
   font-size: 12px;
@@ -797,7 +798,8 @@ section.dragging {
   border-radius: 6px;
 }
 
-.handoff-ready:hover {
+.handoff-ready:hover,
+.update-note:hover {
   background: var(--hover);
 }
 
@@ -1756,20 +1758,71 @@ kbd {
 }
 
 .update-setting {
-  max-width: 480px;
   font-size: 13px;
 }
 
-/* Release notes can run long; they scroll inside the section instead of pushing Done down. */
+.update-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.update-offer p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.update-confirm {
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: #1d1d1d;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+/* Long notes scroll here, sized so the step above them stays in the window. */
 .update-notes {
-  max-height: 200px;
+  max-height: max(160px, calc(100vh - 340px));
+  padding: 4px 16px;
+  margin-bottom: 12px;
   overflow: auto;
-  white-space: pre-wrap;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.update-notes h4 {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.update-notes p {
+  margin: 8px 0;
+}
+
+.update-notes :is(ul, ol) {
+  padding-left: 20px;
+  margin: 8px 0;
+}
+
+.update-notes li {
+  margin: 4px 0;
+}
+
+.update-notes a {
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .update-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

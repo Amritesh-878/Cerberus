@@ -1,40 +1,108 @@
-import { createResource, createSignal, Match, Show, Switch } from "solid-js";
-
 import {
-  type Checked,
-  checkForUpdate,
-  installUpdate,
-  updateAbout,
-} from "./updates";
+  createEffect,
+  createResource,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js";
 
-type Found = Extract<Checked, { kind: "available" }>;
+import { ReleaseNotes } from "./ReleaseNotes";
+import type { Confirming, Updates } from "./updateState";
+import { type Running, updateAbout } from "./updates";
 
-type Step =
-  | { kind: "idle" }
-  | { kind: "checking" }
-  | { kind: "upToDate" }
-  | Found
-  | { kind: "confirming"; found: Found }
-  | { kind: "installing"; line: string }
-  | { kind: "failed"; message: string };
+// Longer than a double-click, so its second click never reaches the restart button that took the first one's place.
+const CLICK_GUARD_MS = 600;
 
-// The core's reasons end in a full stop or not, and a message gets exactly one.
-function sentence(text: string): string {
-  return /[.!?]$/.test(text) ? text : `${text}.`;
+function endsText(running: Running): string | undefined {
+  return running.tabs.length === 0
+    ? undefined
+    : "Your tabs come back and resume their chats. Text you haven't sent is lost, and anything running in a shell tab ends.";
 }
 
-/** The version, and an update check that runs only when the button is pressed. */
-export function UpdateSetting(props: { tabsRunning: boolean }) {
-  const [about] = createResource(updateAbout);
-  const [step, setStep] = createSignal<Step>({ kind: "idle" });
+function RestartAsk(props: { asked: Confirming; updates: Updates }) {
+  let restart: HTMLButtonElement | undefined;
+  let shownAt = 0;
+  createEffect(() => {
+    const byClick = props.asked.clicked;
+    shownAt = performance.now();
+    // One that comes back by itself never takes the keyboard from a field being typed in.
+    const free =
+      document.activeElement === null ||
+      document.activeElement === document.body;
+    if (!byClick && !free) return;
+    restart?.focus();
+    restart?.closest("section")?.scrollIntoView({ block: "nearest" });
+  });
+  return (
+    <div
+      class="update-confirm"
+      role="group"
+      aria-labelledby="update-step"
+      aria-describedby="update-ends"
+    >
+      <p id="update-step">
+        <strong>Step 2 of 2: Cerberus will restart.</strong>
+      </p>
+      <div id="update-ends">
+        <Show when={props.asked.downloaded}>
+          <p>
+            {props.asked.found.version} is downloaded. More is running than when
+            you said yes, so Cerberus hasn't restarted.
+          </p>
+        </Show>
+        <Show when={endsText(props.asked.running)}>
+          {(text) => <p>{text()}</p>}
+        </Show>
+        <Show when={props.asked.running.services.length > 0}>
+          <p>
+            Services that stop:{" "}
+            {props.asked.running.services.map((s) => s.name).join(", ")}. Only
+            those set to start with Cerberus start again.
+          </p>
+        </Show>
+      </div>
+      <div class="update-actions">
+        <button
+          type="button"
+          class="go"
+          ref={(el) => {
+            restart = el;
+          }}
+          onKeyDown={(event) => {
+            // A key still held from the first step would press this one too.
+            if (event.repeat) event.preventDefault();
+          }}
+          onClick={() => {
+            if (performance.now() - shownAt < CLICK_GUARD_MS) return;
+            props.updates.install(props.asked);
+          }}
+        >
+          Restart and update now
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            props.updates.cancel(props.asked);
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
 
+/** Checking, the two steps to an update, and its progress. */
+function UpdateSteps(props: { updates: Updates }) {
+  const step = () => props.updates.step();
   const found = () => {
     const now = step();
     return now.kind === "available" ? now : undefined;
   };
-  const confirming = () => {
+  const asked = () => {
     const now = step();
-    return now.kind === "confirming" ? now.found : undefined;
+    return now.kind === "confirming" ? now : undefined;
   };
   const progress = () => {
     const now = step();
@@ -44,34 +112,76 @@ export function UpdateSetting(props: { tabsRunning: boolean }) {
     const now = step();
     return now.kind === "failed" ? now.message : undefined;
   };
+  const notes = () => found()?.notes ?? asked()?.found.notes;
   const canCheck = () => ["idle", "upToDate", "failed"].includes(step().kind);
 
-  const check = () => {
-    setStep({ kind: "checking" });
-    checkForUpdate().then(
-      (checked) => {
-        setStep(checked);
-      },
-      (e: unknown) => {
-        setStep({
-          kind: "failed",
-          message: sentence(`Couldn't check for updates: ${String(e)}`),
-        });
-      },
-    );
-  };
-  const install = () => {
-    setStep({ kind: "installing", line: "Downloading…" });
-    // On success Cerberus restarts, so only a failure comes back here.
-    installUpdate((line) => {
-      setStep({ kind: "installing", line });
-    }).catch((e: unknown) => {
-      setStep({
-        kind: "failed",
-        message: sentence(`Couldn't update: ${String(e)}`),
-      });
-    });
-  };
+  return (
+    <>
+      <Switch>
+        <Match when={step().kind === "checking"}>
+          <p role="status">Checking…</p>
+        </Match>
+        <Match when={step().kind === "upToDate"}>
+          <p role="status">Cerberus is up to date</p>
+        </Match>
+        <Match when={found()}>
+          {(update) => (
+            <div class="update-offer">
+              <p role="status">{update().version} is available</p>
+              <button
+                type="button"
+                ref={(el) => {
+                  // The offer opens at the page's end, so its notes would start below the window.
+                  queueMicrotask(() => {
+                    el.closest("section")?.scrollIntoView({ block: "nearest" });
+                  });
+                }}
+                onClick={() => {
+                  props.updates.ask(update());
+                }}
+              >
+                Update to {update().version}…
+              </button>
+            </div>
+          )}
+        </Match>
+        <Match when={asked()}>
+          {(now) => <RestartAsk asked={now()} updates={props.updates} />}
+        </Match>
+        <Match when={progress()}>
+          {(line) => <p role="status">{line()}</p>}
+        </Match>
+        <Match when={failure()}>
+          {(message) => (
+            <p class="error" role="alert">
+              {message()}
+            </p>
+          )}
+        </Match>
+      </Switch>
+      <Show when={notes()}>
+        {(markdown) => <ReleaseNotes markdown={markdown()} />}
+      </Show>
+      <Show when={canCheck()}>
+        <button
+          type="button"
+          onClick={() => {
+            props.updates.check();
+          }}
+        >
+          Check for updates
+        </button>
+      </Show>
+    </>
+  );
+}
+
+/** The version, and an update check that runs only when the button is pressed. */
+export function UpdateSetting(props: { updates: Updates }) {
+  const [about] = createResource(updateAbout);
+  onCleanup(() => {
+    props.updates.left();
+  });
 
   return (
     <Show when={about()}>
@@ -86,70 +196,7 @@ export function UpdateSetting(props: { tabsRunning: boolean }) {
               </p>
             }
           >
-            <Switch>
-              <Match when={step().kind === "checking"}>
-                <p role="status">Checking…</p>
-              </Match>
-              <Match when={step().kind === "upToDate"}>
-                <p role="status">Cerberus is up to date</p>
-              </Match>
-              <Match when={found()}>
-                {(update) => (
-                  <>
-                    <p role="status">{update().version} is available</p>
-                    <Show when={update().notes}>
-                      <pre class="update-notes">{update().notes}</pre>
-                    </Show>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (props.tabsRunning) {
-                          setStep({ kind: "confirming", found: update() });
-                        } else {
-                          install();
-                        }
-                      }}
-                    >
-                      Update and restart
-                    </button>
-                  </>
-                )}
-              </Match>
-              <Match when={confirming()}>
-                {(update) => (
-                  <>
-                    <p role="status">
-                      Cerberus will restart. Your tabs come back and resume
-                      their chats.
-                    </p>
-                    <div class="update-actions">
-                      <button type="button" onClick={install}>
-                        Update and restart
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStep(update());
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </>
-                )}
-              </Match>
-              <Match when={progress()}>
-                {(line) => <p role="status">{line()}</p>}
-              </Match>
-              <Match when={failure()}>
-                {(message) => <p class="error">{message()}</p>}
-              </Match>
-            </Switch>
-            <Show when={canCheck()}>
-              <button type="button" onClick={check}>
-                Check for updates
-              </button>
-            </Show>
+            <UpdateSteps updates={props.updates} />
           </Show>
         </section>
       )}

@@ -22,6 +22,7 @@ import type { Statuses } from "./statuses";
 import { SettingSwitch } from "./SettingSwitch";
 import { shellChoice, type Tab } from "./tab";
 import { UpdateSetting } from "./UpdateSetting";
+import type { Updates } from "./updateState";
 
 /** Says, once, why `claude` typed in a shell tab runs without the tab's messages and live cards. */
 function WrapperNote() {
@@ -47,7 +48,7 @@ export function AccountsScreen(props: {
   onProfiles: (profiles: Profiles) => void;
   onOpen: (tab: Tab) => void;
   onMoveTabs: (from: AccountId, to: Account) => Promise<void>;
-  tabsRunning: boolean;
+  updates: Updates;
   onClose: () => void;
 }) {
   return (
@@ -103,7 +104,7 @@ export function AccountsScreen(props: {
         <CliInstall />
       </Show>
       <h3>About</h3>
-      <UpdateSetting tabsRunning={props.tabsRunning} />
+      <UpdateSetting updates={props.updates} />
       <nav class="step-nav">
         <button
           type="button"

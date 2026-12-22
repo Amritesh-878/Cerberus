@@ -9,6 +9,12 @@ export interface About {
 export type Checked =
   { kind: "upToDate" } | { kind: "available"; version: string; notes: string };
 
+/** What a restart would end; the core made it, and gets it back as what the user agreed to. */
+export interface Running {
+  tabs: number[];
+  services: { id: number; name: string }[];
+}
+
 /** The running version, read from the app itself: no network. */
 export function updateAbout(): Promise<About> {
   return invoke<About>("update_about");
@@ -19,9 +25,21 @@ export function checkForUpdate(): Promise<Checked> {
   return invoke<Checked>("update_check");
 }
 
-/** Downloads and installs the update the last check found, then Cerberus restarts; `onLine` gets the progress lines. */
-export function installUpdate(onLine: (line: string) => void): Promise<void> {
+export function updateRunning(): Promise<Running> {
+  return invoke<Running>("update_running");
+}
+
+/** Opens a release notes link in the browser; the core refuses anything but http and https. */
+export function openNotesLink(url: string): Promise<void> {
+  return invoke("update_open_link", { url });
+}
+
+/** Downloads the update the last check found, then restarts into it; anything running that isn't in `agreed` comes back instead, to ask about. */
+export function installUpdate(
+  agreed: Running,
+  onLine: (line: string) => void,
+): Promise<Running | null> {
   const progress = new Channel<string>();
   progress.onmessage = onLine;
-  return invoke("update_install", { progress });
+  return invoke<Running | null>("update_install", { agreed, progress });
 }

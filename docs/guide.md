@@ -876,10 +876,15 @@ only when you press that button: nothing checks on start or on a timer. The chec
 [Amritesh-878/Cerberus](https://github.com/Amritesh-878/Cerberus/releases), and carries no account,
 tab or usage data. Drafts and prereleases are never offered.
 
-When there is a newer version, it shows with its release notes. **Update and restart** downloads it,
-checks that it is signed with Cerberus's update key (anything else is refused and nothing is
-installed), installs it and starts Cerberus again. With tabs running it says so first, with Cancel.
-Restarting for an update never marks a chat ended, so your tabs come back and resume their chats.
+When there is a newer version, it shows with its release notes, and updating takes two steps.
+**Update to** the version says what a restart ends: your tabs come back and resume their chats, but
+text you haven't sent is lost, anything running in a shell tab ends, and running services stop.
+**Restart and update now** downloads it, checks that it is signed with Cerberus's update key
+(anything else is refused and nothing is installed), installs it and starts Cerberus again.
+
+You can leave Accounts while it downloads: the top bar shows the progress, and a click on it goes
+back. If you start a tab or a service meanwhile, Cerberus asks again before it restarts. A check with
+no answer in 30 seconds, or a download that brings nothing for 60, fails and can be tried again.
 On Windows the installer shows its progress window while it replaces the app.
 
 Updates work for the Windows setup, the macOS app and the Linux AppImage. A .deb or AUR install says
