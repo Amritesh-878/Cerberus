@@ -128,9 +128,16 @@ impl RunningTabs {
         self.watched_out(wait, |id| *id == tab)
     }
 
-    /// The same for every tab, for a quit that has closed them all.
+    /// The same for every tab, for a quit that has closed them all; a move under way holds its tab's watchers itself, so it counts too.
     pub fn all_saved_last(&self, wait: Duration) -> bool {
-        self.watched_out(wait, |_| true)
+        let deadline = Instant::now() + wait;
+        while !lock(&self.moving).is_empty() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(LAST_LOOK_POLL);
+        }
+        self.watched_out(deadline.saturating_duration_since(Instant::now()), |_| true)
     }
 
     fn watched_out(&self, wait: Duration, wanted: impl Fn(&TabId) -> bool) -> bool {
@@ -424,6 +431,9 @@ mod tests {
         drop(done);
 
         assert!(running.saved_last(2, Duration::from_secs(5)));
+        let moving = running.begin_move(2);
+        assert!(!running.all_saved_last(Duration::from_millis(20)));
+        drop(moving);
         assert!(running.all_saved_last(Duration::from_secs(5)));
     }
 

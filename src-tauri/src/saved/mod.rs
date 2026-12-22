@@ -382,6 +382,23 @@ impl Saved {
         }
     }
 
+    /// Unlinks the tab from `chat` only while it is still saved on it, so a newer chat saved meanwhile stays.
+    pub fn forget_chat(&self, tab: TabId, chat: &str) {
+        let Ok(live) = self.live() else { return };
+        let dropped = {
+            let mut snapshot = lock(&live.snapshot);
+            let on_it = snapshot.sessions.get(&tab).is_some_and(|id| id == chat);
+            if on_it {
+                snapshot.sessions.remove(&tab);
+                snapshot.ended.remove(&tab);
+            }
+            on_it
+        };
+        if dropped {
+            live.changed();
+        }
+    }
+
     /// Marks or clears a tab's chat as ended; a tab that is not saved is ignored.
     /// Whether the tab is saved, so the flag is kept; a setup tab or a store with saving off keeps nothing.
     pub fn set_ended(&self, tab: TabId, ended: bool) -> bool {
@@ -1175,5 +1192,19 @@ pub(crate) mod tests {
             saved.save(tree.clone()).unwrap();
         }
         println!("save with 20 tabs: {:?} each", started.elapsed() / 100);
+    }
+
+    #[test]
+    fn a_tab_is_unlinked_only_from_the_chat_named() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        saved.set_session(5, "newer-chat");
+
+        saved.forget_chat(5, SESSION);
+        assert_eq!(saved.session_of(5).as_deref(), Some("newer-chat"));
+
+        saved.forget_chat(5, "newer-chat");
+        assert_eq!(saved.session_of(5), None);
     }
 }

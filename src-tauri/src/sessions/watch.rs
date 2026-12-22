@@ -30,7 +30,10 @@ pub enum TabState {
 #[derive(Default)]
 struct Tracker {
     session: Option<String>,
+    /// The last chat saved, which stays the one to resume while a newer chat is empty.
     saved: Option<String>,
+    /// Whether the chat running now has been handed out to save; a chat returned to is handed out again.
+    told: bool,
     state: Option<TabState>,
     /// The chat the tab was started to resume, until its session file names it.
     resumed: Option<String>,
@@ -64,6 +67,7 @@ impl Tracker {
         let new_chat = file.session_id.is_some() && file.session_id != self.session;
         if new_chat {
             self.session.clone_from(&file.session_id);
+            self.told = false;
         }
         let state = match file.status {
             Status::Busy => Some(TabState::Working),
@@ -95,9 +99,10 @@ impl Tracker {
     /// The chat to save, once: Claude Code writes its transcript on the first message, and an empty chat cannot be resumed.
     fn unsaved(&mut self, has_transcript: impl FnOnce(&str) -> bool) -> Option<String> {
         let current = self.session.as_deref()?;
-        if self.saved.as_deref() == Some(current) || !has_transcript(current) {
+        if self.told || !has_transcript(current) {
             return None;
         }
+        self.told = true;
         self.saved = Some(current.to_owned());
         self.saved.clone()
     }
@@ -298,8 +303,9 @@ impl Follower {
             if let Some(cwd) = file.cwd {
                 self.cwd = cwd;
             }
-            if file.session_id.is_some() {
+            if file.session_id.is_some() && file.session_id != self.tracker.session {
                 self.tracker.session = file.session_id;
+                self.tracker.told = false;
             }
         }
         let (finder, cwd) = (&mut self.finder, &self.cwd);
@@ -412,6 +418,21 @@ mod tests {
         tracker.observe(&file(SECOND, Status::Idle), NOW, no_limit);
 
         assert_eq!(tracker.unsaved(|id| id == SECOND).as_deref(), Some(SECOND));
+    }
+
+    #[test]
+    fn a_chat_returned_to_is_saved_again_and_an_empty_one_between_keeps_it() {
+        let mut tracker = Tracker::default();
+        tracker.observe(&file(FIRST, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.unsaved(|_| true).as_deref(), Some(FIRST));
+
+        tracker.observe(&file(SECOND, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.unsaved(|_| false), None);
+        assert_eq!(tracker.saved.as_deref(), Some(FIRST));
+
+        // Another tab may have taken the chat over meanwhile, which unlinked this one.
+        tracker.observe(&file(FIRST, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.unsaved(|_| true).as_deref(), Some(FIRST));
     }
 
     #[test]

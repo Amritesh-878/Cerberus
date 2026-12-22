@@ -382,11 +382,8 @@ pub async fn pty_spawn(
 /// Unlinks a tab that left this chat by `/clear` or `/resume` but is still saved on it, or both would resume it at the next start.
 fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &str) {
     for (other, runs) in manager.chats() {
-        if other != tab
-            && !runs.eq_ignore_ascii_case(chat)
-            && saved.session_of(other).as_deref() == Some(chat)
-        {
-            saved.forget_session(other);
+        if other != tab && !runs.eq_ignore_ascii_case(chat) {
+            saved.forget_chat(other, chat);
         }
     }
 }

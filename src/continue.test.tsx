@@ -670,10 +670,16 @@ test.each(["its note", "its menu"])(
   "a Claude tab with no chat on a removed account starts fresh on the one picked in %s",
   async (from) => {
     const fake = removedEarlier({ fails: "this tab has no saved chat yet" });
+    const fresh: unknown[] = [];
+    // The tab may still be marked ended without a chat, which the core would open as a shell.
     const root = await renderApp(fake.profiles, {
       ...fake.core,
-      tree_load: () => ({ tree: TREE, notice: null }),
       tab_has_chat: () => false,
+      tab_new_chat: (args: unknown) => {
+        expect(fake.app.pty.spawned).toHaveLength(0);
+        fresh.push(field(args, "tab"));
+        return null;
+      },
     });
     await open(root, "Claude Code · work");
 
@@ -686,6 +692,7 @@ test.each(["its note", "its menu"])(
     await settle();
     await settle();
 
+    expect(fresh).toEqual([2]);
     expect(fake.app.pty.spawned.map((s) => field(s, "account"))).toEqual([0]);
     expect(root.querySelector(".removed-note")).toBeNull();
     expect(document.querySelector(".notice-popup")).toBeNull();

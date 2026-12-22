@@ -4,6 +4,7 @@ import { type Account, type AccountId, sameFolder } from "./accounts";
 import type { AppSetup } from "./appSetup";
 import { cleared, type LiveState } from "./board";
 import { continueOnAccount, tabHasChat } from "./carry";
+import { newChat } from "./chatFile";
 import {
   createLiveFeed,
   dismissWarning,
@@ -108,7 +109,10 @@ export function createLimitMoves(
         // Asked only now, as the move has stopped the tab and its last message is saved.
         const leaving = quiet || tabs.onRemoved(id);
         if (leaving && !(await tabHasChat(id).catch(() => true))) {
+          // Clears an ended mark kept without a chat, which would start the shell instead.
+          await newChat(id).catch(() => undefined);
           batch(() => {
+            tabs.markEnded(id, false);
             setMovingTab(id, undefined);
             restartOn(id, account);
           });

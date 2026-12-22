@@ -404,8 +404,15 @@ impl PtyManager {
 
     /// Notes the chat a program runs now, as its session file names it; `None` once a shell's `claude` has ended.
     pub fn runs(&self, id: SessionId, chat: Option<&str>) {
-        if let Ok(session) = self.session(id) {
-            *lock(&session.chat) = chat.map_or(Chat::None, |chat| Chat::Runs(chat.to_owned()));
+        let Ok(session) = self.session(id) else {
+            return;
+        };
+        let mut now = lock(&session.chat);
+        match chat {
+            Some(chat) => *now = Chat::Runs(chat.to_owned()),
+            // The next chat may be typed before the last one's end is seen, and it stays held.
+            None if matches!(*now, Chat::Coming { .. }) => {}
+            None => *now = Chat::None,
         }
     }
 
@@ -1188,12 +1195,14 @@ for %%a in (%*) do echo ARG=[%%~a]
     #[test]
     fn a_chat_typed_in_a_shell_is_held_from_before_it_starts_until_that_start_is_gone() {
         let manager = no_boot();
-        let (_, _hand) = tab_shell(&manager, 2, false);
+        let (hand, _hand) = tab_shell(&manager, 2, false);
         let (typed, _typed) = shell(&manager);
         let pid = manager.pid(typed).unwrap();
 
         assert_eq!(manager.expect(2, "chat-a", pid), Ok(()));
         assert_eq!(manager.expect(3, "CHAT-A", pid), Err(2));
+        // The end of the chat before it, noticed late.
+        manager.runs(hand, None);
         let own_tab = chat_shell(&manager, 1, "chat-a");
         assert!(matches!(own_tab, Err(PtyError::ChatOpen)), "{own_tab:?}");
 
