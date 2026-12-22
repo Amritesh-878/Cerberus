@@ -665,3 +665,79 @@ test("Accounts has the switch for the check on start", async () => {
   expect(saved).toEqual([true]);
   expect(box?.checked).toBe(true);
 });
+
+test("a second click on the question before the first is saved does nothing", async () => {
+  let settleSave: () => void = () => undefined;
+  const { root, saved, calls } = await starting(
+    [{ kind: "ask" }, { kind: "nothing" }],
+    {
+      set_check_updates: (args) => {
+        saved.push(field(args, "on"));
+        return new Promise((resolve) => {
+          settleSave = () => {
+            resolve({ ...SAVED, checkUpdates: true, revision: 9 });
+          };
+        });
+      },
+    },
+  );
+  const card = corner(root) ?? root;
+  click(card, "Yes");
+  click(card, "Yes");
+  click(card, "No");
+  await settle();
+  settleSave();
+  await settle();
+
+  expect(saved).toEqual([true]);
+  expect(calls).toEqual(["update_on_start", "update_on_start"]);
+});
+
+test("a switch whose save fails shows the saved choice again", async () => {
+  const { root } = await starting(
+    [{ kind: "nothing" }],
+    { set_check_updates: () => refuse("disk full (fake)") },
+    { ...SAVED, checkUpdates: true },
+  );
+  click(root, "Accounts");
+  await settle();
+  const box = section(root).querySelector<HTMLInputElement>(
+    "input[type=checkbox]",
+  );
+  box?.click();
+  await settle();
+
+  expect(section(root).textContent).toContain("disk full (fake)");
+  expect(box?.checked).toBe(true);
+});
+
+test("a start's news that comes after the choice was made in Accounts is dropped when it no longer fits", async () => {
+  for (const [news, on] of [
+    [{ kind: "ask" }, true],
+    [AVAILABLE, false],
+  ] as const) {
+    let answer: (news: unknown) => void = () => undefined;
+    const { root } = await starting(
+      [],
+      {
+        update_on_start: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      },
+      { ...SAVED, checkUpdates: !on },
+    );
+    click(root, "Accounts");
+    await settle();
+    section(root)
+      .querySelector<HTMLInputElement>("input[type=checkbox]")
+      ?.click();
+    await settle();
+    click(root, "Done");
+    answer(news);
+    await settle();
+
+    expect(corner(root)).toBeNull();
+    await cleanup();
+  }
+});

@@ -653,6 +653,27 @@ mod tests {
     }
 
     #[test]
+    fn starts_at_the_same_moment_share_one_check() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        accounts.set_check_updates(true).unwrap();
+        for day in 1..=20 {
+            let now = 10 * day * START_CHECK_EVERY_S;
+            let gate = std::sync::Barrier::new(4);
+            let begin = || {
+                gate.wait();
+                begin_start(&accounts, true, now).unwrap()
+            };
+            let steps: Vec<StartStep> = std::thread::scope(|scope| {
+                let all: Vec<_> = (0..4).map(|_| scope.spawn(begin)).collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            let checks = steps.iter().filter(|s| **s == StartStep::Check).count();
+            assert_eq!(checks, 1, "day {day}: {steps:?}");
+        }
+    }
+
+    #[test]
     fn an_install_that_cant_update_itself_is_never_asked_and_never_checks() {
         let dir = TestDir::new();
         let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
