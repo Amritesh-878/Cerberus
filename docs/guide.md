@@ -899,7 +899,8 @@ install by hand.
 | Token counts per reply (`usage.db`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 
 Uninstalling on Windows keeps this folder unless you tick the box to delete the app data. An
-unreadable `profiles.json` is kept as `profiles.json.bad` and the app offers to start fresh.
+damaged `profiles.json` is kept as `profiles.json.bad` and the app offers to start fresh; one a newer
+version wrote, or one that can't be opened, is left as it is, with what to do about it.
 
 ## Building from source
 

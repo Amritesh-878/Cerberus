@@ -9,6 +9,16 @@ export interface EnvEdit {
   value: string | null;
 }
 
+/** The core saves no tab with more extra folders than this. */
+const MOST_DIRS = 16;
+
+/** Why another extra folder can't be added to a tab with `dirs`, if it can't. */
+export function dirsFull(dirs: readonly string[]): string | undefined {
+  return dirs.length < MOST_DIRS
+    ? undefined
+    : `A tab can have ${String(MOST_DIRS)} extra folders. Remove one first.`;
+}
+
 /** What the Edit environment dialog saves. */
 export interface EnvironmentChange {
   title: string;

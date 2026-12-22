@@ -5,6 +5,8 @@ import {
   loadProfiles,
   type Profiles,
   resetProfiles,
+  type Unread,
+  unread,
 } from "./accounts";
 import { createAlertsSetting } from "./alerting";
 import { createPanelState } from "./panelPrefs";
@@ -34,7 +36,7 @@ export function createAppSetup() {
   };
   // Signals, not a resource: an errored resource keeps throwing after a fresh value is set.
   const [profiles, setProfiles] = createSignal<Profiles>();
-  const [loadError, setLoadError] = createSignal<string>();
+  const [loadError, setLoadError] = createSignal<Unread>();
   const loaded = (fresh: Profiles) => {
     if (fresh.setup !== null) {
       setSetupFrom(fresh.setup);
@@ -47,9 +49,12 @@ export function createAppSetup() {
     if (isNewer(fresh, untrack(profiles))) setProfiles(fresh);
   };
   const fail = (error: unknown) => {
-    setLoadError(String(error));
+    setLoadError(unread(error));
   };
-  loadProfiles().then(loaded, fail);
+  const readProfiles = () => {
+    loadProfiles().then(loaded, fail);
+  };
+  readProfiles();
   const alertsSetting = createAlertsSetting(profiles, changed);
   const panel = createPanelState(profiles, changed);
   const [programs, { refetch }] = createResource(listPrograms);
@@ -71,6 +76,7 @@ export function createAppSetup() {
     profiles,
     loadError,
     changed,
+    readProfiles,
     startFresh: () => {
       resetProfiles().then(loaded, fail);
     },

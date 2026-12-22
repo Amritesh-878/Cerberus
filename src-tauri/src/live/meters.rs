@@ -325,7 +325,9 @@ impl Warner {
             .is_some_and(|&warned| warned.abs_diff(window.resets_at) <= SAME_WINDOW_S)
         {
             // Same window: a banner still showing follows the newer use, a dismissed one stays gone.
-            if let Some((_, shown, seen)) = self.open.get_mut(&account) {
+            if let Some((_, shown, seen)) = self.open.get_mut(&account)
+                && at_ms >= *seen
+            {
                 shown.used = window.used;
                 *seen = at_ms;
             }
@@ -338,6 +340,21 @@ impl Warner {
 
     pub fn dismiss(&mut self, account: AccountId) {
         self.open.remove(&account);
+    }
+
+    /// Hands each warning whose tab has left its account to `next`, another tab still on it; with none it keeps the old tab.
+    pub fn follow(
+        &mut self,
+        is_on: impl Fn(TabId, AccountId) -> bool,
+        next: impl Fn(AccountId) -> Option<TabId>,
+    ) {
+        for (&account, (tab, ..)) in &mut self.open {
+            if !is_on(*tab, account)
+                && let Some(next) = next(account)
+            {
+                *tab = next;
+            }
+        }
     }
 
     /// A closed tab's warning stays, since the account is still near its limit.
@@ -726,7 +743,9 @@ mod tests {
 
         assert!(warner.check(1, 7, full, SEEN, 85));
         assert!(!warner.check(1, 7, full, SEEN + 60_000, 85));
+        assert!(!warner.check(1, 7, Window { used: 90.0, ..full }, SEEN + 30_000, 85));
         let shown = warner.view(&Meters::default(), &[1], 85, NOW);
         assert_eq!(shown[0].as_of, SEEN + 60_000);
+        assert!(shown[0].used > 94.0, "an older report came late");
     }
 }

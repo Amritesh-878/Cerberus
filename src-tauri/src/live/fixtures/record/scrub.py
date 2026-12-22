@@ -11,9 +11,15 @@ import sys
 ROOT = os.path.abspath(sys.argv[1])
 OUT = sys.argv[2]
 FAKE_ROOT = "C:\\fake"
-FAKE_SESSION = "00000000-0000-4000-8000-000000000001"
 
 ids = {}
+sessions = []
+
+def fake_session(value):
+    """One fake id per real one, so a chat that `/clear` starts stays apart from the last."""
+    if value not in sessions:
+        sessions.append(value)
+    return f"00000000-0000-4000-8000-{sessions.index(value) + 1:012d}"
 
 def fake_id(kind, value):
     key = (kind, value)
@@ -29,7 +35,7 @@ def scrub(value, key=None):
     if not isinstance(value, str):
         return value
     if key == "session_id":
-        return FAKE_SESSION
+        return fake_session(value)
     if key == "prompt_id":
         return fake_id("prompt", value)
     if key == "tool_use_id":
@@ -45,7 +51,7 @@ def scrub(value, key=None):
     home = os.path.expanduser("~")
     for h in (home, home.replace("\\", "/")):
         value = value.replace(h, "C:\\Users\\someone" if "\\" in h else "C:/Users/someone")
-    value = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", FAKE_SESSION, value)
+    value = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", lambda m: fake_session(m[0]), value)
     value = re.sub(r"agent-[0-9a-f]+", "agent-a000000000000001", value)
     if os.path.basename(home).lower() in value.lower():
         raise SystemExit(f"left a real name in {key}: {value[:60]}")

@@ -7,6 +7,7 @@ import {
   emit,
   field,
   open,
+  press,
   ptyCore,
   renderApp,
   SAVED,
@@ -415,4 +416,45 @@ test("the popup waits while another dialog is open, so Escape closes only that o
 
   expect(document.querySelectorAll(".sheet")).toHaveLength(1);
   expect(popup()).not.toBeNull();
+});
+
+test("removing a project takes its tab's limit popup with it, so popups and shortcuts still work", async () => {
+  const env = limitCore([0]);
+  const root = await renderApp(() => SAVED, {
+    ...env.core,
+    tree_load: () => ({
+      tree: {
+        ...TREE,
+        projects: [
+          ...TREE.projects,
+          { id: 5, name: "beta", folder: String.raw`C:\code\beta` },
+        ],
+        tabs: [
+          ...TREE.tabs,
+          { ...TREE.tabs[0], id: 6, projectId: 5, title: "other" },
+        ],
+        nextId: 7,
+      },
+      notice: null,
+    }),
+  });
+  await open(root, "planner");
+  await hitLimit(env);
+  expect(popup()).not.toBeNull();
+
+  click(root, "Remove alpha");
+  await settle();
+  click(root, "Remove");
+  await settle();
+  expect(popup()).toBeNull();
+
+  press("/", { ctrlKey: true, shiftKey: true, code: "Slash" });
+  await settle();
+  expect(root.querySelector('[role="dialog"]')).not.toBeNull();
+  press("/", { ctrlKey: true, shiftKey: true, code: "Slash" });
+  await settle();
+
+  await open(root, "other");
+  await hitLimit(env, 1);
+  expect(popup()?.textContent).toContain("Move other to:");
 });

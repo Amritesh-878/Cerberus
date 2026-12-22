@@ -168,7 +168,10 @@ impl SavedTree {
                 d.is_empty() || d.len() > LONGEST_DIR || d.chars().any(char::is_control)
             };
             if tab.dirs.len() > MOST_DIRS || tab.dirs.iter().any(odd_dir) {
-                return invalid(format!("tab {} has folders that cannot be used", tab.id));
+                return invalid(format!(
+                    "\"{}\" has more than {MOST_DIRS} extra folders, or one that cannot be used",
+                    tab.title
+                ));
             }
             if let Some(parent) = tab.parent_id {
                 let fits = tabs.get(&parent).is_some_and(|p| {
@@ -456,6 +459,15 @@ impl Saved {
             .filter(|t| t.account == Some(account))
             .map(|t| place_in(tree, t))
             .collect()
+    }
+
+    /// The first account id above every one a saved tab names, so a new account never takes over an old one's tabs.
+    pub fn free_account(&self) -> AccountId {
+        self.live().map_or(0, |live| {
+            let snapshot = lock(&live.snapshot);
+            let named = snapshot.tree.tabs.iter().filter_map(|t| t.account);
+            named.max().map_or(0, |id| id.saturating_add(1))
+        })
     }
 
     /// A saved tab's account and "project / tab", so a message between tabs can name it.

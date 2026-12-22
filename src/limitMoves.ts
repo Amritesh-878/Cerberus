@@ -227,12 +227,12 @@ export function createLimitMoves(
     if (moving().has(id)) return undefined;
     // A warning names an account; a tab moved off it since has nothing to move away from.
     const account = tabById(id)?.launch.account?.id;
-    const waiting = warnWaiting().find(
-      (w) => w.tab === id && w.account === account,
-    );
+    const waiting = warnWaiting().find((w) => w.account === account);
     if (!waiting) return undefined;
+    // The core hands the warning to another tab on the account when its own moves or closes.
     const now =
       live().warnings.find((w) => w.account === waiting.account) ?? waiting;
+    if (now.tab !== id) return undefined;
     return now.used < 100 && now.resetsAt > Date.now() / 1000 ? now : undefined;
   });
 

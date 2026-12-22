@@ -536,3 +536,37 @@ test("with nothing changed, Escape and the backdrop close the dialog at once", a
   await settle();
   expect(document.querySelector(".env-dialog")).toBeNull();
 });
+
+test("a 17th extra folder is refused where it is added, with the limit, and other changes still save", async () => {
+  const full = Array.from(
+    { length: 16 },
+    (_, i) => String.raw`C:\code\extra` + String(i),
+  );
+  const env = envCore([PLANS]);
+  const root = await renderApp(() => PROFILES, {
+    ...env.core,
+    tree_load: () => ({
+      tree: {
+        ...TREE,
+        tabs: TREE.tabs.map((t) => ({ ...t, dirs: full })),
+      },
+      notice: null,
+      ended: [],
+    }),
+  });
+  await editEnvironment(root, "planner");
+
+  type(input("Name"), "renamed");
+  click(dialog(), "Add folder…");
+  await settle();
+
+  expect(dialog().querySelector(".error")?.textContent).toBe(
+    "A tab can have 16 extra folders. Remove one first.",
+  );
+  click(dialog(), "Save");
+  await settle();
+  expect(lastSave(env.saves, 3)).toMatchObject({
+    title: "renamed",
+    dirs: full,
+  });
+});

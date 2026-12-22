@@ -385,16 +385,19 @@ export function createTabs(
   };
   // What other parts keep per tab, dropped when it closes.
   const closeHooks: ((id: TabId) => void)[] = [];
+  const forgetTab = (id: TabId) => {
+    split.forget(id);
+    hands.forget(id);
+    for (const forget of closeHooks) forget(id);
+    inputs.lastState.delete(id);
+  };
   const close = (id: TabId) => {
     const closing = tabById(id);
     if (!closing) return;
     const fromSetup = closing.projectId === null;
     const after = fromSetup ? undefined : neighbour(tree(), id);
     setTree(closeTab(tree(), id));
-    split.forget(id);
-    hands.forget(id);
-    for (const forget of closeHooks) forget(id);
-    inputs.lastState.delete(id);
+    forgetTab(id);
     if (active() === id) {
       setActive(after);
       if (fromSetup) setup.setOverPage(false);
@@ -405,16 +408,15 @@ export function createTabs(
   const forgetProject = (id: ProjectId) => {
     const gone = tree().tabs.filter((t) => t.projectId === id);
     const next = removeProject(tree(), id);
-    gone.forEach((t) => {
-      split.forget(t.id);
-    });
     const current = active();
     setTree(next);
+    for (const tab of gone) forgetTab(tab.id);
     if (current !== undefined && !next.tabs.some((t) => t.id === current)) {
       setActive(tabOrder(next)[0]);
     }
     if (opening()?.projectId === id) setOpening(undefined);
     statuses.refresh(accountsOf(gone));
+    setup.recheckPrograms();
   };
 
   return {
