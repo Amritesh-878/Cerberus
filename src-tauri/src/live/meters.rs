@@ -226,6 +226,41 @@ impl Meters {
     }
 }
 
+/// What a tab's last reply reported, to tell a reply from a status line that only ran again.
+#[derive(Debug, Default)]
+pub struct LastReply {
+    five_hour: Option<Window>,
+    seven_day: Option<Window>,
+    context_tokens: Option<u64>,
+    cache_expires_at: Option<u64>,
+}
+
+impl LastReply {
+    /// Whether `status` carries limits from a new reply; an idle tab repeats its old ones with a new time.
+    pub fn replied(&mut self, status: &Status) -> bool {
+        if status.five_hour.is_none() && status.seven_day.is_none() {
+            return false;
+        }
+        // A window goes missing once it resets and the count empties on `/clear`, neither of which is a reply.
+        let tokens = status.context_tokens.filter(|&t| t > 0);
+        let changes = [
+            changed(&mut self.five_hour, status.five_hour),
+            changed(&mut self.seven_day, status.seven_day),
+            changed(&mut self.context_tokens, tokens),
+            changed(&mut self.cache_expires_at, status.cache_expires_at),
+        ];
+        changes.contains(&true)
+    }
+}
+
+fn changed<T: PartialEq>(last: &mut Option<T>, now: Option<T>) -> bool {
+    let differs = now.is_some() && *last != now;
+    if differs {
+        *last = now;
+    }
+    differs
+}
+
 /// A changed number or reset is written at once; only a newer report time waits a minute per account.
 pub fn worth_keeping(written: &[KeptUsage], now: &[KeptUsage]) -> bool {
     written.len() != now.len()
