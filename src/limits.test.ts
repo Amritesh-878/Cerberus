@@ -80,3 +80,14 @@ test("after the chat leaves limited, a later record without a time is told again
 
   expect(queue.hit(hit({ resetsAt: null, source: "clock" }), NOW)).toBe(true);
 });
+
+test("a chat back on an account it was told about is not told again, and the other account's window is its own", () => {
+  const queue = new LimitQueue();
+  queue.hit(hit(), NOW);
+  queue.done();
+  expect(queue.hit(hit({ account: 0 }), NOW)).toBe(true);
+  queue.done();
+
+  expect(queue.hit(hit(), NOW)).toBe(false);
+  expect(queue.first()).toBeUndefined();
+});

@@ -213,6 +213,8 @@ export function createTabs(
   const startArgs = createStartArgs();
   // Tabs whose program stopped sending output while it still ran; a new run clears the mark.
   const [lost, setLost] = createSignal<ReadonlySet<TabId>>(new Set());
+  // Tabs whose program never started, so their bar says that instead of an exit; a new run clears the mark.
+  const [unstarted, setUnstarted] = createSignal<ReadonlySet<TabId>>(new Set());
   // Tabs whose chat failed to resume twice in a row, with what their bar says; a new run clears it.
   const [resumeFailed, setResumeFailed] = createSignal<
     ReadonlyMap<TabId, string>
@@ -222,6 +224,12 @@ export function createTabs(
     inputs.lastState.delete(id);
     if (lost().has(id))
       setLost((all) => {
+        const next = new Set(all);
+        next.delete(id);
+        return next;
+      });
+    if (unstarted().has(id))
+      setUnstarted((all) => {
         const next = new Set(all);
         next.delete(id);
         return next;
@@ -260,12 +268,11 @@ export function createTabs(
     !onRemoved(id) &&
     !ended().has(id) &&
     markOf(board(), id)?.kind !== "done";
-  // The tab's program exited without ending a chat; its pane offers to start it again.
+  // The tab's program exited or never started, an ended chat's shell included; its pane offers to start it again.
   const programDown = (id: TabId) =>
     started().has(id) &&
     runOf(id) !== 0 &&
     !onRemoved(id) &&
-    !ended().has(id) &&
     markOf(board(), id)?.kind === "done";
   // Same program, folder and account in the same pane, so what it showed stays above.
   const startAgain = (id: TabId, args: readonly string[] = []) => {
@@ -445,9 +452,9 @@ export function createTabs(
     setRun,
     specOf: (tab: TreeTab): SpawnSpec =>
       startArgs.specFor(tab.id, tab.launch.spec, runOf(tab.id)),
-    // An ended chat runs the shell and offers Resume chat; a `claude` that exits without ending its chat starts again like any program.
+    // An ended chat's tab runs the shell, so that is what starts again; its menu still offers Resume chat.
     restartLabelOf: (tab: TreeTab) =>
-      ended().has(tab.id) ? undefined : tab.launch.label,
+      ended().has(tab.id) ? "Shell" : tab.launch.label,
     alerts,
     setAlert,
     onRemoved,
@@ -462,6 +469,10 @@ export function createTabs(
     },
     markLost: (id: TabId) => {
       setLost((all) => new Set(all).add(id));
+    },
+    neverStarted: (id: TabId) => unstarted().has(id),
+    markUnstarted: (id: TabId) => {
+      setUnstarted((all) => new Set(all).add(id));
     },
     startAgain,
     select,

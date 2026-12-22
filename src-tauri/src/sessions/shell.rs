@@ -36,11 +36,15 @@ pub struct Shell {
     /// When the shell started, in milliseconds since 1970.
     pub started_ms: u64,
     pub probes: Probes,
+    /// The other accounts' config dirs, as a Claude tab's watcher gets them.
+    pub others: Vec<PathBuf>,
 }
 
 /// Where the watcher's findings go.
 pub trait Report: Send + 'static {
     fn chat(&mut self, chat: &HandChat);
+    /// The chat the shell's `claude` runs now, saved or not; `None` once it has ended.
+    fn running(&mut self, id: Option<&str>);
     fn session(&mut self, id: &str);
     fn state(&mut self, state: TabState);
     /// Whether Cerberus still has the shell open; a chat that ends because Cerberus closed the shell never counts as ended.
@@ -157,6 +161,10 @@ pub fn watch_shell(
             let Some((pid, follower)) = &mut following else {
                 if let Some((pid, file)) = spotter.spot(shell.probes.below) {
                     let cwd = folder(&file);
+                    // Before anything else, so the chat's own tab can't start it meanwhile.
+                    if let Some(id) = &file.session_id {
+                        report.running(Some(id));
+                    }
                     report.chat(&HandChat::Started {
                         cwd: cwd.clone(),
                         wrapped: false,
@@ -166,6 +174,8 @@ pub fn watch_shell(
                         pid,
                         cwd: cwd.unwrap_or_else(|| shell.cwd.clone()),
                         started_ms: shell.started_ms,
+                        resumed: None,
+                        others: shell.others.clone(),
                     };
                     following = Some((pid, Follower::at(watched)));
                 }
@@ -173,15 +183,19 @@ pub fn watch_shell(
             };
             let file = spotter.sessions.join(format!("{pid}.json"));
             if (shell.probes.is_running)(*pid) && file.exists() {
-                let (changed, unsaved) = follower.step();
-                if let Some(state) = changed {
+                let look = follower.step();
+                if let Some(id) = look.running {
+                    report.running(Some(&id));
+                }
+                if let Some(state) = look.state {
                     report.state(state);
                 }
-                if let Some(id) = unsaved {
+                if let Some(id) = look.unsaved {
                     report.session(&id);
                 }
                 continue;
             }
+            report.running(None);
             let (unsaved, saved) = follower.finish();
             if let Some(id) = unsaved {
                 report.session(&id);

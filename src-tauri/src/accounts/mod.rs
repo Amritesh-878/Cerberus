@@ -792,6 +792,21 @@ impl Accounts {
         }
     }
 
+    /// Every other account's folder a chat in `own` may have been copied from, removed accounts' and the default one included.
+    pub fn other_homes(&self, own: &Path) -> Vec<PathBuf> {
+        let real = |dir: &Path| std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let own = real(own);
+        let profiles = self.load().unwrap_or_default();
+        profiles
+            .accounts
+            .iter()
+            .map(|a| a.config_dir.clone())
+            .chain(profiles.retired.iter().map(|a| a.config_dir.clone()))
+            .chain([self.home.join(".claude")])
+            .filter(|dir| real(dir) != own)
+            .collect()
+    }
+
     /// The folder Claude Code uses for this account, where `sessions/` and `projects/` live.
     pub fn claude_home(&self, account: Option<AccountId>) -> Result<PathBuf, AccountsError> {
         Ok(self

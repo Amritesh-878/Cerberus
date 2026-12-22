@@ -68,13 +68,16 @@ function sameOffers(a: readonly AccountId[], b: readonly AccountId[]): boolean {
 
 /** Limit popups waiting to show, each chat's at most once per limit window. */
 export class LimitQueue {
-  // Each chat's told windows by reset time; `null` is a clock record without one, until its limit clears.
-  private readonly told = new Map<TabId, (number | null)[]>();
+  // Each chat's told windows on each account it has been on, by reset time; `null` is a clock record without one, until its limit clears.
+  private readonly told = new Map<TabId, Map<AccountId, (number | null)[]>>();
   private waiting: LimitHit[] = [];
 
   /** Queues the hit, or refreshes the offers of its window's waiting popup; true when the queue changed. */
   hit(hit: LimitHit, now = Date.now() / 1000): boolean {
-    const told = this.told.get(hit.tab) ?? [];
+    // Another account's windows say nothing about the one the chat moved to.
+    const accounts =
+      this.told.get(hit.tab) ?? new Map<AccountId, (number | null)[]>();
+    const told = accounts.get(hit.account) ?? [];
     if (told.some((w) => sameWindow(w, hit.resetsAt, now))) {
       const at = this.waiting.findIndex(
         (h) => h.tab === hit.tab && sameWindow(h.resetsAt, hit.resetsAt, now),
@@ -90,7 +93,10 @@ export class LimitQueue {
       this.waiting = this.waiting.map((h, i) => (i === at ? fresh : h));
       return true;
     }
-    this.told.set(hit.tab, [...told, hit.resetsAt]);
+    this.told.set(
+      hit.tab,
+      new Map(accounts).set(hit.account, [...told, hit.resetsAt]),
+    );
     this.waiting.push(hit);
     return true;
   }
@@ -112,11 +118,10 @@ export class LimitQueue {
 
   /** The chat left `limited`: its clock popups go, and a later window without a reset time can be told. */
   cleared(tab: TabId): void {
-    const told = this.told.get(tab);
-    if (told)
-      this.told.set(
-        tab,
-        told.filter((w) => w !== null),
+    for (const [account, windows] of this.told.get(tab) ?? [])
+      this.told.get(tab)?.set(
+        account,
+        windows.filter((w) => w !== null),
       );
     // A full meter still stands while the chat is idle, so its popup stays.
     this.waiting = this.waiting.filter(

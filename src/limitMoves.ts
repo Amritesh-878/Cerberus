@@ -4,6 +4,7 @@ import { type Account, type AccountId, sameFolder } from "./accounts";
 import type { AppSetup } from "./appSetup";
 import { cleared, type LiveState } from "./board";
 import { continueOnAccount, tabHasChat } from "./carry";
+import { newChat } from "./chatFile";
 import {
   createLiveFeed,
   dismissWarning,
@@ -67,6 +68,13 @@ export function createLimitMoves(
     account: string;
     reason: string;
   }>();
+  // A tab with no chat to carry just starts again on the account picked.
+  const restartOn = (id: TabId, account: Account) => {
+    batch(() => {
+      setTree(moveToAccount(tree(), id, account));
+      setRun(id, runOf(id) + 1);
+    });
+  };
   // `afterLimit` types `continue` after the limit popup or banner, never sent, and `quiet` keeps one of a removal's moves from jumping or reporting.
   const continueOn = (
     id: TabId,
@@ -97,20 +105,25 @@ export function createLimitMoves(
         restart();
         return true;
       },
-      (error: unknown) => {
+      async (error: unknown) => {
+        // Asked only now, as the move has stopped the tab and its last message is saved.
+        const leaving = quiet || tabs.onRemoved(id);
+        if (leaving && !(await tabHasChat(id).catch(() => true))) {
+          // Clears an ended mark kept without a chat, which would start the shell instead.
+          await newChat(id).catch(() => undefined);
+          batch(() => {
+            tabs.markEnded(id, false);
+            setMovingTab(id, undefined);
+            restartOn(id, account);
+          });
+          return true;
+        }
         if (!quiet)
           setMoveFailed({ account: account.name, reason: String(error) });
         restart();
         return false;
       },
     );
-  };
-  // A shell has no chat to carry, so a shell left on a removed account just starts again on another.
-  const restartOn = (id: TabId, account: Account) => {
-    batch(() => {
-      setTree(moveToAccount(tree(), id, account));
-      setRun(id, runOf(id) + 1);
-    });
   };
   // Every tab on `from` goes to `to` before `from` is removed: one folder re-points, a chat moves, a tab with no chat starts there.
   const moveTabsOff = async (from: AccountId, to: Account) => {
@@ -125,7 +138,7 @@ export function createLimitMoves(
       if (!tab || moving().has(id)) continue;
       if (source && sameFolder(source.configDir, to.configDir)) {
         setTree(moveToAccount(tree(), id, to));
-      } else if (tab.launch.program !== "claude" || !(await tabHasChat(id))) {
+      } else if (tab.launch.program !== "claude") {
         restartOn(id, to);
       } else if (!(await continueOn(id, to, false, true))) {
         stayed.push(tab.title);
@@ -144,7 +157,9 @@ export function createLimitMoves(
   const limits = new LimitQueue();
   const [limitShown, setLimitShown] = createSignal<LimitHit>();
   const queueLimit = (hit: LimitHit) => {
-    if (tabById(hit.tab) && limits.hit(hit)) setLimitShown(limits.first());
+    // A full meter still names the tab that reported it, though its chat has moved to another account since.
+    if (tabById(hit.tab)?.launch.account?.id !== hit.account) return;
+    if (limits.hit(hit)) setLimitShown(limits.first());
   };
   // Each chat's latest state report, so an offers answer that arrives after a newer one is dropped.
   const limitAsks = new Map<TabId, number>();

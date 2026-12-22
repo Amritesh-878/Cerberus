@@ -8,6 +8,8 @@ export function ExitBar(props: {
   label: string;
   /** The program's output stopped while it still ran; starting again ends it first. */
   lost?: boolean;
+  /** The program never started, so nothing exited. */
+  unstarted?: boolean;
   /** Antigravity CLI can also pick up its last chat in the folder. */
   canContinue: boolean;
   /** The chat failed to resume twice in a row: why, and the way to a new chat instead. */
@@ -21,7 +23,9 @@ export function ExitBar(props: {
         {props.failed ??
           (props.lost
             ? `Lost connection to ${props.label}.`
-            : `${props.label} exited.`)}
+            : props.unstarted
+              ? `${props.label} didn't start.`
+              : `${props.label} exited.`)}
       </span>
       <span class="exit-actions">
         <Show when={props.failed !== undefined && props.onNewChat}>

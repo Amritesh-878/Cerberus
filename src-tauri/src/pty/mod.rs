@@ -23,6 +23,7 @@ use crate::pty::close::{Ended, stop_tree, wait_for_exit};
 use crate::pty::coalesce::Batching;
 use crate::pty::flow::FlowGate;
 use crate::saved::{EnvVar, TabId};
+use crate::sessions::procs::is_running;
 
 pub type SessionId = u32;
 
@@ -111,6 +112,29 @@ pub struct Owner {
     pub chat: Option<String>,
 }
 
+/// The chat a tab's program runs, so no other tab starts it.
+#[derive(Debug, Default)]
+enum Chat {
+    #[default]
+    None,
+    /// A `claude --resume` typed in a shell is starting under process `pid`, and has not said which chat it runs yet.
+    Coming {
+        id: String,
+        pid: u32,
+    },
+    Runs(String),
+}
+
+impl Chat {
+    fn is(&self, chat: &str, is_running: impl Fn(u32) -> bool) -> bool {
+        match self {
+            Self::None => false,
+            Self::Coming { id, pid } => id.eq_ignore_ascii_case(chat) && is_running(*pid),
+            Self::Runs(id) => id.eq_ignore_ascii_case(chat),
+        }
+    }
+}
+
 struct Session {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
@@ -118,6 +142,7 @@ struct Session {
     flow: Arc<FlowGate>,
     pid: Option<u32>,
     owner: Option<Owner>,
+    chat: Mutex<Chat>,
     started: Instant,
     started_ms: u64,
     /// Until this long after its start it is never ended by force; zero for anything but Claude Code.
@@ -201,7 +226,7 @@ impl PtyManager {
         let claim = chat.map(|chat| self.claim(chat));
         let _claiming = claim.as_deref().map(lock);
         if let (Some(owner), Some(chat)) = (&request.owner, chat)
-            && self.runs_chat(chat, owner.tab)
+            && self.runner_of(chat, owner.tab).is_some()
         {
             return Err(PtyError::ChatOpen);
         }
@@ -249,6 +274,7 @@ impl PtyManager {
             flow,
             pid: child.process_id(),
             owner: request.owner.clone(),
+            chat: Mutex::new(chat.map_or(Chat::None, |chat| Chat::Runs(chat.to_owned()))),
             started,
             started_ms,
             boot: if request.owner.as_ref().is_some_and(|owner| owner.claude) {
@@ -376,14 +402,47 @@ impl PtyManager {
             .is_some_and(|session| !session.closing.load(Ordering::SeqCst))
     }
 
-    /// The tabs whose Claude Code may still be writing its chat, including any still being closed.
-    pub fn claude_tabs(&self) -> Vec<TabId> {
+    /// Notes the chat a program runs now, as its session file names it; `None` once a shell's `claude` has ended.
+    pub fn runs(&self, id: SessionId, chat: Option<&str>) {
+        let Ok(session) = self.session(id) else {
+            return;
+        };
+        let mut now = lock(&session.chat);
+        match chat {
+            Some(chat) => *now = Chat::Runs(chat.to_owned()),
+            // The next chat may be typed before the last one's end is seen, and it stays held.
+            None if matches!(*now, Chat::Coming { .. }) => {}
+            None => *now = Chat::None,
+        }
+    }
+
+    /// Holds a chat for the `claude` that process `pid` is about to start in the tab's shell; `Err` names a tab that has it.
+    pub fn expect(&self, tab: TabId, chat: &str, pid: u32) -> Result<(), TabId> {
+        let claim = self.claim(chat);
+        let _claiming = lock(&claim);
+        if let Some(other) = self.runner_of(chat, tab) {
+            return Err(other);
+        }
+        for session in lock(&self.sessions).values() {
+            if !session.ended.is_set() && session.owner.as_ref().is_some_and(|o| o.tab == tab) {
+                *lock(&session.chat) = Chat::Coming {
+                    id: chat.to_owned(),
+                    pid,
+                };
+            }
+        }
+        Ok(())
+    }
+
+    /// Each tab whose program runs a chat now, and which.
+    pub fn chats(&self) -> Vec<(TabId, String)> {
         lock(&self.sessions)
             .values()
             .filter(|session| !session.ended.is_set())
-            .filter_map(|session| session.owner.as_ref())
-            .filter(|owner| owner.claude)
-            .map(|owner| owner.tab)
+            .filter_map(|session| match (&session.owner, &*lock(&session.chat)) {
+                (Some(owner), Chat::Runs(id)) => Some((owner.tab, id.clone())),
+                _ => None,
+            })
             .collect()
     }
 
@@ -398,7 +457,7 @@ impl PtyManager {
     }
 
     /// Ends whatever the tab still runs, so it never has two programs on one chat; false if one outlived it.
-    fn close_tab(&self, tab: TabId) -> bool {
+    pub fn close_tab(&self, tab: TabId) -> bool {
         let sessions: Vec<_> = lock(&self.sessions)
             .values()
             .filter(|session| session.owner.as_ref().is_some_and(|owner| owner.tab == tab))
@@ -407,15 +466,15 @@ impl PtyManager {
         close_together(sessions)
     }
 
-    /// Whether another tab's start of this chat may still be running.
-    fn runs_chat(&self, chat: &str, tab: TabId) -> bool {
-        lock(&self.sessions).values().any(|session| {
-            !session.ended.is_set()
-                && session
-                    .owner
-                    .as_ref()
-                    .is_some_and(|owner| owner.tab != tab && owner.chat.as_deref() == Some(chat))
-        })
+    /// Another tab whose program, running or still closing, has this chat: a Claude tab's own or one typed in a shell.
+    pub fn runner_of(&self, chat: &str, tab: TabId) -> Option<TabId> {
+        lock(&self.sessions)
+            .values()
+            .filter(|session| !session.ended.is_set())
+            .filter(|session| lock(&session.chat).is(chat, is_running))
+            .filter_map(|session| session.owner.as_ref())
+            .map(|owner| owner.tab)
+            .find(|other| *other != tab)
     }
 
     fn starting(&self, tab: TabId) -> Arc<Mutex<()>> {
@@ -423,7 +482,11 @@ impl PtyManager {
     }
 
     fn claim(&self, chat: &str) -> Arc<Mutex<()>> {
-        Arc::clone(lock(&self.claims).entry(chat.to_owned()).or_default())
+        Arc::clone(
+            lock(&self.claims)
+                .entry(chat.to_ascii_lowercase())
+                .or_default(),
+        )
     }
 
     fn session(&self, id: SessionId) -> Result<Arc<Session>, PtyError> {
@@ -1092,21 +1155,62 @@ for %%a in (%*) do echo ARG=[%%~a]
         assert!(closed.elapsed() < HANG_UP_GRACE, "{:?}", closed.elapsed());
     }
 
-    #[test]
-    fn only_running_claude_tabs_are_listed() {
-        let manager = PtyManager {
+    fn no_boot() -> PtyManager {
+        PtyManager {
             boot: Duration::ZERO,
             ..PtyManager::default()
-        };
-        let (chat, _) = tab_shell(&manager, 1, true);
-        let (shell_tab, _) = tab_shell(&manager, 2, false);
-        let (loose, _) = shell(&manager);
-
-        assert_eq!(manager.claude_tabs(), vec![1]);
-        for id in [chat, shell_tab, loose] {
-            manager.kill(id);
         }
-        assert!(manager.claude_tabs().is_empty());
+    }
+
+    #[test]
+    fn a_chat_running_in_a_shell_tab_is_not_started_by_its_own_tab() {
+        let manager = no_boot();
+        let (hand, _) = tab_shell(&manager, 2, false);
+        manager.runs(hand, Some("chat-a"));
+
+        let own_tab = chat_shell(&manager, 1, "chat-a");
+        assert!(matches!(own_tab, Err(PtyError::ChatOpen)), "{own_tab:?}");
+        assert_eq!(manager.chats(), vec![(2, "chat-a".to_owned())]);
+
+        manager.runs(hand, None);
+        let after = chat_shell(&manager, 1, "chat-a");
+        assert!(after.is_ok(), "{after:?}");
+        manager.kill_all();
+    }
+
+    #[test]
+    fn a_chat_its_tab_has_left_is_free_and_the_one_it_runs_is_held() {
+        let manager = no_boot();
+        let first = chat_shell(&manager, 1, "chat-a").unwrap();
+        manager.runs(first, Some("chat-b"));
+
+        let left = chat_shell(&manager, 2, "chat-a");
+        let held = chat_shell(&manager, 3, "chat-b");
+
+        assert!(left.is_ok(), "{left:?}");
+        assert!(matches!(held, Err(PtyError::ChatOpen)), "{held:?}");
+        manager.kill_all();
+    }
+
+    #[test]
+    fn a_chat_typed_in_a_shell_is_held_from_before_it_starts_until_that_start_is_gone() {
+        let manager = no_boot();
+        let (hand, _hand) = tab_shell(&manager, 2, false);
+        let (typed, _typed) = shell(&manager);
+        let pid = manager.pid(typed).unwrap();
+
+        assert_eq!(manager.expect(2, "chat-a", pid), Ok(()));
+        assert_eq!(manager.expect(3, "CHAT-A", pid), Err(2));
+        // The end of the chat before it, noticed late.
+        manager.runs(hand, None);
+        let own_tab = chat_shell(&manager, 1, "chat-a");
+        assert!(matches!(own_tab, Err(PtyError::ChatOpen)), "{own_tab:?}");
+
+        manager.kill(typed);
+        let after = chat_shell(&manager, 1, "chat-a");
+        assert!(after.is_ok(), "{after:?}");
+        assert_eq!(manager.expect(2, "chat-a", pid), Err(1));
+        manager.kill_all();
     }
 
     /// Runs only inside the program a close test below starts: it reports how it took its console's close event.

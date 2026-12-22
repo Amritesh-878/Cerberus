@@ -40,8 +40,9 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
       <Show when={tabs().stoppedTab()}>
         {(tab) => (
           <ExitBar
-            label={tab().launch.label}
+            label={tabs().restartLabelOf(tab())}
             lost={tabs().programLost(tab().id)}
+            unstarted={tabs().neverStarted(tab().id)}
             canContinue={tab().launch.program === "agy"}
             failed={tabs().resumeFailure(tab().id)}
             onNewChat={() => {

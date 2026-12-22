@@ -30,11 +30,33 @@ pub enum TabState {
 #[derive(Default)]
 struct Tracker {
     session: Option<String>,
+    /// The last chat saved, which stays the one to resume while a newer chat is empty.
     saved: Option<String>,
+    /// Whether the chat running now has been handed out to save; a chat returned to is handed out again.
+    told: bool,
     state: Option<TabState>,
+    /// The chat the tab was started to resume, until its session file names it.
+    resumed: Option<String>,
+    /// The chat last reported as the one running.
+    running: Option<String>,
 }
 
 impl Tracker {
+    /// The chat now running, once per change, so the tab holds that one and lets go of the last.
+    fn now_running(&mut self, has_transcript: impl FnOnce(&str) -> bool) -> Option<String> {
+        let current = self.session.as_deref()?;
+        if self.running.as_deref() == Some(current) {
+            return None;
+        }
+        // An empty id seen before the resumed chat's own may only be its start, so the resumed chat stays held.
+        if self.resumed.as_deref().is_some_and(|id| id != current) && !has_transcript(current) {
+            return None;
+        }
+        self.resumed = None;
+        self.running = Some(current.to_owned());
+        self.running.clone()
+    }
+
     /// `limit` reads the transcript, so it runs only when a turn ends or a shown limit may be over.
     fn observe(
         &mut self,
@@ -45,6 +67,7 @@ impl Tracker {
         let new_chat = file.session_id.is_some() && file.session_id != self.session;
         if new_chat {
             self.session.clone_from(&file.session_id);
+            self.told = false;
         }
         let state = match file.status {
             Status::Busy => Some(TabState::Working),
@@ -76,9 +99,10 @@ impl Tracker {
     /// The chat to save, once: Claude Code writes its transcript on the first message, and an empty chat cannot be resumed.
     fn unsaved(&mut self, has_transcript: impl FnOnce(&str) -> bool) -> Option<String> {
         let current = self.session.as_deref()?;
-        if self.saved.as_deref() == Some(current) || !has_transcript(current) {
+        if self.told || !has_transcript(current) {
             return None;
         }
+        self.told = true;
         self.saved = Some(current.to_owned());
         self.saved.clone()
     }
@@ -93,6 +117,10 @@ pub struct Watched {
     pub cwd: String,
     /// When the tab's process started, in milliseconds since 1970.
     pub started_ms: u64,
+    /// The chat the process was started to resume.
+    pub resumed: Option<String>,
+    /// The other accounts' config dirs, whose copy of a moved chat tells their limit from this account's.
+    pub others: Vec<PathBuf>,
 }
 
 /// A file from before the tab started belongs to a dead process that had the same pid.
@@ -205,6 +233,16 @@ impl Finder {
     }
 }
 
+/// What one poll found new.
+#[derive(Default)]
+pub(super) struct Look {
+    pub state: Option<TabState>,
+    /// The chat the process now runs, saved or not.
+    pub running: Option<String>,
+    /// A chat id to save, now that the chat can be resumed.
+    pub unsaved: Option<String>,
+}
+
 /// One `claude` process's session file: its state changes, and its chat id once that chat can be resumed.
 pub(super) struct Follower {
     finder: Finder,
@@ -217,8 +255,11 @@ impl Follower {
     fn new(finder: Finder) -> Self {
         Self {
             cwd: finder.watched.cwd.clone(),
+            tracker: Tracker {
+                resumed: finder.watched.resumed.clone(),
+                ..Tracker::default()
+            },
             finder,
-            tracker: Tracker::default(),
         }
     }
 
@@ -227,30 +268,46 @@ impl Follower {
         Self::new(Finder::at(watched))
     }
 
-    /// One poll: a state change to report, and a chat id to save.
-    pub(super) fn step(&mut self) -> (Option<TabState>, Option<String>) {
+    pub(super) fn step(&mut self) -> Look {
         // The file appears a moment after the process starts, so a missing one is normal.
         let Some(session) = self.finder.session() else {
-            return (None, None);
+            return Look::default();
         };
         let now = unix_now();
         if let Some(cwd) = &session.cwd {
             self.cwd.clone_from(cwd);
         }
         let (finder, cwd) = (&mut self.finder, &self.cwd);
-        let changed = self.tracker.observe(&session, now, |id| {
-            limit_in(&finder.transcript_now(cwd, id)?, now)
+        let state = self.tracker.observe(&session, now, |id| {
+            let transcript = finder.transcript_now(cwd, id)?;
+            limit_in(&transcript, now, id, &finder.watched.others)
                 .ok()
                 .flatten()
         });
-        let unsaved = self
-            .tracker
-            .unsaved(|id| finder.transcript(cwd, id).is_some());
-        (changed, unsaved)
+        Look {
+            state,
+            running: self
+                .tracker
+                .now_running(|id| finder.transcript(cwd, id).is_some()),
+            unsaved: self
+                .tracker
+                .unsaved(|id| finder.transcript(cwd, id).is_some()),
+        }
     }
 
     /// Once the process is gone: a chat id still to save, and whether the chat can be resumed at all.
     pub(super) fn finish(&mut self) -> (Option<String>, bool) {
+        self.finder.next_pid_search = Instant::now();
+        // A process Cerberus ended leaves its file, which may name a chat begun since the last poll.
+        if let Some(file) = self.finder.session() {
+            if let Some(cwd) = file.cwd {
+                self.cwd = cwd;
+            }
+            if file.session_id.is_some() && file.session_id != self.tracker.session {
+                self.tracker.session = file.session_id;
+                self.tracker.told = false;
+            }
+        }
         let (finder, cwd) = (&mut self.finder, &self.cwd);
         let unsaved = self
             .tracker
@@ -259,23 +316,31 @@ impl Follower {
     }
 }
 
-/// Follows a `claude` process's session file until `stop` fires or its sender is dropped.
+/// Follows a `claude` process's session file until `stop` fires or its sender is dropped, then looks once more.
 pub fn watch(
     watched: Watched,
     stop: Receiver<()>,
+    mut on_running: impl FnMut(&str) + Send + 'static,
     mut on_session: impl FnMut(&str) + Send + 'static,
     mut on_state: impl FnMut(TabState) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new().spawn(move || {
         let mut follower = Follower::new(Finder::new(watched));
         while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(POLL) {
-            let (changed, unsaved) = follower.step();
-            if let Some(state) = changed {
+            let look = follower.step();
+            if let Some(id) = look.running {
+                on_running(&id);
+            }
+            if let Some(state) = look.state {
                 on_state(state);
             }
-            if let Some(id) = unsaved {
+            if let Some(id) = look.unsaved {
                 on_session(&id);
             }
+        }
+        // A first message sent just before the stop still makes the chat the tab's.
+        if let (Some(id), _) = follower.finish() {
+            on_session(&id);
         }
     })
 }
@@ -353,6 +418,49 @@ mod tests {
         tracker.observe(&file(SECOND, Status::Idle), NOW, no_limit);
 
         assert_eq!(tracker.unsaved(|id| id == SECOND).as_deref(), Some(SECOND));
+    }
+
+    #[test]
+    fn a_chat_returned_to_is_saved_again_and_an_empty_one_between_keeps_it() {
+        let mut tracker = Tracker::default();
+        tracker.observe(&file(FIRST, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.unsaved(|_| true).as_deref(), Some(FIRST));
+
+        tracker.observe(&file(SECOND, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.unsaved(|_| false), None);
+        assert_eq!(tracker.saved.as_deref(), Some(FIRST));
+
+        // Another tab may have taken the chat over meanwhile, which unlinked this one.
+        tracker.observe(&file(FIRST, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.unsaved(|_| true).as_deref(), Some(FIRST));
+    }
+
+    #[test]
+    fn a_chat_the_tab_has_left_is_let_go_at_once() {
+        let mut tracker = Tracker {
+            resumed: Some(FIRST.to_owned()),
+            ..Tracker::default()
+        };
+        tracker.observe(&file(FIRST, Status::Idle), NOW, no_limit);
+        assert_eq!(tracker.now_running(|_| true).as_deref(), Some(FIRST));
+        assert_eq!(tracker.now_running(|_| true), None, "told twice");
+
+        // As after `/clear`, before anything is sent.
+        tracker.observe(&file(SECOND, Status::Idle), NOW, no_limit);
+
+        assert_eq!(tracker.now_running(|_| false).as_deref(), Some(SECOND));
+    }
+
+    #[test]
+    fn an_empty_id_before_the_resumed_chats_own_does_not_let_that_chat_go() {
+        let mut tracker = Tracker {
+            resumed: Some(FIRST.to_owned()),
+            ..Tracker::default()
+        };
+        tracker.observe(&file(SECOND, Status::Idle), NOW, no_limit);
+
+        assert_eq!(tracker.now_running(|_| false), None);
+        assert_eq!(tracker.now_running(|_| true).as_deref(), Some(SECOND));
     }
 
     #[test]
@@ -465,6 +573,8 @@ mod tests {
             pid,
             cwd: r"C:\work\app".to_owned(),
             started_ms,
+            resumed: None,
+            others: Vec::new(),
         }
     }
 
@@ -518,7 +628,7 @@ mod tests {
         );
 
         let changed = tracker.observe(&file(FIRST, Status::Idle), now, |id| {
-            limit_in(&finder.transcript_now(r"C:\work\app", id)?, now)
+            limit_in(&finder.transcript_now(r"C:\work\app", id)?, now, id, &[])
                 .ok()
                 .flatten()
         });
@@ -555,6 +665,7 @@ mod tests {
         watch(
             watched,
             stopped,
+            |_| {},
             move |id| sessions.lock().unwrap().push(format!("session {id}")),
             move |state| {
                 let json = serde_json::to_string(&state).unwrap();
@@ -608,6 +719,64 @@ mod tests {
                 "{text} left the watcher"
             );
         }
+    }
+
+    #[test]
+    fn a_chat_moved_off_a_limit_is_idle_on_its_new_account() {
+        let dir = TestDir::new();
+        let pid = std::process::id();
+        let record = format!(
+            r#"{{"type":"assistant","quotaLimits":{{"resetsAt":{}}},"error":"rate_limit","isApiErrorMessage":true}}{}"#,
+            unix_now() + 3_600,
+            "\n"
+        );
+        write_transcript(&dir, &record);
+        let old = TestDir::new();
+        write_transcript(&old, &record);
+        write_session(&dir, pid, "idle");
+        let watched = Watched {
+            others: vec![old.path().to_path_buf()],
+            ..watched_in(&dir, pid, now_ms() - 1_000)
+        };
+
+        let events = run(watched, |e| e.len() >= 2);
+
+        assert_eq!(
+            events,
+            [
+                r#"state {"state":"idle"}"#.to_owned(),
+                format!("session {FIRST}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_first_message_just_before_the_stop_is_saved() {
+        let dir = TestDir::new();
+        let pid = std::process::id();
+        write_session(&dir, pid, "idle");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (sessions, states) = (Arc::clone(&events), Arc::clone(&events));
+        let (stop, stopped) = mpsc::channel();
+        let watcher = watch(
+            watched_in(&dir, pid, now_ms() - 1_000),
+            stopped,
+            |_| {},
+            move |id| sessions.lock().unwrap().push(id.to_owned()),
+            move |_| states.lock().unwrap().push("state".to_owned()),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while events.lock().unwrap().is_empty() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // Right after a look, so only the last one can see the message.
+        write_transcript(&dir, "{}\n");
+        drop(stop);
+        watcher.join().unwrap();
+
+        assert_eq!(*events.lock().unwrap(), ["state", FIRST]);
     }
 
     #[test]

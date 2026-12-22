@@ -16,6 +16,10 @@ const TREE_POLL: Duration = Duration::from_millis(100);
 // A chat's own background shells and servers get this long to end with it before they are ended.
 const LEFT_GRACE: Duration = Duration::from_millis(1500);
 const WATCHER_POLL: Duration = Duration::from_millis(20);
+// A watcher's last look takes a few milliseconds, so a quit waits in steps it won't show.
+const LAST_LOOK_POLL: Duration = Duration::from_millis(2);
+/// How long a start or a quit waits for that last look; a disk that slow loses the chat rather than hang the app.
+pub const LAST_LOOK_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ContinueError {
@@ -117,6 +121,39 @@ impl RunningTabs {
             procs.live = procs.live.saturating_sub(1);
         }
         self.changed.notify_all();
+    }
+
+    /// Waits for the tab's stopped program to be noted and its watcher's last look, so the chat it saves is the one read next.
+    pub fn saved_last(&self, tab: TabId, wait: Duration) -> bool {
+        self.watched_out(wait, |id| *id == tab)
+    }
+
+    /// The same for every tab, for a quit that has closed them all; a move under way holds its tab's watchers itself, so it counts too.
+    pub fn all_saved_last(&self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        while !lock(&self.moving).is_empty() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(LAST_LOOK_POLL);
+        }
+        self.watched_out(deadline.saturating_duration_since(Instant::now()), |_| true)
+    }
+
+    fn watched_out(&self, wait: Duration, wanted: impl Fn(&TabId) -> bool) -> bool {
+        let deadline = Instant::now() + wait;
+        loop {
+            let busy = lock(&self.tabs).iter().any(|(id, procs)| {
+                wanted(id) && (procs.live > 0 || procs.watchers.iter().any(|w| !w.is_finished()))
+            });
+            if !busy {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(LAST_LOOK_POLL);
+        }
     }
 
     fn begin_move(&self, tab: TabId) -> Option<Moving<'_>> {
@@ -371,6 +408,33 @@ mod tests {
             running_by: |_, _| false,
             stop: stop_nothing,
         })
+    }
+
+    #[test]
+    fn a_stopped_tabs_last_look_is_waited_for_but_never_past_the_wait() {
+        let running = quiet();
+        assert!(running.saved_last(2, Duration::ZERO), "nothing to wait for");
+        running.started(2);
+        assert!(!running.saved_last(2, Duration::from_millis(20)));
+        assert!(running.saved_last(3, Duration::ZERO), "another tab waits");
+
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        running.watching(
+            2,
+            thread::spawn(move || {
+                let _ = wait.recv();
+            }),
+        );
+        running.ended(2);
+        assert!(!running.saved_last(2, Duration::from_millis(20)));
+        assert!(!running.all_saved_last(Duration::from_millis(20)));
+        drop(done);
+
+        assert!(running.saved_last(2, Duration::from_secs(5)));
+        let moving = running.begin_move(2);
+        assert!(!running.all_saved_last(Duration::from_millis(20)));
+        drop(moving);
+        assert!(running.all_saved_last(Duration::from_secs(5)));
     }
 
     struct World {

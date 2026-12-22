@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
   createEffect,
+  createMemo,
   createSignal,
   on,
   onCleanup,
@@ -144,11 +145,13 @@ export function TerminalView(props: {
   focused?: boolean;
   onState: (state: LiveState) => void;
   onExit: () => void;
+  /** The program could not be started, so there was no exit; Enter tries again. */
+  onStartFailed?: () => void;
   /** The program's output stopped while it still runs, so it can only be started again. */
   onLost?: () => void;
   /** A resumed chat failed at start twice in a row, so Enter no longer starts it again. */
   onResumeFailed?: () => void;
-  /** Set for a program other than Claude Code: its exit offers Enter to start it again under this name. */
+  /** What the pane runs, by name: its exit or failed start offers Enter to start it again. */
   restartLabel?: string;
   onRestart?: () => void;
   /** The chat ended by itself, so this pane now runs the shell. */
@@ -354,7 +357,13 @@ export function TerminalView(props: {
         tab,
       );
       current.started.catch((error: unknown) => {
-        if (heard(current)) term.write(`\x1b[31m${String(error)}\x1b[0m\r\n`);
+        if (!heard(current)) return;
+        down = untrack(() => props.restartLabel) !== undefined;
+        const next = down
+          ? "\x1b[2mPress Enter to start it again.\x1b[0m\r\n"
+          : "";
+        term.write(`\x1b[31m${String(error)}\x1b[0m\r\n${next}`);
+        untrack(() => props.onStartFailed)?.();
       });
       void current.resume.then((resume) => {
         answered = resume;
@@ -415,10 +424,13 @@ export function TerminalView(props: {
         session?.write(`${asPaste(command)}\r`);
       },
     });
+    // Memos, since both are read from maps of every tab, and another tab's restart or move must not touch this one.
+    const runNumber = createMemo(() => props.run);
+    const pausing = createMemo(() => props.paused ?? false);
     // A pause stops the program and keeps the screen and its scroll; the next run starts the tab's program under it.
     createEffect(
       on(
-        () => [props.run, props.paused ?? false] as const,
+        [runNumber, pausing],
         ([, pause]) => {
           session?.kill();
           paused = pause;

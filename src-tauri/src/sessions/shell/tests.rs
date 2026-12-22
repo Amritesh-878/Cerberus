@@ -66,6 +66,7 @@ fn shell_on(dir: &Path, started_ms: u64, below: fn(u32, u64) -> Vec<u32>) -> She
             running_by: |_, _| false,
             stop: |_, _| {},
         },
+        others: Vec::new(),
     }
 }
 
@@ -224,6 +225,7 @@ fn a_pid_whose_file_went_away_is_judged_again() {
 #[derive(Clone)]
 struct Seen {
     events: Arc<Mutex<Vec<String>>>,
+    running: Arc<Mutex<Vec<Option<String>>>>,
     open: Arc<AtomicBool>,
     keeper: Option<Arc<Keeper>>,
 }
@@ -232,6 +234,7 @@ impl Seen {
     fn new(keeper: Option<Keeper>) -> Self {
         Self {
             events: Arc::default(),
+            running: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
             keeper: keeper.map(Arc::new),
         }
@@ -260,6 +263,10 @@ impl Report for Seen {
             keeper.chat(chat);
         }
         self.push(format!("chat {}", serde_json::to_string(chat).unwrap()));
+    }
+
+    fn running(&mut self, id: Option<&str>) {
+        self.running.lock().unwrap().push(id.map(str::to_owned));
     }
 
     fn session(&mut self, id: &str) {
@@ -318,6 +325,11 @@ fn a_followed_chat_saves_its_id_and_ends_as_the_tabs_ended_chat() {
     let events = seen.wait_for(|e| has(e, "ended"));
     drop(stop);
     watcher.join().unwrap();
+    assert_eq!(
+        *seen.running.lock().unwrap(),
+        // Told as it is spotted and by its first poll; then let go.
+        [Some(SESSION.to_owned()), Some(SESSION.to_owned()), None]
+    );
     // The store is closed only once every holder is gone, the watcher's own copy included.
     drop(seen);
 
@@ -551,6 +563,7 @@ fn a_stand_in_claude_typed_into_a_shell_tabs_terminal_is_matched() {
             cwd: dir.path().to_string_lossy().into_owned(),
             started_ms,
             probes: Probes::SYSTEM,
+            others: Vec::new(),
         },
         stopped,
         seen.clone(),

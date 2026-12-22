@@ -192,8 +192,9 @@ right panel shows only **Environment** (folder and branch) and **Changes**.
   or **Start again** in the tab's menu starts the same program with the same arguments, folder and
   account in the same pane, below what it showed. For Antigravity CLI the bar also has **Continue
   last chat**, which starts `agy --continue` to reopen the folder's newest chat. A shell tab whose
-  shell exits works the same way. Claude Code tabs are different: an ended chat becomes a shell
-  and its menu offers **Resume chat**. A `claude` that exits before its chat starts, for example
+  shell exits works the same way, and so does any tab whose program fails to start: the reason
+  shows in the pane, so fix it and start again. Claude Code tabs are different: an ended chat becomes
+  a shell and its menu offers **Resume chat**, which stays there when that shell exits too. A `claude` that exits before its chat starts, for example
   with an error as it opens, ends nothing: the tab offers **Start again**, which resumes its chat.
   If a resumed chat dies as it starts twice in a row, Enter stops starting it again and the bar
   says "Claude Code couldn't resume this chat", adding the file's size when it is 100 MB or more.
@@ -205,8 +206,9 @@ right panel shows only **Environment** (folder and branch) and **Changes**.
   program the way closing a terminal window does, give it 2 seconds to exit, then end it and
   everything it started. A Claude Code that started less than 12 seconds ago gets until then to
   exit by itself, since Claude Code counts a start ended by force as failed and, after a few,
-  turns its full-screen view off for that account. A chat that is already running in another tab
-  is not resumed a second time: the tab says so, and you close it there first.
+  turns its full-screen view off for that account. A chat that is already running in another tab,
+  a shell tab included, is not resumed a second time: the tab says so, and you close it there first.
+  A chat its tab has left with `/clear` or `/resume` is free to open in another tab.
 - **Lost connection to Claude Code** means its output stopped while it was still running. Nothing
   reaches it any more, so **Restart** (or Enter) ends it and starts it again on the same chat.
 
@@ -313,8 +315,10 @@ followed. Tracking follows the tab's own account: a `claude` you start with anot
 Shell tabs put Cerberus's own `claude` first on their PATH. It runs the real `claude` with
 your arguments and the tab's Cerberus settings, so the chat has messages and live cards like any
 Claude Code tab, and it types nothing. PowerShell and zsh put it first again after your profile.
-`claude --resume <id>` for a chat the tab's own account doesn't have asks Cerberus where it is.
-If another tab has it open, Cerberus switches to that tab. If another account has it, the tab says
+`claude --resume <id>` asks Cerberus where the chat is. If another tab has it open, on any account,
+Cerberus switches to that tab instead of running it twice; `--fork-session` starts a chat of its own,
+so it runs. `claude -c` and the `--resume` picker name no chat before they start, so they aren't
+checked: don't pick a chat another tab is running. If only another account has it, the tab says
 "That chat is on Main." with **Move it to Work**, which copies the newest copy of the chat into the
 tab's account and folder, as Move to does; run `claude --resume <id>` again to open it. A chat no
 account has is reported as such. Cerberus finds the chat by its file name only and never opens it.
@@ -654,7 +658,8 @@ Cerberus copies the chat's file, and its folder of subagent chats, into the othe
 folder under a temporary name, renaming it once complete, then reopens the tab there with
 `claude --resume`. The original stays on the first account. When the other account already has an
 older copy, it is kept as `<id>.jsonl.cerberus-old`, never deleted. It refuses when the other
-account is signed out or has that chat open right now. On any failure the tab stays where it was
+account is signed out or has that chat open right now. A tab left on a removed account that has no
+chat yet starts a new one on the account you pick. On any failure the tab stays where it was
 and a popup says why; in the rare case that putting the older copy back fails too, the message says part of
 it stays under a `.cerberus-old` name. The copy moves files only; Cerberus never reads what is in
 them.
@@ -669,7 +674,8 @@ and **Not now**, which leaves the tab
 as it is. An account's button runs the same move as above, without a second confirm (the popup's
 click is it). Once the moved chat is
 ready, `continue` is typed into it for you to send, so Claude carries on with the request that hit
-the limit. A move from the low-limit popup types it too; a move from the tab's menu doesn't.
+the limit. The limit record copied with the chat belongs to the old account, so the moved tab shows
+no limit until the new account hits its own. A move from the low-limit popup types it too; a move from the tab's menu doesn't.
 
 A move between accounts of two organizations adds "Other organization: Claude rereads the chat,
 so it starts slower." to its confirm and to the limit popup: Claude can't reuse the chat's earlier
@@ -703,7 +709,8 @@ tab message a Claude Code tab on another of your accounts, and every message wai
   shows there as "Message from @<account>-<tab>" and the chat reads it as a message from another
   session, not as your words. When that isn't possible, Cerberus types the message into the
   target's input box instead, never pressing Enter: you press Enter there to send it, and the popup
-  says so. If the inbox took the message but the tab hasn't shown it within 5 seconds (a long turn,
+  says so. If the target is a shell tab whose `claude` has exited, the message fails with "the target
+  chat has ended" and nothing is typed. If the inbox took the message but the tab hasn't shown it within 5 seconds (a long turn,
   say), the popup says it may still arrive and offers **Type it in instead**. Nothing is typed
   unless you click it, but the inbox copy can still show after you do: check the target chat
   before pressing Enter, or the message arrives twice.
