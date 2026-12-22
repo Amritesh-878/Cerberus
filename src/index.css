@@ -903,6 +903,11 @@ section.dragging {
   border-bottom: 1px solid var(--line);
 }
 
+.tab-alert button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .cache-hint button {
   flex: none;
   white-space: nowrap;
@@ -3452,11 +3457,8 @@ button.card-row:focus-visible,
 
 .usage-kept {
   margin: 2px 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 11px;
   color: var(--faint);
-  white-space: nowrap;
 }
 
 .token-usage {
