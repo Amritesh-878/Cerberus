@@ -871,11 +871,14 @@ WSLg, but not yet on a full desktop.
 ## Updates
 
 **Accounts > About** shows the version you run and **Check for updates**. Cerberus asks GitHub when
-you press that button, and on start only if you said yes to that: it asks once, in a card in the top
-right corner, and **Check when Cerberus starts** in About changes the answer. A check on start runs at
-most once a day, says nothing unless there is a new version, and never downloads one by itself. **Don't
-show again** on its card turns it off. The check reads
-`latest.json` from the newest published release of
+you press that button, and on start only if you said yes to that. It puts that question to you once,
+in a card in the top right corner; until you answer Yes, nothing is checked. After a Yes it checks at
+most once a day, a failed check included, and says nothing unless there is a new version. Then a card
+offers **Review**, which opens it in About, **Later**, and **Don't show again**, which turns the check
+off. **Check when Cerberus starts** in About turns it on or off at any time. Nothing downloads or
+installs until you go through the two steps below.
+
+A check reads `latest.json` from the newest published release of
 [Amritesh-878/Cerberus](https://github.com/Amritesh-878/Cerberus/releases), and carries no account,
 tab or usage data. Drafts and prereleases are never offered.
 
@@ -892,7 +895,7 @@ no answer in 30 seconds, or a download that brings nothing for 60, fails and can
 On Windows the installer shows its progress window while it replaces the app.
 
 Updates work for the Windows setup, the macOS app and the Linux AppImage. A .deb or AUR install says
-"Installed by your package manager. Update it there." Versions without the button need one new
+"Installed by your package manager. Update it there.", and never asks or checks. Versions without the button need one new
 install by hand.
 
 ## Where data lives

@@ -204,7 +204,7 @@ pub struct Profiles {
     /// Whether to check for updates as Cerberus starts; `None` until the user has answered.
     #[serde(default)]
     pub check_updates: Option<bool>,
-    /// When a check on start last got an answer, in Unix seconds.
+    /// When a check on start last ran, answered or not, in Unix seconds.
     #[serde(default)]
     pub updates_checked: Option<u64>,
     /// Where setup is, until it is finished or skipped; a file from before the setting has finished it.

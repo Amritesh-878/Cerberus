@@ -333,7 +333,17 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
     look(&app, &found).await
 }
 
-/// Asks GitHub only after the user's yes, and at most once a day; a check that failed is tried again on the next start.
+/// What this start does. A check is noted before it asks GitHub, so one that fails uses up its day too.
+fn begin_start(accounts: &Accounts, now: u64) -> Result<StartStep, AccountsError> {
+    let profiles = accounts.load()?;
+    let step = start_step(profiles.check_updates, profiles.updates_checked, now);
+    if step == StartStep::Check {
+        accounts.updates_checked(now)?;
+    }
+    Ok(step)
+}
+
+/// Asks GitHub only after the user's yes, and at most once a day.
 #[tauri::command]
 pub async fn update_on_start(
     app: AppHandle,
@@ -346,16 +356,12 @@ pub async fn update_on_start(
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let handle = app.clone();
-    let profiles = blocking(move || handle.state::<Accounts>().load()).await?;
-    match start_step(profiles.check_updates, profiles.updates_checked, now) {
+    match blocking(move || begin_start(&handle.state::<Accounts>(), now)).await? {
         StartStep::Ask => return Ok(OnStart::Ask),
         StartStep::Nothing => return Ok(OnStart::Nothing),
         StartStep::Check => {}
     }
-    let answer = look(&app, &found).await?;
-    let handle = app.clone();
-    blocking(move || handle.state::<Accounts>().updates_checked(now)).await?;
-    Ok(match answer {
+    Ok(match look(&app, &found).await? {
         Checked::UpToDate => OnStart::Nothing,
         Checked::Available { version, notes } => OnStart::Available { version, notes },
     })
@@ -476,6 +482,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::accounts::testdir::TestDir;
     use crate::services::{Phase, ServiceView};
 
     #[test]
@@ -612,6 +619,27 @@ mod tests {
             start_step(Some(true), Some(now + 60), now),
             StartStep::Check
         );
+    }
+
+    #[test]
+    fn a_check_uses_up_its_day_before_it_asks_and_nothing_is_noted_without_a_yes() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        let now = 10 * START_CHECK_EVERY_S;
+        let begin = |at| begin_start(&accounts, at).unwrap();
+
+        assert_eq!(begin(now), StartStep::Ask);
+        assert_eq!(begin(now), StartStep::Ask, "no answer is not a yes");
+        assert_eq!(accounts.load().unwrap().updates_checked, None);
+
+        accounts.set_check_updates(true).unwrap();
+        assert_eq!(begin(now), StartStep::Check);
+        // Whether or not that one was answered.
+        assert_eq!(begin(now + 60), StartStep::Nothing);
+        assert_eq!(begin(now + START_CHECK_EVERY_S), StartStep::Check);
+
+        accounts.set_check_updates(false).unwrap();
+        assert_eq!(begin(now + 9 * START_CHECK_EVERY_S), StartStep::Nothing);
     }
 
     #[test]

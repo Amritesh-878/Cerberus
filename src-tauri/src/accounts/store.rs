@@ -585,6 +585,17 @@ mod tests {
     }
 
     #[test]
+    fn an_upgraded_file_has_no_answer_about_checks_and_a_later_versions_field_is_no_error() {
+        let dir = TestDir::new();
+        let text = r#"{"version":3,"nextId":0,"accounts":[],"defaultAccount":null,
+            "shell":null,"startFolder":null,"sidebarWidth":null,"fromALaterVersion":true}"#;
+
+        let loaded = write_raw(&dir, text).load().unwrap();
+
+        assert_eq!((loaded.check_updates, loaded.updates_checked), (None, None));
+    }
+
+    #[test]
     fn reset_sets_the_bad_file_aside() {
         let dir = TestDir::new();
         let store = write_raw(&dir, "{ not json");

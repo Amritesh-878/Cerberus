@@ -22,7 +22,7 @@ export function updateAbout(): Promise<About> {
   return invoke<About>("update_about");
 }
 
-/** Asks GitHub for a newer release; only the Check for updates button calls it. */
+/** Asks GitHub for a newer release; for the Check for updates button; `updateOnStart` has its own rules. */
 export function checkForUpdate(): Promise<Checked> {
   return invoke<Checked>("update_check");
 }

@@ -455,6 +455,7 @@ test("a package manager's install says to update there and offers no button", as
   );
   expect(section(root).querySelector("button")).toBeNull();
   expect(calls).toEqual(["update_about"]);
+  expect(section(root).querySelector("input")).toBeNull();
 });
 
 test("Review keeps the news while Accounts can't open, as during setup", async () => {
@@ -622,6 +623,31 @@ test("nothing is asked or checked during setup", async () => {
 
   expect(calls).toEqual([]);
   expect(corner(root)).toBeNull();
+});
+
+test("the switch shows what Don't show again chose, and turns the check back on", async () => {
+  const { root, saved } = await starting(
+    [AVAILABLE],
+    {},
+    {
+      ...SAVED,
+      checkUpdates: true,
+    },
+  );
+  click(corner(root) ?? root, "Don't show again");
+  await settle();
+  click(corner(root) ?? root, "Got it");
+  click(root, "Accounts");
+  await settle();
+
+  const box = section(root).querySelector<HTMLInputElement>(
+    "input[type=checkbox]",
+  );
+  expect(box?.checked).toBe(false);
+  box?.click();
+  await settle();
+  expect(saved).toEqual([false, true]);
+  expect(box?.checked).toBe(true);
 });
 
 test("Accounts has the switch for the check on start", async () => {
