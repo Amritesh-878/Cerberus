@@ -127,6 +127,8 @@ export interface LiveWarning {
   tab: TabId;
   used: number;
   resetsAt: number;
+  /** When the reading came, in Unix milliseconds. */
+  asOf: number;
   /** Other accounts not known to be past the line. */
   offers: AccountId[];
 }
@@ -180,6 +182,25 @@ export function resetWhen(
   return `${day} ${time}`;
 }
 
+/** Readings come only with a reply in a Cerberus tab, so one older than this may miss use elsewhere and dims. */
+export const STALE_AFTER_MS = 15 * 60_000;
+
+/** A reading's time of day, "12:44 pm", from Unix milliseconds. */
+export function readingTime(ms: number, locale?: string): string {
+  return resetText(Math.floor(ms / 1000), locale);
+}
+
+/** When the segment's reading came, in Unix milliseconds; `null` with none. */
+export function readingAt(segment: Segment): number | null {
+  return segment.asOf ?? segment.lastReading;
+}
+
+/** Whether a segment's reading is older than `STALE_AFTER_MS`, so it dims. */
+export function staleReading(segment: Segment, nowS: number): boolean {
+  const at = readingAt(segment);
+  return at !== null && nowS * 1000 - at > STALE_AFTER_MS;
+}
+
 /** The segment's use while its window still runs at `nowS`, else `null`: a reading past its reset is no reading. */
 export function currentUse(segment: Segment, nowS: number): number | null {
   if (segment.used === null || segment.resetsAt === null) return null;
@@ -197,13 +218,11 @@ export function segmentText(
   if (used === null || segment.resetsAt === null) {
     return segment.lastReading === null
       ? `${name}: no reading yet`
-      : `${name}: no reading since ${resetText(Math.floor(segment.lastReading / 1000))}`;
+      : `${name}: no reading since ${readingTime(segment.lastReading)}`;
   }
-  const kept =
-    segment.asOf === null
-      ? ""
-      : ` · as of ${resetText(Math.floor(segment.asOf / 1000))}`;
-  return `${name}: ${percentText(used)} · resets ${resetWhen(segment.resetsAt, nowS)}, ${untilText(segment.resetsAt, nowS)}${kept}`;
+  const at = readingAt(segment);
+  const when = at === null ? "" : ` · as of ${readingTime(at)}`;
+  return `${name}: ${percentText(used)} · resets ${resetWhen(segment.resetsAt, nowS)}, ${untilText(segment.resetsAt, nowS)}${when}`;
 }
 
 /** Whole percent, as the cards and the warning show it. */

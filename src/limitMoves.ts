@@ -164,6 +164,7 @@ export function createLimitMoves(
     }
     const account = tabById(id)?.launch.account?.id;
     if (account === undefined) return;
+    const asOf = Date.now();
     limitOffers(account).then(
       (offers) => {
         const current =
@@ -176,6 +177,7 @@ export function createLimitMoves(
           resetsAt: state.resetsAt,
           offers,
           source: "clock",
+          asOf,
         });
       },
       (error: unknown) => {
@@ -195,6 +197,7 @@ export function createLimitMoves(
             resetsAt: w.resetsAt,
             offers: w.offers,
             source: "meter",
+            asOf: w.asOf,
           });
         }
       },

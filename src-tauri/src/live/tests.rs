@@ -417,6 +417,50 @@ fn only_a_file_the_chat_wrote_can_be_opened_and_a_closed_tabs_tasks_end() {
 }
 
 #[test]
+fn a_chat_started_in_a_shell_ends_its_tasks_while_the_shell_runs_on() {
+    let fx = start(85);
+    let shell = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    hook(&env_of(&shell), crate::live::hooks::tests::FAKE_STOP);
+    next_view_where(&fx.views, |v| v.tabs[0].tasks.len() == 2);
+
+    fx.live.chat_ended(7);
+    let view = next_view_where(&fx.views, |v| v.tabs[0].tasks.is_empty());
+
+    let tab = &view.tabs[0];
+    assert_eq!(tab.done.len(), 2);
+    assert!(
+        tab.done
+            .iter()
+            .all(|t| t.ended.is_some_and(|e| e >= t.since)),
+        "each shows how long it ran"
+    );
+}
+
+#[test]
+fn a_restart_that_registers_before_the_old_exit_still_ends_the_old_tasks() {
+    let fx = start(85);
+    let old = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    hook(&env_of(&old), crate::live::hooks::tests::FAKE_STOP);
+    next_view_where(&fx.views, |v| v.tabs[0].tasks.len() == 2);
+
+    let _new = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    fx.live.closed(&old.token);
+    let view = next_view_where(&fx.views, |v| !v.tabs.is_empty());
+
+    assert!(view.tabs[0].tasks.is_empty());
+    assert_eq!(view.tabs[0].finished, 2);
+}
+
+#[test]
 fn without_an_editor_a_written_file_is_shown_in_its_folder_never_run() {
     let script = Path::new("/work/tools/run.cmd");
 

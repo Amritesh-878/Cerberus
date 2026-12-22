@@ -5,8 +5,11 @@ import {
   meterLevel,
   type Pool,
   percentText,
+  readingAt,
+  readingTime,
   resetWhen,
   type Segment,
+  staleReading,
   untilText,
 } from "./live";
 
@@ -26,8 +29,10 @@ export type UsageRow =
       weekly: UseCell | null;
       /** The 5-hour reset's time, never the weekly one, which a 240 px row has no room for; empty with no 5-hour reading. */
       resets: string;
-      /** When a reading kept from before a restart came, as "9:54 pm". */
-      keptAt: string | null;
+      /** When the newest reading shown came, as "9:54 pm"; `null` if the core gave no time. */
+      readAt: string | null;
+      /** The reading is older than 15 minutes, so the row dims. */
+      stale: boolean;
     };
 
 function cell(
@@ -50,8 +55,12 @@ export function weekReset(resetsAt: number, locale?: string): string {
   return `${date}, ${resetText(resetsAt, locale)}`;
 }
 
-function clockOf(ms: number): string {
-  return resetText(Math.floor(ms / 1000));
+// One status line carries both windows, so the newer time is the row's.
+function newestRead(first: Segment, rest: readonly Segment[]): Segment {
+  return rest.reduce(
+    (a, b) => ((readingAt(b) ?? 0) > (readingAt(a) ?? 0) ? b : a),
+    first,
+  );
 }
 
 /** A 5-hour window that has reset starts again with the account's next reply; short, so the row fits a 240 px panel. */
@@ -66,23 +75,26 @@ export function usageRow(
 ): UsageRow {
   const both = [fiveHour, weekly].filter((s) => s !== undefined);
   if (both.some((s) => s.silent)) return { kind: "silent" };
-  const read = both.filter((s) => currentUse(s, nowS) !== null);
-  if (read.length === 0) {
+  const [first, ...rest] = both.filter((s) => currentUse(s, nowS) !== null);
+  if (first === undefined) {
     const last = Math.max(0, ...both.map((s) => s.lastReading ?? 0));
     return {
       kind: "unread",
-      text: last === 0 ? "no reading yet" : `no reading since ${clockOf(last)}`,
+      text:
+        last === 0 ? "no reading yet" : `no reading since ${readingTime(last)}`,
     };
   }
   const fiveReset =
     fiveHour && currentUse(fiveHour, nowS) !== null ? fiveHour.resetsAt : null;
-  const kept = read.find((s) => s.asOf !== null)?.asOf ?? null;
+  const newest = newestRead(first, rest);
+  const at = readingAt(newest);
   return {
     kind: "read",
     fiveHour: cell(fiveHour, nowS, warnAt),
     weekly: cell(weekly, nowS, warnAt),
     resets: fiveReset === null ? "" : resetText(fiveReset),
-    keptAt: kept === null ? null : clockOf(kept),
+    readAt: at === null ? null : readingTime(at),
+    stale: staleReading(newest, nowS),
   };
 }
 
@@ -118,9 +130,9 @@ export function usageRowTitle(
     windowLine("5-hour", fiveHour, nowS),
     windowLine("Weekly", weekly, nowS),
   ];
-  return row.keptAt === null
-    ? lines.join("\n")
-    : [...lines, `as of ${row.keptAt}`].join("\n");
+  if (row.readAt === null) return lines.join("\n");
+  const when = row.stale ? `last reading ${row.readAt}` : `as of ${row.readAt}`;
+  return [...lines, when].join("\n");
 }
 
 /** Each window's segment for an account, found by id. */
@@ -134,21 +146,40 @@ export function segmentsOf(
   };
 }
 
-/** The line under the rows while any shows a reading from before a restart: its time when they share one. */
-export function keptNote(
+/** "12:31 pm" for one time, else "12:31 pm to 12:44 pm", earliest first. */
+function timesText(times: ReadonlyMap<string, number>): string {
+  const sorted = [...times].sort((a, b) => a[1] - b[1]).map(([text]) => text);
+  const first = sorted[0] ?? "";
+  const last = sorted.at(-1) ?? first;
+  return first === last ? first : `${first} to ${last}`;
+}
+
+/** The line under the rows: when the readings came, and for dimmed rows how old they are. */
+export function readingsNote(
   accounts: readonly { id: AccountId }[],
   pool: Pool,
   nowS: number,
 ): string | undefined {
-  const times = new Set<string>();
+  // Each time's text with its order, so a range reads earliest first.
+  const fresh = new Map<string, number>();
+  const stale = new Map<string, number>();
   for (const account of accounts) {
     const { fiveHour, weekly } = segmentsOf(pool, account.id);
     const row = usageRow(fiveHour, weekly, nowS, 100);
-    if (row.kind === "read" && row.keptAt !== null) times.add(row.keptAt);
+    if (row.kind !== "read" || row.readAt === null) continue;
+    const read = [fiveHour, weekly].filter(
+      (s): s is Segment => s !== undefined && currentUse(s, nowS) !== null,
+    );
+    const at = Math.max(...read.map((s) => readingAt(s) ?? 0));
+    (row.stale ? stale : fresh).set(row.readAt, at);
   }
-  if (times.size === 0) return undefined;
-  const [only] = times;
-  return times.size === 1 && only !== undefined
-    ? `Dimmed rows: last reading ${only}`
-    : "Dimmed rows: from before a restart";
+  const dimmed =
+    stale.size === 0
+      ? undefined
+      : stale.size === 1
+        ? `last reading ${timesText(stale)}`
+        : "over 15 min old";
+  if (fresh.size === 0) return dimmed && `Dimmed rows: ${dimmed}`;
+  const now = `As of ${timesText(fresh)}`;
+  return dimmed === undefined ? now : `${now} · dimmed: ${dimmed}`;
 }

@@ -180,11 +180,13 @@ impl Live {
             let mut state = core.state();
             state.links.retain(|_, l| l.tab != tab);
             state.links.insert(token.clone(), Link { tab, account });
-            state
+            let (folder, work) = state
                 .work
                 .entry(tab)
-                .or_insert_with(|| (cwd.to_path_buf(), Work::default()))
-                .0 = cwd.to_path_buf();
+                .or_insert_with(|| (cwd.to_path_buf(), Work::default()));
+            *folder = cwd.to_path_buf();
+            // A restart can register before the old exit lands, and that exit then finds no link to end its tasks.
+            work.ended(now_ms());
             state.tabs.insert(
                 tab,
                 TabLive {
@@ -220,6 +222,15 @@ impl Live {
             if let Some((_, work)) = state.work.get_mut(&link.tab) {
                 work.ended(now_ms());
             }
+        }
+        core.changed();
+    }
+
+    /// A `claude` started in a shell tab ended while the shell runs on, so its tasks ended with it.
+    pub fn chat_ended(&self, tab: TabId) {
+        let Some(core) = &self.core else { return };
+        if let Some((_, work)) = core.state().work.get_mut(&tab) {
+            work.ended(now_ms());
         }
         core.changed();
     }
@@ -405,7 +416,7 @@ impl Core {
             });
             let crossed = status
                 .five_hour
-                .is_some_and(|w| state.warner.check(account, tab, w, warn_at));
+                .is_some_and(|w| state.warner.check(account, tab, w, status.at, warn_at));
             (crossed.then_some(account), keep)
         };
         let (warned, kept) = warned;

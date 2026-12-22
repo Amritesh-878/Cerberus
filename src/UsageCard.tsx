@@ -22,12 +22,13 @@ import {
   type Pool,
   type Segment,
   segmentText,
+  staleReading,
 } from "./live";
 import type { PanelState } from "./panelPrefs";
 import { TokenUsage } from "./TokenUsage";
 import {
   FIVE_HOUR_EMPTY,
-  keptNote,
+  readingsNote,
   segmentsOf,
   type UseCell,
   usageRow,
@@ -104,7 +105,7 @@ function PoolBar(props: {
                 class="pool-seg"
                 classList={{
                   unread: used() === null,
-                  kept: segment().asOf !== null,
+                  kept: staleReading(segment(), props.nowS),
                   linked: props.linked.account() === segment().account,
                   warn: level() === "warn",
                   full: level() === "full",
@@ -206,7 +207,7 @@ function UsageRows(props: {
                 class="usage-row"
                 classList={{
                   linked: props.linked.account() === account.id,
-                  kept: (read()?.keptAt ?? null) !== null,
+                  kept: read()?.stale === true,
                 }}
                 role="listitem"
                 tabIndex={0}
@@ -241,7 +242,9 @@ function UsageRows(props: {
           }}
         </For>
       </div>
-      <Show when={keptNote(props.profiles.accounts, props.pool, props.nowS)}>
+      <Show
+        when={readingsNote(props.profiles.accounts, props.pool, props.nowS)}
+      >
         {(note) => <p class="usage-kept">{note()}</p>}
       </Show>
     </>
@@ -267,7 +270,7 @@ export function UsageCard(props: {
     <Card
       id="usage"
       title="Usage"
-      hint="Plan limits from each account's latest reply; an account updates after a reply in one of its tabs"
+      hint="Plan limits from each account's latest reply in a Cerberus tab; use in another app or on claude.ai shows after the next reply here"
       state={props.state}
     >
       <Show
