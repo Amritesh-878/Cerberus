@@ -500,6 +500,33 @@ test("a tab whose start fails offers Enter and Start again, and either tries onc
   expect(exitBar(root)).toBeNull();
 });
 
+test("starting or moving one tab again leaves the others' programs running", async () => {
+  const { root, spawned, killed } = await app();
+  await open(root, "shell");
+  await open(root, "agent");
+  await open(root, "chat");
+  emit(spawned, 1, { exitCode: 0 });
+  await settle();
+
+  await open(root, "agent");
+  click(exitBar(root) as HTMLElement, "Start again");
+  await settle();
+  expect(spawned).toHaveLength(4);
+  expect(killed).toEqual([]);
+
+  await openMenu(root, "chat");
+  click(root.querySelector(".tab-menu") as HTMLElement, "Move to personal…");
+  await settle();
+  click(root.querySelector(".menu-confirm") as HTMLElement, "Move");
+  await settle();
+  await settle();
+
+  // Only the moved chat's own program ended, and only it started again.
+  expect(killed).toEqual([3]);
+  expect(spawned).toHaveLength(5);
+  expect(field(spawned[4], "account")).toBe(0);
+});
+
 /** The "chat" tab after its chat ended, running the shell the core opened in its place. */
 async function endedShell() {
   const running = await app();

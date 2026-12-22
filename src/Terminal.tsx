@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
   createEffect,
+  createMemo,
   createSignal,
   on,
   onCleanup,
@@ -423,10 +424,13 @@ export function TerminalView(props: {
         session?.write(`${asPaste(command)}\r`);
       },
     });
+    // Memos, since both are read from maps of every tab, and another tab's restart or move must not touch this one.
+    const runNumber = createMemo(() => props.run);
+    const pausing = createMemo(() => props.paused ?? false);
     // A pause stops the program and keeps the screen and its scroll; the next run starts the tab's program under it.
     createEffect(
       on(
-        () => [props.run, props.paused ?? false] as const,
+        [runNumber, pausing],
         ([, pause]) => {
           session?.kill();
           paused = pause;
