@@ -42,6 +42,13 @@ pub enum Phase {
     Stopped,
 }
 
+impl Phase {
+    /// Running, or about to be without the user.
+    pub fn is_on(self) -> bool {
+        matches!(self, Self::Starting | Self::Running | Self::Restarting)
+    }
+}
+
 /// One row, ready to draw; the command is never in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -202,10 +209,7 @@ impl Services {
             // A failed write keeps the old command, so no restart runs one that isn't saved.
             self.inner.store.save(&saved)?;
             state.saved = saved;
-            state
-                .runs
-                .get(&id)
-                .is_some_and(|r| r.phase != Phase::Stopped && r.phase != Phase::Crashed)
+            state.runs.get(&id).is_some_and(|r| r.phase.is_on())
         };
         if was_on {
             self.restart(id)?;

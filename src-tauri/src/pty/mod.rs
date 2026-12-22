@@ -11,7 +11,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -173,6 +173,8 @@ pub struct PtyManager {
     starting: Mutex<HashMap<TabId, Arc<Mutex<()>>>>,
     /// One lock per resumed chat, held from checking it is free to registering its start, so two tabs never both take it.
     claims: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Shared by each start from its program running to its session being listed, so `running` never misses one between the two.
+    listing: RwLock<()>,
     /// How long a Claude Code start is never ended by force.
     boot: Duration,
 }
@@ -184,6 +186,7 @@ impl Default for PtyManager {
             next_id: AtomicU32::default(),
             starting: Mutex::default(),
             claims: Mutex::default(),
+            listing: RwLock::default(),
             boot: CLAUDE_BOOT,
         }
     }
@@ -236,6 +239,7 @@ impl PtyManager {
             .map_err(pty_failed)?;
         let started = Instant::now();
         let started_ms = now_ms();
+        let listing = self.listing.read().unwrap_or_else(PoisonError::into_inner);
         let mut child = pair
             .slave
             .spawn_command(command)
@@ -289,6 +293,7 @@ impl PtyManager {
         });
         // Registered before the waiter starts, or a fast exit would find nothing to close.
         lock(&self.sessions).insert(id, Arc::clone(&session));
+        drop(listing);
         let threads = Threads {
             on_output,
             on_exit,
@@ -449,6 +454,16 @@ impl PtyManager {
     /// Closes every program at once and returns when all are gone.
     pub fn kill_all(&self) {
         self.open_now().close();
+    }
+
+    /// The programs running now; each start has a new id.
+    pub fn running(&self) -> Vec<SessionId> {
+        let _listed = self.listing.write().unwrap_or_else(PoisonError::into_inner);
+        lock(&self.sessions)
+            .iter()
+            .filter(|(_, session)| !session.ended.is_set())
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// The programs running now, to close later without touching any started after this call.
@@ -980,6 +995,24 @@ for %%a in (%*) do echo ARG=[%%~a]
             chat: None,
         });
         start_as(manager, SHELL.0, SHELL.1, owner, Vec::new())
+    }
+
+    #[test]
+    fn asking_what_runs_waits_for_a_start_that_is_not_listed_yet() {
+        let manager = PtyManager::default();
+        let (tx, answer) = mpsc::channel();
+        thread::scope(|scope| {
+            let starting = manager.listing.read().unwrap();
+            scope.spawn(|| tx.send(manager.running()));
+            assert!(answer.recv_timeout(Duration::from_millis(50)).is_err());
+            drop(starting);
+            assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(vec![]));
+        });
+
+        let (id, _events) = tab_shell(&manager, 1, false);
+        assert_eq!(manager.running(), [id]);
+        manager.kill(id);
+        assert!(manager.running().is_empty());
     }
 
     #[test]

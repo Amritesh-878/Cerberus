@@ -21,6 +21,7 @@ import { installed } from "./tab";
 import { menuAccount, TabMenu } from "./TabMenu";
 import { TaskDialog } from "./TaskDialog";
 import { planners } from "./tree";
+import { UpdateCard } from "./UpdateCard";
 
 // The shown tab's account menu, kept open on the tab it opened for.
 function PillMenu(props: { app: AppModel; profiles: Profiles }) {
@@ -119,6 +120,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
   };
   return (
     <>
+      <UpdateCard updates={app().updates} />
       <Show when={setup().panel.open() && !setup().inSetup()}>
         <Panel
           tab={tabs().shownTab()}

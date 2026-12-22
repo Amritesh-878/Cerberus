@@ -28,10 +28,17 @@ import type { MenuPlace } from "./TabMenu";
 import { createTabs } from "./tabsState";
 import { createTaskFlow } from "./taskFlow";
 import { stepTab, tabOrder, type TabId } from "./tree";
+import { createUpdates } from "./updateState";
 
 /** Every part of the window's state, made in the order they depend on each other. */
 export function createAppModel() {
   const setup = createAppSetup();
+  const updates = createUpdates({
+    shown: () => setup.page() === "accounts" && !setup.overPage(),
+    show: () => {
+      setup.showPage("accounts");
+    },
+  });
   const sidebar = createSidebarState(setup);
   const inputs = createChatInputs();
   const tabs = createTabs(setup, sidebar, inputs);
@@ -223,6 +230,7 @@ export function createAppModel() {
 
   return {
     setup,
+    updates,
     sidebar,
     inputs,
     tabs,

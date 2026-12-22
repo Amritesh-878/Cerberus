@@ -274,7 +274,9 @@ pub fn run() {
             services::app::service_unwatch,
             update::update_about,
             update::update_check,
+            update::update_running,
             update::update_install,
+            update::update_open_link,
         ])
         .build(context)
         .expect("error while building tauri application");
