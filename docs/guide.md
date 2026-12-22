@@ -883,7 +883,8 @@ text you haven't sent is lost, anything running in a shell tab ends, and running
 (anything else is refused and nothing is installed), installs it and starts Cerberus again.
 
 You can leave Accounts while it downloads: the top bar shows the progress, and a click on it goes
-back. If you start a tab or a service meanwhile, Cerberus asks again before it restarts. A check with
+back. If you start a tab or a service meanwhile, Cerberus asks again before it restarts, with a card
+in the top right corner; a failed update shows there too. A check with
 no answer in 30 seconds, or a download that brings nothing for 60, fails and can be tried again.
 On Windows the installer shows its progress window while it replaces the app.
 

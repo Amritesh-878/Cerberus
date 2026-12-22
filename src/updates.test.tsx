@@ -340,10 +340,13 @@ test("something started during the download is asked about before the restart", 
   expect(document.activeElement).toBe(typing);
   const note = root.querySelector<HTMLButtonElement>(".bar .update-note");
   expect(note?.textContent).toBe("Restart to update…");
+  const card = root.querySelector<HTMLElement>(".update-card");
+  expect(card?.textContent).toContain("Cerberus 1.1.3 is ready");
 
-  note?.click();
+  if (card) click(card, "Review");
   await settle();
 
+  expect(root.querySelector(".update-card")).toBeNull();
   expect(section(root).textContent).toContain("1.1.3 is downloaded.");
   expect(section(root).textContent).toContain("Text you haven't sent is lost");
   expect(document.activeElement).toBe(button(root, "Restart and update now"));
@@ -373,6 +376,7 @@ test("a second step that comes back by itself leaves a field being typed in alon
   await settle();
 
   expect(section(root).querySelector(".update-confirm")).not.toBeNull();
+  expect(root.querySelector(".update-card")).toBeNull();
   expect(document.activeElement).toBe(picker);
 });
 
@@ -409,6 +413,14 @@ test("a download that fails while another tab shows says so, and can be tried ag
 
   const note = root.querySelector<HTMLButtonElement>(".bar .update-note");
   expect(note?.textContent).toBe("Update failed");
+  const card = root.querySelector<HTMLElement>(".update-card");
+  expect(card?.textContent).toContain(
+    "Couldn't update: the download stopped: nothing arrived for 60 seconds.",
+  );
+  // Later puts the card away, and the top bar still says it.
+  if (card) click(card, "Later");
+  await settle();
+  expect(root.querySelector(".update-card")).toBeNull();
   note?.click();
   await settle();
 

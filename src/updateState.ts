@@ -43,6 +43,8 @@ export function createUpdates(page: {
   const [step, setStep] = createSignal<Step>({ kind: "idle" });
   // An update that failed while something else was on screen.
   const [failedUnseen, setFailedUnseen] = createSignal(false);
+  // The card in the corner, for news that needs him while Accounts isn't on screen.
+  const [cardOpen, setCardOpen] = createSignal(false);
 
   const fail = (what: string, error: unknown) => {
     setStep({
@@ -88,6 +90,7 @@ export function createUpdates(page: {
         (more) => {
           // Without an answer Cerberus is restarting.
           if (more === null) return;
+          setCardOpen(!page.shown());
           setStep({
             kind: "confirming",
             found,
@@ -98,6 +101,7 @@ export function createUpdates(page: {
         },
         (error: unknown) => {
           setFailedUnseen(!page.shown());
+          setCardOpen(!page.shown());
           fail("update", error);
         },
       );
@@ -112,8 +116,24 @@ export function createUpdates(page: {
         ? "Update failed"
         : undefined;
     },
+    card: (): { title: string; text: string } | undefined => {
+      const now = step();
+      if (!cardOpen()) return undefined;
+      if (now.kind === "confirming" && now.downloaded)
+        return {
+          title: `Cerberus ${now.found.version} is ready`,
+          text: "It restarts Cerberus, and you started something since you agreed. See what ends first.",
+        };
+      return now.kind === "failed" && failedUnseen()
+        ? { title: "Update failed", text: now.message }
+        : undefined;
+    },
+    later: () => {
+      setCardOpen(false);
+    },
     review: () => {
       page.show();
+      setCardOpen(false);
       setFailedUnseen(false);
       setStep((now) =>
         now.kind === "confirming" ? { ...now, clicked: true } : now,

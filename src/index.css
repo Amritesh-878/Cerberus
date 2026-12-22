@@ -1761,6 +1761,45 @@ kbd {
   font-size: 13px;
 }
 
+/* Under the top bar and over the right panel, but below any dialog. */
+.update-card {
+  position: fixed;
+  top: 48px;
+  right: 12px;
+  z-index: 18;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 24px));
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: #1d1d1d;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 50%);
+}
+
+.update-card p {
+  margin: 4px 0 12px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.update-card button {
+  height: 28px;
+  padding: 0 12px;
+  background: #242424;
+  border: 1px solid #343434;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.update-card .go {
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .update-offer {
   display: flex;
   flex-wrap: wrap;
