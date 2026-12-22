@@ -1758,6 +1758,7 @@ kbd {
 }
 
 .update-setting {
+  scroll-margin-block: 16px;
   font-size: 13px;
 }
 

@@ -242,6 +242,15 @@ test("a double-click or a held Enter on the first step doesn't go through the se
   click(root, "Update to 1.1.3…");
   await settle();
 
+  const second = new MouseEvent("mousedown", {
+    detail: 2,
+    bubbles: true,
+    cancelable: true,
+  });
+  section(root).querySelector(".update-notes")?.dispatchEvent(second);
+  // A press moves the focus unless it is cancelled.
+  expect(second.defaultPrevented).toBe(true);
+
   now += 300;
   click(root, "Restart and update now");
   await settle();

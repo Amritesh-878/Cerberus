@@ -186,7 +186,13 @@ export function UpdateSetting(props: { updates: Updates }) {
   return (
     <Show when={about()}>
       {(app) => (
-        <section class="update-setting">
+        <section
+          class="update-setting"
+          onMouseDown={(event) => {
+            // The second press of a double-click on step one would take the focus from step two's button.
+            if (event.detail > 1) event.preventDefault();
+          }}
+        >
           <p>Cerberus {app().version}</p>
           <Show
             when={!app().packageManaged}
