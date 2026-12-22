@@ -1,10 +1,10 @@
-//! Updates from this repo's GitHub releases, checked only when the user presses Check for updates.
+//! Updates from this repo's GitHub releases, checked when the user presses Check for updates, or on start once they said yes.
 
 use std::ffi::OsStr;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Error as PluginError, Update, UpdaterExt};
 use tokio::sync::Notify;
 
+use crate::accounts::{Accounts, AccountsError};
 use crate::blocking::blocking;
 use crate::cli_link;
 use crate::pty::{PtyManager, SessionId};
@@ -20,6 +21,8 @@ use crate::services::{Services, View};
 
 /// `latest.json` is a few KB, so a longer wait means the connection is dead.
 const CHECK_LIMIT: Duration = Duration::from_secs(30);
+/// The least time between two checks on start, in seconds.
+const START_CHECK_EVERY_S: u64 = 24 * 60 * 60;
 /// How long a download may bring nothing; a slow one that still moves is left alone.
 const STALL_LIMIT: Duration = Duration::from_secs(60);
 
@@ -35,6 +38,36 @@ pub struct About {
 pub enum Checked {
     UpToDate,
     Available { version: String, notes: String },
+}
+
+/// What a start of Cerberus has to say about updates.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OnStart {
+    /// Whether to check on start has never been answered.
+    Ask,
+    Nothing,
+    Available {
+        version: String,
+        notes: String,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StartStep {
+    Ask,
+    Check,
+    Nothing,
+}
+
+/// `answer` and `last` as saved; a last check in the future means the clock was set back, so it doesn't count.
+fn start_step(answer: Option<bool>, last: Option<u64>, now: u64) -> StartStep {
+    let due = last.is_none_or(|at| at > now || now - at >= START_CHECK_EVERY_S);
+    match answer {
+        None => StartStep::Ask,
+        Some(true) if due => StartStep::Check,
+        Some(_) => StartStep::Nothing,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +143,8 @@ pub enum UpdateError {
     Signature(String),
     #[error("the update has no download for this system")]
     NoDownload,
+    #[error(transparent)]
+    Accounts(#[from] AccountsError),
     #[error("{0}")]
     Other(String),
 }
@@ -295,6 +330,38 @@ pub async fn update_about(app: AppHandle) -> About {
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Checked, UpdateError> {
+    look(&app, &found).await
+}
+
+/// Asks GitHub only after the user's yes, and at most once a day; a check that failed is tried again on the next start.
+#[tauri::command]
+pub async fn update_on_start(
+    app: AppHandle,
+    found: State<'_, Found>,
+) -> Result<OnStart, UpdateError> {
+    if !has_key(app.config().plugins.0.get("updater")) || blocking(package_managed).await {
+        return Ok(OnStart::Nothing);
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let handle = app.clone();
+    let profiles = blocking(move || handle.state::<Accounts>().load()).await?;
+    match start_step(profiles.check_updates, profiles.updates_checked, now) {
+        StartStep::Ask => return Ok(OnStart::Ask),
+        StartStep::Nothing => return Ok(OnStart::Nothing),
+        StartStep::Check => {}
+    }
+    let answer = look(&app, &found).await?;
+    let handle = app.clone();
+    blocking(move || handle.state::<Accounts>().updates_checked(now)).await?;
+    Ok(match answer {
+        Checked::UpToDate => OnStart::Nothing,
+        Checked::Available { version, notes } => OnStart::Available { version, notes },
+    })
+}
+
+async fn look(app: &AppHandle, found: &Found) -> Result<Checked, UpdateError> {
     if blocking(package_managed).await {
         return Err(UpdateError::PackageManaged);
     }
@@ -529,6 +596,25 @@ mod tests {
     }
 
     #[test]
+    fn a_start_checks_only_after_a_yes_and_once_a_day() {
+        let now = 10 * START_CHECK_EVERY_S;
+        let day_ago = Some(now - START_CHECK_EVERY_S);
+
+        assert_eq!(start_step(None, None, now), StartStep::Ask);
+        assert_eq!(start_step(Some(false), None, now), StartStep::Nothing);
+        assert_eq!(start_step(Some(true), None, now), StartStep::Check);
+        assert_eq!(start_step(Some(true), day_ago, now), StartStep::Check);
+        assert_eq!(
+            start_step(Some(true), Some(now - 60), now),
+            StartStep::Nothing
+        );
+        assert_eq!(
+            start_step(Some(true), Some(now + 60), now),
+            StartStep::Check
+        );
+    }
+
+    #[test]
     fn only_web_links_open() {
         assert!(is_web_link("https://github.com/a/b/pull/1"));
         assert!(is_web_link("http://localhost:3000"));
@@ -613,7 +699,7 @@ mod tests {
         }
     }
 
-    // The check is the user's button alone: nothing at start or on a timer may build an updater.
+    // Only these commands ask GitHub: the button's, and the one on start, which `start_step` holds to the user's yes.
     #[test]
     fn only_the_update_commands_reach_the_updater() {
         let mut found = Vec::new();

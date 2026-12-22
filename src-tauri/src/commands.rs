@@ -910,6 +910,15 @@ pub async fn set_alerts(app: AppHandle, on: bool) -> Result<Profiles, AccountsEr
 }
 
 #[tauri::command]
+pub async fn set_check_updates(app: AppHandle, on: bool) -> Result<Profiles, AccountsError> {
+    blocking(move || {
+        let accounts = app.state::<Accounts>();
+        accounts.set_check_updates(on)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn set_suggestions(app: AppHandle, on: bool) -> Result<Profiles, AccountsError> {
     blocking(move || {
         let accounts = app.state::<Accounts>();

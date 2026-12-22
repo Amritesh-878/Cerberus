@@ -18,7 +18,7 @@ open Antigravity CLI and Codex CLI tabs when they are installed.
 
 ## What Cerberus reads
 
-- Cerberus has no server and no telemetry. Its only network use is your own `gh`, run for the PR list ([right panel](docs/guide.md#the-right-panel)), and **Check for updates** in Accounts, which asks this repo's GitHub releases only when you press it ([updates](docs/guide.md#updates)).
+- Cerberus has no server and no telemetry. Its only network use is your own `gh`, run for the PR list ([right panel](docs/guide.md#the-right-panel)), and **Check for updates** in Accounts, which asks this repo's GitHub releases when you press it, and on start only if you said yes to that ([updates](docs/guide.md#updates)).
 - From Claude Code's status line and hooks it keeps only named fields, such as context, usage and written file paths ([live cards](docs/guide.md#live-cards)).
 - Transcripts are read in memory only: a limit's reset time ([board](docs/guide.md#the-session-board-and-alerts)) and Find a chat while it is open ([search](docs/guide.md#finding-a-tab-or-a-chat)).
 - `history.jsonl` and `.credentials.json` are never read ([file pane](docs/guide.md#the-file-pane)).

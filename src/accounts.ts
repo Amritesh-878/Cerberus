@@ -59,6 +59,8 @@ export interface Profiles {
   sidebarCollapsed: boolean;
   /** Desktop notifications when a chat in another tab needs you. */
   alerts: boolean;
+  /** Whether to check for updates as Cerberus starts; `null` until answered. */
+  checkUpdates: boolean | null;
   /** Shell tabs suggest from history as you type, through each shell's own feature. */
   suggestions: boolean;
   /** Claude tabs can message tabs on other accounts, each message approved first. */

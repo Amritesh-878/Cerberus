@@ -24,6 +24,7 @@ const EMPTY: Profiles = {
     favourites: {},
   },
   alerts: true,
+  checkUpdates: false,
   suggestions: true,
   messages: true,
   live: true,

@@ -42,6 +42,7 @@ export const CHOICES: ProgramChoice[] = [
 ];
 
 export const EMPTY: Profiles = {
+  checkUpdates: false,
   accounts: [],
   defaultAccount: null,
   shell: null,
@@ -67,6 +68,7 @@ export const EMPTY: Profiles = {
 };
 
 export const SAVED: Profiles = {
+  checkUpdates: false,
   accounts: [
     { id: 0, name: "personal", configDir: String.raw`C:\h\.claude` },
     { id: 1, name: "work", configDir: String.raw`C:\h\.claude-work` },
@@ -127,6 +129,8 @@ export async function renderApp(
             pool: { fiveHour: [], sevenDay: [] },
             warnings: [],
           };
+        case "update_on_start":
+          return { kind: "nothing" };
         case "live_offers":
           return [];
         case "panel_written":

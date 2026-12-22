@@ -15,19 +15,36 @@ export function UpdateCard(props: { updates: Updates }) {
               type="button"
               class="go"
               onClick={() => {
-                props.updates.review();
+                card().yes.run();
               }}
             >
-              Review
+              {card().yes.label}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                props.updates.later();
-              }}
-            >
-              Later
-            </button>
+            <Show when={card().no}>
+              {(no) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    no().run();
+                  }}
+                >
+                  {no().label}
+                </button>
+              )}
+            </Show>
+            <Show when={card().off}>
+              {(off) => (
+                <button
+                  type="button"
+                  class="quiet-button"
+                  onClick={() => {
+                    off().run();
+                  }}
+                >
+                  {off().label}
+                </button>
+              )}
+            </Show>
           </div>
         </div>
       )}

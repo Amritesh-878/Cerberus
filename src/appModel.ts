@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 import type { Account } from "./accounts";
 import { createAddDirQueue } from "./addDirQueue";
@@ -34,6 +34,7 @@ export function createAppModel() {
     show: () => {
       setup.showPage("accounts");
     },
+    changed: setup.changed,
   });
   const sidebar = createSidebarState(setup);
   const inputs = createChatInputs();
@@ -50,6 +51,13 @@ export function createAppModel() {
     accounts: () => setup.profiles()?.accounts,
   });
   const live = limits.live;
+  // Once per run, after setup: a first run has enough questions of its own.
+  let started = false;
+  createEffect(() => {
+    if (started || !tabs.restored() || setup.inSetup()) return;
+    started = true;
+    updates.start();
+  });
   const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
   const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
   // Told once per chat per run, so a new chat in the tab gets its own; only the file's size is read, at the end of a turn.

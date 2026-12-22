@@ -870,8 +870,11 @@ WSLg, but not yet on a full desktop.
 
 ## Updates
 
-**Accounts > About** shows the version you run and **Check for updates**. Cerberus asks GitHub
-only when you press that button: nothing checks on start or on a timer. The check reads
+**Accounts > About** shows the version you run and **Check for updates**. Cerberus asks GitHub when
+you press that button, and on start only if you said yes to that: it asks once, in a card in the top
+right corner, and **Check when Cerberus starts** in About changes the answer. A check on start runs at
+most once a day, says nothing unless there is a new version, and never downloads one by itself. **Don't
+show again** on its card turns it off. The check reads
 `latest.json` from the newest published release of
 [Amritesh-878/Cerberus](https://github.com/Amritesh-878/Cerberus/releases), and carries no account,
 tab or usage data. Drafts and prereleases are never offered.

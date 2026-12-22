@@ -1,10 +1,14 @@
 import { createSignal } from "solid-js";
 
+import type { Profiles } from "./accounts";
+
 import {
   type Checked,
   checkForUpdate,
   installUpdate,
   type Running,
+  setCheckUpdates,
+  updateOnStart,
   updateRunning,
 } from "./updates";
 
@@ -35,16 +39,39 @@ function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
+/** News in the corner, with the button that acts on it and the one that puts it away. */
+export interface Card {
+  title: string;
+  text: string;
+  yes: CardButton;
+  no?: CardButton;
+  /** A quieter way out, such as never being told again. */
+  off?: CardButton;
+}
+
+interface CardButton {
+  label: string;
+  run: () => void;
+}
+
 /** The update's progress, kept for the whole window, so leaving Accounts never hides it. */
 export function createUpdates(page: {
   shown: () => boolean;
   show: () => void;
+  /** Takes the profiles a saved answer came back with. */
+  changed: (fresh: Profiles) => void;
 }) {
   const [step, setStep] = createSignal<Step>({ kind: "idle" });
   // An update that failed while something else was on screen.
   const [failedUnseen, setFailedUnseen] = createSignal(false);
   // The card in the corner, for news that needs him while Accounts isn't on screen.
   const [cardOpen, setCardOpen] = createSignal(false);
+
+  // The one-time question, whether to check on start; a failed save shows its reason there.
+  const [asking, setAsking] = createSignal<{ error?: string }>();
+
+  // Said once after a no, since the card it came from is the only place that offered the check.
+  const [turnedOff, setTurnedOff] = createSignal(false);
 
   const fail = (what: string, error: unknown) => {
     setStep({
@@ -53,8 +80,59 @@ export function createUpdates(page: {
     });
   };
 
+  const later = () => {
+    setCardOpen(false);
+  };
+  const review = () => {
+    page.show();
+    // Setup can't be left for Accounts, so the news stays until it can be read there.
+    if (!page.shown()) return;
+    setCardOpen(false);
+    setFailedUnseen(false);
+    setStep((now) =>
+      now.kind === "confirming" ? { ...now, clicked: true } : now,
+    );
+  };
+  /** Runs once the app is up; quiet unless there is a question or a new version. */
+  const start = () => {
+    updateOnStart().then(
+      (news) => {
+        if (news.kind === "ask") setAsking({});
+        // Whatever he has begun in Accounts meanwhile goes on.
+        if (news.kind !== "available" || step().kind !== "idle") return;
+        setCardOpen(!page.shown());
+        setStep(news);
+      },
+      (error: unknown) => {
+        console.error("no update check on start:", error);
+      },
+    );
+  };
+  const checkOnStart = async (on: boolean) => {
+    page.changed(await setCheckUpdates(on));
+    setAsking(undefined);
+  };
+  const answer = (on: boolean) => {
+    checkOnStart(on).then(
+      () => {
+        if (on) {
+          start();
+          return;
+        }
+        setCardOpen(false);
+        setTurnedOff(true);
+        setStep((now) => (now.kind === "available" ? { kind: "idle" } : now));
+      },
+      (error: unknown) => {
+        setAsking({ error: String(error) });
+      },
+    );
+  };
+
   return {
     step,
+    start,
+    checkOnStart,
     check: () => {
       setStep({ kind: "checking" });
       checkForUpdate().then(setStep, (error: unknown) => {
@@ -112,35 +190,74 @@ export function createUpdates(page: {
       if (now.kind === "installing") return now.line;
       if (now.kind === "confirming" && now.downloaded)
         return "Restart to update…";
+      if (now.kind === "available" && !page.shown())
+        return `${now.version} available`;
       return now.kind === "failed" && failedUnseen()
         ? "Update failed"
         : undefined;
     },
-    card: (): { title: string; text: string } | undefined => {
+    card: (): Card | undefined => {
       const now = step();
+      const ask = asking();
+      if (ask)
+        return {
+          title: "Check for updates when Cerberus starts?",
+          text:
+            ask.error === undefined
+              ? "Asks GitHub for the newest version, at most once a day. Nothing downloads by itself."
+              : sentence(`Couldn't save your answer: ${ask.error}`),
+          yes: {
+            label: "Yes",
+            run: () => {
+              answer(true);
+            },
+          },
+          no: {
+            label: "No",
+            run: () => {
+              answer(false);
+            },
+          },
+        };
+      if (turnedOff())
+        return {
+          title: "No checks on start",
+          text: "You can always check in Accounts > About, and turn this back on there.",
+          yes: {
+            label: "Got it",
+            run: () => {
+              setTurnedOff(false);
+            },
+          },
+        };
       if (!cardOpen()) return undefined;
+      const buttons = {
+        yes: { label: "Review", run: review },
+        no: { label: "Later", run: later },
+      };
+      if (now.kind === "available")
+        return {
+          title: `Cerberus ${now.version} is available`,
+          text: "See what's new, and update when it suits you.",
+          ...buttons,
+          off: {
+            label: "Don't show again",
+            run: () => {
+              answer(false);
+            },
+          },
+        };
       if (now.kind === "confirming" && now.downloaded)
         return {
           title: `Cerberus ${now.found.version} is ready`,
           text: "It restarts Cerberus, and you started something since you agreed. See what ends first.",
+          ...buttons,
         };
       return now.kind === "failed" && failedUnseen()
-        ? { title: "Update failed", text: now.message }
+        ? { title: "Update failed", text: now.message, ...buttons }
         : undefined;
     },
-    later: () => {
-      setCardOpen(false);
-    },
-    review: () => {
-      page.show();
-      // Setup can't be left for Accounts, so the news stays until it can be read there.
-      if (!page.shown()) return;
-      setCardOpen(false);
-      setFailedUnseen(false);
-      setStep((now) =>
-        now.kind === "confirming" ? { ...now, clicked: true } : now,
-      );
-    },
+    review,
     /** Accounts closed: an answer that needs nothing kept is asked for afresh next time. */
     left: () => {
       const now = step();
