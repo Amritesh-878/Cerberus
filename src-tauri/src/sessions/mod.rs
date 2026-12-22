@@ -132,17 +132,24 @@ pub fn chat_size(config_dir: &Path, cwd: &str, session_id: &str) -> Option<u64> 
     fs::metadata(file).ok().map(|m| m.len())
 }
 
-/// The chat's transcript in the one project of the account that holds its id, for a move that only needs the file.
-pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
+/// Every copy of the chat in the account, one per project it has been in.
+pub fn copies(config_dir: &Path, session_id: &str) -> Vec<PathBuf> {
     if !is_session_id(session_id) {
-        return None;
+        return Vec::new();
     }
     let file = format!("{session_id}.jsonl");
-    let mut found = fs::read_dir(config_dir.join("projects"))
-        .ok()?
+    fs::read_dir(config_dir.join("projects"))
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path().join(&file))
-        .filter(|p| p.is_file());
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+/// The chat's transcript in the one project of the account that holds its id, for a move that only needs the file.
+pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
+    let mut found = copies(config_dir, session_id).into_iter();
     let only = found.next()?;
     // A move to another folder leaves the older copy behind, and nothing says which one the tab continued.
     found.next().is_none().then_some(only)
@@ -150,16 +157,9 @@ pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
 
 /// The chat's newest copy in any project of the account, by modified time, since a move leaves the older one behind.
 pub fn newest_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
-    if !is_session_id(session_id) {
-        return None;
-    }
-    let file = format!("{session_id}.jsonl");
-    fs::read_dir(config_dir.join("projects"))
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join(&file))
+    copies(config_dir, session_id)
+        .into_iter()
         .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
-        .filter(|(_, p)| p.is_file())
         .max_by_key(|(at, _)| *at)
         .map(|(_, p)| p)
 }

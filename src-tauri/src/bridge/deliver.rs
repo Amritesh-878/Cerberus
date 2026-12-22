@@ -72,7 +72,18 @@ fn deliver(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> 
         Err(why) => return Reached::NotWritten(why),
     };
     let result = match send_order(&armed.listen, &armed.order) {
-        Err(e) => Reached::NotWritten(format!("could not reach the target's helper: {e}")),
+        Err(e) => {
+            // Its helper ends with the chat, so a broken pipe can be the first sign that the chat has gone.
+            if let Some(target) = core.state().by_tab_mut(to)
+                && target
+                    .hello
+                    .as_ref()
+                    .is_some_and(|h| Arc::ptr_eq(&h.listen, &armed.listen))
+            {
+                target.hello = None;
+            }
+            Reached::NotWritten(format!("could not reach the target's helper: {e}"))
+        }
         Ok(()) => match armed.written.recv_timeout(DELIVERY_WAIT) {
             Ok(Written::Yes) => seen_within(&armed.seen, DELIVERY_WAIT),
             Ok(Written::No { reason }) => Reached::NotWritten(reason),
@@ -149,20 +160,26 @@ fn seen_within(seen: &Receiver<()>, wait: Duration) -> Reached {
     }
 }
 
-/// Types the message into the target's input box, never pressing Enter.
+/// Types the message into the target chat's input box, never pressing Enter; a shell whose `claude` has gone gets nothing.
 pub fn prefill_into(
     core: &Core,
     to: TabId,
     body: &str,
     type_into: impl Fn(SessionId, &[u8]) -> io::Result<()>,
 ) -> Result<(), String> {
-    let pty = core
-        .state()
-        .links
-        .values()
-        .find(|l| l.tab == to)
-        .and_then(|l| l.pty)
-        .ok_or("the target tab is closed")?;
+    let pty = {
+        let state = core.state();
+        let mut links = state.links.values().filter(|l| l.tab == to).peekable();
+        if links.peek().is_none() {
+            return Err("the target tab is closed".to_owned());
+        }
+        // A Claude tab's link ends with its chat; a shell's outlives it, so there only a live helper means a chat.
+        links
+            .find(|l| !l.waits || l.hello.is_some())
+            .ok_or("the target chat has ended")?
+            .pty
+            .ok_or("the target tab is closed")?
+    };
     type_into(pty, prefill(body).as_bytes())
         .map_err(|e| format!("could not type into the target tab: {e}"))
 }

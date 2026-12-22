@@ -548,16 +548,15 @@ test("a chat that fails to move during a removal stays saved on its tab and says
 });
 
 test("a Claude tab with no saved chat just starts on the account its old one's tabs go to", async () => {
-  const fake = removing([]);
+  const fake = removing([], { fails: "this tab has no saved chat yet" });
   await removeWork(fake, { tab_has_chat: () => false });
 
-  expect(fake.app.continued).toEqual([]);
   expect(field(fake.app.pty.spawned.at(-1), "account")).toBe(0);
 });
 
 /** "work" was removed in an earlier run: its tabs open on a removed account, the Claude tab's chat ended with it. */
-function removedEarlier() {
-  const app = core();
+function removedEarlier(options: Options = {}) {
+  const app = core(options);
   return {
     app,
     profiles: () => ({
@@ -656,6 +655,42 @@ test("a removed account's Claude tab moves its chat to the default account in on
 
   expect(fake.app.continued).toEqual([{ tab: 2, account: 0 }]);
 });
+
+test("a first message sent just before its account's removal moves with its tab", async () => {
+  const fake = removing([]);
+  // The chat is saved only once the move has stopped the tab, so an early look finds none.
+  await removeWork(fake, {
+    tab_has_chat: () => fake.app.continued.length > 0,
+  });
+
+  expect(fake.app.continued).toEqual([{ tab: 2, account: 0 }]);
+});
+
+test.each(["its note", "its menu"])(
+  "a Claude tab with no chat on a removed account starts fresh on the one picked in %s",
+  async (from) => {
+    const fake = removedEarlier({ fails: "this tab has no saved chat yet" });
+    const root = await renderApp(fake.profiles, {
+      ...fake.core,
+      tree_load: () => ({ tree: TREE, notice: null }),
+      tab_has_chat: () => false,
+    });
+    await open(root, "Claude Code · work");
+
+    if (from === "its note") {
+      click(root.querySelector(".removed-note") ?? root, "Move to personal");
+    } else {
+      await openMenu(root, "Claude Code · work");
+      click(root.querySelector(".tab-menu") ?? root, "Move to personal…");
+    }
+    await settle();
+    await settle();
+
+    expect(fake.app.pty.spawned.map((s) => field(s, "account"))).toEqual([0]);
+    expect(root.querySelector(".removed-note")).toBeNull();
+    expect(document.querySelector(".notice-popup")).toBeNull();
+  },
+);
 
 test("a tab on a removed account whose folder another account uses goes to it, with no note", async () => {
   const app = core();

@@ -44,7 +44,7 @@ use crate::accounts::Accounts;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Messages;
 use crate::findchat::ChatFinder;
-use crate::handover::RunningTabs;
+use crate::handover::{LAST_LOOK_WAIT, RunningTabs};
 use crate::live::Live;
 use crate::panel::PrCache;
 use crate::pty::PtyManager;
@@ -297,6 +297,10 @@ fn wind_down(handle: &tauri::AppHandle) {
     handle.state::<Live>().keep_last();
     handle.state::<Bridge>().shutdown();
     handle.state::<PtyManager>().kill_all();
+    // A first message sent just before the quit is saved by the watchers' last look, so the save waits for it.
+    handle
+        .state::<Arc<RunningTabs>>()
+        .all_saved_last(LAST_LOOK_WAIT);
     // Before the job lets go of children on exit, so no service outlives the app.
     handle.state::<Services>().stop_all();
     handle.state::<Saved>().flush();

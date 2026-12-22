@@ -9,6 +9,7 @@ use crate::open::shell::{arguments, checked, own_arguments, say};
 use crate::open::{
     BAD_USAGE, Checked, Command, MISSED, Spec, Target, opening, parse, pipe, resolve, usage_for,
 };
+use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
 use crate::wrapper;
 
@@ -108,6 +109,14 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
             .started(tab, value.parse().ok()?);
         return Some((0, String::new()));
     }
+    if kind == wrapper::RESUME_HERE {
+        let (pid, id) = value.split_once(' ')?;
+        let Some(open) = open_here(app, tab, id, pid.parse().ok()?) else {
+            // Free, so the wrapper goes on and runs `claude`.
+            return Some((MISSED, String::new()));
+        };
+        return Some(show_elsewhere(app, switched_to(open)));
+    }
     if kind != wrapper::RESUME {
         return None;
     }
@@ -122,16 +131,35 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
         // Not looked at, so the wrapper runs `claude` itself, which says whether it has the chat.
         Err(_) => return Some((MISSED, String::new())),
     };
-    let (said, shown) = match elsewhere(app, tab, value, &held) {
-        Some(found) => found,
+    Some(match elsewhere(app, tab, value, &held) {
+        Some(found) => show_elsewhere(app, found),
         // On this tab's own account after all: the wrapper runs `claude` itself.
-        None => return Some((MISSED, String::new())),
-    };
+        None => (MISSED, String::new()),
+    })
+}
+
+fn show_elsewhere(app: &AppHandle, (said, shown): (String, Elsewhere)) -> (i32, String) {
     if let Err(e) = app.emit(CHAT_ELSEWHERE, shown) {
-        return Some((MISSED, format!("could not show where the chat is: {e}")));
+        return (MISSED, format!("could not show where the chat is: {e}"));
     }
     focus(app);
-    Some((0, said))
+    (0, said)
+}
+
+fn switched_to(tab: TabId) -> (String, Elsewhere) {
+    let said = "It's open in another tab. Switched to it.".to_owned();
+    (said, Elsewhere::Open { tab })
+}
+
+/// Another tab that has the chat open; with none, the chat is held for the `claude` process `pid` is about to start.
+fn open_here(app: &AppHandle, tab: TabId, id: &str, pid: u32) -> Option<TabId> {
+    let saved = app.state::<Saved>();
+    let on_it = findchat::app::open_chats(app)
+        .get(&id.to_ascii_lowercase())
+        .copied()
+        // An ended chat's tab runs only a shell, so the chat can go on here.
+        .filter(|&other| other != tab && !saved.is_ended(other));
+    on_it.or_else(|| app.state::<PtyManager>().expect(tab, id, pid).err())
 }
 
 /// What the page shows for a chat another tab or account has, and what the shell prints.
@@ -152,9 +180,9 @@ enum Elsewhere {
 }
 
 fn elsewhere(app: &AppHandle, tab: TabId, id: &str, held: &Held) -> Option<(String, Elsewhere)> {
-    if let Some(open) = held.open_in {
-        let said = "It's open in another tab. Switched to it.".to_owned();
-        return Some((said, Elsewhere::Open { tab: open }));
+    // The asking tab's own chat is not in another tab; its copy is on another account, which the move below brings.
+    if let Some(open) = held.open_in.filter(|&open| open != tab) {
+        return Some(switched_to(open));
     }
     let from = held.account?;
     let own = app.state::<Saved>().tab(tab)?.account;

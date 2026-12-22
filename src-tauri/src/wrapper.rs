@@ -28,6 +28,9 @@ pub const STARTED: &str = "wrapper-started";
 /// Asks the app to open a chat this account doesn't have: `[RESUME, tab, session id]`.
 pub const RESUME: &str = "wrapper-resume";
 
+/// Says a chat this account has is about to be resumed, so a tab that has it open is shown instead: `[RESUME_HERE, tab, "<pid> <session id>"]`.
+pub const RESUME_HERE: &str = "wrapper-resume-here";
+
 const NAME: &str = "claude";
 const BIN: &str = "bin";
 
@@ -81,6 +84,11 @@ fn resume_id(args: &[OsString]) -> Option<String> {
     is_session_id(id).then(|| id.to_owned())
 }
 
+/// A fork continues under an id of its own, so the chat it starts from may stay open elsewhere.
+fn forks(args: &[OsString]) -> bool {
+    args.iter().any(|arg| arg == "--fork-session")
+}
+
 /// Whether the account folder holds the chat, in any project folder.
 fn holds(config_dir: &Path, id: &str) -> bool {
     let file = format!("{id}.jsonl");
@@ -124,8 +132,13 @@ pub fn run() -> ExitCode {
     let link = Link::from_env();
     if let Some(link) = &link
         && let Some(id) = resume_id(&args)
-        && !config_dir().is_some_and(|dir| holds(&dir, &id))
-        && let Some(answer) = link.ask(RESUME, &id)
+        && let Some(answer) = if !config_dir().is_some_and(|dir| holds(&dir, &id)) {
+            link.ask(RESUME, &id)
+        } else if forks(&args) {
+            None
+        } else {
+            link.ask(RESUME_HERE, &format!("{} {id}", std::process::id()))
+        }
     {
         match answer {
             (0, said) => {
@@ -415,6 +428,8 @@ mod tests {
             resume_id(&args(&[&format!("--resume={ID}")])).as_deref(),
             Some(ID)
         );
+        assert!(!forks(&args(&["--resume", ID])));
+        assert!(forks(&args(&["--resume", ID, "--fork-session"])));
         assert_eq!(resume_id(&args(&["--resume"])), None);
         assert_eq!(resume_id(&args(&["--resume", "--model"])), None);
         assert_eq!(resume_id(&args(&["hello", ID])), None);

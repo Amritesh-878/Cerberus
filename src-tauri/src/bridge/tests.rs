@@ -842,6 +842,84 @@ fn a_shell_tabs_link_stays_quiet_while_no_claude_has_been_typed() {
     }
 }
 
+/// A shell tab on account B whose `claude` said hello, and a message to it waiting for approval.
+fn message_to_a_shell(world: &mut World) -> (TabId, String, u64) {
+    let (socket, _inbox) = fake_inbox();
+    let dir = config_dir("shell", &socket, "2.1.300");
+    let ticket = world.bridge.register_shell(4, Path::new("acc-b")).unwrap();
+    world.bridge.attach(&ticket.token, 104);
+    let _helper = Helper::start(&ticket, Some(&socket), Some(&dir));
+    world.until(|state| state.by_tab(4).is_some_and(|l| l.facts.is_some()));
+    world.helper(1).send_to_tab("4", "rm -rf build");
+    let id = world.waiting();
+    let _ = fs::remove_dir_all(dir);
+    (4, ticket.token, id)
+}
+
+/// The shell's `claude` exits, and its helper with it; the shell keeps the link.
+fn claude_leaves(world: &World, tab: TabId, token: &str) {
+    let core = world.bridge.0.as_ref().unwrap();
+    let run = core.state().links[token]
+        .hello
+        .as_ref()
+        .unwrap()
+        .run
+        .clone();
+    super::serve::helper_gone(core, token, &run);
+    assert!(core.state().by_tab(tab).is_none());
+}
+
+#[test]
+fn a_message_is_never_typed_at_a_shell_whose_chat_has_gone() {
+    let mut world = World::new("2.1.317");
+    let (tab, token, id) = message_to_a_shell(&mut world);
+    claude_leaves(&world, tab, &token);
+    let typed: Typed = Arc::default();
+    let into = Arc::clone(&typed);
+
+    let decided = world
+        .bridge
+        .decide(
+            id,
+            Decision::Approve {
+                text: "rm -rf build".to_owned(),
+            },
+            move |pty, bytes| {
+                lock(&into).push((pty, bytes.to_vec()));
+                Ok(())
+            },
+        )
+        .unwrap();
+
+    assert!(lock(&typed).is_empty(), "typed at the shell prompt");
+    let Decided::Failed { reason } = decided else {
+        panic!("{decided:?}");
+    };
+    assert!(reason.contains("chat has ended"), "{reason}");
+    let (told, is_error) = world.helper(1).result();
+    assert!(is_error && told.contains("chat has ended"), "{told}");
+}
+
+#[test]
+fn typing_it_in_instead_needs_the_chat_too() {
+    let mut world = World::new("2.1.317");
+    let (tab, token, _) = message_to_a_shell(&mut world);
+    let core = world.bridge.0.as_ref().unwrap();
+    core.state()
+        .unseen
+        .insert(77, (tab, "rm -rf build".to_owned()));
+    claude_leaves(&world, tab, &token);
+
+    let result = world
+        .bridge
+        .type_in(77, |_, _| panic!("typed at the shell prompt"));
+
+    assert!(
+        result.unwrap_err().to_string().contains("chat has ended"),
+        "no clear reason"
+    );
+}
+
 #[test]
 fn a_tab_is_linked_from_its_start_until_its_program_ends() {
     let (tx, _snapshots) = mpsc::channel();

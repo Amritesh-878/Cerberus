@@ -68,13 +68,18 @@ function sameOffers(a: readonly AccountId[], b: readonly AccountId[]): boolean {
 
 /** Limit popups waiting to show, each chat's at most once per limit window. */
 export class LimitQueue {
-  // Each chat's told windows by reset time; `null` is a clock record without one, until its limit clears.
-  private readonly told = new Map<TabId, (number | null)[]>();
+  // Each chat's told windows on its account, by reset time; `null` is a clock record without one, until its limit clears.
+  private readonly told = new Map<
+    TabId,
+    { account: AccountId; windows: (number | null)[] }
+  >();
   private waiting: LimitHit[] = [];
 
   /** Queues the hit, or refreshes the offers of its window's waiting popup; true when the queue changed. */
   hit(hit: LimitHit, now = Date.now() / 1000): boolean {
-    const told = this.told.get(hit.tab) ?? [];
+    const before = this.told.get(hit.tab);
+    // Another account's windows say nothing about the one the chat moved to.
+    const told = before?.account === hit.account ? before.windows : [];
     if (told.some((w) => sameWindow(w, hit.resetsAt, now))) {
       const at = this.waiting.findIndex(
         (h) => h.tab === hit.tab && sameWindow(h.resetsAt, hit.resetsAt, now),
@@ -90,7 +95,10 @@ export class LimitQueue {
       this.waiting = this.waiting.map((h, i) => (i === at ? fresh : h));
       return true;
     }
-    this.told.set(hit.tab, [...told, hit.resetsAt]);
+    this.told.set(hit.tab, {
+      account: hit.account,
+      windows: [...told, hit.resetsAt],
+    });
     this.waiting.push(hit);
     return true;
   }
@@ -114,10 +122,10 @@ export class LimitQueue {
   cleared(tab: TabId): void {
     const told = this.told.get(tab);
     if (told)
-      this.told.set(
-        tab,
-        told.filter((w) => w !== null),
-      );
+      this.told.set(tab, {
+        ...told,
+        windows: told.windows.filter((w) => w !== null),
+      });
     // A full meter still stands while the chat is idle, so its popup stays.
     this.waiting = this.waiting.filter(
       (h) => h.tab !== tab || h.source !== "clock",

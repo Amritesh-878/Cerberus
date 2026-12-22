@@ -277,6 +277,21 @@ fn set_aside(
     logged(rename, &dir.join(format!("{id}.jsonl")), &file, done)
 }
 
+/// The older copies a move into this transcript's account set aside beside it.
+pub(super) fn set_aside_copies(transcript: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(name)) = (transcript.parent(), transcript.file_name()) else {
+        return Vec::new();
+    };
+    let prefix = format!("{}.{SET_ASIDE}", name.to_string_lossy());
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .map(|entry| entry.path())
+        .collect()
+}
+
 fn copy_tree(from: &Path, to: &Path, copy: FileOp<'_>) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {

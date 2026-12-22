@@ -157,14 +157,71 @@ test("Continue moves the chat, and continue is typed as a paste only once the ne
   expect(field(env.pty.spawned[restarted], "account")).toBe(0);
   expect(env.writes).toEqual([]);
 
-  emit(env.pty.spawned, restarted, { state: "working" });
-  await settle();
-  expect(env.writes).toEqual([]);
+  // The core's first report of a resumed chat is idle, with no turn before it.
   emit(env.pty.spawned, restarted, { state: "idle" });
   await settle();
 
   expect(env.writes).toEqual([PASTED]);
   expect(env.writes.join("")).not.toContain("\r");
+  expect(root.querySelector(".mark.limited")).toBeNull();
+  expect(popup()).toBeNull();
+});
+
+test("the old account's full meter opens no second popup over a chat that moved off it", async () => {
+  const env = limitCore([0]);
+  const root = await renderApp(() => SAVED, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "limited", resetsAt: null });
+  await settle();
+  await settle();
+  click(popup() ?? root, "Move to personal");
+  await settle();
+  await settle();
+  emit(env.pty.spawned, env.pty.spawned.length - 1, { state: "idle" });
+  await settle();
+
+  await emitEvent("live", {
+    tabs: [],
+    meters: [],
+    pool: { fiveHour: [], sevenDay: [] },
+    warnings: [
+      {
+        account: 1,
+        tab: 2,
+        used: 100,
+        resetsAt: RESET,
+        asOf: SEEN,
+        offers: [0],
+      },
+    ],
+  });
+  await settle();
+
+  expect(popup()).toBeNull();
+});
+
+test("a real limit on the account a chat moved to still opens its popup", async () => {
+  const env = limitCore([0]);
+  const root = await renderApp(() => SAVED, env.core);
+  await open(root, "planner");
+  await hitLimit(env);
+  click(popup() ?? root, "Move to personal");
+  await settle();
+  await settle();
+  const moved = env.pty.spawned.length - 1;
+  emit(env.pty.spawned, moved, { state: "idle" });
+  await settle();
+
+  emit(
+    env.pty.spawned,
+    moved,
+    { state: "working" },
+    { state: "limited", resetsAt: null },
+  );
+  await settle();
+  await settle();
+
+  expect(popup()?.textContent).toContain("personal is out");
 });
 
 test("no account below the line offers no move, only Not now", async () => {

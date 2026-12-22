@@ -16,7 +16,8 @@ use crate::bridge::Bridge;
 use crate::bridge::spawn::Messages;
 use crate::cli_link::{self, LinkError, Linked};
 use crate::handover::{
-    ContinueError, RunningTabs, continue_chat, move_to_folder, reopen_chat, take_chat,
+    ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
+    take_chat,
 };
 use crate::live::Live;
 use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
@@ -114,6 +115,14 @@ pub async fn pty_spawn(
             .clone()
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
         let saved = app.state::<Saved>();
+        if let Some(tab) = tab {
+            // Ended before its chat is read, as a first message it just took is saved only once it stops.
+            if !manager.close_tab(tab) {
+                return Err(PtyError::StillRunning.into());
+            }
+            app.state::<Arc<RunningTabs>>()
+                .saved_last(tab, LAST_LOOK_WAIT);
+        }
         let mut resume = Resume::New;
         let mut resumed = None;
         if let Some(home) = &claude_home {
@@ -124,7 +133,7 @@ pub async fn pty_spawn(
             // Two `claude` processes on one chat would both write its file; the core also refuses a start racing this one.
             if resume == Resume::Resuming
                 && let (Some(tab), Some(session)) = (tab, session.as_deref())
-                && runs_elsewhere(&manager, &saved, tab, session)
+                && manager.runner_of(session, tab).is_some()
             {
                 return Err(PtyError::ChatOpen.into());
             }
@@ -157,7 +166,7 @@ pub async fn pty_spawn(
             request.owner = Some(Owner {
                 tab,
                 claude: runs_claude,
-                chat: resumed.filter(|_| runs_claude),
+                chat: resumed.clone(),
             });
         }
         // An unreadable profiles file is reported elsewhere; the shell still opens, as it did before.
@@ -275,6 +284,9 @@ pub async fn pty_spawn(
         if let Some(token) = &token {
             bridge.attach(token, id);
         }
+        if let (Some(tab), Some(chat)) = (tab, &resumed) {
+            let_go(&manager, &saved, tab, chat);
+        }
         let pid = manager.pid(id);
         if let (Some(tab), Some(pid)) = (tab, pid) {
             running.spawned(tab, pid, started_ms);
@@ -283,12 +295,23 @@ pub async fn pty_spawn(
         if pid.is_none() {
             ran.store(true, Ordering::SeqCst);
         }
+        let others = claude_home
+            .as_deref()
+            .or(shell_home.as_deref())
+            .map(|home| accounts.other_homes(home))
+            .unwrap_or_default();
         if let (Some(config_dir), Some(pid)) = (claude_home, pid) {
             let watched = Watched {
                 config_dir,
                 pid,
                 cwd,
                 started_ms,
+                resumed,
+                others,
+            };
+            let running_app = app.clone();
+            let on_running = move |chat: &str| {
+                running_app.state::<PtyManager>().runs(id, Some(chat));
             };
             let saved = Saved::clone(&saved);
             let session_ran = Arc::clone(&ran);
@@ -310,7 +333,7 @@ pub async fn pty_spawn(
                 }
             };
             // Without a watcher the tab still works; it only loses its board mark and resume.
-            match watch(watched, stopped, on_session, on_state) {
+            match watch(watched, stopped, on_running, on_session, on_state) {
                 Ok(watcher) => {
                     if let Some(tab) = tab {
                         running.watching(tab, watcher);
@@ -329,6 +352,7 @@ pub async fn pty_spawn(
                 cwd,
                 started_ms,
                 probes: Probes::SYSTEM,
+                others,
             };
             let report = TabReport {
                 keeper: Keeper {
@@ -355,13 +379,16 @@ pub async fn pty_spawn(
     .await
 }
 
-/// Whether another tab's Claude Code, running or still closing, holds this chat under its id now.
-fn runs_elsewhere(manager: &PtyManager, saved: &Saved, tab: TabId, session: &str) -> bool {
-    manager.claude_tabs().into_iter().any(|other| {
-        other != tab
-            && !saved.is_ended(other)
-            && saved.session_of(other).as_deref() == Some(session)
-    })
+/// Unlinks a tab that left this chat by `/clear` or `/resume` but is still saved on it, or both would resume it at the next start.
+fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &str) {
+    for (other, runs) in manager.chats() {
+        if other != tab
+            && !runs.eq_ignore_ascii_case(chat)
+            && saved.session_of(other).as_deref() == Some(chat)
+        {
+            saved.forget_session(other);
+        }
+    }
 }
 
 /// Sends a `claude` started in a shell tab to the tab as it starts, works and ends, and keeps its chat in the saved tab.
@@ -392,6 +419,14 @@ impl Report for TabReport {
         };
         if let Ok(body) = chat.body() {
             let _ = self.events.send(body);
+        }
+    }
+
+    fn running(&mut self, id: Option<&str>) {
+        let manager = self.app.state::<PtyManager>();
+        manager.runs(self.id, id);
+        if let Some(id) = id {
+            let_go(&manager, &self.keeper.saved, self.keeper.tab, id);
         }
     }
 

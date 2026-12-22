@@ -445,6 +445,98 @@ test("Start again after an exit kills nothing, since the core already ended the 
   expect(killed).toEqual([]);
 });
 
+function pressEnter(root: HTMLElement): void {
+  root
+    .querySelector<HTMLTextAreaElement>(
+      ".tab-view.shown .xterm-helper-textarea",
+    )
+    ?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        keyCode: 13,
+        bubbles: true,
+      }),
+    );
+}
+
+test("a tab whose start fails offers Enter and Start again, and either tries once more", async () => {
+  const pty = ptyCore();
+  let failures = 2;
+  let tries = 0;
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    pty_spawn: (args: unknown) => {
+      tries += 1;
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("this tab's last program is still running");
+      }
+      return pty.core.pty_spawn(args);
+    },
+    tree_load: () => ({ tree: TREE, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  await settle();
+
+  expect(paneText(root)).toContain("this tab's last program is still running");
+  expect(paneText(root)).toContain("Press Enter to start it again.");
+  expect(exitBar(root)?.textContent).toBe(
+    "Claude Code didn't start.Start again",
+  );
+  expect(await openMenu(root, "chat")).toContain("Start again");
+  press("Escape");
+  await settle();
+
+  pressEnter(root);
+  await settle();
+  await settle();
+  expect(tries).toBe(2);
+  click(exitBar(root) as HTMLElement, "Start again");
+  await settle();
+  await settle();
+
+  expect(tries).toBe(3);
+  expect(exitBar(root)).toBeNull();
+});
+
+/** The "chat" tab after its chat ended, running the shell the core opened in its place. */
+async function endedShell() {
+  const running = await app();
+  await open(running.root, "chat");
+  emit(running.spawned, 0, { exitCode: 0, ended: true });
+  await settle();
+  await settle();
+  expect(running.spawned).toHaveLength(2);
+  return running;
+}
+
+test.each([
+  ["exits", { exitCode: 0, ended: false }, "Shell exited.Start again"],
+  ["is lost", { lost: true }, "Lost connection to Shell.Restart"],
+])(
+  "an ended chat's shell that %s can be started again, and the chat still resumed",
+  async (_, event, bar) => {
+    const { root, spawned } = await endedShell();
+
+    emit(spawned, 1, event);
+    await settle();
+
+    expect(exitBar(root)?.textContent).toBe(bar);
+    const menu = await openMenu(root, "chat");
+    expect(menu).toContain("Start again");
+    expect(menu).toContain("Resume chat");
+    press("Escape");
+    await settle();
+    pressEnter(root);
+    await settle();
+
+    expect(spawned).toHaveLength(3);
+    expect(exitBar(root)).toBeNull();
+    expect(await openMenu(root, "chat")).toContain("Resume chat");
+  },
+);
+
 test("the shell an ended chat left behind exits with its own line, not as Claude Code", async () => {
   const { root, spawned } = await app();
   await open(root, "chat");
@@ -455,9 +547,10 @@ test("the shell an ended chat left behind exits with its own line, not as Claude
   emit(spawned, 1, { exitCode: 0, ended: false });
   await settle();
 
-  expect(paneText(root)).toContain("[exited with code 0]");
+  expect(paneText(root)).toContain(
+    "Shell exited (code 0). Press Enter to start it again.",
+  );
   expect(paneText(root)).not.toContain("Claude Code exited");
-  expect(exitBar(root)).toBeNull();
 });
 
 test("an ended chat offers Resume chat, not Start again", async () => {
