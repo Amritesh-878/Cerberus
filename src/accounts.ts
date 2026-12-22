@@ -101,6 +101,34 @@ export interface AuthStatus {
   plan?: string | null;
 }
 
+/** Why the core could not read the accounts file, and what to do about it. */
+export interface Unread {
+  reason: string;
+  help: string;
+  /** Only a damaged file may be set aside for a new one. */
+  startFresh: boolean;
+}
+
+export function unread(error: unknown): Unread {
+  const known =
+    typeof error === "object" &&
+    error !== null &&
+    "reason" in error &&
+    "help" in error &&
+    "startFresh" in error;
+  return known
+    ? {
+        reason: String(error.reason),
+        help: String(error.help),
+        startFresh: error.startFresh === true,
+      }
+    : {
+        reason: String(error),
+        help: "Nothing was changed.",
+        startFresh: false,
+      };
+}
+
 export function loadProfiles(): Promise<Profiles> {
   return invoke<Profiles>("load_profiles");
 }

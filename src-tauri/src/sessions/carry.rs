@@ -92,6 +92,24 @@ pub fn copy_newest(
     copy_source(&source, to, to_cwd, id, running_by, ops)
 }
 
+/// Makes the newest copy of a chat in `from` the one `cwd` resumes in `to`, which may be the same account.
+pub fn bring_newest(
+    from: &Path,
+    to: &Path,
+    cwd: &str,
+    id: &str,
+    running_by: &dyn Fn(u32, Option<u64>) -> bool,
+) -> Result<(), CarryError> {
+    let newest = newest_chat(from, id);
+    if newest.is_none() || newest != transcript(to, cwd, id) {
+        return copy_newest(from, to, cwd, id, running_by);
+    }
+    if open_in(to, id, running_by)? {
+        return Err(CarryError::OpenOnTarget);
+    }
+    Ok(())
+}
+
 /// `to_cwd` names another folder's project; `None` keeps the chat's own project.
 fn copy_chat_with(
     from: &Path,

@@ -4,6 +4,7 @@ import type { Profiles } from "./accounts";
 import {
   activeTitle,
   button,
+  CHOICES,
   cleanup,
   click,
   emit,
@@ -518,4 +519,62 @@ test("an open worktree list stays open when the tab is saved, as after Add to th
 
   expect(core.saves.at(-1)?.tabs.find((t) => t.id === 3)?.dirs).toEqual([WT]);
   expect(changesCard(root).querySelector(".worktrees")).not.toBeNull();
+});
+
+test("Add to the tab on a tab with 16 extra folders says the limit and saves nothing", async () => {
+  const full = Array.from(
+    { length: 16 },
+    (_, i) => String.raw`C:\code\extra` + String(i),
+  );
+  const core = worktreeCore();
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    tree_load: () => ({
+      tree: { ...TREE, tabs: TREE.tabs.map((t) => ({ ...t, dirs: full })) },
+      notice: null,
+    }),
+  });
+  await open(root, "planner");
+  click(repoRow(root, "alpha-wt"), "More for alpha-wt");
+  await settle();
+  click(repoRow(root, "alpha-wt"), "Add to the tab");
+  await settle();
+
+  expect(root.querySelector(".tab-alert")?.textContent).toContain(
+    "A tab can have 16 extra folders. Remove one first.",
+  );
+  expect(
+    core.saves.every((s) => s.tabs.every((t) => t.dirs?.length === 16)),
+  ).toBe(true);
+});
+
+test("a tab opened beside an Antigravity or Codex tab gets the default account", async () => {
+  for (const program of ["agy", "codex"]) {
+    const core = worktreeCore();
+    const root = await renderApp(() => PROFILES, {
+      ...core.core,
+      list_programs: () => [
+        ...CHOICES,
+        { ...CHOICES[0], id: program, label: program, imagePasteKey: null },
+      ],
+      tree_load: () => ({
+        tree: {
+          ...TREE,
+          tabs: TREE.tabs.map((t) =>
+            t.id === 3 ? { ...t, program, account: null } : t,
+          ),
+        },
+        notice: null,
+      }),
+    });
+    await open(root, "planner");
+    await showWorktrees(root);
+    click(worktreeRow(root, "alpha-merged"), "More for alpha-merged");
+    await settle();
+    click(worktreeRow(root, "alpha-merged"), "New Claude tab here");
+    await settle();
+
+    expect(field(core.pty.spawned.at(-1), "account")).toBe(1);
+    await cleanup();
+  }
 });

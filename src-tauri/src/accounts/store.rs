@@ -125,6 +125,11 @@ impl Store {
     /// Keeps the old file beside the new start, in case its accounts are worth recovering by hand.
     pub fn reset(&self) -> Result<Profiles, AccountsError> {
         let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read again, since only a damaged file may be moved away; a newer version's or a busy one is still good.
+        match self.load() {
+            Err(AccountsError::Corrupt(_)) => {}
+            other => return other,
+        }
         let unused = (1..)
             .map(|n| match n {
                 1 => self.path.with_extension("json.bad"),
@@ -229,6 +234,7 @@ fn upgrade_from_v2(saved: &mut Value) {
 
 #[cfg(test)]
 mod tests {
+    use crate::accounts::Unread;
     use std::path::Path;
 
     use super::*;
@@ -604,6 +610,32 @@ mod tests {
 
         assert_eq!(store.load().unwrap(), Profiles::default());
         assert!(Path::new(&dir.path().join("profiles.json.bad")).is_file());
+    }
+
+    #[test]
+    fn a_newer_versions_file_is_never_set_aside() {
+        let dir = TestDir::new();
+        let text = r#"{"version":99,"accounts":[]}"#;
+        let store = write_raw(&dir, text);
+
+        assert!(matches!(
+            store.reset(),
+            Err(AccountsError::UnknownVersion(99))
+        ));
+
+        let kept = fs::read_to_string(dir.path().join("profiles.json")).unwrap();
+        assert_eq!(kept, text);
+        assert!(!dir.path().join("profiles.json.bad").exists());
+    }
+
+    #[test]
+    fn only_a_damaged_file_offers_to_start_fresh() {
+        let offers = |e: AccountsError| Unread::from(e).start_fresh;
+
+        assert!(offers(AccountsError::Corrupt("x".to_owned())));
+        assert!(!offers(AccountsError::UnknownVersion(4)));
+        assert!(!offers(io::Error::other("busy").into()));
+        assert!(!offers(AccountsError::TabsUnread("x".to_owned())));
     }
 
     #[test]

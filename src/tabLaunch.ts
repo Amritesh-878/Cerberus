@@ -1,4 +1,4 @@
-import { pickFolder } from "./accounts";
+import { pickFolder, preselectedAccount } from "./accounts";
 import type { AppSetup } from "./appSetup";
 import { type FoundChat, projectFor, resumeFound } from "./chatSearch";
 import { tabMoveFolder } from "./environment";
@@ -142,8 +142,9 @@ export function createTabLaunch(
     const current = setup.profiles();
     const program = choose(programList() ?? []);
     if (from?.projectId == null || !current || !program) return;
-    const account =
-      current.accounts.find((a) => a.id === from.launch.account?.id) ?? null;
+    // An Antigravity or Codex tab has no account to pass on.
+    const accountId = from.launch.account?.id ?? preselectedAccount(current);
+    const account = current.accounts.find((a) => a.id === accountId) ?? null;
     const tab = tabFor(program, { account, cwd: folder, input });
     if (!tab) return;
     const place = {

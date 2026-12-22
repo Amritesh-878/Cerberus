@@ -58,6 +58,8 @@ pub enum AccountsError {
     UnknownVersion(u32),
     #[error("could not read or write the accounts file: {0}")]
     Io(#[from] io::Error),
+    #[error("the saved tabs could not be read: {0}")]
+    TabsUnread(String),
     #[error("an account needs a name")]
     EmptyName,
     #[error("an account named {0} already exists")]
@@ -460,6 +462,40 @@ pub struct Accounts {
     home: PathBuf,
 }
 
+/// Why the accounts file could not be read and what to do about it, for the page shown instead of the app.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unread {
+    pub reason: String,
+    pub help: &'static str,
+    /// Only a damaged file may be set aside; any other may still be good.
+    pub start_fresh: bool,
+}
+
+impl From<AccountsError> for Unread {
+    fn from(error: AccountsError) -> Self {
+        let help = match &error {
+            AccountsError::Corrupt(_) => {
+                "Start fresh to set up your accounts again. The old file is kept as profiles.json.bad."
+            }
+            AccountsError::UnknownVersion(_) => {
+                "A newer Cerberus wrote it. Install the newest version and open that instead. Nothing was changed."
+            }
+            AccountsError::TabsUnread(_) => {
+                "Your accounts can't start fresh until the saved tabs can be read. If a newer Cerberus wrote them, install the newest version. Otherwise close anything using them. Then start Cerberus again. Nothing was changed."
+            }
+            _ => {
+                "Check that you can open the file and that no other program is holding it, then try again. Nothing was changed."
+            }
+        };
+        Self {
+            start_fresh: matches!(error, AccountsError::Corrupt(_)),
+            reason: error.to_string(),
+            help,
+        }
+    }
+}
+
 impl Accounts {
     pub fn new(app_config_dir: &Path, home: PathBuf) -> Self {
         Self {
@@ -484,7 +520,18 @@ impl Accounts {
     }
 
     /// Creates the account's folder when it is new, so `claude` starts there on first login.
+    #[cfg(test)]
     pub fn add(&self, name: &str, config_dir: PathBuf) -> Result<Profiles, AccountsError> {
+        self.add_from(0, name, config_dir)
+    }
+
+    /// Adds an account under an id of at least `free`, below which a saved tab may still name an account this file lost.
+    pub fn add_from(
+        &self,
+        free: AccountId,
+        name: &str,
+        config_dir: PathBuf,
+    ) -> Result<Profiles, AccountsError> {
         // A folder signed in to a login already added is a second door to the same chats' owner.
         if let Some(twin) = self.same_login_as(&config_dir)? {
             let profiles = self.load()?;
@@ -493,6 +540,7 @@ impl Accounts {
             ));
         }
         self.update(|p| {
+            p.next_id = p.next_id.max(free);
             p.add(name, config_dir.clone())?;
             fs::create_dir_all(&config_dir)?;
             // A missing folder compares by its text, so a link in its path is only seen once it exists.
@@ -894,7 +942,7 @@ fn env_dir(home: &Path, dir: PathBuf) -> Option<PathBuf> {
     (!same_dir(&dir, &home.join(".claude"))).then_some(dir)
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub fn same_dir(a: &Path, b: &Path) -> bool {
     dir_key(a) == dir_key(b)
 }
 

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -7,7 +8,8 @@ use serde::{Serialize, Serializer};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
 use crate::saved::{Saved, TabId};
-use crate::sessions::carry::{CarryError, copy_chat, copy_newest, copy_to_folder};
+use crate::sessions::carry::{CarryError, bring_newest, copy_chat, copy_newest, copy_to_folder};
+use crate::sessions::newest_chat;
 use crate::sessions::procs::Probes;
 
 // Long enough for a closed tab's `claude` to finish exiting, short enough to answer a click.
@@ -260,9 +262,14 @@ fn continue_within(
 ) -> Result<(), ContinueError> {
     let _moving = running.begin_move(tab).ok_or(ContinueError::Busy)?;
     let saved_tab = saved.tab(tab).ok_or(ContinueError::NoTab)?;
-    let from = accounts.chat_home(saved_tab.account)?;
     let to = accounts.claude_home(Some(account))?;
-    if saved_tab.account == Some(account) || from == to {
+    let from = match accounts.chat_home(saved_tab.account) {
+        Ok(from) => Some(from),
+        // Its account was lost with the accounts file, so the chat is looked for by its id below.
+        Err(AccountsError::NoAccount(_)) => None,
+        Err(e) => return Err(e.into()),
+    };
+    if saved_tab.account == Some(account) || from.as_ref() == Some(&to) {
         return Err(ContinueError::SameAccount);
     }
     if !running.settle(tab, wait) {
@@ -276,10 +283,28 @@ fn continue_within(
     let cwd = saved_tab
         .cwd
         .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
-    copy_chat(&from, &to, &cwd, &id, &running.probes.running_by)?;
+    let running_by = &running.probes.running_by;
+    if let Some(from) = from {
+        copy_chat(&from, &to, &cwd, &id, running_by)?;
+    } else {
+        let from = newest_home(accounts, &to, &id).ok_or(ContinueError::NoChat)?;
+        bring_newest(&from, &to, &cwd, &id, running_by)?;
+    }
     // The chat goes on under the new account, so the tab resumes it there instead of opening the shell.
     saved.set_ended(tab, false);
     Ok(())
+}
+
+/// The account folder with the newest copy of the chat, `to` included.
+fn newest_home(accounts: &Accounts, to: &Path, id: &str) -> Option<PathBuf> {
+    let written = |home: &Path| newest_chat(home, id)?.metadata().ok()?.modified().ok();
+    let mut homes = vec![to.to_path_buf()];
+    homes.extend(accounts.other_homes(to));
+    homes
+        .into_iter()
+        .filter_map(|home| Some((written(&home)?, home)))
+        .max_by_key(|(written, _)| *written)
+        .map(|(_, home)| home)
 }
 
 // One take at a time, so two tabs moving one chat never share its staging files.
@@ -378,7 +403,6 @@ fn move_within(
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -435,6 +459,93 @@ mod tests {
         assert!(!running.all_saved_last(Duration::from_millis(20)));
         drop(moving);
         assert!(running.all_saved_last(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_tab_whose_account_was_lost_with_the_file_still_moves_and_its_id_is_never_reused() {
+        let w = world_with(quiet());
+        fs::write(w.dir.path().join("app").join("profiles.json"), "{ damaged").unwrap();
+        w.accounts.reset().unwrap();
+        let add = |name: &str, folder: &str| {
+            let folder = w.dir.path().join(folder);
+            let free = w.saved.free_account();
+            w.accounts.add_from(free, name, folder).unwrap()
+        };
+        add("work", ".claude-work");
+        let accounts = add("personal", ".claude-personal").accounts;
+        let ids: Vec<_> = accounts.iter().map(|a| a.id).collect();
+        assert_eq!(ids, [1, 2], "the saved tab still names account 0");
+
+        w.continue_to(1, true).unwrap();
+
+        assert!(w.copied(ID).exists());
+    }
+
+    /// `world`, its accounts file lost and `work` added again as account 1, with the only copies of `ID` those written after.
+    fn world_with_a_lost_account(running: RunningTabs) -> World {
+        let w = world_with(running);
+        fs::write(w.dir.path().join("app").join("profiles.json"), "{ damaged").unwrap();
+        w.accounts.reset().unwrap();
+        w.accounts
+            .add_from(1, "work", w.dir.path().join(".claude-work"))
+            .unwrap();
+        fs::remove_dir_all(w.dir.path().join(".claude-personal")).unwrap();
+        w
+    }
+
+    /// Writes a copy of the chat in the `work` account, `age` seconds old.
+    fn write_copy(w: &World, project: &str, text: &str, age: u64) {
+        let dir = w.dir.path().join(".claude-work").join("projects");
+        fs::create_dir_all(dir.join(project)).unwrap();
+        let file = dir.join(project).join(format!("{ID}.jsonl"));
+        fs::write(&file, text).unwrap();
+        let written = std::time::SystemTime::now() - Duration::from_secs(age);
+        let file = fs::File::options().write(true).open(file).unwrap();
+        file.set_modified(written).unwrap();
+    }
+
+    #[test]
+    fn a_lost_accounts_chat_in_another_project_is_brought_to_the_tabs_own() {
+        let w = world_with_a_lost_account(quiet());
+        write_copy(&w, "C--elsewhere", "newest", 0);
+
+        w.continue_to(1, true).unwrap();
+
+        assert_eq!(fs::read_to_string(w.copied(ID)).unwrap(), "newest");
+    }
+
+    #[test]
+    fn a_lost_accounts_newest_copy_is_carried_over_an_older_one_in_the_tabs_project() {
+        let w = world_with_a_lost_account(quiet());
+        write_copy(&w, &slug(CWD), "older", 600);
+        write_copy(&w, "C--elsewhere", "newest", 0);
+
+        w.continue_to(1, true).unwrap();
+
+        assert_eq!(fs::read_to_string(w.copied(ID)).unwrap(), "newest");
+    }
+
+    #[test]
+    fn a_lost_accounts_chat_open_elsewhere_is_not_moved_even_with_nothing_to_copy() {
+        let w = world_with_a_lost_account(RunningTabs::with(Probes {
+            below: nothing_below,
+            is_running: nothing_running,
+            running_by: |_, _| true,
+            stop: stop_nothing,
+        }));
+        write_copy(&w, &slug(CWD), "here", 0);
+        let sessions = w.dir.path().join(".claude-work").join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::write(
+            sessions.join("4242.json"),
+            format!(r#"{{"pid":4242,"sessionId":"{ID}","cwd":"x","status":"idle"}}"#),
+        )
+        .unwrap();
+
+        assert!(matches!(
+            w.continue_to(1, true),
+            Err(ContinueError::Carry(CarryError::OpenOnTarget))
+        ));
     }
 
     struct World {

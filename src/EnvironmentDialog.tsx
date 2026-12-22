@@ -11,6 +11,7 @@ import {
 import { backdropDismiss } from "./backdrop";
 import { pickFolder } from "./accounts";
 import {
+  dirsFull,
   type EnvEdit,
   type EnvironmentChange,
   planFolders,
@@ -249,9 +250,10 @@ export function EnvironmentDialog(props: {
             class="secondary small"
             onClick={() => {
               pick((folder) => {
-                if (folder !== cwd() && !dirs().includes(folder)) {
-                  setDirs((all) => [...all, folder]);
-                }
+                if (folder === cwd() || dirs().includes(folder)) return;
+                const full = dirsFull(dirs());
+                setError(full);
+                if (full === undefined) setDirs((all) => [...all, folder]);
               });
             }}
           >

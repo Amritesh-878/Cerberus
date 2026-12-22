@@ -1,4 +1,4 @@
-import { Match, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 
 import { createAppModel } from "./appModel";
 import { AppSidebar } from "./AppSidebar";
@@ -14,17 +14,25 @@ export function App() {
   return (
     <Switch>
       <Match when={setup.loadError()}>
-        <main class="walkthrough">
-          <h1>Cerberus</h1>
-          <p class="error">{setup.loadError()}</p>
-          <p>
-            Start fresh to set up your accounts again. The old file is kept as{" "}
-            <code>profiles.json.bad</code>.
-          </p>
-          <button type="button" onClick={setup.startFresh}>
-            Start fresh
-          </button>
-        </main>
+        {(error) => (
+          <main class="walkthrough">
+            <h1>Cerberus</h1>
+            <p class="error">{error().reason}</p>
+            <p>{error().help}</p>
+            <Show
+              when={error().startFresh}
+              fallback={
+                <button type="button" onClick={setup.readProfiles}>
+                  Try again
+                </button>
+              }
+            >
+              <button type="button" onClick={setup.startFresh}>
+                Start fresh
+              </button>
+            </Show>
+          </main>
+        )}
       </Match>
       <Match when={app.tabs.restored() && setup.profiles()}>
         {(loaded) => (

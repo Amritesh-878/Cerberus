@@ -26,7 +26,7 @@ import {
   untilText,
   warningText,
 } from "./live";
-import type { SavedTree } from "./saved";
+import type { SavedTab, SavedTree } from "./saved";
 import { clearPoint, shownFinished } from "./taskFold";
 
 const desktop = vi.hoisted(() => ({ sent: [] as unknown[] }));
@@ -823,4 +823,25 @@ test("the warning text, elapsed time and time to a reset", () => {
   expect(meterLevel(84.9, 85)).toBe("ok");
   expect(meterLevel(85, 85)).toBe("warn");
   expect(meterLevel(100, 85)).toBe("full");
+});
+
+test("a waiting warning handed to another tab on the account opens over that tab", async () => {
+  const live = liveCore();
+  const other = { ...TREE.tabs[0], id: 5, title: "coder" } as SavedTab;
+  const root = await renderApp(live.profiles, {
+    ...live.core,
+    tree_load: () => ({
+      tree: { ...TREE, tabs: [...TREE.tabs, other], nextId: 6 },
+      notice: null,
+    }),
+  });
+  await warn(WARNING);
+  await open(root, "coder");
+  expect(popup()).toBeNull();
+
+  // The planner moved, so the core names the coder now, with no second event.
+  await emitEvent("live", { ...VIEW, warnings: [{ ...WARNING, tab: 5 }] });
+  await settle();
+
+  expect(popup()?.textContent).toContain("Move coder to:");
 });

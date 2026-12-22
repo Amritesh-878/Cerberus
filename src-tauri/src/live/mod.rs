@@ -25,7 +25,7 @@ use serde::Serialize;
 
 use crate::accounts::{AccountId, KeptUsage};
 use crate::bridge::link;
-use crate::live::event::{Event, Line, MOST_LINE, PIPE_VAR, TOKEN_VAR, Tasks};
+use crate::live::event::{Event, Line, MOST_LINE, PIPE_VAR, Status, TOKEN_VAR, Tasks};
 pub use crate::live::meters::{DEFAULT_WARN_AT, Meter, Pool, Warning};
 use crate::live::meters::{LastReply, Meters, Warner, worth_keeping};
 pub use crate::live::settings::Shell;
@@ -99,6 +99,54 @@ struct Link {
     account: AccountId,
 }
 
+/// The chat a tab's reports come from, and how new they are: helpers run side by side, so an older one can arrive last.
+#[derive(Default)]
+struct Heard {
+    session: Option<String>,
+    /// The newest status line's time, in Unix milliseconds.
+    status_at: u64,
+    /// The kept reply's.
+    reply_at: u64,
+    /// When the tab's last chat gave way to this one, so its late reply is not taken for this one's.
+    chat_since: u64,
+}
+
+impl Heard {
+    /// Whether `status` is from another chat than the last one, as after `/clear`.
+    fn is_new_chat(&mut self, status: &Status) -> bool {
+        let Some(session) = &status.session else {
+            return false;
+        };
+        if self.session.as_ref() == Some(session) {
+            return false;
+        }
+        let had = self.session.replace(session.clone()).is_some();
+        if had {
+            self.chat_since = status.at;
+        }
+        had
+    }
+
+    /// Nothing reported before now belongs to a chat started after it.
+    fn ended(now: u64) -> Self {
+        Self {
+            session: None,
+            status_at: now,
+            reply_at: now,
+            chat_since: now,
+        }
+    }
+}
+
+impl TabLive {
+    /// Empties what belonged to the last chat, until the next one reports.
+    fn forget_chat(&mut self) {
+        self.context = None;
+        self.context_tokens = None;
+        self.cache_expires_at = None;
+    }
+}
+
 #[derive(Default)]
 struct State {
     links: HashMap<String, Link>,
@@ -107,6 +155,7 @@ struct State {
     work: HashMap<TabId, (PathBuf, Work)>,
     /// Each tab's last finished reply, only from tabs with messages on, in memory only.
     replies: HashMap<TabId, String>,
+    heard: HashMap<TabId, Heard>,
     meters: Meters,
     /// Per tab, from its running `claude`.
     last_reply: HashMap<TabId, LastReply>,
@@ -182,6 +231,7 @@ impl Live {
             let mut state = core.state();
             state.links.retain(|_, l| l.tab != tab);
             state.last_reply.remove(&tab);
+            state.heard.remove(&tab);
             state.links.insert(token.clone(), Link { tab, account });
             let (folder, work) = state
                 .work
@@ -222,6 +272,7 @@ impl Live {
             state.tabs.remove(&link.tab);
             state.replies.remove(&link.tab);
             state.last_reply.remove(&link.tab);
+            state.heard.remove(&link.tab);
             // Its tasks ended with its `claude`.
             if let Some((_, work)) = state.work.get_mut(&link.tab) {
                 work.ended(now_ms());
@@ -230,14 +281,21 @@ impl Live {
         core.changed();
     }
 
-    /// A `claude` started in a shell tab ended while the shell runs on, so its tasks ended with it.
+    /// A `claude` started in a shell tab ended while the shell runs on, so its tasks and numbers end with it.
     pub fn chat_ended(&self, tab: TabId) {
         let Some(core) = &self.core else { return };
         {
             let mut state = core.state();
+            let now = now_ms();
             state.last_reply.remove(&tab);
+            state.replies.remove(&tab);
+            state.heard.insert(tab, Heard::ended(now));
+            if let Some(shown) = state.tabs.get_mut(&tab) {
+                shown.forget_chat();
+                shown.model = None;
+            }
             if let Some((_, work)) = state.work.get_mut(&tab) {
-                work.ended(now_ms());
+                work.ended(now);
             }
         }
         core.changed();
@@ -366,7 +424,25 @@ impl Core {
         let now = now_s();
         let accounts = self.sink.accounts();
         let warn_at = self.sink.warn_at();
-        let state = self.state();
+        let mut state = self.state();
+        let State {
+            tabs,
+            heard,
+            warner,
+            ..
+        } = &mut *state;
+        warner.follow(
+            |tab, account| {
+                // A tab starting again has reported nothing yet and keeps its warning; one whose chat ended doesn't.
+                let ended = heard.get(&tab).is_some_and(|h| h.session.is_none());
+                !ended && tabs.get(&tab).is_some_and(|t| t.account == account)
+            },
+            |account| {
+                let chats = |tab: &TabId| heard.get(tab).is_some_and(|h| h.session.is_some());
+                let on = |t: &&TabLive| t.account == account && chats(&t.tab);
+                tabs.values().find(on).map(|t| t.tab)
+            },
+        );
         View {
             tabs: state
                 .tabs
@@ -410,7 +486,19 @@ impl Core {
                 // A wrong token learns nothing, not even that the pipe is Cerberus.
                 return;
             };
+            let heard = state.heard.entry(tab).or_default();
+            if status.at < heard.status_at {
+                return;
+            }
+            heard.status_at = status.at;
+            let new_chat = heard.is_new_chat(&status);
+            if new_chat && heard.reply_at <= status.at {
+                state.replies.remove(&tab);
+            }
             if let Some(shown) = state.tabs.get_mut(&tab) {
+                if new_chat {
+                    shown.forget_chat();
+                }
                 shown.context = status.context.or(shown.context);
                 shown.context_tokens = status.context_tokens.or(shown.context_tokens);
                 shown.cache_expires_at = status.cache_expires_at.or(shown.cache_expires_at);
@@ -464,10 +552,16 @@ impl Core {
                 state.meters.replied(account);
             }
             if let Event::Tasks(Tasks {
-                reply: Some(reply), ..
+                reply: Some(reply),
+                at,
+                ..
             }) = event
             {
-                state.replies.insert(tab, reply.clone());
+                let heard = state.heard.entry(tab).or_default();
+                if *at >= heard.reply_at && *at >= heard.chat_since {
+                    heard.reply_at = *at;
+                    state.replies.insert(tab, reply.clone());
+                }
             }
             let Some((_, work)) = state.work.get_mut(&tab) else {
                 return;
