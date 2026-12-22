@@ -72,6 +72,18 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
           </Show>
         )}
       </For>
+      <Show when={app().updates.note()}>
+        {(note) => (
+          <button
+            type="button"
+            class="update-note"
+            title="Show the update in Accounts"
+            onClick={app().updates.review}
+          >
+            {note()}
+          </button>
+        )}
+      </Show>
       <Show when={app().tasks.readyHandoff()}>
         {(id) => (
           <button

@@ -1,15 +1,27 @@
 //! Updates from this repo's GitHub releases, checked only when the user presses Check for updates.
 
+use std::ffi::OsStr;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Error as PluginError, Update, UpdaterExt};
+use tokio::sync::Notify;
 
 use crate::blocking::blocking;
 use crate::cli_link;
+use crate::pty::{PtyManager, SessionId};
+use crate::services::store::ServiceId;
+use crate::services::{Services, View};
+
+/// `latest.json` is a few KB, so a longer wait means the connection is dead.
+const CHECK_LIMIT: Duration = Duration::from_secs(30);
+/// How long a download may bring nothing; a slow one that still moves is left alone.
+const STALL_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +35,53 @@ pub struct About {
 pub enum Checked {
     UpToDate,
     Available { version: String, notes: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningService {
+    id: ServiceId,
+    name: String,
+}
+
+/// What a restart would end: the webview shows it, and sends it back as what the user agreed to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Running {
+    /// One per program start, so a tab started again counts as new.
+    tabs: Vec<SessionId>,
+    services: Vec<RunningService>,
+}
+
+impl Running {
+    fn new(tabs: Vec<SessionId>, services: View) -> Self {
+        Self {
+            tabs,
+            services: services
+                .services
+                .into_iter()
+                .filter(|s| s.phase.is_on())
+                .map(|s| RunningService {
+                    id: s.id,
+                    name: s.name,
+                })
+                .collect(),
+        }
+    }
+
+    fn now(app: &AppHandle) -> Self {
+        Self::new(
+            app.state::<PtyManager>().running(),
+            app.state::<Services>().view(),
+        )
+    }
+
+    /// Whether everything here was already running in `agreed`; what ended since doesn't matter.
+    fn within(&self, agreed: &Self) -> bool {
+        self.tabs.iter().all(|tab| agreed.tabs.contains(tab))
+            && self
+                .services
+                .iter()
+                .all(|s| agreed.services.iter().any(|a| a.id == s.id))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +100,12 @@ pub enum UpdateError {
     NoRelease,
     #[error("couldn't reach GitHub ({0})")]
     Network(String),
+    #[error("GitHub didn't answer within {} seconds", CHECK_LIMIT.as_secs())]
+    NoAnswer,
+    #[error("the download stopped: nothing arrived for {} seconds", STALL_LIMIT.as_secs())]
+    Stalled,
+    #[error("only http and https links open")]
+    Link,
     #[error("the download failed its signature check, so nothing was installed. {0}")]
     Signature(String),
     #[error("the update has no download for this system")]
@@ -88,6 +153,8 @@ fn with_causes(error: &dyn std::error::Error) -> String {
 #[derive(Default)]
 pub struct Found {
     update: Mutex<Option<Update>>,
+    /// The checked download, kept while the user is asked again before the restart.
+    downloaded: Mutex<Option<Vec<u8>>>,
     wound_down: Arc<AtomicBool>,
     installing: AtomicBool,
 }
@@ -121,6 +188,7 @@ impl Found {
     }
 
     fn keep(&self, update: Option<Update>) {
+        self.keep_download(None);
         *self.update.lock().unwrap_or_else(PoisonError::into_inner) = update;
     }
 
@@ -130,6 +198,41 @@ impl Found {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    fn keep_download(&self, bytes: Option<Vec<u8>>) {
+        *self
+            .downloaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = bytes;
+    }
+
+    fn take_download(&self) -> Option<Vec<u8>> {
+        self.downloaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+}
+
+/// Runs `work` to its end, or gives up once `heard` has been silent for `limit`.
+async fn unless_silent<T>(
+    work: impl Future<Output = T>,
+    heard: &Notify,
+    limit: Duration,
+) -> Option<T> {
+    let mut work = pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut work => return Some(done),
+            () = heard.notified() => {}
+            () = tokio::time::sleep(limit) => return None,
+        }
+    }
+}
+
+fn is_web_link(url: &str) -> bool {
+    tauri::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 fn checked(update: Option<(&str, Option<&str>)>) -> Checked {
@@ -213,7 +316,9 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
             crate::job::start_outside_job();
         })
         .build()?;
-    let update = updater.check().await?;
+    let update = tokio::time::timeout(CHECK_LIMIT, updater.check())
+        .await
+        .map_err(|_| UpdateError::NoAnswer)??;
     let answer = checked(
         update
             .as_ref()
@@ -224,32 +329,67 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
 }
 
 #[tauri::command]
+pub async fn update_running(app: AppHandle) -> Running {
+    blocking(move || Running::now(&app)).await
+}
+
+/// Opens a link from the release notes in the browser.
+#[tauri::command]
+pub async fn update_open_link(url: String) -> Result<(), UpdateError> {
+    if !is_web_link(&url) {
+        return Err(UpdateError::Link);
+    }
+    blocking(move || crate::panel::reveal::open(OsStr::new(&url)))
+        .await
+        .map_err(|e| UpdateError::Other(format!("could not open the link: {e}")))
+}
+
+async fn download(update: &Update, progress: &Channel<String>) -> Result<Vec<u8>, UpdateError> {
+    let mut meter = Meter::default();
+    let heard = Notify::new();
+    let download = update.download(
+        |chunk, total| {
+            heard.notify_one();
+            // A closed page only loses the progress line; the update goes on.
+            if let Some(line) = meter.add(chunk, total) {
+                let _ = progress.send(line);
+            }
+        },
+        || {},
+    );
+    unless_silent(download, &heard, STALL_LIMIT)
+        .await
+        .ok_or(UpdateError::Stalled)?
+        .map_err(UpdateError::from)
+}
+
+/// Downloads, then restarts into the update; with anything running that isn't in `agreed`, returns it to ask again instead.
+#[tauri::command]
 pub async fn update_install(
     app: AppHandle,
     found: State<'_, Found>,
+    agreed: Running,
     progress: Channel<String>,
-) -> Result<(), UpdateError> {
+) -> Result<Option<Running>, UpdateError> {
     let installing = found.start_install()?;
     let update = found.get().ok_or(UpdateError::NotChecked)?;
-    let mut meter = Meter::default();
-    // A closed page only loses the progress line; the update goes on.
-    let bytes = update
-        .download(
-            |chunk, total| {
-                if let Some(line) = meter.add(chunk, total) {
-                    let _ = progress.send(line);
-                }
-            },
-            || {},
-        )
-        .await?;
+    let bytes = match found.take_download() {
+        Some(bytes) => bytes,
+        None => download(&update, &progress).await?,
+    };
+    let handle = app.clone();
+    let running = blocking(move || Running::now(&handle)).await;
+    if !running.within(&agreed) {
+        found.keep_download(Some(bytes));
+        return Ok(Some(running));
+    }
     let _ = progress.send("Installing…".to_owned());
     let installed = blocking(move || update.install(bytes)).await;
     match installed {
         Ok(()) => {
             installing.keep();
             app.request_restart();
-            Ok(())
+            Ok(None)
         }
         Err(e) => {
             // The tabs already ended for an installer that then failed to start, so the old version starts again to bring them back.
@@ -269,6 +409,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::services::{Phase, ServiceView};
 
     #[test]
     fn no_update_is_up_to_date_and_one_found_brings_its_version_and_notes() {
@@ -308,6 +449,99 @@ mod tests {
             found.start_install(),
             Err(UpdateError::Installing)
         ));
+    }
+
+    fn service(id: ServiceId, phase: Phase) -> ServiceView {
+        ServiceView {
+            id,
+            name: format!("service {id}"),
+            phase,
+            url: None,
+            folder: None,
+            shell: None,
+            start_with_app: false,
+            restart: false,
+            problem: None,
+        }
+    }
+
+    fn running(tabs: &[SessionId], services: &[(ServiceId, Phase)]) -> Running {
+        let services = services.iter().map(|(id, phase)| service(*id, *phase));
+        Running::new(
+            tabs.to_vec(),
+            View {
+                folded: false,
+                services: services.collect(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_restart_asks_again_only_for_what_started_since() {
+        let agreed = running(&[1, 2], &[(0, Phase::Running)]);
+
+        assert!(running(&[1, 2], &[(0, Phase::Restarting)]).within(&agreed));
+        assert!(running(&[2], &[]).within(&agreed), "what ended is no news");
+        assert!(!running(&[1, 2, 3], &[]).within(&agreed), "a new tab");
+        assert!(
+            !running(&[], &[(1, Phase::Starting)]).within(&agreed),
+            "a new service"
+        );
+    }
+
+    #[test]
+    fn a_stopped_or_crashed_service_is_not_running() {
+        let now = running(&[], &[(0, Phase::Stopped), (1, Phase::Crashed)]);
+
+        assert_eq!(now, Running::default());
+    }
+
+    #[test]
+    fn a_new_check_drops_the_old_download() {
+        let found = Found::default();
+        found.keep_download(Some(vec![1]));
+
+        found.keep(None);
+
+        assert_eq!(found.take_download(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_download_that_goes_silent_fails_and_a_slow_one_does_not() {
+        let limit = Duration::from_secs(60);
+        let heard = Notify::new();
+        let slow = async {
+            for _ in 0..5 {
+                tokio::time::sleep(Duration::from_secs(50)).await;
+                heard.notify_one();
+            }
+            "done"
+        };
+        assert_eq!(unless_silent(slow, &heard, limit).await, Some("done"));
+
+        let stalls = async {
+            heard.notify_one();
+            std::future::pending::<()>().await;
+        };
+        let began = tokio::time::Instant::now();
+        assert_eq!(unless_silent(stalls, &heard, limit).await, None);
+        assert_eq!(began.elapsed(), limit);
+    }
+
+    #[test]
+    fn only_web_links_open() {
+        assert!(is_web_link("https://github.com/a/b/pull/1"));
+        assert!(is_web_link("http://localhost:3000"));
+        for refused in [
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "ms-settings:",
+            r"C:\Windows\System32\calc.exe",
+            "calc.exe",
+            "",
+        ] {
+            assert!(!is_web_link(refused), "{refused}");
+        }
     }
 
     #[test]
