@@ -1,5 +1,7 @@
 mod accounts;
 mod agy;
+mod agy_chat;
+mod agy_wrapper;
 mod blocking;
 mod bridge;
 mod cards;
@@ -50,14 +52,15 @@ use crate::panel::PrCache;
 use crate::pty::PtyManager;
 use crate::saved::Saved;
 use crate::services::Services;
+use crate::sessions::Cli;
 use crate::suggestions::Suggestions;
 
-/// The console command: `cerberus open`, or the `claude` wrapper when a shell tab runs it under that name.
+/// The console command: `cerberus open`, or the `claude` or `agy` wrapper when a shell tab runs it under that name.
 pub fn console() -> std::process::ExitCode {
-    if wrapper::called_as_wrapper() {
-        wrapper::run()
-    } else {
-        open::console()
+    match wrapper::called_as() {
+        Some(Cli::Claude) => wrapper::run(),
+        Some(Cli::Agy) => agy_wrapper::run(),
+        None => open::console(),
     }
 }
 
@@ -112,6 +115,7 @@ pub fn run() {
         .manage(panel::Roots::default())
         .manage(ChatFinder::default())
         .manage(wrapper::Wrapped::default())
+        .manage(agy_chat::Shells::default())
         .manage(update::Found::default())
         .setup(move |app| {
             let paths = app.path();

@@ -62,7 +62,7 @@ const OTHER_CLIS: [(&str, &str); 2] = [("agy", "Antigravity CLI"), ("codex", "Co
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Claude,
-    /// Antigravity CLI or Codex CLI: no account, bridge, live cards or chat tracking.
+    /// Antigravity CLI or Codex CLI: no Claude account or bridge.
     OtherCli,
     Shell,
 }
@@ -255,7 +255,7 @@ impl Finder {
     }
 
     /// Antigravity's `agy`: the first on PATH, then in the installer's folder, that is Antigravity's.
-    fn agy(&self) -> Option<PathBuf> {
+    pub fn agy(&self) -> Option<PathBuf> {
         // Another program may be called `agy`, so one outside the installer's folder or a folder naming it must prove it.
         let ours = |candidate: &PathBuf| {
             let dir = candidate.parent().unwrap_or(candidate);

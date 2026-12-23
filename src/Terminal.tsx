@@ -27,6 +27,7 @@ import {
   terminalHandlesKey,
 } from "./keys";
 import {
+  type AgyChat,
   type HandChat,
   PtySession,
   type Resume,
@@ -158,6 +159,8 @@ export function TerminalView(props: {
   onEnded: () => void;
   /** A `claude` the user started in this pane's shell started or ended. */
   onChat?: (chat: HandChat) => void;
+  /** What the core learned of the pane's Antigravity chat. */
+  onAgy?: (chat: AgyChat) => void;
   /** Hands over a function that types into this pane without Enter; the returned function takes it back. */
   onTyper?: (type: (text: string) => void) => () => void;
   /** Hands over a function that types dropped files' paths, quoted for the program, without Enter. */
@@ -242,6 +245,8 @@ export function TerminalView(props: {
     let down = false;
     // Resumes in a row that died before the chat reported anything; two stop Enter from repeating it.
     let failedResumes = 0;
+    // An `agy` typed in this shell was stopped, so it never turned its own screen modes off.
+    let agyStopped = false;
     const trustScan = throttle(() => {
       const dirs = untrack(() => props.dirs) ?? [];
       if (disposed || kind !== "claude" || dirs.length === 0) return;
@@ -308,7 +313,7 @@ export function TerminalView(props: {
               if (label !== undefined && failedResumes >= 2) {
                 down = false;
                 term.write(
-                  `${exitLine} Claude Code couldn't resume this chat.\x1b[0m\r\n`,
+                  `${exitLine} ${label} couldn't resume this chat.\x1b[0m\r\n`,
                 );
                 untrack(() => props.onResumeFailed)?.();
               } else if (label === undefined) {
@@ -351,7 +356,23 @@ export function TerminalView(props: {
             // A new chat in the shell makes the old one's notice stale.
             if (chat.chat === "started" && notice() === ENDED)
               setNotice(undefined);
+            if (chat.chat === "ended" && agyStopped) {
+              agyStopped = false;
+              term.write(PROGRAM_MODES_OFF);
+            }
             props.onChat?.(chat);
+          },
+          agy: (chat) => {
+            if (!heard(current)) return;
+            if (chat.agy === "up") {
+              // The chat came up, so a later exit is not a failed resume.
+              reported = true;
+              failedResumes = 0;
+            }
+            agyStopped = chat.agy === "openIn";
+            if (notice() === RESUMING) setNotice(undefined);
+            if (chat.agy === "notFound") showNotice(MISSING, MISSING_NOTICE_MS);
+            props.onAgy?.(chat);
           },
         },
         tab,

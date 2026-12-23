@@ -21,6 +21,7 @@ import { DiscardAsk } from "./DiscardAsk";
 import { BranchIcon, CloseIcon, FolderIcon } from "./icons";
 import { panelChanges } from "./panelData";
 import { keepInside } from "./ShortcutsSheet";
+import { takesFolders } from "./tab";
 import { folderName, type TreeTab } from "./tree";
 
 /** The folder's branch, or nothing for a folder outside git or one that cannot be read. */
@@ -245,23 +246,25 @@ export function EnvironmentDialog(props: {
               </div>
             )}
           </For>
-          <button
-            type="button"
-            class="secondary small"
-            onClick={() => {
-              pick((folder) => {
-                if (folder === cwd() || dirs().includes(folder)) return;
-                const full = dirsFull(dirs());
-                setError(full);
-                if (full === undefined) setDirs((all) => [...all, folder]);
-              });
-            }}
-          >
-            Add folder…
-          </button>
+          <Show when={takesFolders(props.tab.launch.program)}>
+            <button
+              type="button"
+              class="secondary small"
+              onClick={() => {
+                pick((folder) => {
+                  if (folder === cwd() || dirs().includes(folder)) return;
+                  const full = dirsFull(dirs());
+                  setError(full);
+                  if (full === undefined) setDirs((all) => [...all, folder]);
+                });
+              }}
+            >
+              Add folder…
+            </button>
+          </Show>
           <Show when={plan().restart}>
             <p class="env-note">
-              {props.tab.launch.program === "claude"
+              {takesFolders(props.tab.launch.program)
                 ? "The tab restarts there and resumes the chat."
                 : "The tab restarts there."}
             </p>
@@ -272,6 +275,9 @@ export function EnvironmentDialog(props: {
                 ? "Sent as /add-dir once the chat is idle."
                 : "The first is sent as /add-dir once the chat is idle. The rest apply on the next start."}
             </p>
+          </Show>
+          <Show when={plan().added.length > 0 && !props.chatRunning}>
+            <p class="env-note">Added folders apply on the next start.</p>
           </Show>
           <Show when={plan().removed.length > 0}>
             <p class="env-note">Removing a folder applies on the next start.</p>

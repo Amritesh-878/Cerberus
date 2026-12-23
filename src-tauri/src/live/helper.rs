@@ -1,10 +1,11 @@
-//! The `cerberus-live` helper: Claude Code runs it as a tab's status line and hook command.
+//! The `cerberus-live` helper: Claude Code runs it as a tab's status line and hook command, Antigravity CLI as its status line.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::bridge::link;
+use crate::live::agy;
 use crate::live::event::{Event, Line, PIPE_VAR, TOKEN_VAR, status_from};
 use crate::live::hooks::hook_from;
 
@@ -33,9 +34,9 @@ impl Env {
 }
 
 /// Never fails the status line or the hook: a problem only means the app misses this one update.
-pub fn run(args: &[String], stdin: impl Read, stdout: impl Write, env: &Env) {
+pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env) {
     let mode = args.first().map(String::as_str);
-    if mode != Some(STATUS) && mode != Some(HOOK) {
+    if ![Some(STATUS), Some(HOOK), Some(agy::MODE)].contains(&mode) {
         return;
     }
     let mut stdin = stdin;
@@ -46,7 +47,7 @@ pub fn run(args: &[String], stdin: impl Read, stdout: impl Write, env: &Env) {
     }
     if mode == Some(STATUS) && args.iter().any(|a| a == PASS) {
         // His command reads it first, so the app's send never delays his line.
-        let _ = pass_on(stdout, &input);
+        let _ = pass_on(&mut stdout, &input);
     }
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -55,6 +56,11 @@ pub fn run(args: &[String], stdin: impl Read, stdout: impl Write, env: &Env) {
         .unwrap_or(0);
     let event = if mode == Some(HOOK) {
         hook_from(&input, at, env.messages)
+    } else if mode == Some(agy::MODE) {
+        agy::read(&input, at).map(|(report, line)| {
+            let _ = pass_on(&mut stdout, line.as_bytes());
+            Event::Agy(report)
+        })
     } else {
         status_from(&input, at).map(Event::Status)
     };

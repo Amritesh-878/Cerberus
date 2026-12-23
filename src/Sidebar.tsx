@@ -58,6 +58,7 @@ import {
   type TabId,
   type Tree,
   type TreeTab,
+  shownTitle,
 } from "./tree";
 
 export function Sidebar(props: {
@@ -402,7 +403,7 @@ export function Sidebar(props: {
       <Show when={menu()}>
         {(open) => (
           <TabMenu
-            title={open().tab.title}
+            title={shownTitle(open().tab)}
             account={menuAccount(accountOf(open().tab), props.profiles, (id) =>
               accountState(props.profiles, props.statuses.get(id), id),
             )}
@@ -580,7 +581,7 @@ function TabRow(props: {
             >
               {icon()}
               <span class="tab-text">
-                <span class="tab-title">{tab().title}</span>
+                <span class="tab-title">{shownTitle(tab())}</span>
               </span>
               <StateMark mark={props.mark} />
               <Show when={props.account}>
@@ -610,7 +611,7 @@ function TabRow(props: {
         <button
           type="button"
           class="icon-button close"
-          aria-label={`Close ${tab().title}`}
+          aria-label={`Close ${shownTitle(tab())}`}
           title="Close (Ctrl+Shift+W)"
           onClick={() => {
             props.onClose();

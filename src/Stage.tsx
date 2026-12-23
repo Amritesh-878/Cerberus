@@ -124,14 +124,15 @@ function TabPane(props: {
         }}
         onResumeFailed={() => {
           const at = id();
-          tabs().markResumeFailed(at, resumeFailedText(null));
+          const program = props.tab.launch.label;
+          tabs().markResumeFailed(at, resumeFailedText(null, program));
           // The size only adds to the text, so a failed read leaves it without.
           chatSize(at).then(
             (size) => {
               if (tabs().resumeFailure(at) !== undefined)
                 tabs().markResumeFailed(
                   at,
-                  resumeFailedText(size?.bytes ?? null),
+                  resumeFailedText(size?.bytes ?? null, program),
                 );
             },
             (error: unknown) => {
@@ -144,6 +145,9 @@ function TabPane(props: {
         }}
         onChat={(chat) => {
           tabs().hands.heard(id(), chat);
+        }}
+        onAgy={(chat) => {
+          tabs().heardAgy(id(), chat);
         }}
         dirs={props.tab.launch.spec.dirs}
         trustHeld={tabs().alerts().has(id())}
@@ -348,7 +352,7 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
               }
               size={13}
             />
-            <span>{tabs().tabById(at().id)?.title}</span>
+            <span>{tabs().titleOf(at().id)}</span>
           </div>
         )}
       </Show>

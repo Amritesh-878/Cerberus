@@ -2,18 +2,27 @@ import { batch, createSignal } from "solid-js";
 
 import type { HandChat, ProgramChoice } from "./pty";
 import { reopenAsClaude } from "./saved";
-import type { Tab } from "./tab";
-import { defaultTitle, type TabId, type Tree, type TreeTab } from "./tree";
+import { isOtherCli, type Tab, type TabAccount } from "./tab";
+import {
+  defaultTitle,
+  setChatTitle,
+  type TabId,
+  type Tree,
+  type TreeTab,
+} from "./tree";
 
-/** What a shell tab was before a `claude` started in it, so a chat that never saved can hand the tab back. */
+/** What a shell tab was before a chat started in it, so a chat that never saved can hand the tab back. */
 export interface HandStart {
   /** The tab's run when it started, so a restart of the tab forgets it. */
   run: number;
   launch: Tab;
   ended: boolean;
+  chatTitle: string | undefined;
   /** It came through Cerberus's `claude`, so it has the tab's messages and live cards. */
   wrapped: boolean;
 }
+
+const NAMES = { claude: "Claude Code", agy: "Antigravity CLI" } as const;
 
 function withLaunch(
   tree: Tree,
@@ -27,31 +36,40 @@ function withLaunch(
       const next = launch(t);
       const title =
         t.title === defaultTitle(t.launch) ? defaultTitle(next) : t.title;
-      return { ...t, title, launch: next };
+      // The title belonged to the chat the tab leaves.
+      return { ...t, title, launch: next, chatTitle: undefined };
     }),
   };
 }
 
-/** The tab as a Claude tab on its own account, in the chat's folder, so a restart resumes that chat. */
+/** The tab as one of the chat's CLI, on its own account if that has one, in the chat's folder, so a restart resumes that chat. */
 export function startedByHand(
   tree: Tree,
   id: TabId,
-  claude: ProgramChoice | undefined,
+  cli: "claude" | "agy",
+  choice: ProgramChoice | undefined,
   cwd: string | null,
+  /** The account the shell runs on, which a tab that was an Antigravity one no longer names. */
+  shellAccount?: TabAccount | null,
 ): Tree {
-  return withLaunch(tree, id, (t) => ({
-    ...t.launch,
-    program: "claude",
-    label: claude?.label ?? "Claude Code",
-    spec: {
-      ...t.launch.spec,
-      program: claude?.program ?? "claude",
-      args: claude?.args ?? [],
-      cwd: cwd ?? t.launch.spec.cwd,
-    },
-    imagePasteKey: claude?.imagePasteKey ?? null,
-    input: null,
-  }));
+  return withLaunch(tree, id, (t) => {
+    const account = isOtherCli(cli) ? null : (shellAccount ?? t.launch.account);
+    return {
+      ...t.launch,
+      program: cli,
+      label: choice?.label ?? NAMES[cli],
+      spec: {
+        ...t.launch.spec,
+        program: choice?.program ?? cli,
+        args: choice?.args ?? [],
+        cwd: cwd ?? t.launch.spec.cwd,
+        account: account?.id ?? null,
+      },
+      account,
+      imagePasteKey: choice?.imagePasteKey ?? null,
+      input: null,
+    };
+  });
 }
 
 /** The tab as it was before the chat, which ended without anything to resume. */
@@ -63,7 +81,7 @@ export function backToShell(tree: Tree, id: TabId, before: Tab): Tree {
 export interface HandApp {
   tree: () => Tree;
   setTree: (tree: Tree) => void;
-  claude: () => ProgramChoice | undefined;
+  choice: (cli: "claude" | "agy") => ProgramChoice | undefined;
   runOf: (id: TabId) => number;
   setRun: (id: TabId, run: number) => void;
   isEnded: (id: TabId) => boolean;
@@ -75,11 +93,13 @@ export interface HandApp {
   setAlert: (id: TabId, alert: string | undefined) => void;
 }
 
-/** Shell tabs running a `claude` the user started, which the tab follows as its chat until it ends. */
+/** Shell tabs running a `claude` or `agy` the user started, which the tab follows as its chat until it ends. */
 export function createHandChats(app: HandApp) {
   const [starts, setStarts] = createSignal<ReadonlyMap<TabId, HandStart>>(
     new Map(),
   );
+  // Each shell's own account for as long as it runs, kept over the chats started in it.
+  const shells = new Map<TabId, { run: number; account: TabAccount | null }>();
   const forget = (id: TabId) => {
     setStarts((all) => {
       if (!all.has(id)) return all;
@@ -102,10 +122,26 @@ export function createHandChats(app: HandApp) {
           run: app.runOf(id),
           launch: tab.launch,
           ended: app.isEnded(id),
+          chatTitle: tab.chatTitle,
           wrapped: chat.wrapped,
         };
         setStarts((all) => new Map(all).set(id, start));
-        app.setTree(startedByHand(app.tree(), id, app.claude(), chat.cwd));
+        const { cli } = chat;
+        let shell = shells.get(id);
+        if (shell?.run !== start.run) {
+          shell = { run: start.run, account: tab.launch.account };
+          shells.set(id, shell);
+        }
+        app.setTree(
+          startedByHand(
+            app.tree(),
+            id,
+            cli,
+            app.choice(cli),
+            chat.cwd,
+            shell.account,
+          ),
+        );
         app.markEnded(id, false);
         app.clear(id);
       });
@@ -120,7 +156,8 @@ export function createHandChats(app: HandApp) {
       }
       // Nothing to resume, so the tab is what it was before the chat.
       if (start) {
-        app.setTree(backToShell(app.tree(), id, start.launch));
+        const back = backToShell(app.tree(), id, start.launch);
+        app.setTree(setChatTitle(back, id, start.chatTitle));
         app.markEnded(id, start.ended);
       }
       app.clear(id);

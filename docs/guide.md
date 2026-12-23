@@ -177,21 +177,47 @@ npm install -g @openai/codex                                   # Codex CLI
 Google replaced Gemini CLI with Antigravity CLI for unpaid and Google One users on 2026-06-18. If
 your Gemini Code Assist plan still includes Gemini CLI, run `gemini` in a shell tab.
 
-These tabs run the program as it is, in the tab's folder with the tab's environment variables.
-Cerberus never signs in to them or reads their config, sign-in or history files, and none of the
-Claude Code features apply: no account (the tab's account choice is ignored), no
-`CLAUDE_CONFIG_DIR`, no messages between accounts, live cards, limit marks or chat tracking. The
-right panel shows only **Environment** (folder and branch) and **Changes**.
+These tabs run the program in the tab's folder with the tab's environment variables. Cerberus never
+signs in to them or reads their config, sign-in or history files. They have no account (the tab's
+account choice is ignored), no `CLAUDE_CONFIG_DIR`, no messages between accounts, live cards or
+limit marks. The right panel shows only **Environment** (folder and branch) and **Changes**.
+
+**An Antigravity tab knows its chat.** Cerberus starts `agy` with `--settings <file>`, a file in
+Cerberus's own data folder that names a status line command and applies to that run only. `agy` runs the
+command with its chat's id, title and state, and that is all Cerberus learns; nothing of
+Antigravity's is read or changed. Then:
+
+- **Resume.** Opening the tab again, a restart, a crash and an update all start
+  `agy --conversation <id>` with the tab's own chat, so two tabs in one folder keep theirs apart. When
+  `agy` exits, the tab becomes a shell and its menu offers **Resume chat**. If Antigravity no longer has
+  the chat, the tab says so and shows the empty one `agy` opened; the old id is kept until you send
+  a message there.
+- **Title.** A tab you haven't renamed shows the chat's title. It is never saved, so after a restart the
+  tab has its default name until its chat is open again. A name you give stays.
+- **`agy` typed in a shell tab** makes it an Antigravity tab until that `agy` exits, as `claude` does.
+  Subcommands (`agy mcp list`), print mode (`-p`), `--hub`, `--remote-agent` and an `agy` given its own
+  `--settings` run as typed, and the tab stays a shell.
+- **Extra folders** from **Edit environment** are passed as `--add-dir` at the next start.
+- **Your own `agy` status line is hidden** in these tabs, since one run has one status line. Cerberus shows
+  the model and how full the context is instead. Start `agy --settings <your file>` in a shell tab
+  to keep yours, without the links above.
+- **One chat, two tabs.** Cerberus doesn't start a chat that another tab runs. It can't stop you from
+  picking one with `/resume` inside `agy`; that tab then doesn't save the chat while the other one runs
+  it. If `agy --continue`, typed in a shell or started by **Continue last chat**, opens such a chat,
+  Cerberus stops that `agy` and says which tab has it.
+- An `agy` too old for `--settings` still opens, without any of this.
 
 - **Shift+Enter** sends Ctrl+J, which both CLIs document as a new line in the prompt.
-- **A restart** starts the program again, fresh, in the same folder. Neither CLI can resume one
-  tab's own chat without its history, so pick it inside the CLI with `/resume`, or reopen the
-  folder's newest chat by hand with `agy --continue` or `codex resume --last`.
-- **When the program exits** (Ctrl+C quits `agy`, for example), the tab says "Antigravity CLI
-  exited (code 0). Press Enter to start it again." Enter, **Start again** in the bar above the tab,
+- **A restart** starts Codex CLI fresh in the same folder. Reopen a chat inside it with `/resume`, or
+  the folder's newest with `codex resume --last`.
+- **When the program exits** (Ctrl+C quits `codex`, for example), the tab says "Codex CLI
+  exited (code 0). Press Enter to start it again." An `agy` that exits before its first message does the
+  same. Enter, **Start again** in the bar above the tab,
   or **Start again** in the tab's menu starts the same program with the same arguments, folder and
-  account in the same pane, below what it showed. For Antigravity CLI the bar also has **Continue
-  last chat**, which starts `agy --continue` to reopen the folder's newest chat. A shell tab whose
+  account in the same pane, below what it showed. For an Antigravity tab with no chat of its
+  own, such as one from Cerberus 1.1.5 or older, the bar also has **Continue last chat**, which starts
+  `agy --continue` to reopen the folder's newest chat. If another tab already runs that chat, this `agy`
+  is stopped and the tab says which one has it. A shell tab whose
   shell exits works the same way, and so does any tab whose program fails to start: the reason
   shows in the pane, so fix it and start again. Claude Code tabs are different: an ended chat becomes
   a shell and its menu offers **Resume chat**, which stays there when that shell exits too. A `claude` that exits before its chat starts, for example
@@ -334,7 +360,8 @@ Ctrl+Shift+R (Cmd+R and Cmd+Shift+R on macOS). Ctrl+R in a terminal still reache
 
 If a save fails, the bar shows "Tabs not saved" and Cerberus retries. Starting Cerberus again
 brings the open window forward instead of opening a second one. An unreadable `tree.db` is kept
-as `tree.db.bad` and Cerberus starts with no saved tabs.
+as `tree.db.bad` and Cerberus starts with no saved tabs. A `tree.db` opened by a version after 1.1.5
+can't be read by 1.1.5 or older: that version leaves the file as it is and doesn't save tabs.
 
 ## Keyboard shortcuts
 
@@ -488,8 +515,8 @@ The gear on the Environment card edits the tab on screen. Nothing changes until 
 
 - **Name:** the tab's title.
 - **Folders:** the main folder (**Change…**) and any extra folders (**Add folder…**, and the cross
-  to remove one), each with its git branch. A Claude Code tab starts with each extra folder as
-  `--add-dir`, every time. Adding one to a running chat also sends `/add-dir <folder>` to it once
+  to remove one), each with its git branch. A Claude Code or Antigravity tab starts with each extra
+  folder as `--add-dir`, every time; shell and Codex tabs have no **Add folder…**. Adding one to a running Claude Code chat also sends `/add-dir <folder>` to it once
   the chat is idle with nothing typed in its input, and the tab says "Added <folder> to the chat"
   (one folder per save; the rest apply on the next start). `/add-dir` is handled by Claude Code
   itself and never reaches the model; it is the only command Cerberus sends with Enter. Removing

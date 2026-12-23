@@ -15,7 +15,7 @@ use crate::live::event as live;
 use crate::open::pipe;
 use crate::programs::Finder;
 use crate::saved::TabId;
-use crate::sessions::is_session_id;
+use crate::sessions::{Cli, is_session_id};
 
 /// The wrapper's folder, for PowerShell and zsh to put first again after the user's own startup files.
 pub const BIN_VAR: &str = "CERBERUS_BIN";
@@ -37,19 +37,16 @@ pub const RESUME: &str = "wrapper-resume";
 pub const RESUME_HERE: &str = "wrapper-resume-here";
 
 const NAME: &str = "claude";
+const AGY: &str = "agy";
 const BIN: &str = "bin";
 
-/// True when this program runs under the wrapper's name.
-pub fn called_as_wrapper() -> bool {
-    env::args_os()
-        .next()
-        .is_some_and(|first| is_wrapper_name(&first))
+/// The wrapper this program runs as, when it runs under one of their names.
+pub fn called_as() -> Option<Cli> {
+    env::args_os().next().and_then(|first| named_by(&first))
 }
 
-fn is_wrapper_name(program: &OsStr) -> bool {
-    Path::new(program)
-        .file_stem()
-        .is_some_and(|stem| stem.eq_ignore_ascii_case(NAME))
+fn named_by(program: &OsStr) -> Option<Cli> {
+    Cli::of_program(program.to_str()?)
 }
 
 /// What the app set on the shell; absent outside a Cerberus shell tab, where the wrapper is plain `claude`.
@@ -140,23 +137,7 @@ fn config_dir() -> Option<PathBuf> {
 /// Runs as `claude`: never sends input, only adds the tab's flags or opens a chat in another account's tab.
 pub fn run() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
-    let own = env::current_exe().ok();
-    // The app's folder, and this program's, which a link resolves to `cerberus-cli`'s on Linux.
-    let skip = env::var_os(BIN_VAR)
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(
-            own.as_ref()
-                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
-        )
-        .collect();
-    let find = |skip: &[PathBuf]| {
-        skip.iter()
-            .fold(Finder::from_env(), |finder, dir| finder.without(dir))
-            .find(NAME)
-    };
-    let is_self = |found: &Path| own.as_deref().is_some_and(|own| same_file(found, own));
-    let Some(real) = real_claude(find, is_self, skip) else {
+    let Some(real) = real(|finder| finder.find(NAME)) else {
         eprintln!("claude: Claude Code is not installed, or not on PATH");
         return ExitCode::from(127);
     };
@@ -197,7 +178,7 @@ pub fn run() -> ExitCode {
         let _ = link.ask(STARTED, &std::process::id().to_string());
     }
     command.args(&args);
-    start(command)
+    start(command, NAME, "Claude Code")
 }
 
 /// Runs as if typed outside Cerberus, so nothing it does counts under, or speaks for, the tab's account.
@@ -207,8 +188,30 @@ fn untie(command: &mut Command) {
     }
 }
 
-/// The first `claude` on PATH that is not this program, under whatever name or link it was found.
-fn real_claude(
+/// The program this wrapper stands in front of, as `find` looks for it.
+pub fn real(find: impl Fn(Finder) -> Option<PathBuf>) -> Option<PathBuf> {
+    let own = env::current_exe().ok();
+    // The app's folder, and this program's, which a link resolves to `cerberus-cli`'s on Linux.
+    let skip = env::var_os(BIN_VAR)
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(
+            own.as_ref()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+        )
+        .collect();
+    let find = |skip: &[PathBuf]| {
+        find(
+            skip.iter()
+                .fold(Finder::from_env(), |finder, dir| finder.without(dir)),
+        )
+    };
+    let is_self = |found: &Path| own.as_deref().is_some_and(|own| same_file(found, own));
+    first_other(find, is_self, skip)
+}
+
+/// The first program `find` gives that is not this one, under whatever name or link it was found.
+fn first_other(
     find: impl Fn(&[PathBuf]) -> Option<PathBuf>,
     is_self: impl Fn(&Path) -> bool,
     mut skip: Vec<PathBuf>,
@@ -232,23 +235,23 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn start(mut command: Command) -> ExitCode {
+pub fn start(mut command: Command, name: &str, label: &str) -> ExitCode {
     use std::os::unix::process::CommandExt;
     // `exec` keeps this pid, so the app's note about it names the chat itself.
     let error = command.exec();
-    eprintln!("claude: could not start Claude Code: {error}");
+    eprintln!("{name}: could not start {label}: {error}");
     ExitCode::from(126)
 }
 
 #[cfg(windows)]
-fn start(mut command: Command) -> ExitCode {
+pub fn start(mut command: Command, name: &str, label: &str) -> ExitCode {
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-    // SAFETY: a null handler with TRUE only makes this process ignore Ctrl+C, which belongs to Claude Code on the shared console.
+    // SAFETY: a null handler with TRUE only makes this process ignore Ctrl+C, which belongs to the CLI on the shared console.
     unsafe { SetConsoleCtrlHandler(None, 1) };
     match command.status() {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(error) => {
-            eprintln!("claude: could not start Claude Code: {error}");
+            eprintln!("{name}: could not start {label}: {error}");
             ExitCode::from(126)
         }
     }
@@ -384,10 +387,12 @@ fn install_beside(app_dir: &Path, data_dir: &Path) -> io::Result<PathBuf> {
         })?;
     let bin = data_dir.join(BIN);
     fs::create_dir_all(&bin)?;
-    place(
-        &cli,
-        &bin.join(format!("{NAME}{}", env::consts::EXE_SUFFIX)),
-    )?;
+    for name in [NAME, AGY] {
+        place(
+            &cli,
+            &bin.join(format!("{name}{}", env::consts::EXE_SUFFIX)),
+        )?;
+    }
     Ok(bin)
 }
 
@@ -427,13 +432,17 @@ mod tests {
     }
 
     #[test]
-    fn the_wrapper_answers_to_claude_with_or_without_an_extension_or_folder() {
-        assert!(is_wrapper_name(OsStr::new("claude")));
+    fn the_wrapper_answers_to_each_cli_with_or_without_an_extension_or_folder() {
+        assert_eq!(named_by(OsStr::new("claude")), Some(Cli::Claude));
+        assert_eq!(named_by(OsStr::new("agy")), Some(Cli::Agy));
         #[cfg(windows)]
-        assert!(is_wrapper_name(OsStr::new(r"C:\data\bin\Claude.exe")));
+        assert_eq!(
+            named_by(OsStr::new(r"C:\data\bin\Claude.exe")),
+            Some(Cli::Claude)
+        );
         #[cfg(unix)]
-        assert!(is_wrapper_name(OsStr::new("/data/bin/claude")));
-        assert!(!is_wrapper_name(OsStr::new("cerberus-cli")));
+        assert_eq!(named_by(OsStr::new("/data/bin/claude")), Some(Cli::Claude));
+        assert_eq!(named_by(OsStr::new("cerberus-cli")), None);
     }
 
     #[test]
@@ -447,8 +456,8 @@ mod tests {
         // A link in a folder not skipped up front still resolves to this program, so it is skipped then.
         let is_self = |found: &Path| !found.starts_with("/real");
 
-        let real = real_claude(find, is_self, Vec::new());
-        let only_self = real_claude(
+        let real = first_other(find, is_self, Vec::new());
+        let only_self = first_other(
             |_: &[PathBuf]| Some(PathBuf::from("/app/bin/claude")),
             |_: &Path| true,
             Vec::new(),
@@ -535,7 +544,8 @@ mod tests {
 
         let bin = install_beside(&app, &data).unwrap();
         let wrapper = bin.join(format!("claude{}", env::consts::EXE_SUFFIX));
-        let placed = wrapper.exists();
+        let agy = bin.join(format!("agy{}", env::consts::EXE_SUFFIX));
+        let placed = wrapper.exists() && agy.exists();
         let _ = fs::remove_dir_all(&root);
 
         assert!(placed);

@@ -28,6 +28,8 @@ export interface TreeTab {
   projectId: ProjectId | null;
   parentId: TabId | null;
   title: string;
+  /** The chat's own title, shown while the tab has its default one; never saved, since it is chat text. */
+  chatTitle?: string;
   launch: Tab;
   /** A coder tab's task and handoff file, set by Start a task or a first Send handoff. */
   handoff?: TabHandoff;
@@ -106,6 +108,25 @@ export function removeProject(tree: Tree, id: ProjectId): Tree {
 
 export function defaultTitle(tab: Tab): string {
   return tab.account ? `${tab.label} · ${tab.account.name}` : tab.label;
+}
+
+/** The name a tab shows: the user's, else its chat's, else the default. */
+export function shownTitle(tab: TreeTab): string {
+  return tab.title === defaultTitle(tab.launch)
+    ? (tab.chatTitle ?? tab.title)
+    : tab.title;
+}
+
+export function setChatTitle(
+  tree: Tree,
+  id: TabId,
+  chatTitle: string | undefined,
+): Tree {
+  if (tree.tabs.find((t) => t.id === id)?.chatTitle === chatTitle) return tree;
+  return {
+    ...tree,
+    tabs: tree.tabs.map((t) => (t.id === id ? { ...t, chatTitle } : t)),
+  };
 }
 
 /** A tab that can hold sub-tabs: a Claude Code tab at the top of a project. */

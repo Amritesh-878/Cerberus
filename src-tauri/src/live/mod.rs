@@ -1,5 +1,6 @@
 //! Live cards: each Claude tab's status line reports context and limits to the app over a pipe.
 
+pub mod agy;
 pub mod event;
 pub mod files;
 pub mod helper;
@@ -86,7 +87,7 @@ pub struct View {
     pub warnings: Vec<Warning>,
 }
 
-/// What a tab's `claude` is started with so its status line can report.
+/// What a tab's `claude` or `agy` is started with so its status line can report.
 pub struct Ticket {
     pub token: String,
     pub env: Vec<(&'static str, OsString)>,
@@ -96,8 +97,13 @@ pub struct Ticket {
 
 struct Link {
     tab: TabId,
-    account: AccountId,
+    /// The account a `claude` reports for; an Antigravity tab has none.
+    account: Option<AccountId>,
+    agy: Option<HearAgy>,
 }
+
+/// Hears each status line of the `agy` in a tab.
+pub type HearAgy = Arc<dyn Fn(agy::Report) + Send + Sync>;
 
 /// The chat a tab's reports come from, and how new they are: helpers run side by side, so an older one can arrive last.
 #[derive(Default)]
@@ -171,6 +177,8 @@ struct Core {
     shell: Shell,
     sink: Box<dyn Sink>,
     state: Mutex<State>,
+    /// Held while an `agy` report is heard, so none is still on its way once `closed` returns.
+    hearing: Mutex<()>,
 }
 
 /// Off when the helper or the pipe is missing; every tab then starts as it did before.
@@ -198,6 +206,7 @@ impl Live {
                 ..State::default()
             }),
             sink: Box::new(sink),
+            hearing: Mutex::default(),
         });
         listen(&core)?;
         Ok(Self { core: Some(core) })
@@ -232,7 +241,14 @@ impl Live {
             state.links.retain(|_, l| l.tab != tab);
             state.last_reply.remove(&tab);
             state.heard.remove(&tab);
-            state.links.insert(token.clone(), Link { tab, account });
+            state.links.insert(
+                token.clone(),
+                Link {
+                    tab,
+                    account: Some(account),
+                    agy: None,
+                },
+            );
             let (folder, work) = state
                 .work
                 .entry(tab)
@@ -251,20 +267,51 @@ impl Live {
             );
         }
         core.changed();
-        Some(Ticket {
-            env: vec![
-                (PIPE_VAR, OsString::from(&core.name)),
-                (TOKEN_VAR, OsString::from(&token)),
-            ],
-            token,
-            arg,
-        })
+        Some(core.ticket(token, arg))
+    }
+
+    /// Links a tab with no Claude account, which only an `agy` in it then reports through.
+    pub fn register_agy(&self, tab: TabId, hear: HearAgy) -> Option<Ticket> {
+        let core = self.core.as_ref()?;
+        let token = link::random_hex(16).ok()?;
+        let mut state = core.state();
+        state.links.retain(|_, l| l.tab != tab);
+        let link = Link {
+            tab,
+            account: None,
+            agy: Some(hear),
+        };
+        state.links.insert(token.clone(), link);
+        Some(core.ticket(token, None))
+    }
+
+    /// Lets an `agy` typed in a linked shell tab report through the tab's own link.
+    pub fn hear_agy(&self, token: &str, hear: HearAgy) {
+        if let Some(core) = &self.core
+            && let Some(link) = core.state().links.get_mut(token)
+        {
+            link.agy = Some(hear);
+        }
+    }
+
+    /// The settings file every `agy` is started with; `None` when live links are off or it can't be written.
+    pub fn agy_settings(&self) -> Option<PathBuf> {
+        let core = self.core.as_ref()?;
+        let file = core.dir.join("agy.json");
+        match settings::write(&file, &agy::settings(&core.helper)) {
+            Ok(()) => Some(file),
+            Err(e) => {
+                eprintln!("live: could not write Antigravity's settings: {e}");
+                None
+            }
+        }
     }
 
     /// The tab's `claude` ended; its card empties, while its account's meters stay.
     pub fn closed(&self, token: &str) {
         let Some(core) = &self.core else { return };
         {
+            let _heard = core.hearing.lock().unwrap_or_else(PoisonError::into_inner);
             let mut state = core.state();
             let Some(link) = state.links.remove(token) else {
                 return;
@@ -415,6 +462,17 @@ impl Live {
 }
 
 impl Core {
+    fn ticket(&self, token: String, arg: Option<String>) -> Ticket {
+        Ticket {
+            env: vec![
+                (PIPE_VAR, OsString::from(&self.name)),
+                (TOKEN_VAR, OsString::from(&token)),
+            ],
+            token,
+            arg,
+        }
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         // Every change leaves the state whole, so a panic elsewhere does not spoil it.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -474,6 +532,18 @@ impl Core {
         };
         let status = match event {
             Event::Status(status) => status.checked(),
+            Event::Agy(report) => {
+                let _hearing = self.hearing.lock().unwrap_or_else(PoisonError::into_inner);
+                let hear = self
+                    .state()
+                    .links
+                    .get(&line.token)
+                    .and_then(|link| link.agy.clone());
+                if let Some(hear) = hear {
+                    hear(report.checked());
+                }
+                return;
+            }
             hooked => {
                 self.hooked(&line.token, &hooked);
                 return;
@@ -482,7 +552,12 @@ impl Core {
         let warn_at = self.sink.warn_at();
         let warned = {
             let mut state = self.state();
-            let Some(&Link { tab, account }) = state.links.get(&line.token) else {
+            let Some(&Link {
+                tab,
+                account: Some(account),
+                ..
+            }) = state.links.get(&line.token)
+            else {
                 // A wrong token learns nothing, not even that the pipe is Cerberus.
                 return;
             };
@@ -543,7 +618,12 @@ impl Core {
     fn hooked(&self, token: &str, event: &Event) {
         {
             let mut state = self.state();
-            let Some(&Link { tab, account }) = state.links.get(token) else {
+            let Some(&Link {
+                tab,
+                account: Some(account),
+                ..
+            }) = state.links.get(token)
+            else {
                 return;
             };
             // Only the Stop hook lists tasks, so this is a finished reply; a tab on his own status line can't report usage, so it proves nothing.
@@ -570,7 +650,7 @@ impl Core {
                 Event::Wrote(wrote) => work.wrote(wrote),
                 Event::Tasks(tasks) => work.listed(tasks),
                 Event::Subagent(subagent) => work.subagent(subagent),
-                Event::Status(_) => return,
+                Event::Status(_) | Event::Agy(_) => return,
             }
         }
         self.changed();

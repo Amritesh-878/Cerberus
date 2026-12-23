@@ -73,6 +73,7 @@ async function app() {
     list_programs: () => [...CHOICES, AGY],
     tree_load: () => ({ tree: TREE, notice: null }),
     tree_save: () => null,
+    tab_has_chat: () => false,
   });
   return { root, spawned: pty.spawned, killed: pty.killed };
 }

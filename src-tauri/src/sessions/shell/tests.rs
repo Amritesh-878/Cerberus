@@ -290,10 +290,12 @@ fn has(events: &[String], text: &str) -> bool {
 }
 
 fn started(cwd: &Path) -> String {
-    format!(
-        "chat {}",
-        serde_json::json!({"chat": "started", "cwd": cwd.to_string_lossy(), "wrapped": false})
-    )
+    let chat = HandChat::Started {
+        cwd: Some(cwd.to_string_lossy().into_owned()),
+        wrapped: false,
+        cli: Cli::Claude,
+    };
+    format!("chat {}", serde_json::to_string(&chat).unwrap())
 }
 
 #[test]
@@ -319,7 +321,7 @@ fn a_followed_chat_saves_its_id_and_ends_as_the_tabs_ended_chat() {
     write_session(dir.path(), CLAUDE, dir.path(), "idle");
     write_transcript(dir.path(), dir.path());
     seen.wait_for(|e| has(e, "session"));
-    assert_eq!(saved.session_of(5).as_deref(), Some(SESSION));
+    assert_eq!(saved.session_of(5, Cli::Claude).as_deref(), Some(SESSION));
     assert!(!saved.is_ended(5), "a running chat is not ended");
     fs::remove_file(dir.path().join("sessions").join(format!("{CLAUDE}.json"))).unwrap();
     let events = seen.wait_for(|e| has(e, "ended"));
@@ -347,7 +349,10 @@ fn a_followed_chat_saves_its_id_and_ends_as_the_tabs_ended_chat() {
     saved.flush();
     drop(saved);
     let restarted = Saved::open(&db.path().join("tree.db"), |_| {});
-    assert_eq!(restarted.session_of(5).as_deref(), Some(SESSION));
+    assert_eq!(
+        restarted.session_of(5, Cli::Claude).as_deref(),
+        Some(SESSION)
+    );
     assert!(restarted.is_ended(5));
 }
 
@@ -587,7 +592,7 @@ fn a_stand_in_claude_typed_into_a_shell_tabs_terminal_is_matched() {
     assert_eq!(
         events,
         [
-            r#"chat {"chat":"started","cwd":null,"wrapped":false}"#.to_owned(),
+            r#"chat {"chat":"started","cwd":null,"wrapped":false,"cli":"claude"}"#.to_owned(),
             r#"state {"state":"idle"}"#.to_owned(),
             r#"chat {"chat":"ended","saved":false}"#.to_owned(),
         ]

@@ -6,6 +6,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, params};
 
 use crate::saved::env::{self, EnvVar};
 use crate::saved::{ProjectTasks, SavedProject, SavedTab, SavedTree, Snapshot, TabId, TreeError};
+use crate::sessions::{ChatId, Cli};
 
 /// SQLite reads `%`, `?` and `#` in a URI path as syntax, so they are escaped.
 fn unlocked_uri(path: &Path) -> String {
@@ -28,7 +29,7 @@ fn unlocked_uri(path: &Path) -> String {
 }
 
 // Forward only: a merged step is never edited, and each one runs once, in order.
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     "
     CREATE TABLE projects (
         id INTEGER PRIMARY KEY,
@@ -63,6 +64,8 @@ const MIGRATIONS: [&str; 5] = [
     "ALTER TABLE projects ADD COLUMN tasks TEXT NOT NULL DEFAULT '{}';",
     // A coder tab's task and handoff, as JSON; `null` for every other tab.
     "ALTER TABLE tabs ADD COLUMN handoff TEXT NOT NULL DEFAULT 'null';",
+    // The CLI a tab's chat id belongs to; every id saved before is Claude Code's.
+    "ALTER TABLE tabs ADD COLUMN session_cli TEXT NOT NULL DEFAULT 'claude';",
 ];
 
 /// A JSON column; a broken one makes the file corrupt, so it is set aside rather than half read.
@@ -154,6 +157,12 @@ impl Db {
         };
         let tasks_column = if version >= 4 { "tasks" } else { "'{}'" };
         let handoff_column = if version >= 5 { "handoff" } else { "'null'" };
+        // Every chat saved before the column is Claude Code's.
+        let cli_column = if version >= 6 {
+            "session_cli"
+        } else {
+            "'claude'"
+        };
         let projects = self
             .0
             .prepare(&format!(
@@ -185,7 +194,7 @@ impl Db {
         let rows = self
             .0
             .prepare(&format!(
-                "SELECT id, project_id, parent_id, title, program, cwd, account_id, session_id, {ended_column}, {extra_columns}, {handoff_column}
+                "SELECT id, project_id, parent_id, title, program, cwd, account_id, session_id, {ended_column}, {extra_columns}, {handoff_column}, {cli_column}
                  FROM tabs ORDER BY sort"
             ))?
             .query_map([], |row| {
@@ -201,13 +210,17 @@ impl Db {
                     handoff: None,
                 };
                 let extras: (String, String, String) = (row.get(9)?, row.get(10)?, row.get(11)?);
-                Ok((tab, row.get::<_, Option<String>>(7)?, row.get::<_, bool>(8)?, extras))
+                let session: Option<String> = row.get(7)?;
+                Ok((tab, (session, row.get::<_, String>(12)?), row.get::<_, bool>(8)?, extras))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let mut tabs = Vec::with_capacity(rows.len());
-        for (mut tab, session, has_ended, (dirs, vars, handoff)) in rows {
+        for (mut tab, (session, cli), has_ended, (dirs, vars, handoff)) in rows {
             if let Some(session) = session {
-                sessions.insert(tab.id, session);
+                let cli = Cli::named(&cli).ok_or_else(|| {
+                    TreeError::Invalid(format!("tab {} has a chat of an unknown program", tab.id))
+                })?;
+                sessions.insert(tab.id, ChatId { cli, id: session });
             }
             if has_ended {
                 ended.insert(tab.id);
@@ -255,10 +268,11 @@ impl Db {
                 insert.execute(params![p.id, p.name, p.folder, sort, tasks])?;
             }
             let mut insert = tx.prepare(
-                "INSERT INTO tabs (id, project_id, parent_id, title, program, cwd, account_id, session_id, ended, sort, dirs, env, handoff)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                "INSERT INTO tabs (id, project_id, parent_id, title, program, cwd, account_id, session_id, ended, sort, dirs, env, handoff, session_cli)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             )?;
             for (sort, t) in (0_i64..).zip(&snapshot.tree.tabs) {
+                let chat = snapshot.sessions.get(&t.id);
                 let vars = snapshot.env.get(&t.id).map_or(&[][..], Vec::as_slice);
                 let as_json = |e: serde_json::Error| TreeError::Invalid(e.to_string());
                 let dirs = serde_json::to_string(&t.dirs).map_err(as_json)?;
@@ -272,12 +286,13 @@ impl Db {
                     t.program,
                     t.cwd,
                     t.account,
-                    snapshot.sessions.get(&t.id),
+                    chat.map(|c| &c.id),
                     snapshot.ended.contains(&t.id),
                     sort,
                     dirs,
                     vars,
-                    handoff
+                    handoff,
+                    chat.map_or(Cli::Claude, |c| c.cli).name()
                 ])?;
             }
         }
@@ -309,7 +324,7 @@ mod tests {
         let mut db = Db::in_memory().unwrap();
         let mut snapshot = Snapshot {
             tree: two_projects(),
-            sessions: HashMap::from([(3, SESSION.to_owned())]),
+            sessions: HashMap::from([(3, ChatId::new(Cli::Claude, SESSION))]),
             ended: HashSet::new(),
             env: HashMap::new(),
         };
@@ -325,7 +340,7 @@ mod tests {
         let mut db = Db::in_memory().unwrap();
         let snapshot = Snapshot {
             tree: two_projects(),
-            sessions: HashMap::from([(3, SESSION.to_owned())]),
+            sessions: HashMap::from([(3, ChatId::new(Cli::Claude, SESSION))]),
             ended: HashSet::from([3]),
             env: HashMap::new(),
         };
@@ -443,6 +458,70 @@ mod tests {
         assert_eq!(read.tabs[0].handoff, None);
         assert_eq!(migrated.tree.tabs[0].handoff, None);
         assert_eq!(migrated.tree.tabs[0].title, "planner");
+    }
+
+    /// The previous release's file, with one chat saved, one ended and a tab with none.
+    fn version_five(path: &Path) {
+        let first = Connection::open(path).unwrap();
+        for step in &MIGRATIONS[..5] {
+            first.execute_batch(step).unwrap();
+        }
+        first
+            .execute_batch(&format!(
+                "INSERT INTO projects VALUES (1, 'app', 'C:/work/app', 0, '{{}}');
+                 INSERT INTO tabs (id, project_id, parent_id, title, program, cwd, account_id, session_id, sort, ended)
+                 VALUES (2, 1, NULL, 'planner', 'claude', 'C:/work/app', 1, '{SESSION}', 0, 0),
+                        (3, 1, 2, 'coder', 'claude', 'C:/work/app', 1, 'a-1', 1, 1),
+                        (4, 1, NULL, 'gemini', 'agy', 'C:/work/app', NULL, NULL, 2, 0);
+                 INSERT INTO meta VALUES ('next_id', 5);"
+            ))
+            .unwrap();
+        first.pragma_update(None, "user_version", 5).unwrap();
+    }
+
+    #[test]
+    fn chats_saved_before_other_clis_had_any_stay_claudes() {
+        let dir = TestDir::new();
+        let path = dir.path().join("tree.db");
+        version_five(&path);
+
+        let read = Db::read_unlocked(&path).unwrap();
+        let mut db = Db::open(&path).unwrap();
+        let mut loaded = db.load().unwrap();
+
+        assert_eq!(read, loaded.tree);
+        assert_eq!(
+            loaded.sessions,
+            HashMap::from([
+                (2, ChatId::new(Cli::Claude, SESSION)),
+                (3, ChatId::new(Cli::Claude, "a-1")),
+            ])
+        );
+        assert_eq!(loaded.ended, HashSet::from([3]));
+
+        loaded.sessions.insert(4, ChatId::new(Cli::Agy, SESSION));
+        db.write(&loaded).unwrap();
+        assert_eq!(db.load().unwrap(), loaded);
+    }
+
+    #[test]
+    fn a_file_from_a_newer_cerberus_is_refused_and_left_as_it_is() {
+        let dir = TestDir::new();
+        let path = dir.path().join("tree.db");
+        drop(Db::open(&path).unwrap());
+        let newer = i64::try_from(MIGRATIONS.len()).unwrap() + 1;
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", newer)
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        assert!(matches!(Db::open(&path), Err(TreeError::UnknownVersion(v)) if v == newer));
+        assert!(matches!(
+            Db::read_unlocked(&path),
+            Err(TreeError::UnknownVersion(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]

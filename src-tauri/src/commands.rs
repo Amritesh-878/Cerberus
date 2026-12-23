@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -11,6 +11,7 @@ use crate::accounts::{
     AccountId, Accounts, AccountsError, AuthState, AuthStatus, Candidate, Deletes, LoginFacts,
     PanelPrefs, Profiles, Removal, SetupStep, SignIn, Unread,
 };
+use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Messages;
@@ -19,17 +20,18 @@ use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
     take_chat,
 };
-use crate::live::Live;
+use crate::live::{HearAgy, Live};
 use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
 use crate::pty::{Exit, Owner, PtyError, PtyManager, SessionId, SpawnRequest};
 use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError};
 use crate::sessions::procs::Probes;
 use crate::sessions::shell::{HandChat, Keeper, Report, Shell, watch_shell};
 use crate::sessions::{
-    Resume, TabState, Watched, add_dir_args, chat_ended, is_claude, plan_resume, watch,
+    AGY_CONTINUE, ChatId, Cli, Resume, TabState, Watched, add_dir_args, chat_ended, plan_agy,
+    plan_resume, watch,
 };
 use crate::suggestions::Suggestions;
-use crate::wrapper;
+use crate::{agy_wrapper, wrapper};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,12 +102,8 @@ pub async fn pty_spawn(
     blocking(move || {
         let manager = app.state::<PtyManager>();
         let accounts = app.state::<Accounts>();
-        // Antigravity CLI and Codex CLI have no Claude account, so they get no `CLAUDE_CONFIG_DIR`.
-        request.claude_config_dir = match kind_of(&request.program) {
-            Kind::OtherCli => None,
-            Kind::Claude | Kind::Shell => accounts.claude_config_dir(account)?,
-        };
-        let mut claude_home = is_claude(&request.program)
+        let mut cli = Cli::of_program(&request.program);
+        let mut claude_home = (cli == Some(Cli::Claude))
             .then(|| accounts.claude_home(account))
             .transpose()?;
         // In the disk's case, since Claude Code names a chat's project after the folder exactly as started.
@@ -126,20 +124,26 @@ pub async fn pty_spawn(
         let mut resume = Resume::New;
         let mut resumed = None;
         if let Some(home) = &claude_home {
-            let session = tab.and_then(|t| saved.session_of(t));
+            let session = tab.and_then(|t| saved.session_of(t, Cli::Claude));
             let ended = tab.is_some_and(|t| saved.is_ended(t));
             (request.args, resume) =
                 plan_resume(&request.args, home, &cwd, session.as_deref(), ended);
-            // Two `claude` processes on one chat would both write its file; the core also refuses a start racing this one.
-            if resume == Resume::Resuming
-                && let (Some(tab), Some(session)) = (tab, session.as_deref())
-                && manager.runner_of(session, tab).is_some()
-            {
-                return Err(PtyError::ChatOpen.into());
-            }
             if resume == Resume::Resuming {
-                resumed = session;
+                resumed = session.map(|id| ChatId::new(Cli::Claude, &id));
             }
+        } else if cli == Some(Cli::Agy) {
+            let session = tab.and_then(|t| saved.session_of(t, Cli::Agy));
+            let ended = tab.is_some_and(|t| saved.is_ended(t));
+            (request.args, resume) = plan_agy(&request.args, session.as_deref(), ended);
+            if resume == Resume::Resuming {
+                resumed = session.map(|id| ChatId::new(Cli::Agy, &id));
+            }
+        }
+        // Two programs on one chat would both write it; the core also refuses a start racing this one.
+        if let (Some(tab), Some(chat)) = (tab, &resumed)
+            && manager.runner_of(chat, tab).is_some()
+        {
+            return Err(PtyError::ChatOpen.into());
         }
         if resume == Resume::Ended {
             let shell = pick_shell(
@@ -151,14 +155,20 @@ pub async fn pty_spawn(
                 .ok_or(SpawnError::NoShell)?;
             (request.program, request.args) = (program, args);
             claude_home = None;
+            cli = None;
         }
+        // Antigravity CLI and Codex CLI have no Claude account, so they get no `CLAUDE_CONFIG_DIR`.
+        request.claude_config_dir = match kind_of(&request.program) {
+            Kind::OtherCli => None,
+            Kind::Claude | Kind::Shell => accounts.claude_config_dir(account)?,
+        };
         let runs_claude = claude_home.is_some();
         let quoting = quoting_of(&request.program);
         // A shell is watched on the tab's own account only, for a `claude` the user starts in it.
         let shell_home = (kind_of(&request.program) == Kind::Shell)
             .then(|| accounts.claude_home(account).ok())
             .flatten();
-        if runs_claude {
+        if cli.is_some() {
             request.args = add_dir_args(&request.args, &request.dirs, &cwd);
         }
         if let Some(tab) = tab {
@@ -185,6 +195,22 @@ pub async fn pty_spawn(
             .state::<wrapper::Bin>()
             .dir()
             .map(std::path::Path::to_path_buf);
+        let host = tab.map(|tab| TabHost {
+            app: app.clone(),
+            tab,
+            events: events.clone(),
+            id: Arc::default(),
+        });
+        let start = match (cli, resume) {
+            (None, _) => Start::Shell,
+            (Some(_), Resume::Resuming) => Start::Resumed,
+            _ if request.args.iter().any(|a| a == AGY_CONTINUE) => Start::Continued,
+            _ => Start::Fresh,
+        };
+        let host_id = host.as_ref().map(|host| Arc::clone(&host.id));
+        let follower = host
+            .filter(|_| cli == Some(Cli::Agy) || shell_home.is_some())
+            .map(|host| Arc::new(Follower::new(host, start)));
         let (token, live_token) = match (claude_home.as_deref(), shell_home.as_deref(), tab) {
             (Some(home), _, Some(tab)) => (
                 link_messages(&app, &accounts, &mut request, home, (tab, false)),
@@ -200,11 +226,18 @@ pub async fn pty_spawn(
                         account,
                         bin,
                         cwd: &cwd,
+                        follower: follower.as_ref(),
                     };
                     link_shell(&app, &accounts, &live, &mut request, &shell)
                 }
                 None => (None, None),
             },
+            (None, None, Some(tab)) if cli == Some(Cli::Agy) => {
+                let linked = follower
+                    .as_ref()
+                    .and_then(|follower| link_agy(&live, &mut request, tab, follower));
+                (None, linked)
+            }
             _ => (None, None),
         };
         let (exit_live, exit_live_token) = (live.clone(), live_token.clone());
@@ -226,6 +259,14 @@ pub async fn pty_spawn(
         let state_events = events.clone();
         let running = Arc::clone(&app.state::<Arc<RunningTabs>>());
         let exit_running = Arc::clone(&running);
+        let exit_app = app.clone();
+        let failed_follower = follower.clone();
+        if start == Start::Shell
+            && let (Some(tab), Some(follower)) = (tab, &follower)
+        {
+            app.state::<agy_chat::Shells>()
+                .set(tab, Arc::clone(follower));
+        }
         if let Some(tab) = tab {
             running.started(tab);
         }
@@ -247,7 +288,14 @@ pub async fn pty_spawn(
                     exit_live.closed(token);
                 }
                 // Only a flag that was kept makes the tab a shell; otherwise its next start would run `claude` again.
-                let ended = chat_ended(runs_claude, exit, exit_ran.load(Ordering::SeqCst))
+                let ran = match (cli, &follower) {
+                    (Some(Cli::Agy), Some(follower)) => follower.has_chat(),
+                    _ => exit_ran.load(Ordering::SeqCst),
+                };
+                if let (Some(tab), Some(follower)) = (tab, &follower) {
+                    exit_app.state::<agy_chat::Shells>().drop_if(tab, follower);
+                }
+                let ended = chat_ended(cli.is_some(), exit, ran)
                     && tab.is_some_and(|tab| ended_saved.set_ended(tab, true));
                 if let Some(tab) = tab {
                     exit_running.ended(tab);
@@ -271,6 +319,12 @@ pub async fn pty_spawn(
             Err(e) => {
                 if let Some(tab) = tab {
                     running.ended(tab);
+                    if let Some(host_id) = &host_id {
+                        let _ = host_id.set(None);
+                    }
+                    if let Some(follower) = &failed_follower {
+                        app.state::<agy_chat::Shells>().drop_if(tab, follower);
+                    }
                 }
                 if let Some(token) = &token {
                     bridge.closed(token);
@@ -281,6 +335,9 @@ pub async fn pty_spawn(
                 return Err(e.into());
             }
         };
+        if let Some(host_id) = &host_id {
+            let _ = host_id.set(Some(id));
+        }
         if let Some(token) = &token {
             bridge.attach(token, id);
         }
@@ -306,7 +363,7 @@ pub async fn pty_spawn(
                 pid,
                 cwd,
                 started_ms,
-                resumed,
+                resumed: resumed.map(|chat| chat.id),
                 others,
             };
             let running_app = app.clone();
@@ -319,7 +376,7 @@ pub async fn pty_spawn(
                 // A chat id seen is a chat that ran, even from a file whose status was never read.
                 session_ran.store(true, Ordering::SeqCst);
                 if let Some(tab) = tab {
-                    saved.set_session(tab, session);
+                    saved.set_session(tab, Cli::Claude, session);
                 }
             };
             let state_ran = Arc::clone(&ran);
@@ -380,11 +437,93 @@ pub async fn pty_spawn(
 }
 
 /// Unlinks a tab that left this chat by `/clear` or `/resume` but is still saved on it, or both would resume it at the next start.
-fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &str) {
-    for (other, runs) in manager.chats() {
-        if other != tab && !runs.eq_ignore_ascii_case(chat) {
+fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &ChatId) {
+    for (other, runs) in manager.chats(chat.cli) {
+        if other != tab && !runs.eq_ignore_ascii_case(&chat.id) {
             saved.forget_chat(other, chat);
         }
+    }
+}
+
+/// What a tab's Antigravity follower does in the app.
+struct TabHost {
+    app: AppHandle,
+    tab: TabId,
+    events: Channel<InvokeResponseBody>,
+    /// Set once the start is over; `None` when it failed.
+    id: Arc<OnceLock<Option<SessionId>>>,
+}
+
+impl TabHost {
+    fn send(&self, body: impl IpcResponse) {
+        if let Ok(body) = body.body() {
+            // A send fails only once the webview is gone, and then nobody is left to show it.
+            let _ = self.events.send(body);
+        }
+    }
+
+    fn saved(&self) -> State<'_, Saved> {
+        self.app.state()
+    }
+}
+
+impl agy_chat::Host for TabHost {
+    fn take(&self, id: &str) -> Result<(), TabId> {
+        let chat = ChatId::new(Cli::Agy, id);
+        let manager = self.app.state::<PtyManager>();
+        manager.take(self.tab, &chat)?;
+        let_go(&manager, &self.saved(), self.tab, &chat);
+        Ok(())
+    }
+
+    fn keep(&self, id: &str) {
+        self.saved().set_session(self.tab, Cli::Agy, id);
+        self.saved().set_ended(self.tab, false);
+    }
+
+    fn left(&self) {
+        self.app.state::<PtyManager>().left(self.tab, Cli::Agy);
+    }
+
+    fn keep_ended(&self) {
+        self.saved().set_ended(self.tab, true);
+    }
+
+    fn tell(&self, told: Told) {
+        self.send(told);
+    }
+
+    fn tell_hand(&self, chat: HandChat) {
+        self.send(chat);
+    }
+
+    fn stop(&self, typed: Option<Typed>) {
+        let (app, id) = (self.app.clone(), Arc::clone(&self.id));
+        // On its own thread, since the close waits for an exit that waits for this report to be heard.
+        std::thread::spawn(move || {
+            if let Some(Typed { pid, since_ms }) = typed {
+                // On Windows the wrapper waits above the real `agy`; elsewhere it became it.
+                if cfg!(windows) {
+                    for below in (Probes::SYSTEM.below)(pid, since_ms) {
+                        (Probes::SYSTEM.stop)(below, since_ms);
+                    }
+                }
+                (Probes::SYSTEM.stop)(pid, since_ms);
+                return;
+            }
+            // A report can beat the start's own bookkeeping, so this waits until the start is over.
+            if let Some(id) = *id.wait() {
+                app.state::<PtyManager>().kill(id);
+            }
+        });
+    }
+
+    fn open(&self) -> bool {
+        self.id
+            .get()
+            .copied()
+            .flatten()
+            .is_none_or(|id| self.app.state::<PtyManager>().is_open(id))
     }
 }
 
@@ -400,6 +539,11 @@ struct TabReport {
 
 impl Report for TabReport {
     fn chat(&mut self, chat: &HandChat) {
+        let follower = self.app.state::<agy_chat::Shells>().of(self.keeper.tab);
+        let started = matches!(chat, HandChat::Started { .. });
+        if let (true, Some(follower)) = (started, &follower) {
+            follower.claude_runs(true);
+        }
         self.keeper.chat(chat);
         if matches!(chat, HandChat::Ended { .. }) {
             self.app.state::<Live>().chat_ended(self.keeper.tab);
@@ -411,11 +555,15 @@ impl Report for TabReport {
                     .app
                     .state::<wrapper::Wrapped>()
                     .runs(self.keeper.tab, Probes::SYSTEM.is_running),
+                cli: Cli::Claude,
             },
             ended => ended.clone(),
         };
         if let Ok(body) = chat.body() {
             let _ = self.events.send(body);
+        }
+        if let (false, Some(follower)) = (started, &follower) {
+            follower.claude_runs(false);
         }
     }
 
@@ -423,7 +571,12 @@ impl Report for TabReport {
         let manager = self.app.state::<PtyManager>();
         manager.runs(self.id, id);
         if let Some(id) = id {
-            let_go(&manager, &self.keeper.saved, self.keeper.tab, id);
+            let_go(
+                &manager,
+                &self.keeper.saved,
+                self.keeper.tab,
+                &ChatId::new(Cli::Claude, id),
+            );
         }
     }
 
@@ -476,6 +629,7 @@ struct ShellLink<'a> {
     account: Option<AccountId>,
     bin: &'a std::path::Path,
     cwd: &'a str,
+    follower: Option<&'a Arc<Follower>>,
 }
 
 /// Gives a shell tab what a Claude tab gets at its start, held for the wrapper: links in its env, flags in a variable.
@@ -500,7 +654,7 @@ fn link_shell(
         owner: None,
     };
     let token = link_messages(app, accounts, &mut claude, shell.home, (shell.tab, true));
-    let live_token = shell.account.and_then(|account| {
+    let mut live_token = shell.account.and_then(|account| {
         link_live(
             live,
             accounts,
@@ -509,6 +663,23 @@ fn link_shell(
             (shell.home, shell.cwd),
         )
     });
+    if let Some(follower) = shell.follower {
+        match &live_token {
+            Some(token) => live.hear_agy(token, hearing(follower)),
+            // With live cards off or no account only `agy` reports, since its chat can't be resumed otherwise.
+            None => {
+                if let Some(ticket) = live.register_agy(shell.tab, hearing(follower)) {
+                    claude.env.extend(ticket.env);
+                    live_token = Some(ticket.token);
+                }
+            }
+        }
+        if let Some(settings) = live.agy_settings() {
+            claude
+                .env
+                .push((agy_wrapper::SETTINGS_VAR, settings.into()));
+        }
+    }
     // The tab's own PATH, when it sets one, is the one the wrapper goes in front of.
     let path = request
         .tab_env
@@ -549,10 +720,42 @@ fn link_live(
     Some(ticket.token)
 }
 
-/// Whether the tab has a saved chat to move; one never sent a message has none and just starts on another account.
+fn hearing(follower: &Arc<Follower>) -> HearAgy {
+    let follower = Arc::clone(follower);
+    Arc::new(move |report| follower.hear(&report))
+}
+
+/// Starts the tab's `agy` with Cerberus's status line, which is how its chat is known; without one it still runs.
+fn link_agy(
+    live: &Live,
+    request: &mut SpawnRequest,
+    tab: TabId,
+    follower: &Arc<Follower>,
+) -> Option<String> {
+    if !crate::agy::takes_settings(std::path::Path::new(&request.program)) {
+        return None;
+    }
+    let settings = live.agy_settings()?;
+    let ticket = live.register_agy(tab, hearing(follower))?;
+    request.args.splice(
+        0..0,
+        ["--settings".to_owned(), settings.display().to_string()],
+    );
+    request.env.extend(ticket.env);
+    Some(ticket.token)
+}
+
+/// Whether the tab has a saved chat of the program it runs; one never sent a message has none and just starts on another account.
 #[tauri::command]
 pub async fn tab_has_chat(app: AppHandle, tab: TabId) -> bool {
-    blocking(move || app.state::<Saved>().session_of(tab).is_some()).await
+    blocking(move || {
+        let saved = app.state::<Saved>();
+        saved
+            .tab(tab)
+            .and_then(|t| saved.session_of(tab, Cli::of_program(&t.program)?))
+            .is_some()
+    })
+    .await
 }
 
 /// The tab's variable names; their values never leave the core.
@@ -631,7 +834,7 @@ pub async fn tab_chat_size(app: AppHandle, tab: TabId) -> Option<ChatSize> {
         let saved = app.state::<Saved>();
         let accounts = app.state::<Accounts>();
         let saved_tab = saved.tab(tab)?;
-        let session = saved.session_of(tab)?;
+        let session = saved.session_of(tab, Cli::Claude)?;
         let home = accounts.chat_home(saved_tab.account).ok()?;
         let cwd = saved_tab
             .cwd
