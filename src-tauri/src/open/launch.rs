@@ -9,9 +9,12 @@ use crate::open::shell::{arguments, checked, own_arguments, say};
 use crate::open::{
     BAD_USAGE, Checked, Command, MISSED, Spec, Target, opening, parse, pipe, resolve, usage_for,
 };
+use crate::programs::Finder;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
-use crate::wrapper;
+use crate::sessions::procs::is_running;
+use crate::sessions::{ChatId, Cli};
+use crate::{agy_chat, agy_wrapper, wrapper};
 
 /// Tells the page where a chat typed with `claude --resume <id>` is: open in another tab, or on another account.
 const CHAT_ELSEWHERE: &str = "chat-elsewhere";
@@ -98,7 +101,7 @@ fn answer(app: &AppHandle, args: &[String]) -> (i32, String) {
     }
 }
 
-/// A shell tab's `claude` wrapper: notes that it started, or opens a chat its account doesn't have; `None` for anything else.
+/// A shell tab's `claude` or `agy` wrapper: notes that it started, or opens a chat its account doesn't have; `None` for anything else.
 fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
     let [kind, tab, value] = args else {
         return None;
@@ -109,10 +112,30 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
             .started(tab, value.parse().ok()?);
         return Some((0, String::new()));
     }
-    if kind == wrapper::RESUME_HERE {
+    if kind == agy_wrapper::STARTED {
+        let (pid, cwd) = value.split_once(' ')?;
+        let cwd = Some(cwd.to_owned()).filter(|cwd| std::path::Path::new(cwd).is_dir());
+        let follower = app.state::<agy_chat::Shells>().of(tab);
+        // An `agy` too old for the settings runs as typed, and the tab stays a shell.
+        let Some(follower) = follower.filter(|_| {
+            let agy = Finder::from_env().agy();
+            agy.is_some_and(|agy| crate::agy::takes_settings(&agy))
+        }) else {
+            return Some((MISSED, String::new()));
+        };
+        follower.typed(pid.parse().ok()?, cwd, is_running);
+        return Some((0, String::new()));
+    }
+    let resumed = match kind.as_str() {
+        wrapper::RESUME_HERE => Some(Cli::Claude),
+        agy_wrapper::RESUME_HERE => Some(Cli::Agy),
+        _ => None,
+    };
+    if let Some(cli) = resumed {
         let (pid, id) = value.split_once(' ')?;
-        let Some(open) = open_here(app, tab, id, pid.parse().ok()?) else {
-            // Free, so the wrapper goes on and runs `claude`.
+        let chat = ChatId::new(cli, id);
+        let Some(open) = open_here(app, tab, &chat, pid.parse().ok()?) else {
+            // Free, so the wrapper goes on and runs the CLI.
             return Some((MISSED, String::new()));
         };
         return Some(show_elsewhere(app, switched_to(open)));
@@ -151,15 +174,15 @@ fn switched_to(tab: TabId) -> (String, Elsewhere) {
     (said, Elsewhere::Open { tab })
 }
 
-/// Another tab that has the chat open; with none, the chat is held for the `claude` process `pid` is about to start.
-fn open_here(app: &AppHandle, tab: TabId, id: &str, pid: u32) -> Option<TabId> {
+/// Another tab that has the chat open; with none, the chat is held for the CLI process `pid` is about to start.
+fn open_here(app: &AppHandle, tab: TabId, chat: &ChatId, pid: u32) -> Option<TabId> {
     let saved = app.state::<Saved>();
-    let on_it = findchat::app::open_chats(app)
-        .get(&id.to_ascii_lowercase())
+    let on_it = findchat::app::open_chats(app, chat.cli)
+        .get(&chat.id.to_ascii_lowercase())
         .copied()
         // An ended chat's tab runs only a shell, so the chat can go on here.
         .filter(|&other| other != tab && !saved.is_ended(other));
-    on_it.or_else(|| app.state::<PtyManager>().expect(tab, id, pid).err())
+    on_it.or_else(|| app.state::<PtyManager>().expect(tab, chat, pid).err())
 }
 
 /// What the page shows for a chat another tab or account has, and what the shell prints.

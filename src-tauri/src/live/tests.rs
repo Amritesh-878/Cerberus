@@ -848,3 +848,77 @@ fn the_new_chats_reply_stays_when_its_clear_is_reported_late() {
 
     assert_eq!(fx.live.last_reply(7).as_deref(), Some("new"));
 }
+
+/// Runs the helper as Antigravity would, and returns what it printed.
+fn agy_line(env: &Env, input: &str) -> String {
+    let mut out = Vec::new();
+    helper::run(&[agy::MODE.to_owned()], input.as_bytes(), &mut out, env);
+    String::from_utf8(out).unwrap()
+}
+
+fn hearing() -> (HearAgy, Receiver<agy::Report>) {
+    let (tx, heard) = mpsc::channel();
+    let hear: HearAgy = Arc::new(move |report| {
+        let _ = tx.send(report);
+    });
+    (hear, heard)
+}
+
+#[test]
+fn an_agys_status_lines_reach_its_tab_with_no_account_until_it_closes() {
+    let fx = start(95);
+    let (hear, heard) = hearing();
+    let ticket = fx.live.register_agy(7, hear).unwrap();
+    let env = env_of(&ticket);
+    let next = || heard.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    for input in agy::tests::REPLAY.lines() {
+        let printed = agy_line(&env, input);
+        assert!(
+            printed.starts_with("Gemini") || printed.contains("context"),
+            "{printed}"
+        );
+    }
+    let last = (0..6).map(|_| next()).max_by_key(|r| r.at).unwrap();
+    assert!(last.chat.is_some());
+    // The tab has no Claude account, so a Claude status line on its token counts for none.
+    status_line(&env, FAKE_INPUT, false);
+
+    fx.live.closed(&ticket.token);
+    agy_line(&env, agy::tests::REPLAY.lines().last().unwrap());
+    assert!(heard.recv_timeout(Duration::from_millis(300)).is_err());
+    assert!(fx.live.view().meters.is_empty());
+}
+
+#[test]
+fn a_shell_tabs_link_serves_a_claude_and_an_agy() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register(7, 2, fx.dir.path(), fx.dir.path())
+        .unwrap();
+    let (hear, heard) = hearing();
+    fx.live.hear_agy(&ticket.token, hear);
+
+    status_line(&env_of(&ticket), FAKE_INPUT, false);
+    agy_line(&env_of(&ticket), agy::tests::REPLAY.lines().nth(3).unwrap());
+
+    next_view_where(&fx.views, |v| !v.meters.is_empty());
+    let report = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(report.title.as_deref(), Some("A fake title"));
+}
+
+#[test]
+fn antigravitys_settings_hold_only_the_status_line_and_sit_in_cerberuss_folder() {
+    let fx = start(95);
+
+    let file = fx.live.agy_settings().unwrap();
+
+    assert!(file.starts_with(fx.dir.path()));
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(written.as_object().unwrap().len(), 1);
+    let command = written["statusLine"]["command"].as_str().unwrap();
+    assert!(command.ends_with("cerberus-live agy") || command.ends_with("cerberus-live' agy"));
+    assert_eq!(Live::off().agy_settings(), None);
+}

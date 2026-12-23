@@ -27,6 +27,7 @@ import {
   terminalHandlesKey,
 } from "./keys";
 import {
+  type AgyChat,
   type HandChat,
   PtySession,
   type Resume,
@@ -158,6 +159,8 @@ export function TerminalView(props: {
   onEnded: () => void;
   /** A `claude` the user started in this pane's shell started or ended. */
   onChat?: (chat: HandChat) => void;
+  /** What the core learned of the pane's Antigravity chat. */
+  onAgy?: (chat: AgyChat) => void;
   /** Hands over a function that types into this pane without Enter; the returned function takes it back. */
   onTyper?: (type: (text: string) => void) => () => void;
   /** Hands over a function that types dropped files' paths, quoted for the program, without Enter. */
@@ -308,7 +311,7 @@ export function TerminalView(props: {
               if (label !== undefined && failedResumes >= 2) {
                 down = false;
                 term.write(
-                  `${exitLine} Claude Code couldn't resume this chat.\x1b[0m\r\n`,
+                  `${exitLine} ${label} couldn't resume this chat.\x1b[0m\r\n`,
                 );
                 untrack(() => props.onResumeFailed)?.();
               } else if (label === undefined) {
@@ -352,6 +355,17 @@ export function TerminalView(props: {
             if (chat.chat === "started" && notice() === ENDED)
               setNotice(undefined);
             props.onChat?.(chat);
+          },
+          agy: (chat) => {
+            if (!heard(current)) return;
+            if (chat.agy === "up") {
+              // The chat came up, so a later exit is not a failed resume.
+              reported = true;
+              failedResumes = 0;
+            }
+            if (notice() === RESUMING) setNotice(undefined);
+            if (chat.agy === "notFound") showNotice(MISSING, MISSING_NOTICE_MS);
+            props.onAgy?.(chat);
           },
         },
         tab,

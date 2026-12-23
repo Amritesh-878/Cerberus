@@ -9,7 +9,7 @@ export interface SpawnSpec {
   /** `null` starts in the user's home folder. */
   cwd: string | null;
   account: number | null;
-  /** Folders beside `cwd` that a Claude Code chat starts with; the core checks each one. Missing means none. */
+  /** Folders beside `cwd` that a Claude Code or Antigravity chat starts with; the core checks each one. Missing means none. */
   dirs?: string[];
 }
 
@@ -36,10 +36,21 @@ export interface Size {
   rows: number;
 }
 
-/** A `claude` started by hand in a shell tab: `cwd` is its folder when the core found one, and `saved` says its chat can be resumed. */
+/** A `claude` or `agy` started by hand in a shell tab: `cwd` is its folder when the core found one, and `saved` says its chat can be resumed. */
 export type HandChat =
-  | { chat: "started"; cwd: string | null; wrapped: boolean }
+  | {
+      chat: "started";
+      cwd: string | null;
+      wrapped: boolean;
+      cli: "claude" | "agy";
+    }
   | { chat: "ended"; saved: boolean };
+
+/** An Antigravity chat: up with its title, not found when resumed, or already running in another tab. */
+export type AgyChat =
+  | { agy: "up"; title: string | null }
+  | { agy: "notFound" }
+  | { agy: "openIn"; tab: number };
 
 export interface SessionHandlers {
   output: (bytes: Uint8Array) => void;
@@ -50,6 +61,7 @@ export interface SessionHandlers {
   /** A Claude tab's chat state, or that of a `claude` started in a shell tab; other programs report none. */
   state?: (state: LiveState) => void;
   chat?: (chat: HandChat) => void;
+  agy?: (chat: AgyChat) => void;
 }
 
 interface Exited {
@@ -63,7 +75,7 @@ interface Lost {
 
 /** What a session's channel carries; output can come as a plain array (see `outputBytes`). */
 type SessionEvent =
-  ArrayBuffer | number[] | Exited | Lost | LiveState | HandChat;
+  ArrayBuffer | number[] | Exited | Lost | LiveState | HandChat | AgyChat;
 
 /** Output bytes, or `undefined`; after one failed custom-protocol fetch Tauri sends output of 1 KiB or more as a number array. */
 export function outputBytes(event: unknown): Uint8Array | undefined {
@@ -125,6 +137,8 @@ export class PtySession {
         if (!this.#ended && !this.#lost) handlers.state?.(event);
       } else if ("chat" in event) {
         if (!this.#ended && !this.#lost) handlers.chat?.(event);
+      } else if ("agy" in event) {
+        if (!this.#ended && !this.#lost) handlers.agy?.(event);
       } else if ("lost" in event) {
         if (this.#ended || this.#lost) return;
         this.#lost = true;

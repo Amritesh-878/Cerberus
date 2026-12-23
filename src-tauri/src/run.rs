@@ -27,19 +27,33 @@ const EXIT_POLL: Duration = Duration::from_millis(10);
 
 /// Runs a program with no window, no input and stderr dropped, ending its whole tree at the deadline.
 pub fn run(mut command: Command, timeout: Duration) -> Result<Ran, RunError> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    let (stdout, writer) = io::pipe().map_err(RunError::Read)?;
+    command.stdout(writer).stderr(Stdio::null());
+    read_from(command, stdout, timeout)
+}
+
+/// The same with stderr read as well, for a program that prints its help there.
+pub fn run_joined(mut command: Command, timeout: Duration) -> Result<Ran, RunError> {
+    let (stdout, writer) = io::pipe().map_err(RunError::Read)?;
+    let errors = writer.try_clone().map_err(RunError::Read)?;
+    command.stdout(writer).stderr(errors);
+    read_from(command, stdout, timeout)
+}
+
+fn read_from(
+    mut command: Command,
+    mut stdout: io::PipeReader,
+    timeout: Duration,
+) -> Result<Ran, RunError> {
+    command.stdin(Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
     // Its own group, so a timeout can end whatever a wrapper script started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(RunError::Start)?;
-    let Some(mut stdout) = child.stdout.take() else {
-        return Err(RunError::Read(io::Error::other("no output pipe")));
-    };
+    // It holds this side's writers, and the read ends only once every writer is closed.
+    drop(command);
     let deadline = Instant::now() + timeout;
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()

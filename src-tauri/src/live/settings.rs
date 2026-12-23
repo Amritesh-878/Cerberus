@@ -105,7 +105,7 @@ fn hooks(command: &str) -> Value {
     })
 }
 
-fn posix_quote(path: &Path) -> String {
+pub(super) fn posix_quote(path: &Path) -> String {
     // Git Bash takes `C:/…`; backslashes would need escaping it does not do inside single quotes.
     let text = path.to_string_lossy().replace('\\', "/");
     format!("'{}'", text.replace('\'', r"'\''"))

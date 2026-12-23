@@ -1,3 +1,4 @@
+import { shownTitle } from "./tree";
 import { For, Show } from "solid-js";
 
 import { type Profiles, savedColor, statusText } from "./accounts";
@@ -53,10 +54,10 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
                 "Setup"}
               {" / "}
               <Show when={tab().parentId}>
-                {(parentId) => <>{tabs().tabById(parentId())?.title} / </>}
+                {(parentId) => <>{tabs().titleOf(parentId())} / </>}
               </Show>
             </span>
-            <span class="crumb-title">{tab().title}</span>
+            <span class="crumb-title">{shownTitle(tab())}</span>
           </>
         )}
       </Show>

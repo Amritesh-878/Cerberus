@@ -9,8 +9,8 @@ use serde::{Serialize, Serializer};
 use crate::accounts::{AccountId, Accounts, AccountsError};
 use crate::saved::{Saved, TabId};
 use crate::sessions::carry::{CarryError, bring_newest, copy_chat, copy_newest, copy_to_folder};
-use crate::sessions::newest_chat;
 use crate::sessions::procs::Probes;
+use crate::sessions::{Cli, newest_chat};
 
 // Long enough for a closed tab's `claude` to finish exiting, short enough to answer a click.
 const EXIT_WAIT: Duration = Duration::from_secs(5);
@@ -275,7 +275,9 @@ fn continue_within(
     if !running.settle(tab, wait) {
         return Err(ContinueError::Running);
     }
-    let id = saved.session_of(tab).ok_or(ContinueError::NoChat)?;
+    let id = saved
+        .session_of(tab, Cli::Claude)
+        .ok_or(ContinueError::NoChat)?;
     if !signed_in(account)? {
         let name = accounts.load()?.account(account)?.name.clone();
         return Err(ContinueError::SignedOut(name));
@@ -383,7 +385,7 @@ fn move_within(
         return Err(ContinueError::Running);
     }
     // A shell, or a chat that never started, has nothing to carry.
-    let Some(id) = saved.session_of(tab) else {
+    let Some(id) = saved.session_of(tab, Cli::Claude) else {
         return Ok(());
     };
     let home = accounts.chat_home(saved_tab.account)?;
@@ -597,7 +599,7 @@ mod tests {
         for id in [ID, NEWER_ID] {
             fs::write(project.join(format!("{id}.jsonl")), "{\"fake\":\"chat\"}\n").unwrap();
         }
-        saved.set_session(2, ID);
+        saved.set_session(2, Cli::Claude, ID);
         World {
             dir,
             accounts,
@@ -692,7 +694,7 @@ mod tests {
         reopen().unwrap();
 
         assert!(!world.saved.is_ended(2));
-        assert_eq!(world.saved.session_of(2).as_deref(), Some(ID));
+        assert_eq!(world.saved.session_of(2, Cli::Claude).as_deref(), Some(ID));
     }
 
     #[test]
@@ -981,7 +983,7 @@ mod tests {
             2,
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(50));
-                saved.set_session(2, NEWER_ID);
+                saved.set_session(2, Cli::Claude, NEWER_ID);
                 finished.store(true, Ordering::SeqCst);
             }),
         );

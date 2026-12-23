@@ -384,15 +384,12 @@ test("a working chat asks before it moves, and Back leaves it running", async ()
 });
 
 test("a shell tab just restarts in the new folder and types nothing", async () => {
-  const env = envCore([BETA, PLANS]);
+  const env = envCore([BETA]);
   const root = await renderApp(() => PROFILES, env.core);
   await editEnvironment(root, "shell");
 
   click(dialog(), "Change…");
   await settle();
-  click(dialog(), "Add folder…");
-  await settle();
-  expect(dialog().textContent).not.toContain("/add-dir");
   expect(dialog().textContent).toContain("restarts there.");
   expect(dialog().textContent).not.toContain("resumes");
   click(dialog(), "Save");

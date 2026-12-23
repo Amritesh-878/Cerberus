@@ -20,7 +20,7 @@ import { openTask, withProjectTasks } from "./startTask";
 import { installed } from "./tab";
 import { menuAccount, TabMenu } from "./TabMenu";
 import { TaskDialog } from "./TaskDialog";
-import { planners } from "./tree";
+import { planners, shownTitle } from "./tree";
 import { UpdateCard } from "./UpdateCard";
 
 // The shown tab's account menu, kept open on the tab it opened for.
@@ -46,7 +46,7 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
         };
         return (
           <TabMenu
-            title={tab().title}
+            title={shownTitle(tab())}
             chosen={menu.chosen}
             account={menuAccount(
               props.profiles.accounts.find(
@@ -133,7 +133,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           onCreatePr={app().launch.createPr}
           onOpenTab={app().launch.openTabIn}
           onAddFolder={app().addFolder}
-          tabTitle={(id) => tabs().tabById(id)?.title}
+          tabTitle={tabs().titleOf}
           cleanMerged={() => {
             const project = tabs().shownProject();
             return project && (project.tasks?.cleanMerged ?? false);
@@ -243,7 +243,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             .tree()
             .tabs.map((tab) => ({
               id: tab.id,
-              title: tab.title,
+              title: shownTitle(tab),
               project:
                 tabs()
                   .tree()

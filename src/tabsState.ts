@@ -24,7 +24,7 @@ import type { ChatInputs } from "./chatInput";
 import { createHandChats } from "./handChat";
 import { createNotifier, createWindowFocus } from "./notify";
 import type { Anchor, Side } from "./place";
-import type { SpawnSpec } from "./pty";
+import type { AgyChat, SpawnSpec } from "./pty";
 import { repointed } from "./repoint";
 import {
   fromSaved,
@@ -44,6 +44,8 @@ import {
   neighbour,
   type ProjectId,
   removeProject,
+  setChatTitle,
+  shownTitle,
   tabOrder,
   type TabId,
   type Tree,
@@ -184,7 +186,7 @@ export function createTabs(
         "Default account",
       color: account && all ? savedColor(all, account.id) : undefined,
       place: tab
-        ? `${project?.name ?? "Setup"} / ${tab.title}`
+        ? `${project?.name ?? "Setup"} / ${shownTitle(tab)}`
         : `tab ${String(id)}`,
     };
   };
@@ -367,7 +369,7 @@ export function createTabs(
   const hands = createHandChats({
     tree,
     setTree,
-    claude: () => installed(setup.programList() ?? [], "claude"),
+    choice: (cli) => installed(setup.programList() ?? [], cli),
     runOf,
     setRun,
     isEnded: (id) => ended().has(id),
@@ -382,6 +384,24 @@ export function createTabs(
     const all = untrack(profiles)?.accounts.map((a) => a.id) ?? [];
     if (tabs.some((t) => t.launch.account == null)) return all;
     return [...new Set(tabs.flatMap((t) => t.launch.account?.id ?? []))];
+  };
+  const heardAgy = (id: TabId, chat: AgyChat) => {
+    if (chat.agy === "openIn") {
+      const { tab } = chat;
+      setAlert(id, {
+        text: `That chat is already open in ${tabName(tab).place}.`,
+        action: {
+          label: "Show it",
+          run: () => {
+            setAlert(id, undefined);
+            if (tabById(tab)) select(tab);
+          },
+        },
+      });
+      return;
+    }
+    const title = chat.agy === "up" ? (chat.title ?? undefined) : undefined;
+    setTree(setChatTitle(tree(), id, title));
   };
   // What other parts keep per tab, dropped when it closes.
   const closeHooks: ((id: TabId) => void)[] = [];
@@ -438,6 +458,10 @@ export function createTabs(
     saved: () => saving,
     tabIds,
     tabById,
+    titleOf: (id: TabId) => {
+      const tab = tabById(id);
+      return tab && shownTitle(tab);
+    },
     // Every sign-in tab, shown or not, so each one watches its account from the start.
     signInTabs: createMemo(() => tree().tabs.filter((t) => t.launch.signIn)),
     stoppedTab: () => {
@@ -489,6 +513,7 @@ export function createTabs(
     },
     resume,
     chatEnded,
+    heardAgy,
     hands,
     // Only a `claude` that bypassed the wrapper lacks the tab's links; a removed account's tab runs nothing at all.
     handBarShown: () => {

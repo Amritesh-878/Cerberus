@@ -2,10 +2,10 @@ import { batch, createSignal } from "solid-js";
 
 import type { HandChat, ProgramChoice } from "./pty";
 import { reopenAsClaude } from "./saved";
-import type { Tab } from "./tab";
+import { isOtherCli, type Tab } from "./tab";
 import { defaultTitle, type TabId, type Tree, type TreeTab } from "./tree";
 
-/** What a shell tab was before a `claude` started in it, so a chat that never saved can hand the tab back. */
+/** What a shell tab was before a chat started in it, so a chat that never saved can hand the tab back. */
 export interface HandStart {
   /** The tab's run when it started, so a restart of the tab forgets it. */
   run: number;
@@ -14,6 +14,8 @@ export interface HandStart {
   /** It came through Cerberus's `claude`, so it has the tab's messages and live cards. */
   wrapped: boolean;
 }
+
+const NAMES = { claude: "Claude Code", agy: "Antigravity CLI" } as const;
 
 function withLaunch(
   tree: Tree,
@@ -32,26 +34,32 @@ function withLaunch(
   };
 }
 
-/** The tab as a Claude tab on its own account, in the chat's folder, so a restart resumes that chat. */
+/** The tab as one of the chat's CLI, on its own account if that has one, in the chat's folder, so a restart resumes that chat. */
 export function startedByHand(
   tree: Tree,
   id: TabId,
-  claude: ProgramChoice | undefined,
+  cli: "claude" | "agy",
+  choice: ProgramChoice | undefined,
   cwd: string | null,
 ): Tree {
-  return withLaunch(tree, id, (t) => ({
-    ...t.launch,
-    program: "claude",
-    label: claude?.label ?? "Claude Code",
-    spec: {
-      ...t.launch.spec,
-      program: claude?.program ?? "claude",
-      args: claude?.args ?? [],
-      cwd: cwd ?? t.launch.spec.cwd,
-    },
-    imagePasteKey: claude?.imagePasteKey ?? null,
-    input: null,
-  }));
+  return withLaunch(tree, id, (t) => {
+    const account = isOtherCli(cli) ? null : t.launch.account;
+    return {
+      ...t.launch,
+      program: cli,
+      label: choice?.label ?? NAMES[cli],
+      spec: {
+        ...t.launch.spec,
+        program: choice?.program ?? cli,
+        args: choice?.args ?? [],
+        cwd: cwd ?? t.launch.spec.cwd,
+        account: account?.id ?? null,
+      },
+      account,
+      imagePasteKey: choice?.imagePasteKey ?? null,
+      input: null,
+    };
+  });
 }
 
 /** The tab as it was before the chat, which ended without anything to resume. */
@@ -63,7 +71,7 @@ export function backToShell(tree: Tree, id: TabId, before: Tab): Tree {
 export interface HandApp {
   tree: () => Tree;
   setTree: (tree: Tree) => void;
-  claude: () => ProgramChoice | undefined;
+  choice: (cli: "claude" | "agy") => ProgramChoice | undefined;
   runOf: (id: TabId) => number;
   setRun: (id: TabId, run: number) => void;
   isEnded: (id: TabId) => boolean;
@@ -75,7 +83,7 @@ export interface HandApp {
   setAlert: (id: TabId, alert: string | undefined) => void;
 }
 
-/** Shell tabs running a `claude` the user started, which the tab follows as its chat until it ends. */
+/** Shell tabs running a `claude` or `agy` the user started, which the tab follows as its chat until it ends. */
 export function createHandChats(app: HandApp) {
   const [starts, setStarts] = createSignal<ReadonlyMap<TabId, HandStart>>(
     new Map(),
@@ -105,7 +113,10 @@ export function createHandChats(app: HandApp) {
           wrapped: chat.wrapped,
         };
         setStarts((all) => new Map(all).set(id, start));
-        app.setTree(startedByHand(app.tree(), id, app.claude(), chat.cwd));
+        const { cli } = chat;
+        app.setTree(
+          startedByHand(app.tree(), id, cli, app.choice(cli), chat.cwd),
+        );
         app.markEnded(id, false);
         app.clear(id);
       });

@@ -25,3 +25,11 @@ covered by the hand-written fixtures in `event.rs` and `meters.rs`.
    `session-<version>-clear.jsonl` is `say hello`, `/clear`, `say hello` instead.
 4. `python record/scrub.py <folder> session-<version>.jsonl`, read the result, and add a test in
    `replay.rs`.
+
+## Antigravity CLI
+
+`agy-<version>.jsonl` holds six status line inputs of short `agy` chats, picked from a recording and
+scrubbed the same way: starting, idle with no chat, the first message, titled, idle again, and the
+new chat `/clear` opens. Ids, title, paths, email, plan and quota are fakes. To record a new one,
+start `agy --settings <file>` in a scratch folder with a `statusLine` command that appends its stdin
+to a file, and never commit the raw recording: every line holds the account's email.

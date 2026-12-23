@@ -1,8 +1,9 @@
-import { For, Show } from "solid-js";
+import { createResource, For, Show } from "solid-js";
 
 import type { Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { markOf } from "./board";
+import { tabHasChat } from "./carry";
 import { newChat } from "./chatFile";
 import { ExitBar } from "./ExitBar";
 import { HandNote } from "./HandNote";
@@ -18,6 +19,20 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
     const id = tabs().shown();
     return id === undefined ? undefined : tabs().alerts().get(id);
   };
+  // Only a tab with no chat of its own, such as one from before chats were saved: the folder's newest may be another tab's.
+  const [noAgyChat] = createResource(
+    () => {
+      const tab = tabs().stoppedTab();
+      return tab?.launch.program === "agy" && !tabs().ended().has(tab.id)
+        ? tab.id
+        : undefined;
+    },
+    (id) =>
+      tabHasChat(id).then(
+        (has) => (has ? undefined : id),
+        () => undefined,
+      ),
+  );
   const loginChange = () => {
     const account = tabs().shownTab()?.launch.account;
     if (!account) return undefined;
@@ -43,7 +58,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             label={tabs().restartLabelOf(tab())}
             lost={tabs().programLost(tab().id)}
             unstarted={tabs().neverStarted(tab().id)}
-            canContinue={tab().launch.program === "agy"}
+            canContinue={noAgyChat() === tab().id}
             failed={tabs().resumeFailure(tab().id)}
             onNewChat={() => {
               const id = tab().id;

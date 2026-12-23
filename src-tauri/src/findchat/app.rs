@@ -10,7 +10,7 @@ use crate::blocking::blocking;
 use crate::findchat::{Batch, ChatFinder, Held, Source, holder};
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
-use crate::sessions::transcript;
+use crate::sessions::{Cli, transcript};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindError {
@@ -50,11 +50,11 @@ fn sources(accounts: &Accounts) -> Result<Vec<Source>, AccountsError> {
         .collect()
 }
 
-/// Which tab has each chat: the one running it, else the one saved on it.
-pub fn open_chats(app: &AppHandle) -> HashMap<String, TabId> {
+/// Which tab has each of `cli`'s chats: the one running it, else the one saved on it.
+pub fn open_chats(app: &AppHandle, cli: Cli) -> HashMap<String, TabId> {
     open_now(
-        app.state::<Saved>().open_sessions(),
-        app.state::<PtyManager>().chats(),
+        app.state::<Saved>().open_sessions(cli),
+        app.state::<PtyManager>().chats(cli),
     )
 }
 
@@ -83,12 +83,15 @@ pub async fn chat_find(
         let finder = app.state::<ChatFinder>();
         let accounts = app.state::<Accounts>();
         let sources = sources(&accounts)?;
-        Ok(
-            finder.search(sources, &query, open_chats(&app), move |batch| {
+        Ok(finder.search(
+            sources,
+            &query,
+            open_chats(&app, Cli::Claude),
+            move |batch| {
                 // Fails only once the dialog is gone, and its close stops the search.
                 let _ = results.send(batch);
-            }),
-        )
+            },
+        ))
     })
     .await
 }
@@ -102,7 +105,7 @@ pub fn chat_find_close(finder: State<'_, ChatFinder>) {
 /// The account that has this chat, for a `claude --resume` typed in a tab on another one.
 pub fn holder_of(app: &AppHandle, id: &str) -> Result<Option<Held>, AccountsError> {
     let sources = sources(&app.state::<Accounts>())?;
-    Ok(holder(&sources, id, &open_chats(app)))
+    Ok(holder(&sources, id, &open_chats(app, Cli::Claude)))
 }
 
 /// Gives a new, not yet started tab a found chat to resume, once its transcript is where the tab will look.
@@ -117,7 +120,7 @@ pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<
             .cwd
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
         transcript(&home, &cwd, &session).ok_or(FindError::NotThere)?;
-        saved.set_session(tab, &session);
+        saved.set_session(tab, Cli::Claude, &session);
         Ok(())
     })
     .await

@@ -27,17 +27,23 @@ export interface TabOptions {
   signIn?: boolean;
 }
 
-/** Antigravity CLI and Codex CLI: plain programs with no Claude account and none of the Claude features. */
+/** Antigravity CLI and Codex CLI: programs with no Claude account. */
 export const OTHER_CLIS = ["agy", "codex"] as const;
 
 export function isOtherCli(program: string): boolean {
   return (OTHER_CLIS as readonly string[]).includes(program);
 }
 
-/** How the terminal treats keys: an ended Claude tab runs a shell. */
+/** How the terminal treats keys: a tab whose chat ended runs a shell. */
 export function tabKind(program: string, ended: boolean): TabKind {
+  if (ended) return "shell";
   if (isOtherCli(program)) return "cli";
-  return program === "claude" && !ended ? "claude" : "shell";
+  return program === "claude" ? "claude" : "shell";
+}
+
+/** Whether the tab's program can be given folders beside its own, as `--add-dir`. */
+export function takesFolders(program: string): boolean {
+  return program === "claude" || program === "agy";
 }
 
 export function tabFor(

@@ -121,7 +121,7 @@ test("a claude started in a shell tab makes it a Claude tab while it runs", asyn
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: ELSEWHERE, wrapped: false },
+    { chat: "started", cwd: ELSEWHERE, wrapped: false, cli: "claude" },
     { state: "working" },
   );
   await settle();
@@ -149,7 +149,7 @@ test("when it exits with a chat to resume, the tab is a shell whose ended chat i
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: null, wrapped: false },
+    { chat: "started", cwd: null, wrapped: false, cli: "claude" },
     { state: "idle" },
     { chat: "ended", saved: true },
   );
@@ -179,7 +179,7 @@ test("a chat that never had anything to resume hands the tab back as the shell i
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: ELSEWHERE, wrapped: false },
+    { chat: "started", cwd: ELSEWHERE, wrapped: false, cli: "claude" },
     { chat: "ended", saved: false },
   );
   await settle();
@@ -199,7 +199,12 @@ test("an ended tab running a new claude by hand goes back to its ended chat if t
   await open(root, "planner");
   expect(shows(root, "planner", "shell")).toBe(true);
 
-  emit(app.pty.spawned, 0, { chat: "started", cwd: null, wrapped: false });
+  emit(app.pty.spawned, 0, {
+    chat: "started",
+    cwd: null,
+    wrapped: false,
+    cli: "claude",
+  });
   await settle();
   expect(shows(root, "planner", "claude")).toBe(true);
   emit(app.pty.spawned, 0, { chat: "ended", saved: false });
@@ -224,7 +229,12 @@ test("a claude started in an ended tab's shell clears the ended notice", async (
     "The chat ended. Resume chat is in the tab's menu.",
   );
 
-  emit(app.pty.spawned, 0, { chat: "started", cwd: null, wrapped: false });
+  emit(app.pty.spawned, 0, {
+    chat: "started",
+    cwd: null,
+    wrapped: false,
+    cli: "claude",
+  });
   await settle();
 
   expect(root.querySelector(".terminal-notice")).toBeNull();
@@ -237,7 +247,7 @@ test("Reopen as Claude tab stops the shell, waits for the core, then starts the 
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: ELSEWHERE, wrapped: false },
+    { chat: "started", cwd: ELSEWHERE, wrapped: false, cli: "claude" },
     { state: "idle" },
   );
   await settle();
@@ -264,7 +274,7 @@ test("a working chat asks before it is stopped to reopen", async () => {
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: null, wrapped: false },
+    { chat: "started", cwd: null, wrapped: false, cli: "claude" },
     { state: "working" },
   );
   await settle();
@@ -294,7 +304,12 @@ test("a reopen the core refuses says why and still starts the tab", async () => 
     },
   });
   await open(root, "shell");
-  emit(app.pty.spawned, 0, { chat: "started", cwd: null, wrapped: false });
+  emit(app.pty.spawned, 0, {
+    chat: "started",
+    cwd: null,
+    wrapped: false,
+    cli: "claude",
+  });
   await settle();
 
   click(root.querySelector(".hand-bar") ?? root, "Reopen as Claude tab");
@@ -318,7 +333,7 @@ test("a default title follows the tab's program both ways, and a chosen one stay
     launch,
   );
 
-  const claude = startedByHand(tree, id, CHOICES[0], null);
+  const claude = startedByHand(tree, id, "claude", CHOICES[0], null);
   const back = backToShell(claude, id, launch);
 
   expect(claude.tabs[0]?.title).toBe("Claude Code · work");
@@ -350,7 +365,7 @@ test("Continue on an ended tab after three resumes that found nothing moves the 
     emit(
       app.pty.spawned,
       0,
-      { chat: "started", cwd: null, wrapped: false },
+      { chat: "started", cwd: null, wrapped: false, cli: "claude" },
       { chat: "ended", saved: false },
     );
     await settle();
@@ -380,7 +395,7 @@ test("a claude that bypassed the wrapper gets the quiet bar and never a popup, e
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: ELSEWHERE, wrapped: false },
+    { chat: "started", cwd: ELSEWHERE, wrapped: false, cli: "claude" },
     { state: "idle" },
   );
   await settle();
@@ -399,7 +414,7 @@ test("a claude through the wrapper is the tab's own chat, with no bar", async ()
   emit(
     app.pty.spawned,
     0,
-    { chat: "started", cwd: ELSEWHERE, wrapped: true },
+    { chat: "started", cwd: ELSEWHERE, wrapped: true, cli: "claude" },
     { state: "working" },
   );
   await settle();
@@ -434,7 +449,12 @@ test("a hand chat's tab moves with its account's removal and keeps no bar", asyn
     },
   });
   await open(root, "shell");
-  emit(app.pty.spawned, 0, { chat: "started", cwd: ELSEWHERE, wrapped: false });
+  emit(app.pty.spawned, 0, {
+    chat: "started",
+    cwd: ELSEWHERE,
+    wrapped: false,
+    cli: "claude",
+  });
   await settle();
   expect(root.querySelector(".hand-bar")).not.toBeNull();
 

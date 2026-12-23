@@ -55,7 +55,7 @@ import type { LiveView } from "./live";
 import { ContextCard } from "./LiveCards";
 import { PanelEdge } from "./SidebarEdge";
 import type { Statuses } from "./statuses";
-import { isOtherCli } from "./tab";
+import { isOtherCli, takesFolders } from "./tab";
 import { folderName, type TabId, type TreeTab } from "./tree";
 import { UsageCard } from "./UsageCard";
 import { OutputsCard, TasksCard } from "./WorkCards";
@@ -167,7 +167,10 @@ export function Panel(props: {
   };
   const inProject = () => props.tab?.projectId != null;
   // Passed as a call, not a ternary: Solid wraps a conditional prop in a memo, and one read from a click handler has no owner.
-  const addFolder = () => (inProject() ? props.onAddFolder : undefined);
+  const addFolder = () =>
+    inProject() && takesFolders(props.tab?.launch.program ?? "")
+      ? props.onAddFolder
+      : undefined;
   const worktreeActions: WorktreeActions = {
     openVsCode: (path) => {
       act(openVsCode(path));

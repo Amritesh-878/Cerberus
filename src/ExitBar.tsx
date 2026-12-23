@@ -10,7 +10,7 @@ export function ExitBar(props: {
   lost?: boolean;
   /** The program never started, so nothing exited. */
   unstarted?: boolean;
-  /** Antigravity CLI can also pick up its last chat in the folder. */
+  /** Antigravity CLI can also pick up the folder's newest chat, for a tab with none of its own. */
   canContinue: boolean;
   /** The chat failed to resume twice in a row: why, and the way to a new chat instead. */
   failed?: string;

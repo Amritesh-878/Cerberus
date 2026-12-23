@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::accounts::AccountId;
 use crate::saved::db::Db;
 pub use crate::saved::env::{EnvEdit, EnvError, EnvVar};
-use crate::sessions::is_session_id;
+use crate::sessions::{ChatId, Cli, is_session_id};
 
 pub type TabId = u32;
 pub type ProjectId = u32;
@@ -195,7 +195,7 @@ impl SavedTree {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Snapshot {
     tree: SavedTree,
-    sessions: HashMap<TabId, String>,
+    sessions: HashMap<TabId, ChatId>,
     /// Tabs whose chat ended by itself; they reopen as a shell until Resume chat.
     ended: HashSet<TabId>,
     /// Kept out of `SavedTree`, so variable values never travel to the webview.
@@ -357,7 +357,7 @@ impl Saved {
     }
 
     /// Follows a tab onto a new chat, as after `/clear`; ids that could not be a session are ignored.
-    pub fn set_session(&self, tab: TabId, session: &str) {
+    pub fn set_session(&self, tab: TabId, cli: Cli, session: &str) {
         let Ok(live) = self.live() else { return };
         if !is_session_id(session) {
             return;
@@ -365,7 +365,10 @@ impl Saved {
         let changed = {
             let mut snapshot = lock(&live.snapshot);
             snapshot.tree.tabs.iter().any(|t| t.id == tab)
-                && snapshot.sessions.insert(tab, session.to_owned()).as_deref() != Some(session)
+                && snapshot
+                    .sessions
+                    .insert(tab, ChatId::new(cli, session))
+                    .is_none_or(|before| before != ChatId::new(cli, session))
         };
         if changed {
             live.changed();
@@ -386,11 +389,11 @@ impl Saved {
     }
 
     /// Unlinks the tab from `chat` only while it is still saved on it, so a newer chat saved meanwhile stays.
-    pub fn forget_chat(&self, tab: TabId, chat: &str) {
+    pub fn forget_chat(&self, tab: TabId, chat: &ChatId) {
         let Ok(live) = self.live() else { return };
         let dropped = {
             let mut snapshot = lock(&live.snapshot);
-            let on_it = snapshot.sessions.get(&tab).is_some_and(|id| id == chat);
+            let on_it = snapshot.sessions.get(&tab) == Some(chat);
             if on_it {
                 snapshot.sessions.remove(&tab);
                 snapshot.ended.remove(&tab);
@@ -429,7 +432,10 @@ impl Saved {
 
     /// Clears the ended mark when the tab has a chat to resume; without one it stays a shell rather than start a new chat.
     pub fn resume(&self, tab: TabId) -> bool {
-        if self.session_of(tab).is_none() {
+        let has_chat = self
+            .live()
+            .is_ok_and(|live| lock(&live.snapshot).sessions.contains_key(&tab));
+        if !has_chat {
             return false;
         }
         self.set_ended(tab, false);
@@ -517,13 +523,16 @@ impl Saved {
         Ok(names)
     }
 
-    pub fn session_of(&self, tab: TabId) -> Option<String> {
+    /// The tab's saved chat, when it belongs to `cli`.
+    pub fn session_of(&self, tab: TabId, cli: Cli) -> Option<String> {
         let live = self.live().ok()?;
-        lock(&live.snapshot).sessions.get(&tab).cloned()
+        let snapshot = lock(&live.snapshot);
+        let chat = snapshot.sessions.get(&tab).filter(|c| c.cli == cli)?;
+        Some(chat.id.clone())
     }
 
-    /// Which tab has each saved chat, so Find a chat can switch to it instead of opening it twice.
-    pub fn open_sessions(&self) -> HashMap<String, TabId> {
+    /// Which tab has each of `cli`'s saved chats, so Find a chat can switch to it instead of opening it twice.
+    pub fn open_sessions(&self, cli: Cli) -> HashMap<String, TabId> {
         let Ok(live) = self.live() else {
             return HashMap::new();
         };
@@ -531,8 +540,10 @@ impl Saved {
         snapshot
             .sessions
             .iter()
-            .filter(|(tab, _)| snapshot.tree.tabs.iter().any(|t| t.id == **tab))
-            .map(|(tab, id)| (id.clone(), *tab))
+            .filter(|(tab, chat)| {
+                chat.cli == cli && snapshot.tree.tabs.iter().any(|t| t.id == **tab)
+            })
+            .map(|(tab, chat)| (chat.id.clone(), *tab))
             .collect()
     }
 
@@ -811,13 +822,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_chat_is_found_only_as_its_own_clis() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        saved.set_session(5, Cli::Agy, SESSION);
+        saved.set_session(6, Cli::Claude, OTHER_SESSION);
+
+        assert_eq!(saved.session_of(5, Cli::Agy).as_deref(), Some(SESSION));
+        assert_eq!(saved.session_of(5, Cli::Claude), None);
+        let open = |cli| saved.open_sessions(cli);
+        assert_eq!(open(Cli::Agy), HashMap::from([(SESSION.to_owned(), 5)]));
+        assert_eq!(
+            open(Cli::Claude),
+            HashMap::from([(OTHER_SESSION.to_owned(), 6)])
+        );
+        saved.set_ended(5, true);
+        assert!(saved.resume(5), "an ended Antigravity chat resumes too");
+        assert!(!saved.is_ended(5));
+    }
+
+    #[test]
     fn saves_reach_the_file_and_a_restart_reads_them_back() {
         let dir = TestDir::new();
         let path = dir.path().join("tree.db");
         let saved = Saved::open(&path, |_| {});
 
         saved.save(two_projects()).unwrap();
-        saved.set_session(6, SESSION);
+        saved.set_session(6, Cli::Claude, SESSION);
         saved.flush();
         drop(saved);
         let restarted = Saved::open(&path, |_| {});
@@ -830,8 +862,11 @@ pub(crate) mod tests {
                 ended: Vec::new(),
             }
         );
-        assert_eq!(restarted.session_of(6).as_deref(), Some(SESSION));
-        assert_eq!(restarted.session_of(3), None);
+        assert_eq!(
+            restarted.session_of(6, Cli::Claude).as_deref(),
+            Some(SESSION)
+        );
+        assert_eq!(restarted.session_of(3, Cli::Claude), None);
     }
 
     #[test]
@@ -898,7 +933,7 @@ pub(crate) mod tests {
         saved.save(two_projects()).unwrap();
         saved.set_ended(3, true);
         saved.set_ended(6, true);
-        saved.set_session(6, SESSION);
+        saved.set_session(6, Cli::Claude, SESSION);
 
         assert!(!saved.resume(3));
         assert!(saved.is_ended(3));
@@ -1087,10 +1122,13 @@ pub(crate) mod tests {
         let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
         saved.save(two_projects()).unwrap();
 
-        saved.set_session(3, SESSION);
-        saved.set_session(3, OTHER_SESSION);
+        saved.set_session(3, Cli::Claude, SESSION);
+        saved.set_session(3, Cli::Claude, OTHER_SESSION);
 
-        assert_eq!(saved.session_of(3).as_deref(), Some(OTHER_SESSION));
+        assert_eq!(
+            saved.session_of(3, Cli::Claude).as_deref(),
+            Some(OTHER_SESSION)
+        );
     }
 
     #[test]
@@ -1098,13 +1136,13 @@ pub(crate) mod tests {
         let dir = TestDir::new();
         let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
         saved.save(two_projects()).unwrap();
-        saved.set_session(7, SESSION);
+        saved.set_session(7, Cli::Claude, SESSION);
 
         let mut closed = two_projects();
         closed.tabs.retain(|t| t.id != 7);
         saved.save(closed).unwrap();
 
-        assert_eq!(saved.session_of(7), None);
+        assert_eq!(saved.session_of(7, Cli::Claude), None);
     }
 
     #[test]
@@ -1113,10 +1151,10 @@ pub(crate) mod tests {
         let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
         saved.save(two_projects()).unwrap();
 
-        saved.set_session(3, r"..\..\x");
-        saved.set_session(3, "--dangerously-skip-permissions");
+        saved.set_session(3, Cli::Claude, r"..\..\x");
+        saved.set_session(3, Cli::Claude, "--dangerously-skip-permissions");
 
-        assert_eq!(saved.session_of(3), None);
+        assert_eq!(saved.session_of(3, Cli::Claude), None);
     }
 
     #[test]
@@ -1125,25 +1163,29 @@ pub(crate) mod tests {
         let path = dir.path().join("tree.db");
         let saved = Saved::open(&path, |_| {});
         saved.save(two_projects()).unwrap();
-        saved.set_session(3, "0f6c3a52-7d1e-4b8a-9c2f-5e4d3b2a1f00");
+        saved.set_session(3, Cli::Claude, "0f6c3a52-7d1e-4b8a-9c2f-5e4d3b2a1f00");
         saved.set_ended(3, true);
-        saved.set_session(6, SESSION);
+        saved.set_session(6, Cli::Claude, SESSION);
 
         saved.forget_session(3);
         saved.flush();
 
-        assert_eq!(saved.session_of(3), None);
+        assert_eq!(saved.session_of(3, Cli::Claude), None);
         assert!(!saved.is_ended(3));
         // The file is held exclusively, so the first store lets go before the restart reads it.
         drop(saved);
         let reopened = Saved::open(&path, |_| {});
         assert!(reopened.load().is_ok());
         assert_eq!(
-            reopened.session_of(6).as_deref(),
+            reopened.session_of(6, Cli::Claude).as_deref(),
             Some(SESSION),
             "kept chats read back"
         );
-        assert_eq!(reopened.session_of(3), None, "saved to disk too");
+        assert_eq!(
+            reopened.session_of(3, Cli::Claude),
+            None,
+            "saved to disk too"
+        );
         assert!(!reopened.is_ended(3));
     }
 
@@ -1211,12 +1253,16 @@ pub(crate) mod tests {
         let dir = TestDir::new();
         let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
         saved.save(two_projects()).unwrap();
-        saved.set_session(5, "newer-chat");
+        saved.set_session(5, Cli::Claude, "newer-chat");
 
-        saved.forget_chat(5, SESSION);
-        assert_eq!(saved.session_of(5).as_deref(), Some("newer-chat"));
+        saved.forget_chat(5, &ChatId::new(Cli::Agy, "newer-chat"));
+        saved.forget_chat(5, &ChatId::new(Cli::Claude, SESSION));
+        assert_eq!(
+            saved.session_of(5, Cli::Claude).as_deref(),
+            Some("newer-chat")
+        );
 
-        saved.forget_chat(5, "newer-chat");
-        assert_eq!(saved.session_of(5), None);
+        saved.forget_chat(5, &ChatId::new(Cli::Claude, "newer-chat"));
+        assert_eq!(saved.session_of(5, Cli::Claude), None);
     }
 }

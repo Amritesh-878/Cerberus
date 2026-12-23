@@ -29,12 +29,15 @@ function sizeText(bytes: number): string {
 }
 
 /** What the tab says once a resume failed twice in a row. */
-export function resumeFailedText(bytes: number | null): string {
+export function resumeFailedText(
+  bytes: number | null,
+  program = "Claude Code",
+): string {
   const big =
     bytes !== null && bytes >= BIG_CHAT_BYTES
       ? ` Its file is ${sizeText(bytes)}, which may be too big to load.`
       : "";
-  return `Claude Code couldn't resume this chat.${big}`;
+  return `${program} couldn't resume this chat.${big}`;
 }
 
 /** The one-time note for a chat past the size; `undefined` below it. */

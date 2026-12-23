@@ -78,6 +78,57 @@ pub fn is_session_id(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// A CLI whose chats Cerberus resumes by id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Cli {
+    Claude,
+    /// Antigravity CLI.
+    Agy,
+}
+
+impl Cli {
+    /// The name saved beside a chat's id, which is also its program id.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Agy => "agy",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Claude, Self::Agy]
+            .into_iter()
+            .find(|cli| cli.name() == name)
+    }
+
+    /// The CLI a program's file name says it is.
+    pub fn of_program(program: &str) -> Option<Self> {
+        let stem = Path::new(program).file_stem()?.to_str()?;
+        Self::named(&stem.to_ascii_lowercase())
+    }
+}
+
+/// A chat and the CLI it belongs to, so one CLI's id is never looked for among another's chats.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ChatId {
+    pub cli: Cli,
+    pub id: String,
+}
+
+impl ChatId {
+    pub fn new(cli: Cli, id: &str) -> Self {
+        Self {
+            cli,
+            id: id.to_owned(),
+        }
+    }
+
+    pub fn is(&self, other: &Self) -> bool {
+        self.cli == other.cli && self.id.eq_ignore_ascii_case(&other.id)
+    }
+}
+
 pub fn is_claude(program: &str) -> bool {
     Path::new(program)
         .file_stem()
@@ -252,6 +303,24 @@ pub enum Resume {
 pub fn chat_ended(runs_claude: bool, exit: Exit, ran: bool) -> bool {
     runs_claude && exit.by_itself && ran
 }
+
+/// What an Antigravity tab starts: its saved chat by id, unless the start asked for the folder's newest one.
+pub fn plan_agy(args: &[String], saved: Option<&str>, ended: bool) -> (Vec<String>, Resume) {
+    let mut args = args.to_vec();
+    if ended {
+        return (args, Resume::Ended);
+    }
+    match saved {
+        Some(id) if !args.iter().any(|a| a == AGY_CONTINUE) => {
+            args.push(format!("--conversation={id}"));
+            (args, Resume::Resuming)
+        }
+        _ => (args, Resume::New),
+    }
+}
+
+/// Opens the folder's newest chat, whichever tab had it.
+pub const AGY_CONTINUE: &str = "--continue";
 
 pub fn plan_resume(
     args: &[String],
@@ -523,6 +592,30 @@ mod tests {
             plan_resume(&[], dir.path(), r"C:\work\app", Some(gone), false),
             (Vec::new(), Resume::Missing)
         );
+    }
+
+    #[test]
+    fn an_antigravity_tab_resumes_its_own_chat_by_id() {
+        let resumed = (vec![format!("--conversation={SESSION}")], Resume::Resuming);
+        assert_eq!(plan_agy(&[], Some(SESSION), false), resumed);
+        assert_eq!(plan_agy(&[], None, false), (Vec::new(), Resume::New));
+        assert_eq!(
+            plan_agy(&[], Some(SESSION), true),
+            (Vec::new(), Resume::Ended)
+        );
+        let newest = [AGY_CONTINUE.to_owned()];
+        assert_eq!(
+            plan_agy(&newest, Some(SESSION), false),
+            (newest.to_vec(), Resume::New)
+        );
+    }
+
+    #[test]
+    fn a_program_names_its_cli_and_only_those_with_chats() {
+        assert_eq!(Cli::of_program("/u/.local/bin/agy"), Some(Cli::Agy));
+        assert_eq!(Cli::of_program("CLAUDE.cmd"), Some(Cli::Claude));
+        assert_eq!(Cli::of_program("codex.exe"), None);
+        assert_eq!(Cli::of_program("agy-helper"), None);
     }
 
     #[test]

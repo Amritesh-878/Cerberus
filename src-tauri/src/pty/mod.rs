@@ -24,6 +24,7 @@ use crate::pty::coalesce::Batching;
 use crate::pty::flow::FlowGate;
 use crate::saved::{EnvVar, TabId};
 use crate::sessions::procs::is_running;
+use crate::sessions::{ChatId, Cli};
 
 pub type SessionId = u32;
 
@@ -108,8 +109,8 @@ pub struct Owner {
     pub tab: TabId,
     /// Claude Code, which is never closed while it is still starting.
     pub claude: bool,
-    /// The chat a Claude Code start resumes, which no other tab may be running.
-    pub chat: Option<String>,
+    /// The chat a start resumes, which no other tab may be running.
+    pub chat: Option<ChatId>,
 }
 
 /// The chat a tab's program runs, so no other tab starts it.
@@ -117,20 +118,20 @@ pub struct Owner {
 enum Chat {
     #[default]
     None,
-    /// A `claude --resume` typed in a shell is starting under process `pid`, and has not said which chat it runs yet.
+    /// A resume typed in a shell is starting under process `pid`, and has not said which chat it runs yet.
     Coming {
-        id: String,
+        id: ChatId,
         pid: u32,
     },
-    Runs(String),
+    Runs(ChatId),
 }
 
 impl Chat {
-    fn is(&self, chat: &str, is_running: impl Fn(u32) -> bool) -> bool {
+    fn is(&self, chat: &ChatId, is_running: impl Fn(u32) -> bool) -> bool {
         match self {
             Self::None => false,
-            Self::Coming { id, pid } => id.eq_ignore_ascii_case(chat) && is_running(*pid),
-            Self::Runs(id) => id.eq_ignore_ascii_case(chat),
+            Self::Coming { id, pid } => id.is(chat) && is_running(*pid),
+            Self::Runs(id) => id.is(chat),
         }
     }
 }
@@ -172,7 +173,7 @@ pub struct PtyManager {
     /// One lock per tab, held from ending its old program to registering the new one.
     starting: Mutex<HashMap<TabId, Arc<Mutex<()>>>>,
     /// One lock per resumed chat, held from checking it is free to registering its start, so two tabs never both take it.
-    claims: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    claims: Mutex<HashMap<ChatId, Arc<Mutex<()>>>>,
     /// Shared by each start from its program running to its session being listed, so `running` never misses one between the two.
     listing: RwLock<()>,
     /// How long a Claude Code start is never ended by force.
@@ -222,10 +223,7 @@ impl PtyManager {
         {
             return Err(PtyError::StillRunning);
         }
-        let chat = request
-            .owner
-            .as_ref()
-            .and_then(|owner| owner.chat.as_deref());
+        let chat = request.owner.as_ref().and_then(|owner| owner.chat.as_ref());
         let claim = chat.map(|chat| self.claim(chat));
         let _claiming = claim.as_deref().map(lock);
         if let (Some(owner), Some(chat)) = (&request.owner, chat)
@@ -278,7 +276,7 @@ impl PtyManager {
             flow,
             pid: child.process_id(),
             owner: request.owner.clone(),
-            chat: Mutex::new(chat.map_or(Chat::None, |chat| Chat::Runs(chat.to_owned()))),
+            chat: Mutex::new(chat.map_or(Chat::None, |chat| Chat::Runs(chat.clone()))),
             started,
             started_ms,
             boot: if request.owner.as_ref().is_some_and(|owner| owner.claude) {
@@ -407,45 +405,76 @@ impl PtyManager {
             .is_some_and(|session| !session.closing.load(Ordering::SeqCst))
     }
 
-    /// Notes the chat a program runs now, as its session file names it; `None` once a shell's `claude` has ended.
+    /// Notes the Claude chat a program runs now, as its session file names it; `None` once a shell's `claude` has ended.
     pub fn runs(&self, id: SessionId, chat: Option<&str>) {
         let Ok(session) = self.session(id) else {
             return;
         };
         let mut now = lock(&session.chat);
         match chat {
-            Some(chat) => *now = Chat::Runs(chat.to_owned()),
+            Some(chat) => *now = Chat::Runs(ChatId::new(Cli::Claude, chat)),
             // The next chat may be typed before the last one's end is seen, and it stays held.
             None if matches!(*now, Chat::Coming { .. }) => {}
+            // Another CLI's chat may have begun in the shell before this end was seen.
+            None if matches!(&*now, Chat::Runs(chat) if chat.cli != Cli::Claude) => {}
             None => *now = Chat::None,
         }
     }
 
-    /// Holds a chat for the `claude` that process `pid` is about to start in the tab's shell; `Err` names a tab that has it.
-    pub fn expect(&self, tab: TabId, chat: &str, pid: u32) -> Result<(), TabId> {
+    /// Notes the chat the tab's program reported running; `Err` names another tab that runs it, and then nothing changes.
+    pub fn take(&self, tab: TabId, chat: &ChatId) -> Result<(), TabId> {
         let claim = self.claim(chat);
         let _claiming = lock(&claim);
         if let Some(other) = self.runner_of(chat, tab) {
             return Err(other);
         }
-        for session in lock(&self.sessions).values() {
-            if !session.ended.is_set() && session.owner.as_ref().is_some_and(|o| o.tab == tab) {
-                *lock(&session.chat) = Chat::Coming {
-                    id: chat.to_owned(),
-                    pid,
-                };
-            }
-        }
+        self.set_chat(tab, || Chat::Runs(chat.clone()));
         Ok(())
     }
 
-    /// Each tab whose program runs a chat now, and which.
-    pub fn chats(&self) -> Vec<(TabId, String)> {
+    /// Lets go of the chat of `cli` the tab ran, once the program that ran it is gone.
+    pub fn left(&self, tab: TabId, cli: Cli) {
+        for session in lock(&self.sessions).values() {
+            if session.owner.as_ref().is_some_and(|o| o.tab == tab) {
+                let mut now = lock(&session.chat);
+                if matches!(&*now, Chat::Runs(chat) if chat.cli == cli) {
+                    *now = Chat::None;
+                }
+            }
+        }
+    }
+
+    fn set_chat(&self, tab: TabId, chat: impl Fn() -> Chat) {
+        for session in lock(&self.sessions).values() {
+            if !session.ended.is_set() && session.owner.as_ref().is_some_and(|o| o.tab == tab) {
+                *lock(&session.chat) = chat();
+            }
+        }
+    }
+
+    /// Holds a chat for the CLI that process `pid` is about to start in the tab's shell; `Err` names a tab that has it.
+    pub fn expect(&self, tab: TabId, chat: &ChatId, pid: u32) -> Result<(), TabId> {
+        let claim = self.claim(chat);
+        let _claiming = lock(&claim);
+        if let Some(other) = self.runner_of(chat, tab) {
+            return Err(other);
+        }
+        self.set_chat(tab, || Chat::Coming {
+            id: chat.clone(),
+            pid,
+        });
+        Ok(())
+    }
+
+    /// Each tab whose program runs one of `cli`'s chats now, and which.
+    pub fn chats(&self, cli: Cli) -> Vec<(TabId, String)> {
         lock(&self.sessions)
             .values()
             .filter(|session| !session.ended.is_set())
             .filter_map(|session| match (&session.owner, &*lock(&session.chat)) {
-                (Some(owner), Chat::Runs(id)) => Some((owner.tab, id.clone())),
+                (Some(owner), Chat::Runs(chat)) if chat.cli == cli => {
+                    Some((owner.tab, chat.id.clone()))
+                }
                 _ => None,
             })
             .collect()
@@ -482,7 +511,7 @@ impl PtyManager {
     }
 
     /// Another tab whose program, running or still closing, has this chat: a Claude tab's own or one typed in a shell.
-    pub fn runner_of(&self, chat: &str, tab: TabId) -> Option<TabId> {
+    pub fn runner_of(&self, chat: &ChatId, tab: TabId) -> Option<TabId> {
         lock(&self.sessions)
             .values()
             .filter(|session| !session.ended.is_set())
@@ -496,10 +525,10 @@ impl PtyManager {
         Arc::clone(lock(&self.starting).entry(tab).or_default())
     }
 
-    fn claim(&self, chat: &str) -> Arc<Mutex<()>> {
+    fn claim(&self, chat: &ChatId) -> Arc<Mutex<()>> {
         Arc::clone(
             lock(&self.claims)
-                .entry(chat.to_ascii_lowercase())
+                .entry(ChatId::new(chat.cli, &chat.id.to_ascii_lowercase()))
                 .or_default(),
         )
     }
@@ -1050,6 +1079,10 @@ for %%a in (%*) do echo ARG=[%%~a]
         manager.kill(second);
     }
 
+    fn claude_chat(id: &str) -> ChatId {
+        ChatId::new(Cli::Claude, id)
+    }
+
     fn chat_shell(manager: &PtyManager, tab: TabId, chat: &str) -> Result<SessionId, PtyError> {
         let request = SpawnRequest {
             program: SHELL.0.to_owned(),
@@ -1064,7 +1097,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             owner: Some(Owner {
                 tab,
                 claude: true,
-                chat: Some(chat.to_owned()),
+                chat: Some(claude_chat(chat)),
             }),
         };
         manager.spawn(&request, |_| {}, |_| {}, || {})
@@ -1203,7 +1236,7 @@ for %%a in (%*) do echo ARG=[%%~a]
 
         let own_tab = chat_shell(&manager, 1, "chat-a");
         assert!(matches!(own_tab, Err(PtyError::ChatOpen)), "{own_tab:?}");
-        assert_eq!(manager.chats(), vec![(2, "chat-a".to_owned())]);
+        assert_eq!(manager.chats(Cli::Claude), vec![(2, "chat-a".to_owned())]);
 
         manager.runs(hand, None);
         let after = chat_shell(&manager, 1, "chat-a");
@@ -1226,14 +1259,34 @@ for %%a in (%*) do echo ARG=[%%~a]
     }
 
     #[test]
+    fn a_reported_chat_is_held_for_its_own_cli_until_its_program_leaves_it() {
+        let manager = no_boot();
+        let (first, _first) = tab_shell(&manager, 1, false);
+        let (_, _second) = tab_shell(&manager, 2, false);
+        let chat = ChatId::new(Cli::Agy, "chat-a");
+
+        assert_eq!(manager.take(1, &chat), Ok(()));
+        assert_eq!(manager.take(2, &chat), Err(1), "one chat, one tab");
+        assert_eq!(manager.take(2, &claude_chat("chat-a")), Ok(()));
+        assert_eq!(manager.chats(Cli::Agy), vec![(1, "chat-a".to_owned())]);
+        // A `claude` that ended in the same shell before, noticed late.
+        manager.runs(first, None);
+        assert_eq!(manager.take(2, &chat), Err(1));
+
+        manager.left(1, Cli::Agy);
+        assert_eq!(manager.take(2, &chat), Ok(()));
+        manager.kill_all();
+    }
+
+    #[test]
     fn a_chat_typed_in_a_shell_is_held_from_before_it_starts_until_that_start_is_gone() {
         let manager = no_boot();
         let (hand, _hand) = tab_shell(&manager, 2, false);
         let (typed, _typed) = shell(&manager);
         let pid = manager.pid(typed).unwrap();
 
-        assert_eq!(manager.expect(2, "chat-a", pid), Ok(()));
-        assert_eq!(manager.expect(3, "CHAT-A", pid), Err(2));
+        assert_eq!(manager.expect(2, &claude_chat("chat-a"), pid), Ok(()));
+        assert_eq!(manager.expect(3, &claude_chat("CHAT-A"), pid), Err(2));
         // The end of the chat before it, noticed late.
         manager.runs(hand, None);
         let own_tab = chat_shell(&manager, 1, "chat-a");
@@ -1242,7 +1295,7 @@ for %%a in (%*) do echo ARG=[%%~a]
         manager.kill(typed);
         let after = chat_shell(&manager, 1, "chat-a");
         assert!(after.is_ok(), "{after:?}");
-        assert_eq!(manager.expect(2, "chat-a", pid), Err(1));
+        assert_eq!(manager.expect(2, &claude_chat("chat-a"), pid), Err(1));
         manager.kill_all();
     }
 

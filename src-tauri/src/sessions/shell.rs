@@ -11,18 +11,22 @@ use serde::Serialize;
 use crate::saved::{Saved, TabId};
 use crate::sessions::procs::Probes;
 use crate::sessions::watch::{Follower, read_current};
-use crate::sessions::{SessionFile, TabState, Watched};
+use crate::sessions::{Cli, SessionFile, TabState, Watched};
 
 // Looking costs one listing of the account's `sessions` folder; the process walk runs only for a new file in it.
 const LOOK: Duration = Duration::from_secs(1);
 const FOLLOW: Duration = Duration::from_millis(500);
 
-/// A `claude` the user started in a shell tab, as the tab's channel reports it.
+/// A chat the user started in a shell tab, as the tab's channel reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "chat", rename_all = "camelCase")]
 pub enum HandChat {
-    /// `cwd`: the chat's folder to resume in, `None` if none exists; `wrapped`: it came through Cerberus's `claude`, with the tab's links.
-    Started { cwd: Option<String>, wrapped: bool },
+    /// `cwd`: the chat's folder to resume in, `None` if none exists; `wrapped`: it came through Cerberus's wrapper, with the tab's links.
+    Started {
+        cwd: Option<String>,
+        wrapped: bool,
+        cli: Cli,
+    },
     /// `saved` when the chat can be resumed, so the tab keeps it as its ended chat.
     Ended { saved: bool },
 }
@@ -168,6 +172,7 @@ pub fn watch_shell(
                     report.chat(&HandChat::Started {
                         cwd: cwd.clone(),
                         wrapped: false,
+                        cli: Cli::Claude,
                     });
                     let watched = Watched {
                         config_dir: shell.config_dir.clone(),
@@ -219,7 +224,7 @@ pub struct Keeper {
 
 impl Keeper {
     pub fn session(&self, id: &str) {
-        self.saved.set_session(self.tab, id);
+        self.saved.set_session(self.tab, Cli::Claude, id);
         self.saved.set_ended(self.tab, false);
     }
 

@@ -33,6 +33,7 @@ pub enum Event {
     Wrote(Wrote),
     Tasks(Tasks),
     Subagent(Subagent),
+    Agy(crate::live::agy::Report),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -160,7 +161,7 @@ enum Lenient<T> {
 }
 
 // A field of an unexpected type reads as missing instead of failing the whole update.
-fn number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+pub(super) fn number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     Ok(match Lenient::<f64>::deserialize(d)? {
         Lenient::Value(n) if n.is_finite() => Some(n),
         _ => None,
@@ -186,7 +187,7 @@ fn count<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<f64>>, D::Erro
     }))
 }
 
-fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+pub(super) fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match Lenient::<String>::deserialize(d)? {
         Lenient::Value(s) => Some(s),
         Lenient::Other(_) => None,
@@ -281,7 +282,7 @@ fn tokens(n: f64) -> Option<u64> {
         .then_some(n.round() as u64)
 }
 
-fn session_like(s: &str) -> bool {
+pub(super) fn session_like(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MOST_SESSION
         && s.bytes()
@@ -289,11 +290,12 @@ fn session_like(s: &str) -> bool {
 }
 
 fn model_name(s: &str) -> Option<String> {
-    let clean: String = s
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MOST_MODEL)
-        .collect();
+    short_name(s, MOST_MODEL)
+}
+
+/// Text for one line of the app: no control characters, trimmed and cut to `most`.
+pub(super) fn short_name(s: &str, most: usize) -> Option<String> {
+    let clean: String = s.chars().filter(|c| !c.is_control()).take(most).collect();
     let clean = clean.trim();
     (!clean.is_empty()).then(|| clean.to_owned())
 }

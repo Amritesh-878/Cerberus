@@ -154,7 +154,7 @@ pub fn hook_from(input: &[u8], at: u64, keep_reply: bool) -> Option<Event> {
 /// The same checks again on the app's side, since anything holding the token could send a line.
 pub fn checked(event: Event) -> Option<Event> {
     match event {
-        Event::Status(_) => Some(event),
+        Event::Status(_) | Event::Agy(_) => Some(event),
         Event::Wrote(w) => {
             let tool = WRITE_TOOLS.contains(&w.tool.as_str()).then_some(w.tool)?;
             let path = path_like(&w.path).then_some(w.path)?;
