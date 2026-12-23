@@ -61,7 +61,7 @@ export function AgyUsageCard(props: {
             <UsageHead />
             <UsageLine
               name={NAME}
-              icon={<AntigravityIcon size={12} />}
+              icon={<AntigravityIcon size={8} />}
               fiveHour={props.pool.fiveHour[0]}
               weekly={props.pool.sevenDay[0]}
               nowS={now()}
