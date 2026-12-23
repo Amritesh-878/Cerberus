@@ -128,6 +128,8 @@ export async function renderApp(
             meters: [],
             pool: { fiveHour: [], sevenDay: [] },
             warnings: [],
+            agy: { fiveHour: [], sevenDay: [] },
+            agyWarning: null,
           };
         case "update_on_start":
           return { kind: "nothing" };

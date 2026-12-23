@@ -232,14 +232,6 @@ pub fn status_from(input: &[u8], at: u64) -> Option<Status> {
 impl Status {
     /// The same checks again on the app's side, since anything holding the token could send a line.
     pub fn checked(self) -> Self {
-        let window = |w: Option<Window>| {
-            w.and_then(|w| {
-                window(Some(&WindowIn {
-                    used_percentage: Some(w.used),
-                    resets_at: Some(w.resets_at as f64),
-                }))
-            })
-        };
         Self {
             at: self.at,
             session: self.session.filter(|s| session_like(s)),
@@ -247,9 +239,19 @@ impl Status {
             context: self.context.filter(|c| c.is_finite()).map(percent),
             context_tokens: self.context_tokens.and_then(|t| tokens(t as f64)),
             cache_expires_at: self.cache_expires_at.and_then(|s| unix_seconds(s as f64)),
-            five_hour: window(self.five_hour),
-            seven_day: window(self.seven_day),
+            five_hour: self.five_hour.and_then(Window::checked),
+            seven_day: self.seven_day.and_then(Window::checked),
         }
+    }
+}
+
+impl Window {
+    /// The same window in range, or `None` when its reset is not a time.
+    pub(super) fn checked(self) -> Option<Self> {
+        window(Some(&WindowIn {
+            used_percentage: Some(self.used).filter(|u| u.is_finite()),
+            resets_at: Some(self.resets_at as f64),
+        }))
     }
 }
 
@@ -294,7 +296,7 @@ fn model_name(s: &str) -> Option<String> {
 }
 
 /// Text for one line of the app: no control characters, trimmed and cut to `most`.
-pub(super) fn short_name(s: &str, most: usize) -> Option<String> {
+pub(crate) fn short_name(s: &str, most: usize) -> Option<String> {
     let clean: String = s.chars().filter(|c| !c.is_control()).take(most).collect();
     let clean = clean.trim();
     (!clean.is_empty()).then(|| clean.to_owned())

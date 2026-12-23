@@ -449,6 +449,40 @@ mod tests {
     }
 
     #[test]
+    fn antigravitys_limits_are_kept_as_numbers_and_times_only() {
+        let dir = TestDir::new();
+        let store = Store::new(dir.path().join("profiles.json"));
+        let usage = crate::accounts::KeptAgyUsage {
+            at: 5,
+            five_hour: Some(crate::accounts::UsageWindow {
+                used: 25.0,
+                resets_at: 9,
+            }),
+            seven_day: None,
+            five_hour_at: None,
+            seven_day_at: None,
+        };
+        store.update(|_| Ok(())).unwrap();
+        let without = fs::read_to_string(dir.path().join("profiles.json")).unwrap();
+
+        store
+            .update(|p| {
+                p.agy_usage = Some(usage);
+                Ok(())
+            })
+            .unwrap();
+
+        assert!(!without.contains("agyUsage"));
+        assert_eq!(store.load().unwrap().agy_usage, Some(usage));
+        let raw: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join("profiles.json")).unwrap()).unwrap();
+        assert_eq!(
+            raw["agyUsage"],
+            serde_json::json!({"at": 5, "fiveHour": {"used": 25.0, "resetsAt": 9}, "sevenDay": null})
+        );
+    }
+
+    #[test]
     fn an_unknown_version_is_an_error() {
         let dir = TestDir::new();
 

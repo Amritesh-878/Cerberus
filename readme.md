@@ -98,7 +98,7 @@ SHA-256 so you can check a download.
   request, **Edit environment** for the tab's name, folders and variables, and the skills and MCP
   servers its `claude` loads.
 - **Antigravity CLI and Codex CLI tabs** run those programs when they are installed. An Antigravity tab
-  resumes its own chat and shows its title. Cerberus never signs in to either or reads their config
+  resumes its own chat and shows its title, marks, context and limits. Cerberus never signs in to either or reads their config
   or history.
 
 More on each, and how it works: [`docs/guide.md`](docs/guide.md).

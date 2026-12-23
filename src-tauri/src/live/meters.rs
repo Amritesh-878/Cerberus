@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use crate::accounts::{AccountId, KeptUsage, UsageWindow};
+use crate::accounts::{AccountId, KeptAgyUsage, KeptUsage, UsageWindow};
 use crate::live::event::{Status, Window};
 use crate::saved::TabId;
 
@@ -251,6 +251,19 @@ impl LastReply {
         ];
         changes.contains(&true)
     }
+
+    /// Only the windows that differ from this tab's last report, each on its own, as one can be old beside a new one.
+    pub fn news(&mut self, status: Status) -> Status {
+        Status {
+            five_hour: status
+                .five_hour
+                .filter(|&w| changed(&mut self.five_hour, Some(w))),
+            seven_day: status
+                .seven_day
+                .filter(|&w| changed(&mut self.seven_day, Some(w))),
+            ..status
+        }
+    }
 }
 
 fn changed<T: PartialEq>(last: &mut Option<T>, now: Option<T>) -> bool {
@@ -270,6 +283,32 @@ pub fn worth_keeping(written: &[KeptUsage], now: &[KeptUsage]) -> bool {
                 || was.seven_day != is.seven_day
                 || is.at >= was.at.saturating_add(KEEP_TIME_EVERY_MS)
         })
+}
+
+/// Antigravity has one login per machine, so its meters hold this one entry and no Claude account's.
+pub const AGY: AccountId = 0;
+
+pub fn agy_restored(kept: Option<KeptAgyUsage>) -> Vec<KeptUsage> {
+    kept.map(|k| KeptUsage {
+        account: AGY,
+        at: k.at,
+        five_hour: k.five_hour,
+        seven_day: k.seven_day,
+        five_hour_at: k.five_hour_at,
+        seven_day_at: k.seven_day_at,
+    })
+    .into_iter()
+    .collect()
+}
+
+pub fn agy_kept(kept: &[KeptUsage]) -> Option<KeptAgyUsage> {
+    kept.first().map(|k| KeptAgyUsage {
+        at: k.at,
+        five_hour: k.five_hour,
+        seven_day: k.seven_day,
+        five_hour_at: k.five_hour_at,
+        seven_day_at: k.seven_day_at,
+    })
 }
 
 fn newer(kept: &mut Option<(u64, Window)>, at: u64, found: Option<Window>) {

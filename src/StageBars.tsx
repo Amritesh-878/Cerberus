@@ -7,7 +7,7 @@ import { tabHasChat } from "./carry";
 import { newChat } from "./chatFile";
 import { ExitBar } from "./ExitBar";
 import { HandNote } from "./HandNote";
-import { LiveBanner } from "./LiveBanner";
+import { AgyBanner, LiveBanner } from "./LiveBanner";
 import { SignInBar } from "./SignIn";
 import type { TabId } from "./tree";
 
@@ -186,6 +186,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
         }}
         onDismiss={limits().endWarning}
       />
+      <AgyBanner warning={app().live().agyWarning} />
       <Show when={tabs().handBarShown()} keyed>
         {(id) => (
           <HandNote

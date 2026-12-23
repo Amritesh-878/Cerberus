@@ -38,7 +38,8 @@ export function meterLevel(
 
 export interface TabLive {
   tab: TabId;
-  account: AccountId;
+  /** `null` in an Antigravity tab. */
+  account: AccountId | null;
   /** 0 to 100; `null` until the chat's first reply. */
   context: number | null;
   /** Tokens in the context window; `null` until the chat's first reply. */
@@ -159,6 +160,9 @@ export interface LiveView {
   meters: Meter[];
   pool: Pool;
   warnings: LiveWarning[];
+  /** Antigravity's own two windows, one segment each, read or not. */
+  agy: Pool;
+  agyWarning: LiveWarning | null;
 }
 
 export const EMPTY_VIEW: LiveView = {
@@ -166,6 +170,8 @@ export const EMPTY_VIEW: LiveView = {
   meters: [],
   pool: { fiveHour: [], sevenDay: [] },
   warnings: [],
+  agy: { fiveHour: [], sevenDay: [] },
+  agyWarning: null,
 };
 
 /** A reset's clock time, with its weekday when it is a day or more away. */
@@ -240,7 +246,10 @@ export function warningText(
 }
 
 /** The core's latest view, kept current from its `live` events. */
-export function createLiveFeed(onWarning: (warning: LiveWarning) => void) {
+export function createLiveFeed(
+  onWarning: (warning: LiveWarning) => void,
+  onAgyWarning: (warning: LiveWarning) => void,
+) {
   const [view, setView] = createSignal<LiveView>(EMPTY_VIEW);
   let heard = false;
   const changes = listen<LiveView>("live", (event) => {
@@ -249,6 +258,9 @@ export function createLiveFeed(onWarning: (warning: LiveWarning) => void) {
   });
   const warnings = listen<LiveWarning>("live-warning", (event) => {
     onWarning(event.payload);
+  });
+  const agyWarnings = listen<LiveWarning>("live-agy-warning", (event) => {
+    onAgyWarning(event.payload);
   });
   invoke<LiveView>("live_view").then(
     (first) => {
@@ -264,6 +276,9 @@ export function createLiveFeed(onWarning: (warning: LiveWarning) => void) {
       stop();
     });
     void warnings.then((stop) => {
+      stop();
+    });
+    void agyWarnings.then((stop) => {
       stop();
     });
   });

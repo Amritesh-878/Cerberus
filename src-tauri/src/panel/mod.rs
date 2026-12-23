@@ -1,3 +1,4 @@
+pub mod agy;
 mod cleanup;
 mod gh;
 pub(crate) mod git;

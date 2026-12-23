@@ -151,6 +151,8 @@ const VIEW: LiveView = {
     ],
   },
   warnings: [],
+  agy: { fiveHour: [], sevenDay: [] },
+  agyWarning: null,
 };
 
 test("the context card shows the shown chat's use, and Compact types /compact without Enter", async () => {

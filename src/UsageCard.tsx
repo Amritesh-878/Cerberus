@@ -2,6 +2,7 @@ import {
   createSignal,
   For,
   Index,
+  type JSX,
   Match,
   onCleanup,
   Show,
@@ -36,7 +37,7 @@ import {
 } from "./usageRows";
 
 /** Seconds since the epoch, ticking once a minute so a window that resets leaves the meter. */
-function createClock() {
+export function createClock() {
   const read = () => Math.floor(Date.now() / 1000);
   const [now, setNow] = createSignal(read());
   const timer = setInterval(() => setNow(read()), 60_000);
@@ -71,15 +72,16 @@ function linkHandlers(linked: Linked, account: () => AccountId) {
 }
 
 /** One window's bar: a segment per account in its colour, in the accounts' order, so each keeps its slot. */
-function PoolBar(props: {
+export function PoolBar(props: {
   label: string;
   segments: Segment[];
-  profiles: Profiles;
+  nameOf: (account: AccountId) => string;
+  colorOf: (account: AccountId) => string;
+  warnAt: number;
   nowS: number;
-  linked: Linked;
+  /** Set where each segment has a row of its own to mark. */
+  linked?: Linked;
 }) {
-  const nameOf = (id: number) =>
-    props.profiles.accounts.find((a) => a.id === id)?.name ?? "An account";
   return (
     <div class="pool-line">
       <span class="usage-name">{props.label}</span>
@@ -93,12 +95,14 @@ function PoolBar(props: {
           {(segment) => {
             const used = () => currentUse(segment(), props.nowS);
             const text = () =>
-              segmentText(nameOf(segment().account), segment(), props.nowS);
+              segmentText(
+                props.nameOf(segment().account),
+                segment(),
+                props.nowS,
+              );
             const level = () => {
               const now = used();
-              return now === null
-                ? "ok"
-                : meterLevel(now, props.profiles.warnAt);
+              return now === null ? "ok" : meterLevel(now, props.warnAt);
             };
             return (
               <span
@@ -106,7 +110,7 @@ function PoolBar(props: {
                 classList={{
                   unread: used() === null,
                   kept: staleReading(segment(), props.nowS),
-                  linked: props.linked.account() === segment().account,
+                  linked: props.linked?.account() === segment().account,
                   warn: level() === "warn",
                   full: level() === "full",
                 }}
@@ -117,7 +121,9 @@ function PoolBar(props: {
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(used() ?? 0)}
-                {...linkHandlers(props.linked, () => segment().account)}
+                {...(props.linked
+                  ? linkHandlers(props.linked, () => segment().account)
+                  : {})}
               >
                 <span class="pool-track">
                   <span
@@ -126,10 +132,7 @@ function PoolBar(props: {
                       width: `${String(Math.min(100, used() ?? 0))}%`,
                       background:
                         level() === "ok"
-                          ? accountColor(
-                              segment().account,
-                              savedColor(props.profiles, segment().account),
-                            )
+                          ? props.colorOf(segment().account)
                           : undefined,
                     }}
                   />
@@ -158,7 +161,80 @@ function UseText(props: { cell: UseCell | null; empty: string }) {
   );
 }
 
-/** One row per account under the bars: both percents and the sooner reset, or why there are none. */
+export function UsageHead() {
+  return (
+    <div class="usage-row usage-row-head" aria-hidden="true">
+      <span />
+      <span />
+      <span>5-hour</span>
+      <span>Weekly</span>
+      <span title="When the 5-hour window resets; each row's tooltip has the weekly reset">
+        Resets
+      </span>
+    </div>
+  );
+}
+
+/** Both percents and the 5-hour reset in one row, or why there are none. */
+export function UsageLine(props: {
+  name: string;
+  icon: JSX.Element;
+  fiveHour: Segment | undefined;
+  weekly: Segment | undefined;
+  nowS: number;
+  warnAt: number;
+  marked?: boolean;
+  handlers?: ReturnType<typeof linkHandlers>;
+}) {
+  const row = () =>
+    usageRow(props.fiveHour, props.weekly, props.nowS, props.warnAt);
+  const read = () => {
+    const now = row();
+    return now.kind === "read" ? now : undefined;
+  };
+  const unread = () => {
+    const now = row();
+    return now.kind === "unread" ? now.text : undefined;
+  };
+  const title = () =>
+    usageRowTitle(props.name, props.fiveHour, props.weekly, props.nowS);
+  return (
+    <div
+      class="usage-row"
+      classList={{
+        linked: props.marked === true,
+        kept: read()?.stale === true,
+      }}
+      role="listitem"
+      tabIndex={0}
+      title={title()}
+      aria-label={title()}
+      {...props.handlers}
+    >
+      {props.icon}
+      <span class="usage-account">{props.name}</span>
+      <Switch>
+        <Match when={row().kind === "silent"}>
+          <span class="usage-why">doesn't report usage</span>
+        </Match>
+        <Match when={unread()}>
+          {(text) => <span class="usage-why">{text()}</span>}
+        </Match>
+        <Match when={read()}>
+          {(now) => (
+            <>
+              <UseText cell={now().fiveHour} empty={FIVE_HOUR_EMPTY} />
+              <UseText cell={now().weekly} empty="none" />
+              <span class="usage-reset">{now().resets}</span>
+            </>
+          )}
+        </Match>
+      </Switch>
+    </div>
+  );
+}
+
+/** One row per account under the bars. */
 function UsageRows(props: {
   profiles: Profiles;
   pool: Pool;
@@ -168,78 +244,20 @@ function UsageRows(props: {
   return (
     <>
       <div class="usage-rows" role="list" aria-label="Use by account">
-        <div class="usage-row usage-row-head" aria-hidden="true">
-          <span />
-          <span />
-          <span>5-hour</span>
-          <span>Weekly</span>
-          <span title="When the 5-hour window resets; each row's tooltip has the weekly reset">
-            Resets
-          </span>
-        </div>
+        <UsageHead />
         <For each={props.profiles.accounts}>
-          {(account) => {
-            const segments = () => segmentsOf(props.pool, account.id);
-            const row = () =>
-              usageRow(
-                segments().fiveHour,
-                segments().weekly,
-                props.nowS,
-                props.profiles.warnAt,
-              );
-            const read = () => {
-              const now = row();
-              return now.kind === "read" ? now : undefined;
-            };
-            const unread = () => {
-              const now = row();
-              return now.kind === "unread" ? now.text : undefined;
-            };
-            const title = () =>
-              usageRowTitle(
-                account.name,
-                segments().fiveHour,
-                segments().weekly,
-                props.nowS,
-              );
-            return (
-              <div
-                class="usage-row"
-                classList={{
-                  linked: props.linked.account() === account.id,
-                  kept: read()?.stale === true,
-                }}
-                role="listitem"
-                tabIndex={0}
-                title={title()}
-                aria-label={title()}
-                {...linkHandlers(props.linked, () => account.id)}
-              >
-                <AccountDot id={account.id} color={account.color} />
-                <span class="usage-account">{account.name}</span>
-                <Switch>
-                  <Match when={row().kind === "silent"}>
-                    <span class="usage-why">doesn't report usage</span>
-                  </Match>
-                  <Match when={unread()}>
-                    {(text) => <span class="usage-why">{text()}</span>}
-                  </Match>
-                  <Match when={read()}>
-                    {(now) => (
-                      <>
-                        <UseText
-                          cell={now().fiveHour}
-                          empty={FIVE_HOUR_EMPTY}
-                        />
-                        <UseText cell={now().weekly} empty="none" />
-                        <span class="usage-reset">{now().resets}</span>
-                      </>
-                    )}
-                  </Match>
-                </Switch>
-              </div>
-            );
-          }}
+          {(account) => (
+            <UsageLine
+              name={account.name}
+              icon={<AccountDot id={account.id} color={account.color} />}
+              fiveHour={segmentsOf(props.pool, account.id).fiveHour}
+              weekly={segmentsOf(props.pool, account.id).weekly}
+              nowS={props.nowS}
+              warnAt={props.profiles.warnAt}
+              marked={props.linked.account() === account.id}
+              handlers={linkHandlers(props.linked, () => account.id)}
+            />
+          )}
         </For>
       </div>
       <Show
@@ -261,6 +279,10 @@ export function UsageCard(props: {
   // Kept apart, so the pointer leaving a focused segment still leaves its row marked.
   const [pointed, setPointed] = createSignal<AccountId>();
   const [focused, setFocused] = createSignal<AccountId>();
+  const nameOf = (id: AccountId) =>
+    props.profiles.accounts.find((a) => a.id === id)?.name ?? "An account";
+  const colorOf = (id: AccountId) =>
+    accountColor(id, savedColor(props.profiles, id));
   const linked: Linked = {
     account: () => pointed() ?? focused(),
     point: setPointed,
@@ -285,14 +307,18 @@ export function UsageCard(props: {
             <PoolBar
               label="5-hour"
               segments={props.pool.fiveHour}
-              profiles={props.profiles}
+              nameOf={nameOf}
+              colorOf={colorOf}
+              warnAt={props.profiles.warnAt}
               nowS={now()}
               linked={linked}
             />
             <PoolBar
               label="Weekly"
               segments={props.pool.sevenDay}
-              profiles={props.profiles}
+              nameOf={nameOf}
+              colorOf={colorOf}
+              warnAt={props.profiles.warnAt}
               nowS={now()}
               linked={linked}
             />
