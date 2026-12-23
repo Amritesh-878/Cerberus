@@ -88,6 +88,9 @@ pub struct ProjectTasks {
     pub prompt: Option<String>,
     /// The account the last task in this project opened on.
     pub account: Option<AccountId>,
+    /// The program id the last task in this project opened on; unset means Claude Code.
+    #[serde(default)]
+    pub program: Option<String>,
     /// Worktrees whose PR merged are removed at start and hourly; off until the user turns it on.
     #[serde(default)]
     pub clean_merged: bool,

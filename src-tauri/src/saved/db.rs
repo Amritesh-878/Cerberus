@@ -387,6 +387,7 @@ mod tests {
             folder: Some("C:/plans/tasks".to_owned()),
             prompt: Some("Do {task_id} in {folder}".to_owned()),
             account: Some(2),
+            program: Some("agy".to_owned()),
             clean_merged: true,
         };
         let snapshot = Snapshot {
@@ -408,6 +409,18 @@ mod tests {
 
         assert!(!older.clean_merged);
         assert_eq!(older.folder.as_deref(), Some("C:/plans/tasks"));
+    }
+
+    #[test]
+    fn task_settings_saved_before_a_task_could_open_another_cli_name_none() {
+        let older: ProjectTasks = json_column(
+            r#"{"folder": null, "prompt": "Do it", "account": 1, "cleanMerged": true}"#,
+        )
+        .unwrap();
+
+        assert_eq!(older.program, None);
+        assert_eq!(older.prompt.as_deref(), Some("Do it"));
+        assert!(older.clean_merged);
     }
 
     #[test]

@@ -13,12 +13,13 @@ import {
 
 import { type AccountId, pickFolder, type Profiles } from "./accounts";
 import { backdropDismiss } from "./backdrop";
-import { AccountDot, CloseIcon } from "./icons";
+import { AccountDot, ClaudeIcon, CloseIcon, ProgramIcon } from "./icons";
 import { keepInside } from "./ShortcutsSheet";
 import {
   defaultPrompt,
   guessTaskFolder,
   type TaskChoice,
+  type TaskProgram,
   taskAccount,
   taskBranches,
   taskFiles,
@@ -40,9 +41,11 @@ export function TaskDialog(props: {
   /** The tab it was opened from, whose folders hold the task folder and whose account is the default. */
   tab: TreeTab;
   profiles: Profiles;
+  /** Whether Antigravity CLI is installed, so a task can go to it. */
+  agy: boolean;
   /** Opens the coder tab; a rejection keeps the dialog open with its message. */
   onOpen: (choice: TaskChoice) => Promise<void>;
-  /** Remembers the project's task folder, prompt or account as they are chosen. */
+  /** Remembers the project's task folder, program, prompt or account as they are chosen. */
   onTasks: (change: Partial<ProjectTasks>) => void;
   onClose: () => void;
 }) {
@@ -82,6 +85,11 @@ export function TaskDialog(props: {
   const [account, setAccount] = createSignal<AccountId | null>(
     untrack(() => taskAccount(props.profiles)),
   );
+
+  const [chosen, setChosen] = createSignal<TaskProgram>(
+    tasks?.program === "agy" ? "agy" : "claude",
+  );
+  const program = (): TaskProgram => (props.agy ? chosen() : "claude");
 
   const [inWorktree, setInWorktree] = createSignal(false);
   const [branches] = createResource(
@@ -168,13 +176,21 @@ export function TaskDialog(props: {
       setError("A new worktree needs a folder, a branch and a base branch.");
       return;
     }
+    // Kept as they are now, since the choices stay clickable while the tab opens.
+    const on = program();
+    const accountId = account();
+    const remembered: Partial<ProjectTasks> = {
+      prompt: template,
+      ...(on === "claude" ? { account: accountId } : {}),
+      ...(props.agy ? { program: on } : {}),
+    };
     setOpening(true);
     setError(undefined);
     props
-      .onOpen({ taskFile: file, accountId: account(), worktree, template })
+      .onOpen({ taskFile: file, program: on, accountId, worktree, template })
       .then(
         () => {
-          props.onTasks({ account: account(), prompt: template });
+          props.onTasks(remembered);
           props.onClose();
         },
         (failure: unknown) => setError(String(failure)),
@@ -292,7 +308,33 @@ export function TaskDialog(props: {
           </div>
         </section>
 
-        <Show when={props.profiles.accounts.length > 0}>
+        <Show when={props.agy}>
+          <section class="sheet-section">
+            <h3>Who does it</h3>
+            <div class="choices">
+              <button
+                type="button"
+                aria-pressed={program() === "claude"}
+                onClick={() => setChosen("claude")}
+              >
+                <ClaudeIcon size={14} />
+                Claude Code
+              </button>
+              <button
+                type="button"
+                aria-pressed={program() === "agy"}
+                onClick={() => setChosen("agy")}
+              >
+                <ProgramIcon program="agy" />
+                Antigravity CLI
+              </button>
+            </div>
+          </section>
+        </Show>
+
+        <Show
+          when={program() === "claude" && props.profiles.accounts.length > 0}
+        >
           <section class="sheet-section">
             <h3>Account</h3>
             <div class="choices">

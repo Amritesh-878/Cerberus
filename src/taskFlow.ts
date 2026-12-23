@@ -30,11 +30,15 @@ export function createTaskFlow(deps: {
   });
   // The tab whose Start a task dialog is open.
   const [startingTask, setStartingTask] = createSignal<TabId>();
-  // A Claude tab in a project with a planner above it, or that is one, can start a task.
+  const canBeCoder = (program: string | undefined) =>
+    program === "claude" || program === "agy";
+  // A planner, or a Claude or Antigravity tab under one, can start a task.
   const canStartTask = (id: TabId) => {
     const tab = tabById(id);
     return (
-      tab?.launch.program === "claude" && plannerFor(tree(), tab) !== undefined
+      tab !== undefined &&
+      canBeCoder(tab.launch.program) &&
+      plannerFor(tree(), tab) !== undefined
     );
   };
 
@@ -112,7 +116,7 @@ export function createTaskFlow(deps: {
     if (typer && up) typer(text);
     else prefills.set(planner, text);
   };
-  /** Tells the parent planner where the handoff is: typed in on its own account, the approval popup on another. */
+  /** Tells the parent planner where the handoff is: typed in from its own account or Antigravity, the approval popup from another account. */
   const sendHandoff = (id: TabId, file: string) => {
     const tab = tabById(id);
     const parentId = tab?.parentId ?? null;
@@ -132,7 +136,11 @@ export function createTaskFlow(deps: {
         }
         tabs.select(id);
         tabs.split.open(id, target.id);
-        if (coder.launch.account?.id === target.launch.account?.id) {
+        // An Antigravity coder has no account to link, so the popup could never deliver from it.
+        if (
+          coder.launch.program === "agy" ||
+          coder.launch.account?.id === target.launch.account?.id
+        ) {
           typeForPlanner(target.id, message.text);
         } else {
           await handoffOffer(id, target.id, message.text);
@@ -193,7 +201,7 @@ export function createTaskFlow(deps: {
       const tab = tabById(id);
       const parentId = tab?.parentId ?? null;
       const parent = parentId === null ? undefined : tabById(parentId);
-      if (tab?.launch.program !== "claude" || !parent) return undefined;
+      if (!tab || !canBeCoder(tab.launch.program) || !parent) return undefined;
       const handoff = tab.handoff;
       if (handoff && handoff.state !== "working") {
         return {

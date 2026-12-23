@@ -14,7 +14,7 @@ open Antigravity CLI and Codex CLI tabs when they are installed.
 - **Find a chat** across every account and folder, by title, folder or what was said.
 - **Live cards**: context, each account's usage, the files a chat wrote, and a file pane with a diff.
 - **Services** keep tunnels and dev servers running without a tab.
-- **Planner and coder tabs**: **Start a task** opens a coder tab, in a new worktree if you like, and its handoff goes back to the planner.
+- **Planner and coder tabs**: **Start a task** opens a coder tab on Claude Code or Antigravity CLI, in a new worktree if you like, and its handoff goes back to the planner.
 
 ## What Cerberus reads
 
