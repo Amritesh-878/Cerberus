@@ -133,3 +133,15 @@ test("a closed tab's waiting prompt is dropped", () => {
 
   expect(type).not.toHaveBeenCalled();
 });
+
+test("a second waiting text joins the first, and the same one twice is typed once", () => {
+  const prefills = new Prefills();
+  const type = vi.fn();
+  prefills.set(5, "The handoff is ready.");
+  prefills.set(5, "continue");
+  prefills.set(5, "continue");
+
+  prefills.reported(5, { state: "idle" }, type);
+
+  expect(type.mock.calls).toEqual([["The handoff is ready.\ncontinue"]]);
+});

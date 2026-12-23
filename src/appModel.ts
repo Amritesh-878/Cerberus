@@ -62,7 +62,14 @@ export function createAppModel() {
     started = true;
     updates.start();
   });
-  const tasks = createTaskFlow({ setup, tabs, inputs, prefills, live });
+  const tasks = createTaskFlow({
+    setup,
+    tabs,
+    inputs,
+    prefills,
+    live,
+    moving: limits.moving,
+  });
   const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
   // Told once per chat per run, so a new chat in the tab gets its own; only the file's size is read, at the end of a turn.
   const bigNoted = new Set<string>();

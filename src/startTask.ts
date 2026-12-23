@@ -212,8 +212,11 @@ export async function openTask(
 export class Prefills {
   private readonly waiting = new Map<TabId, string>();
 
+  /** Adds a line after any still waiting, so a handoff and a move's `continue` both arrive. */
   set(id: TabId, text: string): void {
-    this.waiting.set(id, text);
+    const lines = this.waiting.get(id)?.split("\n") ?? [];
+    if (lines.includes(text)) return;
+    this.waiting.set(id, [...lines, text].join("\n"));
   }
 
   /** Types the waiting prompt, never with Enter, once the chat is ready for it. */

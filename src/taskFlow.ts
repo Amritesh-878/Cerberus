@@ -22,6 +22,8 @@ export function createTaskFlow(deps: {
   inputs: ChatInputs;
   prefills: Prefills;
   live: () => LiveView;
+  /** Tabs whose chat is on its way to another account. */
+  moving: () => ReadonlyMap<TabId, string>;
 }) {
   const { tabs, inputs, prefills, live } = deps;
   const { tree, setTree, tabById, shown } = tabs;
@@ -109,10 +111,14 @@ export function createTaskFlow(deps: {
     }),
   );
   const [handoffFailed, setHandoffFailed] = createSignal<string>();
-  // Typed in for the user to send; a planner not started or not ready yet gets it once its chat is idle.
+  // Typed in for the user to send; a planner that isn't ready, has stopped or is moving accounts gets it once its chat is idle.
   const typeForPlanner = (planner: TabId, text: string) => {
     const typer = inputs.typers.get(planner);
-    const up = inputs.lastState.has(planner) && !tabs.ended().has(planner);
+    // A stopped or moving pane keeps its typer and last state, though nothing there reads them.
+    const up =
+      inputs.lastState.has(planner) &&
+      tabs.isRunning(planner) &&
+      !deps.moving().has(planner);
     if (typer && up) typer(text);
     else prefills.set(planner, text);
   };

@@ -352,3 +352,75 @@ test("a planner that closes while the line is made gets nothing, and the handoff
     "The planner tab closed",
   );
 });
+
+/** The usual tree, with its coder on Claude Code or Antigravity CLI. */
+function coderOn(program: string): SavedTree {
+  const saved = tree();
+  return {
+    ...saved,
+    tabs: saved.tabs.map((t) =>
+      t.id === 4 && program === "agy" ? { ...t, program, account: null } : t,
+    ),
+  };
+}
+
+test.each(["claude", "agy"])(
+  "a planner moving accounts gets a %s coder's line once its chat is idle there",
+  async (program) => {
+    let finish: () => void = () => undefined;
+    const env = handoffCore({ tree: coderOn(program), written: [true] });
+    const root = await renderApp(() => SAVED, {
+      ...env.core,
+      account_status: () => ({ state: "loggedIn", summary: "Pro" }),
+      continue_on_account: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    await open(root, "planner");
+    emit(env.pty.spawned, 0, { state: "idle" });
+    await settle();
+    root.querySelector<HTMLButtonElement>(".account-pill")?.click();
+    await settle();
+    click(root.querySelector(".tab-menu") ?? root, "Move to personal…");
+    await settle();
+    click(root.querySelector(".menu-confirm") ?? root, "Move");
+    await settle();
+
+    await open(root, "TASK-026 · Handoff back");
+    click(root, "Handoff ready · Send to planner");
+    await settle();
+    await settle();
+    expect(env.writes).toEqual([]);
+    finish();
+    await settle();
+    await settle();
+
+    const moved = env.pty.spawned.length - 1;
+    expect(field(env.pty.spawned[moved], "account")).toBe(0);
+    emit(env.pty.spawned, moved, { state: "idle" });
+    await settle();
+    expect(env.writes).toEqual([{ id: moved + 1, data: PASTED }]);
+  },
+);
+
+test("a planner whose program exited gets the line once it is started again", async () => {
+  const env = handoffCore({ written: [true] });
+  const root = await renderApp(() => SAVED, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "idle" }, { exitCode: 1, ended: false });
+  await settle();
+  await open(root, "TASK-026 · Handoff back");
+  click(root, "Handoff ready · Send to planner");
+  await settle();
+  await settle();
+  expect(env.writes).toEqual([]);
+
+  await open(root, "planner");
+  click(root, "Start again");
+  await settle();
+  const again = env.pty.spawned.length - 1;
+  emit(env.pty.spawned, again, { state: "idle" });
+  await settle();
+  expect(env.writes).toEqual([{ id: again + 1, data: PASTED }]);
+});
