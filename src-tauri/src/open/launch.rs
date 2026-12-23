@@ -9,7 +9,6 @@ use crate::open::shell::{arguments, checked, own_arguments, say};
 use crate::open::{
     BAD_USAGE, Checked, Command, MISSED, Spec, Target, opening, parse, pipe, resolve, usage_for,
 };
-use crate::programs::Finder;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
 use crate::sessions::procs::is_running;
@@ -113,17 +112,15 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
         return Some((0, String::new()));
     }
     if kind == agy_wrapper::STARTED {
-        let (pid, cwd) = value.split_once(' ')?;
+        let mut parts = value.splitn(3, ' ');
+        let pid = parts.next()?.parse().ok()?;
+        let continued = parts.next()? == "1";
+        let cwd = parts.next()?;
         let cwd = Some(cwd.to_owned()).filter(|cwd| std::path::Path::new(cwd).is_dir());
-        let follower = app.state::<agy_chat::Shells>().of(tab);
-        // An `agy` too old for the settings runs as typed, and the tab stays a shell.
-        let Some(follower) = follower.filter(|_| {
-            let agy = Finder::from_env().agy();
-            agy.is_some_and(|agy| crate::agy::takes_settings(&agy))
-        }) else {
+        let Some(follower) = app.state::<agy_chat::Shells>().of(tab) else {
             return Some((MISSED, String::new()));
         };
-        follower.typed(pid.parse().ok()?, cwd, is_running);
+        follower.typed(pid, continued, cwd, is_running);
         return Some((0, String::new()));
     }
     let resumed = match kind.as_str() {

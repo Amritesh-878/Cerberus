@@ -202,8 +202,9 @@ Antigravity's is read or changed. Then:
   the model and how full the context is instead. Start `agy --settings <your file>` in a shell tab
   to keep yours, without the links above.
 - **One chat, two tabs.** Cerberus doesn't start a chat that another tab runs. It can't stop you from
-  picking one with `/resume` inside `agy`, or with `agy --continue` typed in a shell; that tab then doesn't
-  save the chat while the other one runs it.
+  picking one with `/resume` inside `agy`; that tab then doesn't save the chat while the other one runs
+  it. If `agy --continue`, typed in a shell or started by **Continue last chat**, opens such a chat,
+  Cerberus stops that `agy` and says which tab has it.
 - An `agy` too old for `--settings` still opens, without any of this.
 
 - **Shift+Enter** sends Ctrl+J, which both CLIs document as a new line in the prompt.

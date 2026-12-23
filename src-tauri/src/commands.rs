@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
@@ -11,7 +11,7 @@ use crate::accounts::{
     AccountId, Accounts, AccountsError, AuthState, AuthStatus, Candidate, Deletes, LoginFacts,
     PanelPrefs, Profiles, Removal, SetupStep, SignIn, Unread,
 };
-use crate::agy_chat::{self, Follower, Start, Told};
+use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Messages;
@@ -27,7 +27,8 @@ use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError
 use crate::sessions::procs::Probes;
 use crate::sessions::shell::{HandChat, Keeper, Report, Shell, watch_shell};
 use crate::sessions::{
-    ChatId, Cli, Resume, TabState, Watched, add_dir_args, chat_ended, plan_agy, plan_resume, watch,
+    AGY_CONTINUE, ChatId, Cli, Resume, TabState, Watched, add_dir_args, chat_ended, plan_agy,
+    plan_resume, watch,
 };
 use crate::suggestions::Suggestions;
 use crate::{agy_wrapper, wrapper};
@@ -203,6 +204,7 @@ pub async fn pty_spawn(
         let start = match (cli, resume) {
             (None, _) => Start::Shell,
             (Some(_), Resume::Resuming) => Start::Resumed,
+            _ if request.args.iter().any(|a| a == AGY_CONTINUE) => Start::Continued,
             _ => Start::Fresh,
         };
         let host_id = host.as_ref().map(|host| Arc::clone(&host.id));
@@ -258,6 +260,7 @@ pub async fn pty_spawn(
         let running = Arc::clone(&app.state::<Arc<RunningTabs>>());
         let exit_running = Arc::clone(&running);
         let exit_app = app.clone();
+        let failed_follower = follower.clone();
         if start == Start::Shell
             && let (Some(tab), Some(follower)) = (tab, &follower)
         {
@@ -316,6 +319,9 @@ pub async fn pty_spawn(
             Err(e) => {
                 if let Some(tab) = tab {
                     running.ended(tab);
+                    if let Some(follower) = &failed_follower {
+                        app.state::<agy_chat::Shells>().drop_if(tab, follower);
+                    }
                 }
                 if let Some(token) = &token {
                     bridge.closed(token);
@@ -436,6 +442,9 @@ fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &ChatId) {
     }
 }
 
+/// How long a stop waits for the start it is about to be recorded.
+const STARTED_WAIT: Duration = Duration::from_secs(5);
+
 /// What a tab's Antigravity follower does in the app.
 struct TabHost {
     app: AppHandle,
@@ -488,10 +497,25 @@ impl agy_chat::Host for TabHost {
         self.send(chat);
     }
 
-    fn stop(&self) {
+    fn stop(&self, typed: Option<Typed>) {
         let (app, id) = (self.app.clone(), Arc::clone(&self.id));
         // On its own thread, since the close waits for an exit that waits for this report to be heard.
         std::thread::spawn(move || {
+            if let Some(Typed { pid, since_ms }) = typed {
+                // On Windows the wrapper waits above the real `agy`; elsewhere it became it.
+                if cfg!(windows) {
+                    for below in (Probes::SYSTEM.below)(pid, since_ms) {
+                        (Probes::SYSTEM.stop)(below, since_ms);
+                    }
+                }
+                (Probes::SYSTEM.stop)(pid, since_ms);
+                return;
+            }
+            // A report can beat the start's own bookkeeping by a moment.
+            let deadline = Instant::now() + STARTED_WAIT;
+            while id.get().is_none() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             if let Some(&id) = id.get() {
                 app.state::<PtyManager>().kill(id);
             }
@@ -517,6 +541,11 @@ struct TabReport {
 
 impl Report for TabReport {
     fn chat(&mut self, chat: &HandChat) {
+        let follower = self.app.state::<agy_chat::Shells>().of(self.keeper.tab);
+        let started = matches!(chat, HandChat::Started { .. });
+        if let (true, Some(follower)) = (started, &follower) {
+            follower.claude_runs(true);
+        }
         self.keeper.chat(chat);
         if matches!(chat, HandChat::Ended { .. }) {
             self.app.state::<Live>().chat_ended(self.keeper.tab);
@@ -534,6 +563,9 @@ impl Report for TabReport {
         };
         if let Ok(body) = chat.body() {
             let _ = self.events.send(body);
+        }
+        if let (false, Some(follower)) = (started, &follower) {
+            follower.claude_runs(false);
         }
     }
 

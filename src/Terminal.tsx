@@ -245,6 +245,8 @@ export function TerminalView(props: {
     let down = false;
     // Resumes in a row that died before the chat reported anything; two stop Enter from repeating it.
     let failedResumes = 0;
+    // An `agy` typed in this shell was stopped, so it never turned its own screen modes off.
+    let agyStopped = false;
     const trustScan = throttle(() => {
       const dirs = untrack(() => props.dirs) ?? [];
       if (disposed || kind !== "claude" || dirs.length === 0) return;
@@ -354,6 +356,10 @@ export function TerminalView(props: {
             // A new chat in the shell makes the old one's notice stale.
             if (chat.chat === "started" && notice() === ENDED)
               setNotice(undefined);
+            if (chat.chat === "ended" && agyStopped) {
+              agyStopped = false;
+              term.write(PROGRAM_MODES_OFF);
+            }
             props.onChat?.(chat);
           },
           agy: (chat) => {
@@ -363,6 +369,7 @@ export function TerminalView(props: {
               reported = true;
               failedResumes = 0;
             }
+            agyStopped = chat.agy === "openIn";
             if (notice() === RESUMING) setNotice(undefined);
             if (chat.agy === "notFound") showNotice(MISSING, MISSING_NOTICE_MS);
             props.onAgy?.(chat);

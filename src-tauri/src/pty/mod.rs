@@ -425,6 +425,8 @@ impl PtyManager {
     pub fn take(&self, tab: TabId, chat: &ChatId) -> Result<(), TabId> {
         let claim = self.claim(chat);
         let _claiming = lock(&claim);
+        // A program can report before its own start has listed it, and the chat is noted on what is listed.
+        let _listed = self.listing.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(other) = self.runner_of(chat, tab) {
             return Err(other);
         }
@@ -1276,6 +1278,20 @@ for %%a in (%*) do echo ARG=[%%~a]
         manager.left(1, Cli::Agy);
         assert_eq!(manager.take(2, &chat), Ok(()));
         manager.kill_all();
+    }
+
+    #[test]
+    fn a_chat_reported_before_its_program_is_listed_waits_and_is_then_held() {
+        let manager = no_boot();
+        let chat = ChatId::new(Cli::Agy, "chat-a");
+        let (tx, taken) = mpsc::channel();
+        thread::scope(|scope| {
+            let starting = manager.listing.read().unwrap();
+            scope.spawn(|| tx.send(manager.take(1, &chat)));
+            assert!(taken.recv_timeout(Duration::from_millis(50)).is_err());
+            drop(starting);
+            assert_eq!(taken.recv_timeout(Duration::from_secs(5)), Ok(Ok(())));
+        });
     }
 
     #[test]

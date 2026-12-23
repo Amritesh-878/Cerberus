@@ -10,7 +10,7 @@ use crate::wrapper::{self, ARGS_VAR, PIPE_VAR, TAB_VAR};
 
 /// The settings file the tab's `agy` is started with, set on the shell by the app.
 pub const SETTINGS_VAR: &str = "CERBERUS_AGY_SETTINGS";
-/// Tells the app an `agy` is starting in the tab: `[STARTED, tab, "<pid> <folder>"]`.
+/// Tells the app an `agy` is starting in the tab: `[STARTED, tab, "<pid> <continued: 0 or 1> <folder>"]`.
 pub const STARTED: &str = "wrapper-agy-started";
 /// Says a chat is about to be resumed, so a tab that has it open is shown instead: `[RESUME_HERE, tab, "<pid> <id>"]`.
 pub const RESUME_HERE: &str = "wrapper-agy-resume-here";
@@ -73,6 +73,7 @@ const VALUE_FLAGS: [&str; 18] = [
     "settings",
 ];
 
+const CONTINUE_FLAGS: [&str; 2] = ["c", "continue"];
 const RESUME_FLAGS: [&str; 3] = ["conversation", "r", "resume"];
 
 /// What the typed arguments start.
@@ -82,11 +83,14 @@ enum Typed {
     Plain,
     Chat {
         resume: Option<String>,
+        /// Asks for the folder's newest chat.
+        continues: bool,
     },
 }
 
 fn typed(args: &[OsString]) -> Typed {
     let mut resume = None;
+    let mut continues = false;
     let mut args = args.iter().map(|a| a.to_string_lossy());
     while let Some(arg) = args.next() {
         let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
@@ -102,6 +106,7 @@ fn typed(args: &[OsString]) -> Typed {
         if PLAIN_FLAGS.contains(&name) {
             return Typed::Plain;
         }
+        continues |= CONTINUE_FLAGS.contains(&name);
         if !VALUE_FLAGS.contains(&name) {
             continue;
         }
@@ -110,7 +115,7 @@ fn typed(args: &[OsString]) -> Typed {
             resume = value.filter(|id| is_session_id(id));
         }
     }
-    Typed::Chat { resume }
+    Typed::Chat { resume, continues }
 }
 
 /// Runs as `agy`: never sends input, only adds the tab's status line.
@@ -125,8 +130,10 @@ pub fn run() -> ExitCode {
     let is_antigravity = wrapper::real(|finder| finder.agy()).as_ref() == Some(&real);
     let mut command = Command::new(&real);
     if is_antigravity
-        && let Typed::Chat { resume } = typed(&args)
+        && let Typed::Chat { resume, continues } = typed(&args)
         && let Some(link) = Link::from_env()
+        // One too old for the settings runs as typed, and the tab stays a shell.
+        && crate::agy::takes_settings(&real)
     {
         let pid = std::process::id();
         if let Some(id) = resume
@@ -137,7 +144,10 @@ pub fn run() -> ExitCode {
         }
         let cwd = env::current_dir().unwrap_or_default();
         // An app that did not answer follows nothing, so the user's own status line may stay.
-        if let Some((0, _)) = link.ask(STARTED, &format!("{pid} {}", cwd.display())) {
+        if let Some((0, _)) = link.ask(
+            STARTED,
+            &format!("{pid} {} {}", u8::from(continues), cwd.display()),
+        ) {
             command.arg("--settings").arg(&link.settings);
         }
     }
@@ -175,6 +185,10 @@ mod tests {
 
     const ID: &str = "0b5f4a2e-8c1d-4e7a-9f3b-2a6c8d0e1f42";
 
+    fn chat(resume: Option<String>, continues: bool) -> Typed {
+        Typed::Chat { resume, continues }
+    }
+
     fn of(list: &[&str]) -> Typed {
         typed(&list.iter().map(OsString::from).collect::<Vec<_>>())
     }
@@ -197,12 +211,13 @@ mod tests {
 
     #[test]
     fn a_chat_is_told_from_a_subcommand_named_as_a_flags_value() {
-        let new = Typed::Chat { resume: None };
+        let new = chat(None, false);
 
         assert_eq!(of(&[]), new);
         assert_eq!(of(&["--project", "server"]), new);
         assert_eq!(of(&["-i", "help"]), new);
-        assert_eq!(of(&["--continue"]), new);
+        assert_eq!(of(&["--continue"]), chat(None, true));
+        assert_eq!(of(&["-c", "--model", "x"]), chat(None, true));
         assert_eq!(of(&["--dangerously-skip-permissions"]), new);
     }
 
@@ -216,8 +231,8 @@ mod tests {
             &[&one],
         ] {
             let resume = Some(ID.to_owned());
-            assert_eq!(of(args), Typed::Chat { resume }, "{args:?}");
+            assert_eq!(of(args), chat(resume, false), "{args:?}");
         }
-        assert_eq!(of(&["-r", "../x"]), Typed::Chat { resume: None });
+        assert_eq!(of(&["-r", "../x"]), chat(None, false));
     }
 }

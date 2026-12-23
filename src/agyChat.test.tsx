@@ -59,6 +59,7 @@ async function app(
   options: {
     ended?: number[];
     hasChat?: boolean;
+    lookUp?: () => boolean | Promise<boolean>;
     resume?: string;
     panel?: boolean;
   } = {},
@@ -80,7 +81,7 @@ async function app(
     tree_save: (args) => {
       saves.push(field(args, "tree") as SavedTree);
     },
-    tab_has_chat: () => options.hasChat ?? false,
+    tab_has_chat: () => options.lookUp?.() ?? options.hasChat ?? false,
     tab_env: () => [],
     panel_changes: () => ({ kind: "notRepo" }),
     panel_connectors: () => ({ servers: [], unreadable: [] }),
@@ -238,6 +239,51 @@ test("an agy typed in a shell makes it an Antigravity tab until it ends with no 
   await settle();
   expect(activeTitle(root)).toBe("PowerShell · work");
   expect(saved()).toMatchObject({ program: "powershell", account: 1 });
+});
+
+test("a claude typed after an agy in the same shell keeps the shell's account and not the agy's title", async () => {
+  const { root, saves, spawned } = await app();
+  await open(root, "PowerShell · work");
+  const started = { chat: "started", cwd: null, wrapped: true };
+  emit(spawned, 0, { ...started, cli: "agy" }, up("Fix the parser"), {
+    chat: "ended",
+    saved: true,
+  });
+  await settle();
+  expect(activeTitle(root)).toBe("Fix the parser");
+
+  emit(spawned, 0, { ...started, cli: "claude" });
+  await settle();
+  expect(activeTitle(root)).toBe("Claude Code · work");
+  expect(saves.at(-1)?.tabs.find((t) => t.id === 4)).toMatchObject({
+    program: "claude",
+    account: 1,
+  });
+
+  // It ended with nothing to resume, so the tab is the ended Antigravity chat's again.
+  emit(spawned, 0, { chat: "ended", saved: false });
+  await settle();
+  expect(activeTitle(root)).toBe("Fix the parser");
+});
+
+test("Continue last chat waits for each stop's own answer", async () => {
+  let answer: ((has: boolean) => void) | undefined;
+  let hasChat: boolean | Promise<boolean> = false;
+  const { root, spawned } = await app({ lookUp: () => hasChat });
+  await open(root, "named");
+  emit(spawned, 0, { exitCode: 1 });
+  await settle();
+  expect(bar(root).textContent).toContain("Continue last chat");
+
+  hasChat = new Promise((resolve) => (answer = resolve));
+  click(bar(root), "Start again");
+  await settle();
+  emit(spawned, 1, { exitCode: 1 });
+  await settle();
+  expect(bar(root).textContent).not.toContain("Continue last chat");
+  answer?.(true);
+  await settle();
+  expect(bar(root).textContent).not.toContain("Continue last chat");
 });
 
 async function environment(root: HTMLElement): Promise<string> {
