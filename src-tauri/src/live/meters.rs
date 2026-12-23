@@ -251,6 +251,19 @@ impl LastReply {
         ];
         changes.contains(&true)
     }
+
+    /// Only the windows that differ from this tab's last report, each on its own, as one can be old beside a new one.
+    pub fn news(&mut self, status: Status) -> Status {
+        Status {
+            five_hour: status
+                .five_hour
+                .filter(|&w| changed(&mut self.five_hour, Some(w))),
+            seven_day: status
+                .seven_day
+                .filter(|&w| changed(&mut self.seven_day, Some(w))),
+            ..status
+        }
+    }
 }
 
 fn changed<T: PartialEq>(last: &mut Option<T>, now: Option<T>) -> bool {

@@ -48,10 +48,12 @@ impl Sink for AppSink {
         self.profiles()?.agy_usage
     }
 
-    fn keep_agy(&self, usage: KeptAgyUsage) {
-        if let Err(e) = self.0.state::<Accounts>().keep_agy_usage(usage) {
+    fn keep_agy(&self, usage: KeptAgyUsage) -> bool {
+        let saved = self.0.state::<Accounts>().keep_agy_usage(usage);
+        if let Err(e) = &saved {
             eprintln!("could not keep Antigravity's usage numbers: {e}");
         }
+        saved.is_ok()
     }
 
     fn keep(&self, usage: Vec<KeptUsage>) {

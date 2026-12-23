@@ -55,7 +55,10 @@ pub trait Sink: Send + Sync + 'static {
     fn restored_agy(&self) -> Option<KeptAgyUsage> {
         None
     }
-    fn keep_agy(&self, _usage: KeptAgyUsage) {}
+    /// False when it could not be saved, so the next report tries again.
+    fn keep_agy(&self, _usage: KeptAgyUsage) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -194,6 +197,8 @@ struct Core {
     state: Mutex<State>,
     /// Held while an `agy` report is heard, so none is still on its way once `closed` returns.
     hearing: Mutex<()>,
+    /// Held over each save of Antigravity's limits, so an older one never lands on a newer.
+    saving: Mutex<()>,
 }
 
 /// Off when the helper or the pipe is missing; every tab then starts as it did before.
@@ -225,6 +230,7 @@ impl Live {
             }),
             sink: Box::new(sink),
             hearing: Mutex::default(),
+            saving: Mutex::default(),
         });
         listen(&core)?;
         Ok(Self { core: Some(core) })
@@ -364,6 +370,8 @@ impl Live {
     pub fn chat_ended(&self, tab: TabId) {
         let Some(core) = &self.core else { return };
         {
+            // A line of the last `agy` still being heard lands first, so this empties what it wrote.
+            let _heard = core.hearing.lock().unwrap_or_else(PoisonError::into_inner);
             let mut state = core.state();
             let now = now_ms();
             state.last_reply.remove(&tab);
@@ -490,12 +498,7 @@ impl Live {
         if let Some(kept) = kept {
             core.sink.keep(kept);
         }
-        let agy = core.state().agy.kept();
-        if let Some(kept) = agy_kept(&agy)
-            && agy != core.state().agy_written
-        {
-            core.sink.keep_agy(kept);
-        }
+        core.save_agy(|written, now| written != now);
     }
 
     /// The threshold or the accounts changed, so offers and warnings are drawn again.
@@ -654,10 +657,26 @@ fn shown_instead(path: &Path) -> io::Result<&Path> {
 }
 
 impl Core {
+    /// Saves Antigravity's limits as they are now, if `worth` says so of the last saved and these.
+    fn save_agy(&self, worth: impl Fn(&[KeptUsage], &[KeptUsage]) -> bool) {
+        let _saving = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = {
+            let state = self.state();
+            let now = state.agy.kept();
+            if !worth(&state.agy_written, &now) {
+                return;
+            }
+            now
+        };
+        if agy_kept(&now).is_some_and(|kept| self.sink.keep_agy(kept)) {
+            self.state().agy_written = now;
+        }
+    }
+
     /// An `agy`'s status line: its chat goes to the tab, and with live cards on its context and limits to the cards.
     fn agy(&self, token: &str, report: &agy::Report) {
         let warn_at = self.sink.warn_at();
-        let (kept, warned) = {
+        let warned = {
             let _hearing = self.hearing.lock().unwrap_or_else(PoisonError::into_inner);
             let link = {
                 let state = self.state();
@@ -678,26 +697,17 @@ impl Core {
                 shown.context = report.context;
                 shown.model.clone_from(&report.model);
             }
-            let limits = report.limits();
             // An idle tab repeats its old numbers with a new time, and another tab may have newer ones.
-            let replied = state.last_reply.entry(tab).or_default().replied(&limits);
-            if replied {
+            let last = state.last_reply.entry(tab).or_default();
+            let limits = last.news(report.limits());
+            if limits.five_hour.is_some() || limits.seven_day.is_some() {
                 state.agy.report(AGY, &limits);
             }
-            let after = state.agy.kept();
-            let keep = worth_keeping(&state.agy_written, &after).then(|| {
-                state.agy_written.clone_from(&after);
-                after
-            });
-            let warned = limits
+            limits
                 .five_hour
-                .filter(|_| replied)
-                .is_some_and(|w| state.agy_warner.check(AGY, tab, w, limits.at, warn_at));
-            (keep.as_deref().and_then(agy_kept), warned)
+                .is_some_and(|w| state.agy_warner.check(AGY, tab, w, limits.at, warn_at))
         };
-        if let Some(kept) = kept {
-            self.sink.keep_agy(kept);
-        }
+        self.save_agy(worth_keeping);
         let view = self.view();
         let warning = view.agy_warning.clone().filter(|_| warned);
         self.sink.changed(view);

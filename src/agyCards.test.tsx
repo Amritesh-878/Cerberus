@@ -22,6 +22,7 @@ import type { SavedTab, SavedTree } from "./saved";
 afterEach(cleanup);
 
 const FOLDER = String.raw`C:\code\p1`;
+const OTHER = String.raw`C:\code\p2`;
 const RESET = Math.floor(Date.now() / 1000) + 7_200;
 
 const [CLAUDE] = CHOICES;
@@ -48,8 +49,12 @@ function tab(id: number, title: string, program: string): SavedTab {
 
 const TREE: SavedTree = {
   projects: [{ id: 1, name: "alpha", folder: FOLDER }],
-  tabs: [tab(2, "gemini", "agy"), tab(3, "planner", "claude")],
-  nextId: 4,
+  tabs: [
+    tab(2, "gemini", "agy"),
+    tab(3, "planner", "claude"),
+    { ...tab(4, "elsewhere", "agy"), cwd: OTHER },
+  ],
+  nextId: 5,
 };
 
 function segment(set: Partial<Segment>): Segment {
@@ -90,7 +95,11 @@ const VIEW: LiveView = {
   },
 };
 
-async function app(panel: Partial<PanelPrefs> = {}, live = true) {
+async function app(
+  panel: Partial<PanelPrefs> = {},
+  live = true,
+  core: Record<string, (args: unknown) => unknown> = {},
+) {
   const pty = ptyCore();
   const calls: string[] = [];
   const writes: string[] = [];
@@ -128,6 +137,7 @@ async function app(panel: Partial<PanelPrefs> = {}, live = true) {
       { name: "off one", enabled: false },
     ]),
     live_dismiss_agy: said("dismiss", null),
+    ...core,
   });
   return { root, calls, writes, spawned: pty.spawned };
 }
@@ -200,6 +210,22 @@ test("Skills and Connectors list Antigravity's own, each on or off, and never as
   expect(rows("Skills")).toEqual(["notesdraft, sumon", "oldoff"]);
   expect(rows("Connectors")).toEqual(["fson", "off oneoff"]);
   expect(calls).toEqual(["plugins", "servers"]);
+});
+
+test("another folder's list never shows while this one's is read", async () => {
+  const { root } = await app({ collapsed: ["connectors"] }, true, {
+    panel_agy_plugins: (args) =>
+      field(args, "folder") === OTHER
+        ? new Promise(() => undefined)
+        : [{ name: "notes", enabled: true, skills: [] }],
+  });
+  await open(root, "gemini");
+  expect(card(root, "Skills").textContent).toContain("notes");
+
+  await open(root, "elsewhere");
+
+  expect(card(root, "Skills").textContent).not.toContain("notes");
+  expect(card(root, "Skills").textContent).toContain("Reading…");
 });
 
 test("agy is asked for its lists only while their card is open", async () => {

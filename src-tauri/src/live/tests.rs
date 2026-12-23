@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,6 +15,8 @@ use crate::live::helper::{self, Env};
 struct FakeSink {
     agy_warnings: Arc<Mutex<Vec<Warning>>>,
     agy_kept: Arc<Mutex<Option<KeptAgyUsage>>>,
+    /// The disk takes nothing.
+    agy_full: Arc<AtomicBool>,
     views: Sender<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
     warn_at: u8,
@@ -35,8 +38,12 @@ impl Sink for FakeSink {
     fn restored_agy(&self) -> Option<KeptAgyUsage> {
         *self.agy_kept.lock().unwrap()
     }
-    fn keep_agy(&self, usage: KeptAgyUsage) {
+    fn keep_agy(&self, usage: KeptAgyUsage) -> bool {
+        if self.agy_full.load(Ordering::SeqCst) {
+            return false;
+        }
         *self.agy_kept.lock().unwrap() = Some(usage);
+        true
     }
     fn warned(&self, warning: Warning) {
         self.warnings.lock().unwrap().push(warning);
@@ -49,6 +56,7 @@ pub(super) struct Fixture {
     warnings: Arc<Mutex<Vec<Warning>>>,
     agy_warnings: Arc<Mutex<Vec<Warning>>>,
     agy_kept: Arc<Mutex<Option<KeptAgyUsage>>>,
+    agy_full: Arc<AtomicBool>,
     pub(super) dir: TestDir,
 }
 
@@ -62,6 +70,7 @@ fn start_in(warn_at: u8, shell: Shell) -> Fixture {
 
 fn start_with(warn_at: u8, shell: Shell, agy: Option<KeptAgyUsage>) -> Fixture {
     let (agy_warnings, agy_kept) = (Arc::default(), Arc::new(Mutex::new(agy)));
+    let agy_full = Arc::new(AtomicBool::new(false));
     let dir = TestDir::new();
     let (tx, views) = mpsc::channel();
     let warnings = Arc::default();
@@ -70,6 +79,7 @@ fn start_with(warn_at: u8, shell: Shell, agy: Option<KeptAgyUsage>) -> Fixture {
         warnings: Arc::clone(&warnings),
         agy_warnings: Arc::clone(&agy_warnings),
         agy_kept: Arc::clone(&agy_kept),
+        agy_full: Arc::clone(&agy_full),
         warn_at,
     };
     let helper = PathBuf::from("/app/cerberus-live");
@@ -80,6 +90,7 @@ fn start_with(warn_at: u8, shell: Shell, agy: Option<KeptAgyUsage>) -> Fixture {
         warnings,
         agy_warnings,
         agy_kept,
+        agy_full,
         dir,
     }
 }
@@ -946,13 +957,28 @@ fn antigravitys_settings_hold_only_the_status_line_and_sit_in_cerberuss_folder()
     assert_eq!(Live::off().agy_settings(), None);
 }
 
+/// Waits for what a report does after its view is out.
+fn until(done: impl Fn() -> bool) {
+    for _ in 0..250 {
+        if done() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("it never happened");
+}
+
 /// One `agy` status line with this much of its 5-hour window left.
 fn agy_input(left: f64, context: &str) -> String {
+    agy_limits(left, 0.9, context)
+}
+
+fn agy_limits(left: f64, week: f64, context: &str) -> String {
     format!(
         r#"{{"conversation_id":"a-1","agent_state":"idle","model":{{"display_name":"Gemini"}},
             "context_window":{context},"email":"FAKE-SECRET-email","plan_tier":"FAKE-SECRET-plan",
             "quota":{{"gemini-5h":{{"remaining_fraction":{left},"reset_time":"2100-01-01T00:00:00Z"}},
-                "gemini-weekly":{{"remaining_fraction":0.9,"reset_time":"2100-01-02T00:00:00Z"}}}}}}"#
+                "gemini-weekly":{{"remaining_fraction":{week},"reset_time":"2100-01-02T00:00:00Z"}}}}}}"#
     )
 }
 
@@ -1015,11 +1041,42 @@ fn an_idle_agy_tabs_old_numbers_never_replace_a_newer_reading() {
 }
 
 #[test]
+fn a_limit_that_is_old_beside_a_new_one_does_not_replace_a_newer_reading() {
+    let fx = start(95);
+    let (first, second) = (agy_tab(&fx, 7), agy_tab(&fx, 8));
+    agy_line(&first, &agy_limits(0.75, 0.9, FIFTH));
+    next_view_where(&fx.views, |v| agy_used(v) == Some(25.0));
+    agy_line(&second, &agy_limits(0.5, 0.75, FIFTH));
+    next_view_where(&fx.views, |v| agy_used(v) == Some(50.0));
+
+    agy_line(&first, &agy_limits(0.75, 0.625, FIFTH));
+    let view = next_view_where(&fx.views, |v| v.agy.seven_day[0].used == Some(37.5));
+
+    assert_eq!(agy_used(&view), Some(50.0));
+}
+
+#[test]
+fn limits_that_could_not_be_saved_are_saved_by_a_later_line_that_says_nothing_new() {
+    let fx = start(95);
+    let env = agy_tab(&fx, 7);
+    fx.agy_full.store(true, Ordering::SeqCst);
+    agy_line(&env, &agy_input(0.75, FIFTH));
+    next_view_where(&fx.views, |v| agy_used(v) == Some(25.0));
+    assert_eq!(*fx.agy_kept.lock().unwrap(), None);
+
+    fx.agy_full.store(false, Ordering::SeqCst);
+    agy_line(&env, &agy_input(0.75, FIFTH));
+
+    until(|| fx.agy_kept.lock().unwrap().is_some());
+}
+
+#[test]
 fn antigravitys_low_limit_warns_once_and_offers_no_account() {
     let fx = start(90);
     let env = agy_tab(&fx, 7);
     agy_line(&env, &agy_input(0.08, FIFTH));
     let view = next_view_where(&fx.views, |v| v.agy_warning.is_some());
+    until(|| !fx.agy_warnings.lock().unwrap().is_empty());
     agy_line(&env, &agy_input(0.05, FIFTH));
     next_view_where(&fx.views, |v| {
         v.agy_warning.as_ref().is_some_and(|w| w.used > 94.0)
@@ -1053,9 +1110,15 @@ fn with_live_cards_off_an_agy_is_followed_and_shows_nothing() {
 #[test]
 fn a_line_the_tab_does_not_count_changes_no_card() {
     let fx = start(50);
-    let ticket = fx.live.register_agy(7, Arc::new(|_| false), true).unwrap();
+    let (tx, refused) = mpsc::channel();
+    let refuse: HearAgy = Arc::new(move |_| {
+        let _ = tx.send(());
+        false
+    });
+    let ticket = fx.live.register_agy(7, refuse, true).unwrap();
 
     agy_line(&env_of(&ticket), &agy_input(0.1, FIFTH));
+    refused.recv_timeout(Duration::from_secs(5)).unwrap();
 
     fx.live.closed(&ticket.token);
     assert_eq!(agy_used(&fx.live.view()), None);

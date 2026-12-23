@@ -106,13 +106,18 @@ function createAgyList<T>(
       ? undefined
       : JSON.stringify([props.folder, visits()]),
   );
-  const [list] = createResource(asked, () =>
-    ask(untrack(() => props.folder)).then(
-      (items) => ({ items, error: undefined }),
-      (error: unknown) => ({ items: undefined, error: String(error) }),
-    ),
-  );
-  return list;
+  const [list] = createResource(asked, () => {
+    const folder = untrack(() => props.folder);
+    return ask(folder).then(
+      (items) => ({ folder, items, error: undefined }),
+      (error: unknown) => ({ folder, items: undefined, error: String(error) }),
+    );
+  });
+  // A resource keeps its last answer while it asks again, and another folder's is not this one's.
+  return () => {
+    const last = list();
+    return last?.folder === props.folder ? last : undefined;
+  };
 }
 
 function onOff(enabled: boolean): string {

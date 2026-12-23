@@ -17,6 +17,8 @@ const MOST_ROWS: usize = 200;
 pub enum AgyError {
     #[error("Antigravity CLI is not installed")]
     Missing,
+    #[error("the tab's folder does not exist")]
+    NoFolder,
     // Never its output, which can hold a server's command or URL.
     #[error("Antigravity CLI could not list them")]
     Failed,
@@ -69,8 +71,8 @@ fn plugins(json: &[u8]) -> Option<Vec<Plugin>> {
     )
 }
 
-/// The table's name and status columns, found by its header; the command or URL column is never looked at.
-fn servers(table: &str) -> Vec<Server> {
+/// The table's name and status columns, found by its header, or `None` for one that can't be read; the command or URL column is never looked at.
+fn servers(table: &str) -> Option<Vec<Server>> {
     let mut lines = table.lines();
     let columns = lines.by_ref().find_map(|line| {
         let at = |title: &str| line.find(title);
@@ -79,11 +81,14 @@ fn servers(table: &str) -> Vec<Server> {
             .filter(|(kind, status, command)| kind < status && status < command)
     });
     let Some((kind, status, command)) = columns else {
-        // "No MCP servers configured."
-        return Vec::new();
+        return table.starts_with("No MCP servers").then(Vec::new);
     };
-    lines
+    let rows: Vec<&str> = lines
+        .filter(|line| !line.trim().is_empty())
         .take(MOST_ROWS)
+        .collect();
+    let read: Vec<Server> = rows
+        .iter()
         .filter_map(|line| {
             let cell = |from: usize, to: usize| -> String {
                 line.chars().skip(from).take(to - from).collect()
@@ -97,14 +102,20 @@ fn servers(table: &str) -> Vec<Server> {
             let name = short_name(&cell(0, kind), MOST_NAME)?;
             Some(Server { name, enabled })
         })
-        .collect()
+        .collect();
+    // Rows with none readable is a new layout, not an empty list.
+    (rows.is_empty() || !read.is_empty()).then_some(read)
 }
 
 fn ask(args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
     let agy = Finder::from_env().agy().ok_or(AgyError::Missing)?;
     let mut command = crate::user_env::command(agy);
     command.args(args);
-    if let Some(folder) = folder.filter(|f| f.is_absolute() && f.is_dir()) {
+    if let Some(folder) = folder {
+        // Asked elsewhere, it could answer for another project.
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err(AgyError::NoFolder);
+        }
         command.current_dir(folder);
     }
     let ran = crate::run::run(command, TIMEOUT).map_err(|_| AgyError::Failed)?;
@@ -124,7 +135,7 @@ pub async fn panel_agy_plugins(folder: Option<PathBuf>) -> Result<Vec<Plugin>, A
 pub async fn panel_agy_servers(folder: Option<PathBuf>) -> Result<Vec<Server>, AgyError> {
     blocking(move || {
         let table = ask(&["mcp", "list"], folder.as_deref())?;
-        Ok(servers(&String::from_utf8_lossy(&table)))
+        servers(&String::from_utf8_lossy(&table)).ok_or(AgyError::Failed)
     })
     .await
 }
@@ -151,7 +162,7 @@ zed: odd - name (disabled)  stdio  enabled   node x.js
 
     #[test]
     fn servers_are_named_with_their_switch_and_never_their_command() {
-        let found = servers(TABLE);
+        let found = servers(TABLE).unwrap();
 
         assert_eq!(
             found,
@@ -166,12 +177,27 @@ zed: odd - name (disabled)  stdio  enabled   node x.js
     }
 
     #[test]
-    fn a_table_laid_out_another_way_shows_nothing_rather_than_a_command() {
-        assert_eq!(servers("No MCP servers configured.\n"), []);
+    fn a_table_laid_out_another_way_is_unreadable_and_not_empty() {
+        assert_eq!(servers("No MCP servers configured.\n"), Some(Vec::new()));
+        assert_eq!(servers("Servers: fs\n"), None);
+        let renamed = TABLE
+            .replace("enabled", "running")
+            .replace("disabled", "stopped");
+        assert_eq!(servers(&renamed), None);
         let moved = "NAME  COMMAND  TYPE  STATUS\nfs  node FAKE-SECRET  stdio  enabled\n";
-        assert_eq!(servers(moved), []);
+        assert_eq!(servers(moved), None);
         let ragged = format!("{TABLE}second line of an argument FAKE-SECRET enabled\n");
-        assert_eq!(servers(&ragged).len(), 4);
+        assert_eq!(servers(&ragged).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_not_answered_for_another() {
+        let gone = std::env::temp_dir().join("cerberus-no-such-folder");
+        // Without an `agy` installed, as on CI, that is said first.
+        assert!(matches!(
+            ask(&["mcp", "list"], Some(&gone)),
+            Err(AgyError::NoFolder | AgyError::Missing)
+        ));
     }
 
     #[test]

@@ -51,9 +51,15 @@ export function alertFor(
   view: View,
 ): Alert | undefined {
   if (isQuiet(view, tab)) return undefined;
-  if (board.get(tab)?.life.state !== "working") return undefined;
+  const before = board.get(tab)?.life.state;
+  // A question can come without the turn's start having been seen; a tab only just restored still says nothing.
+  if (change.state === "asking") {
+    return before === "working" || before === "idle"
+      ? { kind: "asking" }
+      : undefined;
+  }
+  if (before !== "working") return undefined;
   if (change.state === "idle") return { kind: "finished" };
-  if (change.state === "asking") return { kind: "asking" };
   if (change.state === "limited") {
     return { kind: "limited", resetsAt: change.resetsAt };
   }
