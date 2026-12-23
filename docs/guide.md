@@ -216,9 +216,10 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
   picking one with `/resume` inside `agy`; that tab then doesn't save the chat while the other one runs
   it. If `agy --continue`, typed in a shell or started by **Continue last chat**, opens such a chat,
   Cerberus stops that `agy` and says which tab has it.
-- **Live cards off** (in Accounts) turns off Context and Usage here too, but not the status line itself: it
-  is the only way to learn the chat's id, which resume needs. The switch applies to a tab at its next start:
-  one already running keeps reporting until then, and its limits can still warn.
+- **Live cards off** (in Accounts) hides Context and Usage here at once, but does not turn off the status line
+  itself: it is the only way to learn the chat's id, which resume needs. A tab already running keeps reporting
+  its limits, and can still warn, until its next start; one started with the cards off shows them only after a
+  start with them on.
 - An `agy` too old for `--settings` still opens, with only Skills and Connectors.
 
 - **Shift+Enter** sends Ctrl+J, which both CLIs document as a new line in the prompt.
