@@ -1,0 +1,202 @@
+//! Antigravity's plugins and MCP servers for the panel, asked of `agy` itself: names and whether each is on, nothing else.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::blocking::blocking;
+use crate::live::event::short_name;
+use crate::programs::Finder;
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const MOST_NAME: usize = 80;
+const MOST_ROWS: usize = 200;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgyError {
+    #[error("Antigravity CLI is not installed")]
+    Missing,
+    // Never its output, which can hold a server's command or URL.
+    #[error("Antigravity CLI could not list them")]
+    Failed,
+}
+
+impl Serialize for AgyError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Plugin {
+    name: String,
+    enabled: bool,
+    /// The names of the skills it brings.
+    skills: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Server {
+    name: String,
+    enabled: bool,
+}
+
+// Only these names are read; the version, source and path are skipped.
+#[derive(Deserialize)]
+struct PluginIn {
+    name: String,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    skills: Vec<String>,
+}
+
+fn plugins(json: &[u8]) -> Option<Vec<Plugin>> {
+    let name = |n: String| short_name(&n, MOST_NAME);
+    let read: Vec<PluginIn> = serde_json::from_slice(json).ok()?;
+    Some(
+        read.into_iter()
+            .take(MOST_ROWS)
+            .filter_map(|p| {
+                Some(Plugin {
+                    name: name(p.name)?,
+                    enabled: p.enabled,
+                    skills: p.skills.into_iter().filter_map(name).collect(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The table's name and status columns, found by its header; the command or URL column is never looked at.
+fn servers(table: &str) -> Vec<Server> {
+    let mut lines = table.lines();
+    let columns = lines.by_ref().find_map(|line| {
+        let at = |title: &str| line.find(title);
+        (at("NAME") == Some(0)).then_some(())?;
+        Some((at("TYPE")?, at("STATUS")?, at("COMMAND")?))
+            .filter(|(kind, status, command)| kind < status && status < command)
+    });
+    let Some((kind, status, command)) = columns else {
+        // "No MCP servers configured."
+        return Vec::new();
+    };
+    lines
+        .take(MOST_ROWS)
+        .filter_map(|line| {
+            let cell = |from: usize, to: usize| -> String {
+                line.chars().skip(from).take(to - from).collect()
+            };
+            // A row whose status is no status is not laid out as the header says, so its name could be anything.
+            let enabled = match cell(status, command).trim() {
+                "enabled" => true,
+                "disabled" => false,
+                _ => return None,
+            };
+            let name = short_name(&cell(0, kind), MOST_NAME)?;
+            Some(Server { name, enabled })
+        })
+        .collect()
+}
+
+fn ask(args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
+    let agy = Finder::from_env().agy().ok_or(AgyError::Missing)?;
+    let mut command = crate::user_env::command(agy);
+    command.args(args);
+    if let Some(folder) = folder.filter(|f| f.is_absolute() && f.is_dir()) {
+        command.current_dir(folder);
+    }
+    let ran = crate::run::run(command, TIMEOUT).map_err(|_| AgyError::Failed)?;
+    ran.success.then_some(ran.stdout).ok_or(AgyError::Failed)
+}
+
+#[tauri::command]
+pub async fn panel_agy_plugins(folder: Option<PathBuf>) -> Result<Vec<Plugin>, AgyError> {
+    blocking(move || {
+        let json = ask(&["plugin", "list", "--json"], folder.as_deref())?;
+        plugins(&json).ok_or(AgyError::Failed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn panel_agy_servers(folder: Option<PathBuf>) -> Result<Vec<Server>, AgyError> {
+    blocking(move || {
+        let table = ask(&["mcp", "list"], folder.as_deref())?;
+        Ok(servers(&String::from_utf8_lossy(&table)))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Laid out as 1.6.3 prints it, with fake servers.
+    const TABLE: &str = "\
+NAME                        TYPE   STATUS    COMMAND/URL
+fs                          stdio  enabled   node server.js --key FAKE-SECRET-arg
+my api                      http   enabled   https://example.com/mcp?k=FAKE-SECRET-url
+off                         stdio  disabled  node y.js
+zed: odd - name (disabled)  stdio  enabled   node x.js
+";
+
+    fn server(name: &str, enabled: bool) -> Server {
+        Server {
+            name: name.to_owned(),
+            enabled,
+        }
+    }
+
+    #[test]
+    fn servers_are_named_with_their_switch_and_never_their_command() {
+        let found = servers(TABLE);
+
+        assert_eq!(
+            found,
+            [
+                server("fs", true),
+                server("my api", true),
+                server("off", false),
+                server("zed: odd - name (disabled)", true),
+            ]
+        );
+        assert!(!format!("{found:?}").contains("FAKE-SECRET"));
+    }
+
+    #[test]
+    fn a_table_laid_out_another_way_shows_nothing_rather_than_a_command() {
+        assert_eq!(servers("No MCP servers configured.\n"), []);
+        let moved = "NAME  COMMAND  TYPE  STATUS\nfs  node FAKE-SECRET  stdio  enabled\n";
+        assert_eq!(servers(moved), []);
+        let ragged = format!("{TABLE}second line of an argument FAKE-SECRET enabled\n");
+        assert_eq!(servers(&ragged).len(), 4);
+    }
+
+    #[test]
+    fn plugins_keep_their_name_switch_and_skills() {
+        let json = br#"[{"name":"notes","enabled":true,"version":"1","path":"C:\\FAKE-SECRET","skills":["draft","sum"]},
+            {"name":"old\u0007","enabled":false}]"#;
+
+        let found = plugins(json).unwrap();
+
+        assert_eq!(
+            found,
+            [
+                Plugin {
+                    name: "notes".into(),
+                    enabled: true,
+                    skills: vec!["draft".into(), "sum".into()],
+                },
+                Plugin {
+                    name: "old".into(),
+                    enabled: false,
+                    skills: Vec::new(),
+                },
+            ]
+        );
+        assert!(!format!("{found:?}").contains("FAKE-SECRET"));
+        assert_eq!(plugins(b"No plugins installed."), None);
+    }
+}

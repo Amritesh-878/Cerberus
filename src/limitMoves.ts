@@ -37,19 +37,30 @@ export function createLimitMoves(
   const warnDone = (account: AccountId) => {
     setWarnWaiting((all) => all.filter((w) => w.account !== account));
   };
-  const live = createLiveFeed((warning) => {
-    waitWarning(warning);
-    // The popup is over that tab already, unless the window is behind another.
-    const seen = shown() === warning.tab && tabs.windowFocused();
-    if (!setup.alertsSetting.on() || seen) return;
-    const name =
-      setup.profiles()?.accounts.find((a) => a.id === warning.account)?.name ??
-      "An account";
-    sendWarning(
-      { title: "Usage limit", body: warningText(name, warning) },
-      warning.tab,
-    );
-  });
+  const live = createLiveFeed(
+    (warning) => {
+      waitWarning(warning);
+      // The popup is over that tab already, unless the window is behind another.
+      const seen = shown() === warning.tab && tabs.windowFocused();
+      if (!setup.alertsSetting.on() || seen) return;
+      const name =
+        setup.profiles()?.accounts.find((a) => a.id === warning.account)
+          ?.name ?? "An account";
+      sendWarning(
+        { title: "Usage limit", body: warningText(name, warning) },
+        warning.tab,
+      );
+    },
+    (warning) => {
+      // Antigravity has one login, so there is nowhere to move: the bar and this say it, and no popup asks.
+      const seen = shown() === warning.tab && tabs.windowFocused();
+      if (!setup.alertsSetting.on() || seen) return;
+      sendWarning(
+        { title: "Usage limit", body: warningText("Antigravity", warning) },
+        warning.tab,
+      );
+    },
+  );
 
   // The account each moving tab's chat is going to, shown on its row and pane until it restarts.
   const [moving, setMoving] = createSignal<ReadonlyMap<TabId, string>>(

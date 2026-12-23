@@ -87,6 +87,8 @@ function liveView(outputs: Output[]): LiveView {
     meters: [],
     pool: { fiveHour: [], sevenDay: [] },
     warnings: [],
+    agy: { fiveHour: [], sevenDay: [] },
+    agyWarning: null,
   };
 }
 

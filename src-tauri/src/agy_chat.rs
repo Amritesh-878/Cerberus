@@ -8,10 +8,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::live::agy::Report;
+use crate::live::agy::{AgentState, Report};
 use crate::saved::TabId;
-use crate::sessions::Cli;
 use crate::sessions::shell::HandChat;
+use crate::sessions::{Cli, TabState};
 
 // A resumed chat's id came with the first idle line in 1.6.3; this allows for one that loads slower.
 const NOT_FOUND_AFTER_MS: u64 = 2_000;
@@ -44,6 +44,8 @@ pub trait Host: Send + Sync + 'static {
     fn keep_ended(&self);
     fn tell(&self, told: Told);
     fn tell_hand(&self, chat: HandChat);
+    /// What the chat is doing, for the tab's mark and alerts.
+    fn tell_state(&self, state: TabState);
     /// Ends the tab's program, or the `agy` typed in its shell, without waiting for it.
     fn stop(&self, typed: Option<Typed>);
     /// Whether Cerberus still has the tab's program open.
@@ -82,6 +84,7 @@ struct State {
     newest: u64,
     chat: Option<String>,
     up: Option<Told>,
+    doing: Option<TabState>,
     /// The first idle line with no chat since a resume; `None` once that is settled.
     empty_since: Option<u64>,
     resuming: bool,
@@ -126,15 +129,35 @@ impl Follower {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn hear(&self, report: &Report) {
+    /// False for a line that is not about the `agy` running now, whose numbers then count for nothing either.
+    pub fn hear(&self, report: &Report) -> bool {
         let mut state = self.state();
         // Helpers run side by side, so an older line can arrive last.
         if !state.active || state.stopped || report.at < state.newest {
-            return;
+            return false;
         }
         state.newest = report.at;
+        self.follow(&mut state, report);
+        if state.stopped {
+            return false;
+        }
+        let doing = match report.state {
+            Some(AgentState::Idle) => TabState::Idle,
+            Some(AgentState::Working) => TabState::Working,
+            Some(AgentState::Asking) => TabState::Asking,
+            Some(AgentState::Starting) | None => return true,
+        };
+        // Until its chat is open or not found, a resume is still under way whatever the word is.
+        if !state.resuming && state.doing != Some(doing) {
+            state.doing = Some(doing);
+            self.host.tell_state(doing);
+        }
+        true
+    }
+
+    fn follow(&self, state: &mut State, report: &Report) {
         let Some(id) = &report.chat else {
-            self.look_for_missing(&mut state, report);
+            self.look_for_missing(state, report);
             return;
         };
         state.resuming = false;
@@ -162,7 +185,7 @@ impl Follower {
     }
 
     fn look_for_missing(&self, state: &mut State, report: &Report) {
-        if !state.resuming || !report.idle {
+        if !state.resuming || report.state != Some(AgentState::Idle) {
             return;
         }
         let since = *state.empty_since.get_or_insert(report.at);
@@ -305,6 +328,7 @@ mod tests {
         calls: Arc<Mutex<Vec<String>>>,
         other: Arc<Mutex<Option<(String, TabId)>>>,
         closed: Arc<AtomicBool>,
+        states: Arc<Mutex<Vec<TabState>>>,
     }
 
     impl Fake {
@@ -338,6 +362,10 @@ mod tests {
         fn tell_hand(&self, chat: HandChat) {
             self.note(serde_json::to_string(&chat).unwrap());
         }
+        // Written apart, so each test of the chat reads as the chat alone.
+        fn tell_state(&self, state: TabState) {
+            self.states.lock().unwrap().push(state);
+        }
         fn stop(&self, typed: Option<Typed>) {
             self.note(typed.map_or("stop".to_owned(), |t| format!("stop {}", t.pid)));
         }
@@ -355,8 +383,12 @@ mod tests {
         Report {
             at,
             chat: chat.map(str::to_owned),
-            title: None,
-            idle,
+            state: Some(if idle {
+                AgentState::Idle
+            } else {
+                AgentState::Working
+            }),
+            ..Report::default()
         }
     }
 
@@ -381,6 +413,48 @@ mod tests {
             ]
         );
         assert!(follower.has_chat());
+    }
+
+    #[test]
+    fn each_change_of_state_is_told_once_and_an_unknown_word_changes_nothing() {
+        let (fake, follower) = follow(Start::Resumed);
+        let said = |at, chat, state| {
+            follower.hear(&Report {
+                state,
+                ..line(at, chat, true)
+            })
+        };
+
+        said(1, None, Some(AgentState::Starting));
+        said(2, None, Some(AgentState::Idle));
+        assert!(fake.states.lock().unwrap().is_empty(), "still resuming");
+        for (at, state) in (3..).zip([
+            Some(AgentState::Idle),
+            Some(AgentState::Working),
+            Some(AgentState::Working),
+            None,
+            Some(AgentState::Asking),
+            None,
+            Some(AgentState::Working),
+            Some(AgentState::Idle),
+        ]) {
+            assert!(said(at, Some(FIRST), state));
+        }
+        assert!(
+            !said(4, Some(FIRST), Some(AgentState::Working)),
+            "a late line"
+        );
+
+        assert_eq!(
+            *fake.states.lock().unwrap(),
+            [
+                TabState::Idle,
+                TabState::Working,
+                TabState::Asking,
+                TabState::Working,
+                TabState::Idle,
+            ]
+        );
     }
 
     #[test]

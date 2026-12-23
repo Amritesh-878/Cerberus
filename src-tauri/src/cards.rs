@@ -2,7 +2,7 @@
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::accounts::{AccountId, Accounts, AccountsError, KeptUsage, Profiles};
+use crate::accounts::{AccountId, Accounts, AccountsError, KeptAgyUsage, KeptUsage, Profiles};
 use crate::blocking::blocking;
 use crate::live::files::FileView;
 use crate::live::{DEFAULT_WARN_AT, Live, Sink, View, Warning};
@@ -38,6 +38,20 @@ impl Sink for AppSink {
 
     fn restored(&self) -> Vec<KeptUsage> {
         self.profiles().map(|p| p.usage).unwrap_or_default()
+    }
+
+    fn agy_warned(&self, warning: Warning) {
+        let _ = self.0.emit("live-agy-warning", warning);
+    }
+
+    fn restored_agy(&self) -> Option<KeptAgyUsage> {
+        self.profiles()?.agy_usage
+    }
+
+    fn keep_agy(&self, usage: KeptAgyUsage) {
+        if let Err(e) = self.0.state::<Accounts>().keep_agy_usage(usage) {
+            eprintln!("could not keep Antigravity's usage numbers: {e}");
+        }
     }
 
     fn keep(&self, usage: Vec<KeptUsage>) {
@@ -79,6 +93,12 @@ pub async fn live_offers(app: AppHandle, account: AccountId) -> Vec<AccountId> {
 #[tauri::command]
 pub async fn live_dismiss(app: AppHandle, account: AccountId) {
     blocking(move || app.state::<Live>().dismiss(account)).await;
+}
+
+/// Hides Antigravity's warning until its next 5-hour window.
+#[tauri::command]
+pub async fn live_dismiss_agy(app: AppHandle) {
+    blocking(move || app.state::<Live>().dismiss_agy()).await;
 }
 
 /// Opens a file the tab's chat wrote; any other path is refused.

@@ -142,6 +142,19 @@ pub struct KeptUsage {
     pub seven_day_at: Option<u64>,
 }
 
+/// Antigravity's last reported limits, numbers and times only; its login is never kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptAgyUsage {
+    pub at: u64,
+    pub five_hour: Option<UsageWindow>,
+    pub seven_day: Option<UsageWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seven_day_at: Option<u64>,
+}
+
 /// The right panel: whether it shows, its width, and the cards folded to their title.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -218,6 +231,8 @@ pub struct Profiles {
     /// Each account's last reported limits, numbers only, so a restart shows them until a new report.
     #[serde(default)]
     pub usage: Vec<KeptUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_usage: Option<KeptAgyUsage>,
     // Raised on every save, so the webview can drop a reply that a newer one already replaced.
     #[serde(default)]
     pub revision: u64,
@@ -248,6 +263,7 @@ impl Default for Profiles {
             setup: Some(SetupStep::Install),
             retired: Vec::new(),
             usage: Vec::new(),
+            agy_usage: None,
             revision: 0,
             next_id: 0,
         }
@@ -645,6 +661,13 @@ impl Accounts {
                 .into_iter()
                 .filter(|u| known.contains(&u.account))
                 .collect();
+            Ok(())
+        })
+    }
+
+    pub fn keep_agy_usage(&self, usage: KeptAgyUsage) -> Result<Profiles, AccountsError> {
+        self.update(|p| {
+            p.agy_usage = Some(usage);
             Ok(())
         })
     }

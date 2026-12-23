@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use crate::accounts::{AccountId, KeptUsage, UsageWindow};
+use crate::accounts::{AccountId, KeptAgyUsage, KeptUsage, UsageWindow};
 use crate::live::event::{Status, Window};
 use crate::saved::TabId;
 
@@ -270,6 +270,32 @@ pub fn worth_keeping(written: &[KeptUsage], now: &[KeptUsage]) -> bool {
                 || was.seven_day != is.seven_day
                 || is.at >= was.at.saturating_add(KEEP_TIME_EVERY_MS)
         })
+}
+
+/// Antigravity has one login per machine, so its meters hold this one entry and no Claude account's.
+pub const AGY: AccountId = 0;
+
+pub fn agy_restored(kept: Option<KeptAgyUsage>) -> Vec<KeptUsage> {
+    kept.map(|k| KeptUsage {
+        account: AGY,
+        at: k.at,
+        five_hour: k.five_hour,
+        seven_day: k.seven_day,
+        five_hour_at: k.five_hour_at,
+        seven_day_at: k.seven_day_at,
+    })
+    .into_iter()
+    .collect()
+}
+
+pub fn agy_kept(kept: &[KeptUsage]) -> Option<KeptAgyUsage> {
+    kept.first().map(|k| KeptAgyUsage {
+        at: k.at,
+        five_hour: k.five_hour,
+        seven_day: k.seven_day,
+        five_hour_at: k.five_hour_at,
+        seven_day_at: k.seven_day_at,
+    })
 }
 
 fn newer(kept: &mut Option<(u64, Window)>, at: u64, found: Option<Window>) {

@@ -24,11 +24,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::accounts::{AccountId, KeptUsage};
+use crate::accounts::{AccountId, KeptAgyUsage, KeptUsage};
 use crate::bridge::link;
 use crate::live::event::{Event, Line, MOST_LINE, PIPE_VAR, Status, TOKEN_VAR, Tasks};
+use crate::live::meters::{AGY, LastReply, Meters, Warner, agy_kept, agy_restored, worth_keeping};
 pub use crate::live::meters::{DEFAULT_WARN_AT, Meter, Pool, Warning};
-use crate::live::meters::{LastReply, Meters, Warner, worth_keeping};
 pub use crate::live::settings::Shell;
 use crate::live::work::{Output, Running, Work};
 use crate::saved::TabId;
@@ -50,13 +50,20 @@ pub trait Sink: Send + Sync + 'static {
     }
     /// The latest limits changed; called outside the state lock.
     fn keep(&self, _usage: Vec<KeptUsage>) {}
+    /// Once per 5-hour window of Antigravity's, for the desktop notification.
+    fn agy_warned(&self, _warning: Warning) {}
+    fn restored_agy(&self) -> Option<KeptAgyUsage> {
+        None
+    }
+    fn keep_agy(&self, _usage: KeptAgyUsage) {}
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabLive {
     pub tab: TabId,
-    pub account: AccountId,
+    /// `None` in an Antigravity tab.
+    pub account: Option<AccountId>,
     /// Share in use, 0 to 100, as Claude Code gives it; `None` until the first reply.
     pub context: Option<f64>,
     /// Tokens in the context window, which the next reply rereads once the cache has expired.
@@ -85,6 +92,9 @@ pub struct View {
     /// Every account's use of each window, for one bar per window.
     pub pool: Pool,
     pub warnings: Vec<Warning>,
+    /// Antigravity's own two windows, one segment each, read or not.
+    pub agy: Pool,
+    pub agy_warning: Option<Warning>,
 }
 
 /// What a tab's `claude` or `agy` is started with so its status line can report.
@@ -100,10 +110,12 @@ struct Link {
     /// The account a `claude` reports for; an Antigravity tab has none.
     account: Option<AccountId>,
     agy: Option<HearAgy>,
+    /// Live cards are on, so its context and limits show too.
+    cards: bool,
 }
 
-/// Hears each status line of the `agy` in a tab.
-pub type HearAgy = Arc<dyn Fn(agy::Report) + Send + Sync>;
+/// Hears each status line of the `agy` in a tab, and says whether it is about the one running there now.
+pub type HearAgy = Arc<dyn Fn(&agy::Report) -> bool + Send + Sync>;
 
 /// The chat a tab's reports come from, and how new they are: helpers run side by side, so an older one can arrive last.
 #[derive(Default)]
@@ -168,6 +180,9 @@ struct State {
     /// What the profiles file was last given, so a tick that only moves the report time skips the write.
     written: Vec<KeptUsage>,
     warner: Warner,
+    agy: Meters,
+    agy_written: Vec<KeptUsage>,
+    agy_warner: Warner,
 }
 
 struct Core {
@@ -195,6 +210,7 @@ impl Live {
     /// Listens on a new pipe; `dir` holds the per-tab settings files.
     pub fn start(dir: &Path, helper: PathBuf, shell: Shell, sink: impl Sink) -> io::Result<Self> {
         let restored = sink.restored();
+        let restored_agy = agy_restored(sink.restored_agy());
         let core = Arc::new(Core {
             name: link::new_name()?,
             dir: dir.join("live"),
@@ -203,6 +219,8 @@ impl Live {
             state: Mutex::new(State {
                 meters: Meters::restored(&restored, now_ms()),
                 written: restored,
+                agy: Meters::restored(&restored_agy, now_ms()),
+                agy_written: restored_agy,
                 ..State::default()
             }),
             sink: Box::new(sink),
@@ -247,6 +265,7 @@ impl Live {
                     tab,
                     account: Some(account),
                     agy: None,
+                    cards: true,
                 },
             );
             let (folder, work) = state
@@ -260,7 +279,7 @@ impl Live {
                 tab,
                 TabLive {
                     tab,
-                    account,
+                    account: Some(account),
                     kept_theirs: command.is_none(),
                     ..TabLive::default()
                 },
@@ -271,17 +290,30 @@ impl Live {
     }
 
     /// Links a tab with no Claude account, which only an `agy` in it then reports through.
-    pub fn register_agy(&self, tab: TabId, hear: HearAgy) -> Option<Ticket> {
+    /// Without `cards` it only follows the chat.
+    pub fn register_agy(&self, tab: TabId, hear: HearAgy, cards: bool) -> Option<Ticket> {
         let core = self.core.as_ref()?;
         let token = link::random_hex(16).ok()?;
-        let mut state = core.state();
-        state.links.retain(|_, l| l.tab != tab);
-        let link = Link {
-            tab,
-            account: None,
-            agy: Some(hear),
-        };
-        state.links.insert(token.clone(), link);
+        {
+            let mut state = core.state();
+            state.links.retain(|_, l| l.tab != tab);
+            state.last_reply.remove(&tab);
+            let link = Link {
+                tab,
+                account: None,
+                agy: Some(hear),
+                cards,
+            };
+            state.links.insert(token.clone(), link);
+            if cards {
+                let empty = TabLive {
+                    tab,
+                    ..TabLive::default()
+                };
+                state.tabs.insert(tab, empty);
+            }
+        }
+        core.changed();
         Some(core.ticket(token, None))
     }
 
@@ -328,7 +360,7 @@ impl Live {
         core.changed();
     }
 
-    /// A `claude` started in a shell tab ended while the shell runs on, so its tasks and numbers end with it.
+    /// A chat started in a shell tab ended while the shell runs on, so its tasks and numbers end with it.
     pub fn chat_ended(&self, tab: TabId) {
         let Some(core) = &self.core else { return };
         {
@@ -437,6 +469,13 @@ impl Live {
         }
     }
 
+    pub fn dismiss_agy(&self) {
+        if let Some(core) = &self.core {
+            core.state().agy_warner.dismiss(AGY);
+            core.changed();
+        }
+    }
+
     /// Writes the newest report times that the once-a-minute rule held back, as the app quits.
     pub fn keep_last(&self) {
         let Some(core) = &self.core else { return };
@@ -450,6 +489,12 @@ impl Live {
         };
         if let Some(kept) = kept {
             core.sink.keep(kept);
+        }
+        let agy = core.state().agy.kept();
+        if let Some(kept) = agy_kept(&agy)
+            && agy != core.state().agy_written
+        {
+            core.sink.keep_agy(kept);
         }
     }
 
@@ -493,11 +538,11 @@ impl Core {
             |tab, account| {
                 // A tab starting again has reported nothing yet and keeps its warning; one whose chat ended doesn't.
                 let ended = heard.get(&tab).is_some_and(|h| h.session.is_none());
-                !ended && tabs.get(&tab).is_some_and(|t| t.account == account)
+                !ended && tabs.get(&tab).is_some_and(|t| t.account == Some(account))
             },
             |account| {
                 let chats = |tab: &TabId| heard.get(tab).is_some_and(|h| h.session.is_some());
-                let on = |t: &&TabLive| t.account == account && chats(&t.tab);
+                let on = |t: &&TabLive| t.account == Some(account) && chats(&t.tab);
                 tabs.values().find(on).map(|t| t.tab)
             },
         );
@@ -519,6 +564,8 @@ impl Core {
             meters: state.meters.view(now),
             pool: state.meters.pool(&accounts, now),
             warnings: state.warner.view(&state.meters, &accounts, warn_at, now),
+            agy: state.agy.pool(&[AGY], now),
+            agy_warning: state.agy_warner.view(&state.agy, &[], warn_at, now).pop(),
         }
     }
 
@@ -533,15 +580,7 @@ impl Core {
         let status = match event {
             Event::Status(status) => status.checked(),
             Event::Agy(report) => {
-                let _hearing = self.hearing.lock().unwrap_or_else(PoisonError::into_inner);
-                let hear = self
-                    .state()
-                    .links
-                    .get(&line.token)
-                    .and_then(|link| link.agy.clone());
-                if let Some(hear) = hear {
-                    hear(report.checked());
-                }
+                self.agy(&line.token, &report.checked());
                 return;
             }
             hooked => {
@@ -615,6 +654,58 @@ fn shown_instead(path: &Path) -> io::Result<&Path> {
 }
 
 impl Core {
+    /// An `agy`'s status line: its chat goes to the tab, and with live cards on its context and limits to the cards.
+    fn agy(&self, token: &str, report: &agy::Report) {
+        let warn_at = self.sink.warn_at();
+        let (kept, warned) = {
+            let _hearing = self.hearing.lock().unwrap_or_else(PoisonError::into_inner);
+            let link = {
+                let state = self.state();
+                let Some(link) = state.links.get(token) else {
+                    return;
+                };
+                (link.tab, link.agy.clone(), link.cards)
+            };
+            let (tab, Some(hear), cards) = link else {
+                return;
+            };
+            if !hear(report) || !cards {
+                return;
+            }
+            let mut state = self.state();
+            if let Some(shown) = state.tabs.get_mut(&tab) {
+                // Every line is whole, so what it leaves out is not known any more.
+                shown.context = report.context;
+                shown.model.clone_from(&report.model);
+            }
+            let limits = report.limits();
+            // An idle tab repeats its old numbers with a new time, and another tab may have newer ones.
+            let replied = state.last_reply.entry(tab).or_default().replied(&limits);
+            if replied {
+                state.agy.report(AGY, &limits);
+            }
+            let after = state.agy.kept();
+            let keep = worth_keeping(&state.agy_written, &after).then(|| {
+                state.agy_written.clone_from(&after);
+                after
+            });
+            let warned = limits
+                .five_hour
+                .filter(|_| replied)
+                .is_some_and(|w| state.agy_warner.check(AGY, tab, w, limits.at, warn_at));
+            (keep.as_deref().and_then(agy_kept), warned)
+        };
+        if let Some(kept) = kept {
+            self.sink.keep_agy(kept);
+        }
+        let view = self.view();
+        let warning = view.agy_warning.clone().filter(|_| warned);
+        self.sink.changed(view);
+        if let Some(warning) = warning {
+            self.sink.agy_warned(warning);
+        }
+    }
+
     fn hooked(&self, token: &str, event: &Event) {
         {
             let mut state = self.state();

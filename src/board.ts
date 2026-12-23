@@ -3,6 +3,8 @@ import type { TabId } from "./tree";
 export type LiveState =
   | { state: "working" }
   | { state: "idle" }
+  /** A tool call waits for the user's yes or no; only Antigravity says so. */
+  | { state: "asking" }
   | { state: "limited"; resetsAt: number | null };
 
 type Life = LiveState | { state: "done" };
@@ -26,6 +28,7 @@ export type Change = LiveState | { state: "ended" };
 
 export type Alert =
   | { kind: "finished" }
+  | { kind: "asking" }
   | { kind: "limited"; resetsAt: number | null }
   | { kind: "ended" };
 
@@ -40,7 +43,7 @@ export function isQuiet(view: View, tab: TabId): boolean {
   return !view.alertsOn || (view.focused && view.shown === tab);
 }
 
-/** Only the end of a turn alerts, so a tab gets at most one per turn and a restored tab none. */
+/** The end of a turn alerts, and each question before it, so a restored tab gives none. */
 export function alertFor(
   board: Board,
   tab: TabId,
@@ -50,6 +53,7 @@ export function alertFor(
   if (isQuiet(view, tab)) return undefined;
   if (board.get(tab)?.life.state !== "working") return undefined;
   if (change.state === "idle") return { kind: "finished" };
+  if (change.state === "asking") return { kind: "asking" };
   if (change.state === "limited") {
     return { kind: "limited", resetsAt: change.resetsAt };
   }
@@ -89,7 +93,7 @@ export function opened(board: Board, tab: TabId): Board {
   return new Map(board).set(tab, { ...entry, waiting: false });
 }
 
-/** Working shows over everything; a limit says more than waiting; idle shows nothing. */
+/** Working shows over everything; a question waits until it is answered, looked at or not; idle shows nothing. */
 export function markOf(board: Board, tab: TabId): Mark | undefined {
   const entry = board.get(tab);
   if (!entry) return undefined;
@@ -100,6 +104,7 @@ export function markOf(board: Board, tab: TabId): Mark | undefined {
   if (life.state === "limited") {
     return { kind: "limited", resetsAt: life.resetsAt };
   }
+  if (life.state === "asking") return { kind: "waiting" };
   return entry.waiting ? { kind: "waiting" } : undefined;
 }
 

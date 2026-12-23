@@ -224,7 +224,7 @@ test("the cards show the shown tab and switch with it", async () => {
   expect(field(last?.args, "tab")).toBe(4);
 });
 
-test("a Antigravity CLI tab's panel shows only Environment and Changes, with no account", async () => {
+test("a Codex CLI tab's panel shows only Environment and Changes, with no account", async () => {
   const core = panelCore(withPanel({ open: true }));
   const tree: SavedTree = {
     ...TREE,
@@ -234,8 +234,8 @@ test("a Antigravity CLI tab's panel shows only Environment and Changes, with no 
         id: 5,
         projectId: 1,
         parentId: null,
-        title: "agy",
-        program: "agy",
+        title: "codex",
+        program: "codex",
         cwd: ALPHA,
         account: null,
       },
@@ -246,7 +246,7 @@ test("a Antigravity CLI tab's panel shows only Environment and Changes, with no 
     ...core.core,
     tree_load: () => ({ tree, notice: null }),
   });
-  await open(root, "agy");
+  await open(root, "codex");
 
   const titles = [...root.querySelectorAll(".panel .card-title")].map(
     (t) => t.textContent,

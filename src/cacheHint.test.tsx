@@ -88,6 +88,8 @@ function view(tokens: number, cacheExpiresAt: number | null = null): LiveView {
     meters: [],
     pool: { fiveHour: [], sevenDay: [] },
     warnings: [],
+    agy: { fiveHour: [], sevenDay: [] },
+    agyWarning: null,
   };
 }
 

@@ -5,14 +5,25 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::live::event::{MOST_INPUT, number, session_like, short_name, text};
+use crate::live::event::{MOST_INPUT, Status, Window, number, session_like, short_name, text};
 use crate::live::settings::posix_quote;
 
 /// The helper's mode for Antigravity's status line.
 pub const MODE: &str = "agy";
 const MOST_TITLE: usize = 80;
 
-/// What an `agy` said about its chat; the account's email and plan are never read.
+/// What an `agy` is doing, from the words it uses; any other word says nothing new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentState {
+    Starting,
+    Idle,
+    Working,
+    /// A tool call waits for the user's yes or no.
+    Asking,
+}
+
+/// What an `agy` said about its chat and its limits; the account's email and plan are never read.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -21,8 +32,12 @@ pub struct Report {
     /// Empty until a chat is open, which for a new one is its first message.
     pub chat: Option<String>,
     pub title: Option<String>,
-    /// Waiting for input, so a chat it was asked to resume has been opened or not found.
-    pub idle: bool,
+    pub state: Option<AgentState>,
+    pub model: Option<String>,
+    /// Share of the context in use, 0 to 100; `None` while the chat has had no reply.
+    pub context: Option<f64>,
+    pub five_hour: Option<Window>,
+    pub weekly: Option<Window>,
 }
 
 // Only these names are read; serde skips every other field without keeping it.
@@ -35,9 +50,13 @@ struct Input {
     #[serde(default, deserialize_with = "text")]
     agent_state: Option<String>,
     #[serde(default)]
+    tool_confirmation_pending: Value,
+    #[serde(default)]
     model: Value,
     #[serde(default)]
     context_window: Value,
+    #[serde(default)]
+    quota: Value,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +69,21 @@ struct Model {
 struct Context {
     #[serde(default, deserialize_with = "number")]
     used_percentage: Option<f64>,
+    /// `null` until the chat's first reply, when a use of 0 says nothing.
+    #[serde(default = "given")]
+    current_usage: Value,
+}
+
+fn given() -> Value {
+    Value::Bool(true)
+}
+
+#[derive(Deserialize)]
+struct Bucket {
+    #[serde(default, deserialize_with = "number")]
+    remaining_fraction: Option<f64>,
+    #[serde(default, deserialize_with = "text")]
+    reset_time: Option<String>,
 }
 
 /// The kept fields and the line to print, or `None` for what is not Antigravity's input.
@@ -58,26 +92,88 @@ pub fn read(input: &[u8], at: u64) -> Option<(Report, String)> {
         return None;
     }
     let input: Input = serde_json::from_slice(input).ok()?;
-    let line = plain_line(input.model, input.context_window);
+    let model = serde_json::from_value::<Model>(input.model)
+        .ok()
+        .and_then(|m| m.display_name);
+    let context = serde_json::from_value::<Context>(input.context_window)
+        .ok()
+        .filter(|c| !c.current_usage.is_null())
+        .and_then(|c| c.used_percentage);
+    let asking = input.tool_confirmation_pending == Value::Bool(true);
     let report = Report {
         at,
         chat: input.conversation_id,
         title: input.conversation_title,
-        idle: input.agent_state.as_deref() == Some("idle"),
+        state: if asking {
+            Some(AgentState::Asking)
+        } else {
+            input.agent_state.as_deref().and_then(state_of)
+        },
+        model,
+        context,
+        five_hour: window(&input.quota, "gemini-5h"),
+        weekly: window(&input.quota, "gemini-weekly"),
+    }
+    .checked();
+    let line = plain_line(&report);
+    Some((report, line))
+}
+
+fn state_of(word: &str) -> Option<AgentState> {
+    match word {
+        "authenticating" | "initializing" => Some(AgentState::Starting),
+        "idle" => Some(AgentState::Idle),
+        "working" | "tool_use" => Some(AgentState::Working),
+        _ => None,
+    }
+}
+
+/// One limit's use and reset; a window nothing has been used in has no reset time, and so no reading.
+fn window(quota: &Value, bucket: &str) -> Option<Window> {
+    let bucket = Bucket::deserialize(quota.get(bucket)?).ok()?;
+    let left = bucket.remaining_fraction?.clamp(0.0, 1.0);
+    Some(Window {
+        used: (1.0 - left) * 100.0,
+        resets_at: utc_seconds(&bucket.reset_time?)?,
+    })
+}
+
+/// `2026-12-23T16:24:11Z`, with or without a fraction, in Unix seconds; the steady field, unlike the seconds left.
+fn utc_seconds(time: &str) -> Option<u64> {
+    let (date, clock) = time.strip_suffix('Z')?.split_once('T')?;
+    let clock = clock.split_once('.').map_or(clock, |(whole, _)| whole);
+    let numbers = |text: &str, by: char| -> Option<[u64; 3]> {
+        let all: Vec<u64> = text
+            .split(by)
+            .map(|n| n.parse().ok())
+            .collect::<Option<_>>()?;
+        all.try_into().ok()
     };
-    Some((report.checked(), line))
+    let [year, month, day] = numbers(date, '-')?;
+    let [hour, minute, second] = numbers(clock, ':')?;
+    let in_range = (1970..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && hour < 24
+        && minute < 60
+        && second <= 60;
+    if !in_range {
+        return None;
+    }
+    // Years run from March, so a leap day is a year's last.
+    let year = if month <= 2 { year - 1 } else { year };
+    let from_march = (month + 9) % 12;
+    let days =
+        365 * year + year / 4 - year / 100 + year / 400 + (153 * from_march + 2) / 5 + day - 1;
+    // Days from 0000-03-01 to 1970-01-01.
+    let since_1970 = days.checked_sub(719_468)?;
+    Some(since_1970 * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
 /// Cerberus's settings take the place of the user's own status line, so this shows what most of them do.
-fn plain_line(model: Value, context: Value) -> String {
-    let model = serde_json::from_value::<Model>(model)
-        .ok()
-        .and_then(|m| short_name(&m.display_name?, MOST_TITLE));
-    let used = serde_json::from_value::<Context>(context)
-        .ok()
-        .and_then(|c| c.used_percentage)
-        .map(|used| format!("{:.0}% context", used.clamp(0.0, 100.0)));
-    [model, used]
+fn plain_line(report: &Report) -> String {
+    let used = report.context.map(|used| format!("{used:.0}% context"));
+    [report.model.clone(), used]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -92,7 +188,28 @@ impl Report {
                 .chat
                 .filter(|id| session_like(id) && crate::sessions::is_session_id(id)),
             title: self.title.and_then(|t| short_name(&t, MOST_TITLE)),
+            model: self.model.and_then(|m| short_name(&m, MOST_TITLE)),
+            context: self
+                .context
+                .filter(|c| c.is_finite())
+                .map(|c| c.clamp(0.0, 100.0)),
+            five_hour: self.five_hour.and_then(Window::checked),
+            weekly: self.weekly.and_then(Window::checked),
             ..self
+        }
+    }
+
+    /// Its limits in the shape the meters read.
+    pub fn limits(&self) -> Status {
+        Status {
+            at: self.at,
+            session: None,
+            model: None,
+            context: None,
+            context_tokens: None,
+            cache_expires_at: None,
+            five_hour: self.five_hour,
+            seven_day: self.weekly,
         }
     }
 }
@@ -134,21 +251,32 @@ pub mod tests {
 
         let seen: Vec<_> = read
             .iter()
-            .map(|(r, _)| (r.chat.as_deref(), r.title.as_deref(), r.idle))
+            .map(|(r, _)| (r.chat.as_deref(), r.title.as_deref(), r.state))
             .collect();
         let first = Some("11111111-1111-4111-8111-111111111111");
         let second = Some("22222222-2222-4222-8222-222222222222");
         assert_eq!(
             seen,
             [
-                (None, None, false),
-                (None, None, true),
-                (first, None, false),
-                (first, Some("A fake title"), false),
-                (first, Some("A fake title"), true),
-                (second, None, true),
+                (None, None, Some(AgentState::Starting)),
+                (None, None, Some(AgentState::Idle)),
+                (first, None, Some(AgentState::Working)),
+                (first, Some("A fake title"), Some(AgentState::Working)),
+                (first, Some("A fake title"), Some(AgentState::Idle)),
+                (second, None, Some(AgentState::Idle)),
             ]
         );
+        let context: Vec<_> = read.iter().map(|(r, _)| r.context).collect();
+        assert_eq!(
+            context,
+            [None, None, None, None, Some(4.494_140_625), None],
+            "empty until the chat's first reply, and again after `/clear`"
+        );
+        let limit = Some(Window {
+            used: 50.0,
+            resets_at: 4_102_444_800,
+        });
+        assert_eq!((read[4].0.five_hour, read[4].0.weekly), (limit, limit));
         assert_eq!(read[4].1, "Gemini Neon (High) · 4% context");
         let sent = serde_json::to_string(&read.iter().map(|(r, _)| r).collect::<Vec<_>>()).unwrap();
         assert!(!sent.contains("FAKE-SECRET"), "{sent}");
@@ -157,7 +285,8 @@ pub mod tests {
     #[test]
     fn a_missing_or_odd_field_only_empties_itself() {
         let odd = r#"{"conversation_id":7,"conversation_title":["x"],"agent_state":"idle",
-            "model":"Gemini","context_window":{"used_percentage":"lots"}}"#;
+            "tool_confirmation_pending":"yes","model":"Gemini","context_window":{"used_percentage":"lots"},
+            "quota":{"gemini-5h":[1],"gemini-weekly":{"remaining_fraction":0.5,"reset_time":"soon"}}}"#;
 
         let (report, line) = read(odd.as_bytes(), 3).unwrap();
 
@@ -165,7 +294,7 @@ pub mod tests {
             report,
             Report {
                 at: 3,
-                idle: true,
+                state: Some(AgentState::Idle),
                 ..Report::default()
             }
         );
@@ -173,6 +302,52 @@ pub mod tests {
         assert!(read(b"{}", 1).is_some());
         assert_eq!(read(b"not json", 1), None);
         assert_eq!(read(&vec![b' '; MOST_INPUT + 1], 1), None);
+    }
+
+    fn state(fields: &str) -> Option<AgentState> {
+        read(format!("{{{fields}}}").as_bytes(), 1).unwrap().0.state
+    }
+
+    #[test]
+    fn an_approval_beats_the_state_word_and_an_unknown_word_says_nothing() {
+        let asking = r#""agent_state":"tool_use","tool_confirmation_pending":true"#;
+        assert_eq!(state(asking), Some(AgentState::Asking));
+        assert_eq!(
+            state(r#""agent_state":"tool_use""#),
+            Some(AgentState::Working)
+        );
+        assert_eq!(state(r#""agent_state":"dreaming""#), None);
+        assert_eq!(state(""), None);
+    }
+
+    #[test]
+    fn a_limit_reads_its_use_and_reset_and_one_with_no_reset_is_no_reading() {
+        let quota = json!({
+            "used": {"remaining_fraction": 0.25, "reset_time": "2026-12-23T16:24:11.5Z"},
+            "fresh": {"remaining_fraction": 1},
+            "bare": {"reset_time": "2026-12-23T16:24:11Z"},
+        });
+
+        let used = window(&quota, "used").unwrap();
+        assert_eq!((used.used, used.resets_at), (75.0, 1_798_043_051));
+        assert_eq!(window(&quota, "fresh"), None);
+        assert_eq!(window(&quota, "bare"), None);
+        assert_eq!(window(&quota, "renamed"), None);
+    }
+
+    #[test]
+    fn times_are_read_over_leap_days_and_odd_ones_are_not() {
+        assert_eq!(utc_seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(utc_seconds("2028-02-29T12:00:00Z"), Some(1_835_438_400));
+        assert_eq!(utc_seconds("2100-01-01T00:00:00Z"), Some(4_102_444_800));
+        for odd in [
+            "",
+            "2026-12-23",
+            "2026-13-01T00:00:00Z",
+            "2026-12-23T16:24:11+05:30",
+        ] {
+            assert_eq!(utc_seconds(odd), None, "{odd}");
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ import {
   Switch,
 } from "solid-js";
 
+import { AgyConnectorsCard, AgySkillsCard, AgyUsageCard } from "./AgyCards";
 import { type AccountId, type Profiles, savedColor } from "./accounts";
 import { Card, Note, Row } from "./Cards";
 import {
@@ -109,8 +110,9 @@ export function Panel(props: {
   overlay?: boolean;
   onClose?: () => void;
 }) {
-  // Antigravity CLI and Codex CLI tabs show only their folder, branch and changes.
+  // A Codex CLI tab shows only its folder, branch and changes; an Antigravity one adds its own cards.
   const otherCli = () => isOtherCli(props.tab?.launch.program ?? "");
+  const isAgy = () => props.tab?.launch.program === "agy";
   const target = (): Target | undefined => {
     const tab = props.tab;
     if (tab === undefined) return undefined;
@@ -370,6 +372,33 @@ export function Panel(props: {
               onType={props.onType}
               live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
               liveOn={props.profiles.live}
+              state={props.state}
+            />
+          </Show>
+          <Show when={isAgy()}>
+            <ContextCard
+              live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
+              liveOn={props.profiles.live}
+              canType={props.canType}
+              state={props.state}
+              onCompact={() => {
+                props.onType("/compact");
+              }}
+            />
+            <AgyUsageCard
+              pool={props.live.agy}
+              liveOn={props.profiles.live}
+              warnAt={props.profiles.warnAt}
+              state={props.state}
+            />
+            <AgySkillsCard
+              folder={props.tab?.launch.spec.cwd ?? null}
+              focused={props.windowFocused}
+              state={props.state}
+            />
+            <AgyConnectorsCard
+              folder={props.tab?.launch.spec.cwd ?? null}
+              focused={props.windowFocused}
               state={props.state}
             />
           </Show>

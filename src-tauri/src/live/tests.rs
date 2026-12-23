@@ -12,6 +12,8 @@ use crate::live::helper::{self, Env};
 
 #[derive(Clone)]
 struct FakeSink {
+    agy_warnings: Arc<Mutex<Vec<Warning>>>,
+    agy_kept: Arc<Mutex<Option<KeptAgyUsage>>>,
     views: Sender<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
     warn_at: u8,
@@ -27,6 +29,15 @@ impl Sink for FakeSink {
     fn changed(&self, view: View) {
         let _ = self.views.send(view);
     }
+    fn agy_warned(&self, warning: Warning) {
+        self.agy_warnings.lock().unwrap().push(warning);
+    }
+    fn restored_agy(&self) -> Option<KeptAgyUsage> {
+        *self.agy_kept.lock().unwrap()
+    }
+    fn keep_agy(&self, usage: KeptAgyUsage) {
+        *self.agy_kept.lock().unwrap() = Some(usage);
+    }
     fn warned(&self, warning: Warning) {
         self.warnings.lock().unwrap().push(warning);
     }
@@ -36,6 +47,8 @@ pub(super) struct Fixture {
     pub(super) live: Live,
     pub(super) views: Receiver<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
+    agy_warnings: Arc<Mutex<Vec<Warning>>>,
+    agy_kept: Arc<Mutex<Option<KeptAgyUsage>>>,
     pub(super) dir: TestDir,
 }
 
@@ -44,12 +57,19 @@ pub(super) fn start(warn_at: u8) -> Fixture {
 }
 
 fn start_in(warn_at: u8, shell: Shell) -> Fixture {
+    start_with(warn_at, shell, None)
+}
+
+fn start_with(warn_at: u8, shell: Shell, agy: Option<KeptAgyUsage>) -> Fixture {
+    let (agy_warnings, agy_kept) = (Arc::default(), Arc::new(Mutex::new(agy)));
     let dir = TestDir::new();
     let (tx, views) = mpsc::channel();
     let warnings = Arc::default();
     let sink = FakeSink {
         views: tx,
         warnings: Arc::clone(&warnings),
+        agy_warnings: Arc::clone(&agy_warnings),
+        agy_kept: Arc::clone(&agy_kept),
         warn_at,
     };
     let helper = PathBuf::from("/app/cerberus-live");
@@ -58,6 +78,8 @@ fn start_in(warn_at: u8, shell: Shell) -> Fixture {
         live,
         views,
         warnings,
+        agy_warnings,
+        agy_kept,
         dir,
     }
 }
@@ -859,7 +881,8 @@ fn agy_line(env: &Env, input: &str) -> String {
 fn hearing() -> (HearAgy, Receiver<agy::Report>) {
     let (tx, heard) = mpsc::channel();
     let hear: HearAgy = Arc::new(move |report| {
-        let _ = tx.send(report);
+        let _ = tx.send(report.clone());
+        true
     });
     (hear, heard)
 }
@@ -868,7 +891,7 @@ fn hearing() -> (HearAgy, Receiver<agy::Report>) {
 fn an_agys_status_lines_reach_its_tab_with_no_account_until_it_closes() {
     let fx = start(95);
     let (hear, heard) = hearing();
-    let ticket = fx.live.register_agy(7, hear).unwrap();
+    let ticket = fx.live.register_agy(7, hear, true).unwrap();
     let env = env_of(&ticket);
     let next = || heard.recv_timeout(Duration::from_secs(5)).unwrap();
 
@@ -921,4 +944,139 @@ fn antigravitys_settings_hold_only_the_status_line_and_sit_in_cerberuss_folder()
     let command = written["statusLine"]["command"].as_str().unwrap();
     assert!(command.ends_with("cerberus-live agy") || command.ends_with("cerberus-live' agy"));
     assert_eq!(Live::off().agy_settings(), None);
+}
+
+/// One `agy` status line with this much of its 5-hour window left.
+fn agy_input(left: f64, context: &str) -> String {
+    format!(
+        r#"{{"conversation_id":"a-1","agent_state":"idle","model":{{"display_name":"Gemini"}},
+            "context_window":{context},"email":"FAKE-SECRET-email","plan_tier":"FAKE-SECRET-plan",
+            "quota":{{"gemini-5h":{{"remaining_fraction":{left},"reset_time":"2100-01-01T00:00:00Z"}},
+                "gemini-weekly":{{"remaining_fraction":0.9,"reset_time":"2100-01-02T00:00:00Z"}}}}}}"#
+    )
+}
+
+const FIFTH: &str = r#"{"used_percentage":20,"current_usage":{}}"#;
+
+fn agy_tab(fx: &Fixture, tab: TabId) -> Env {
+    let ticket = fx.live.register_agy(tab, Arc::new(|_| true), true).unwrap();
+    env_of(&ticket)
+}
+
+fn agy_used(view: &View) -> Option<f64> {
+    view.agy.five_hour[0].used
+}
+
+#[test]
+fn an_agys_context_and_limits_show_apart_from_every_claude_accounts() {
+    let fx = start(95);
+    let env = agy_tab(&fx, 7);
+
+    agy_line(&env, &agy_input(0.75, FIFTH));
+    let view = next_view_where(&fx.views, |v| agy_used(v).is_some());
+
+    assert_eq!(view.tabs[0].context, Some(20.0));
+    assert_eq!(view.tabs[0].account, None);
+    assert_eq!(view.tabs[0].model.as_deref(), Some("Gemini"));
+    assert_eq!(agy_used(&view), Some(25.0));
+    assert!(view.meters.is_empty(), "no Claude account reported");
+    assert!(view.pool.five_hour.iter().all(|s| s.used.is_none()));
+    let kept = fx.agy_kept.lock().unwrap().unwrap();
+    assert_eq!(kept.five_hour.map(|w| w.used), Some(25.0));
+
+    agy_line(
+        &env,
+        &agy_input(0.75, r#"{"used_percentage":0,"current_usage":null}"#),
+    );
+    let cleared = next_view_where(&fx.views, |v| v.tabs[0].context.is_none());
+    assert_eq!(
+        agy_used(&cleared),
+        Some(25.0),
+        "the limits outlive the chat"
+    );
+}
+
+#[test]
+fn an_idle_agy_tabs_old_numbers_never_replace_a_newer_reading() {
+    let fx = start(95);
+    let (idle, busy) = (agy_tab(&fx, 7), agy_tab(&fx, 8));
+    agy_line(&idle, &agy_input(0.75, FIFTH));
+    next_view_where(&fx.views, |v| agy_used(v) == Some(25.0));
+    agy_line(&busy, &agy_input(0.5, FIFTH));
+    next_view_where(&fx.views, |v| agy_used(v) == Some(50.0));
+
+    agy_line(
+        &idle,
+        &agy_input(0.75, r#"{"used_percentage":21,"current_usage":{}}"#),
+    );
+    let view = next_view_where(&fx.views, |v| v.tabs[0].context == Some(21.0));
+
+    assert_eq!(agy_used(&view), Some(50.0));
+}
+
+#[test]
+fn antigravitys_low_limit_warns_once_and_offers_no_account() {
+    let fx = start(90);
+    let env = agy_tab(&fx, 7);
+    agy_line(&env, &agy_input(0.08, FIFTH));
+    let view = next_view_where(&fx.views, |v| v.agy_warning.is_some());
+    agy_line(&env, &agy_input(0.05, FIFTH));
+    next_view_where(&fx.views, |v| {
+        v.agy_warning.as_ref().is_some_and(|w| w.used > 94.0)
+    });
+
+    assert!(view.agy_warning.unwrap().offers.is_empty());
+    assert!(view.warnings.is_empty());
+    assert_eq!(fx.agy_warnings.lock().unwrap().len(), 1);
+    assert!(fx.warnings.lock().unwrap().is_empty());
+    fx.live.dismiss_agy();
+    assert_eq!(fx.live.view().agy_warning, None);
+}
+
+#[test]
+fn with_live_cards_off_an_agy_is_followed_and_shows_nothing() {
+    let fx = start(50);
+    let (hear, heard) = hearing();
+    let ticket = fx.live.register_agy(7, hear, false).unwrap();
+
+    agy_line(&env_of(&ticket), &agy_input(0.1, FIFTH));
+
+    let report = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(report.chat.as_deref(), Some("a-1"));
+    fx.live.closed(&ticket.token);
+    let view = fx.live.view();
+    assert!(view.tabs.is_empty());
+    assert_eq!(agy_used(&view), None);
+    assert_eq!(*fx.agy_kept.lock().unwrap(), None);
+}
+
+#[test]
+fn a_line_the_tab_does_not_count_changes_no_card() {
+    let fx = start(50);
+    let ticket = fx.live.register_agy(7, Arc::new(|_| false), true).unwrap();
+
+    agy_line(&env_of(&ticket), &agy_input(0.1, FIFTH));
+
+    fx.live.closed(&ticket.token);
+    assert_eq!(agy_used(&fx.live.view()), None);
+}
+
+#[test]
+fn antigravitys_limits_from_the_last_run_show_with_their_time() {
+    let window = crate::accounts::UsageWindow {
+        used: 40.0,
+        resets_at: 4_102_444_800,
+    };
+    let kept = KeptAgyUsage {
+        at: 1_000,
+        five_hour: Some(window),
+        seven_day: None,
+        five_hour_at: None,
+        seven_day_at: None,
+    };
+
+    let fx = start_with(90, Shell::Posix, Some(kept));
+
+    let segment = fx.live.view().agy.five_hour[0];
+    assert_eq!((segment.used, segment.as_of), (Some(40.0), Some(1_000)));
 }

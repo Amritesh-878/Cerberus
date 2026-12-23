@@ -138,7 +138,9 @@ export function createAppModel() {
     limits.warnShown() !== undefined;
   const chatShown = () => {
     const tab = tabs.shownTab();
-    return tab?.launch.program === "claude" && tabs.isRunning(tab.id)
+    const program = tab?.launch.program;
+    const chats = program === "claude" || program === "agy";
+    return tab !== undefined && chats && tabs.isRunning(tab.id)
       ? tab.id
       : undefined;
   };

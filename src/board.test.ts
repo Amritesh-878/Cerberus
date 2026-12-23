@@ -35,6 +35,20 @@ test("a turn that ends on the tab you are looking at waits for nobody", () => {
   expect(markOf(board, 1)).toBeUndefined();
 });
 
+test("a question waits until it is answered, and alerts as it comes", () => {
+  const ASKING = { state: "asking" } as const;
+  const view = { shown: 2, focused: true, alertsOn: true };
+  const working = reported(EMPTY, 1, WORKING, 2);
+  expect(alertFor(working, 1, ASKING, view)).toEqual({ kind: "asking" });
+
+  const asking = reported(working, 1, ASKING, 2);
+  expect(markOf(opened(asking, 1), 1)).toEqual({ kind: "waiting" });
+  expect(alertFor(asking, 1, ASKING, view)).toBeUndefined();
+  expect(markOf(reported(asking, 1, WORKING, 2), 1)).toEqual({
+    kind: "working",
+  });
+});
+
 test("opening the tab clears waiting", () => {
   const board = opened(finishedOffScreen(EMPTY, 1), 1);
 

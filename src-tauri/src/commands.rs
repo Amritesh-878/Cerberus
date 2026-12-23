@@ -235,7 +235,7 @@ pub async fn pty_spawn(
             (None, None, Some(tab)) if cli == Some(Cli::Agy) => {
                 let linked = follower
                     .as_ref()
-                    .and_then(|follower| link_agy(&live, &mut request, tab, follower));
+                    .and_then(|follower| link_agy((&live, &accounts), &mut request, tab, follower));
                 (None, linked)
             }
             _ => (None, None),
@@ -494,7 +494,13 @@ impl agy_chat::Host for TabHost {
     }
 
     fn tell_hand(&self, chat: HandChat) {
+        // The card starts and ends empty, so neither chat's numbers stand for the other's.
+        self.app.state::<Live>().chat_ended(self.tab);
         self.send(chat);
+    }
+
+    fn tell_state(&self, state: TabState) {
+        self.send(state);
     }
 
     fn stop(&self, typed: Option<Typed>) {
@@ -663,12 +669,13 @@ fn link_shell(
             (shell.home, shell.cwd),
         )
     });
+    let cards = accounts.load().is_ok_and(|p| p.live);
     if let Some(follower) = shell.follower {
         match &live_token {
             Some(token) => live.hear_agy(token, hearing(follower)),
             // With live cards off or no account only `agy` reports, since its chat can't be resumed otherwise.
             None => {
-                if let Some(ticket) = live.register_agy(shell.tab, hearing(follower)) {
+                if let Some(ticket) = live.register_agy(shell.tab, hearing(follower), cards) {
                     claude.env.extend(ticket.env);
                     live_token = Some(ticket.token);
                 }
@@ -722,12 +729,12 @@ fn link_live(
 
 fn hearing(follower: &Arc<Follower>) -> HearAgy {
     let follower = Arc::clone(follower);
-    Arc::new(move |report| follower.hear(&report))
+    Arc::new(move |report| follower.hear(report))
 }
 
 /// Starts the tab's `agy` with Cerberus's status line, which is how its chat is known; without one it still runs.
 fn link_agy(
-    live: &Live,
+    (live, accounts): (&Live, &Accounts),
     request: &mut SpawnRequest,
     tab: TabId,
     follower: &Arc<Follower>,
@@ -736,7 +743,9 @@ fn link_agy(
         return None;
     }
     let settings = live.agy_settings()?;
-    let ticket = live.register_agy(tab, hearing(follower))?;
+    // With live cards off the chat is still followed, since nothing else gives its id.
+    let cards = accounts.load().is_ok_and(|p| p.live);
+    let ticket = live.register_agy(tab, hearing(follower), cards)?;
     request.args.splice(
         0..0,
         ["--settings".to_owned(), settings.display().to_string()],

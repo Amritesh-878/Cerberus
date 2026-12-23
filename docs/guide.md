@@ -179,13 +179,13 @@ your Gemini Code Assist plan still includes Gemini CLI, run `gemini` in a shell 
 
 These tabs run the program in the tab's folder with the tab's environment variables. Cerberus never
 signs in to them or reads their config, sign-in or history files. They have no account (the tab's
-account choice is ignored), no `CLAUDE_CONFIG_DIR`, no messages between accounts, live cards or
-limit marks. The right panel shows only **Environment** (folder and branch) and **Changes**.
+account choice is ignored), no `CLAUDE_CONFIG_DIR` and no messages between accounts. A Codex tab's right
+panel shows only **Environment** (folder and branch) and **Changes**.
 
 **An Antigravity tab knows its chat.** Cerberus starts `agy` with `--settings <file>`, a file in
 Cerberus's own data folder that names a status line command and applies to that run only. `agy` runs the
-command with its chat's id, title and state, and that is all Cerberus learns; nothing of
-Antigravity's is read or changed. Then:
+command with its chat's id, title and state, its model, context use and limits. That is all
+Cerberus takes from it: the sign-in's email and plan are in the same input and are never read. Then:
 
 - **Resume.** Opening the tab again, a restart, a crash and an update all start
   `agy --conversation <id>` with the tab's own chat, so two tabs in one folder keep theirs apart. When
@@ -194,6 +194,17 @@ Antigravity's is read or changed. Then:
   a message there.
 - **Title.** A tab you haven't renamed shows the chat's title. It is never saved, so after a restart the
   tab has its default name until its chat is open again. A name you give stays.
+- **Marks and alerts** work as on a Claude tab: working, waiting on you, and an alert when a turn ends.
+  A tool call that needs your approval marks the tab as waiting until you answer it, and alerts too.
+- **Context** shows how full the chat is, and is empty until a chat's first reply. **Compact** types `/compact`
+  for you to send.
+- **Usage** shows Antigravity's own 5-hour and weekly Gemini limits, with their reset and when they were read,
+  under the same rules as a Claude account's. They come with replies in Cerberus tabs. The last numbers
+  and their times are kept in `profiles.json`. Past the warning line a bar over the tab says so; there is one
+  Antigravity sign-in per machine, so it offers no move.
+- **Skills** and **Connectors** list Antigravity's plugins (with the skills they bring) and MCP servers, and
+  whether each is on. Cerberus runs `agy plugin list --json` and `agy mcp list` for them, only while the card is
+  open, and keeps the names and the switch: never a command, URL, argument or path.
 - **`agy` typed in a shell tab** makes it an Antigravity tab until that `agy` exits, as `claude` does.
   Subcommands (`agy mcp list`), print mode (`-p`), `--hub`, `--remote-agent` and an `agy` given its own
   `--settings` run as typed, and the tab stays a shell.
@@ -205,7 +216,9 @@ Antigravity's is read or changed. Then:
   picking one with `/resume` inside `agy`; that tab then doesn't save the chat while the other one runs
   it. If `agy --continue`, typed in a shell or started by **Continue last chat**, opens such a chat,
   Cerberus stops that `agy` and says which tab has it.
-- An `agy` too old for `--settings` still opens, without any of this.
+- **Live cards off** (in Accounts) turns off Context and Usage here too, but not the status line itself: it
+  is the only way to learn the chat's id, which resume needs.
+- An `agy` too old for `--settings` still opens, with only Skills and Connectors.
 
 - **Shift+Enter** sends Ctrl+J, which both CLIs document as a new line in the prompt.
 - **A restart** starts Codex CLI fresh in the same folder. Reopen a chat inside it with `/resume`, or
