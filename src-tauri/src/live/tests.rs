@@ -1007,6 +1007,7 @@ fn an_agys_context_and_limits_show_apart_from_every_claude_accounts() {
     assert_eq!(agy_used(&view), Some(25.0));
     assert!(view.meters.is_empty(), "no Claude account reported");
     assert!(view.pool.five_hour.iter().all(|s| s.used.is_none()));
+    until(|| fx.agy_kept.lock().unwrap().is_some());
     let kept = fx.agy_kept.lock().unwrap().unwrap();
     assert_eq!(kept.five_hour.map(|w| w.used), Some(25.0));
 

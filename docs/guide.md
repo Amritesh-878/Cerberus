@@ -260,22 +260,28 @@ them only to show which CLI a tab runs, and is not affiliated with or endorsed b
 ### Start a task
 
 The planner writes a task file, a coder chat does the task: **Start a task…** opens that coder for
-you. It is in a Claude tab's menu (right-click the tab, or click its account pill) and in the
-planner's right panel, under **Environment**, for a planner tab or a coder under one.
+you. It is in the right panel, under **Environment**, for a planner tab or a coder under one, and in the
+menu of a Claude tab's account pill. The planner is a Claude tab; the coder can be Claude Code or
+Antigravity CLI.
 
 - **Task file**: the `*.md` files in the project's task folder, newest first, each with its first
   heading. The folder is `tasks/` in the tab's folder or one of its added folders, until you pick
   another with **Change folder…**, which the project then keeps. **Choose file…** takes any one
   file. Cerberus reads only each file's name and first heading; the coder reads the task itself.
-- **Account**: the one the project's last task used, else the tab's own.
+- **Who does it**: **Claude Code** or **Antigravity CLI**, whichever the project's last task used. It shows
+  only while Antigravity CLI is installed; without it, tasks open on Claude Code.
+- **Account**: the account new tabs use, unless you pick another. Antigravity CLI has one sign-in per
+  machine, so this is hidden for it.
 - **Folder**: the project folder, or **New worktree**: `git worktree add` from a base branch (the
   repo's default branch unless you pick another) into `../<repo>-<task id>` on a new branch
   `feat/<task id>`, both editable. If git refuses, its message shows and no tab opens.
 
-**Open** adds a Claude tab under the planner, named `TASK-025 · <first heading>`, in that folder on
-that account. In a worktree the project folder is added to the chat (`--add-dir`). Once the chat is
-ready, after any trust prompt for a new folder, the project's task prompt is typed into its input
-with the placeholders filled. Cerberus never presses Enter: read it, then send it yourself.
+**Open** adds the coder tab under the planner, named `TASK-025 · <first heading>`, in that folder. In
+a worktree the project folder is added to the chat (`--add-dir`). Once the chat is ready, after any
+trust prompt for a new folder, the project's task prompt is typed into its input with the
+placeholders filled. Cerberus never presses Enter: read it, then send it yourself.
+
+An `agy` too old for `--settings` never says it is ready, so its tab opens without the prompt.
 
 The task prompt is under **Task prompt** in the same dialog, kept per project in the saved tabs.
 **Reset to default** goes back to:
@@ -298,7 +304,8 @@ Read AGENTS.md, then {task_file}, and do that task. Work in {folder} on branch {
 A coder tab opened by Start a task knows its task and handoff file, and its sidebar row shows
 `TASK-025 · working`. When its chat reports writing that file, or the file was written since the
 task opened (checked when the chat goes idle and when Cerberus starts), the row and the tab's bar
-show **Handoff ready**. A desktop notification says so when the tab isn't on screen.
+show **Handoff ready**. An Antigravity chat doesn't report the files it writes, so its handoff is found
+by the second check. A desktop notification says so when the tab isn't on screen.
 
 **Send to planner** (the bar, the row, or the tab's menu) puts the planner tab beside the coder and
 tells it where the handoff is:
@@ -313,7 +320,8 @@ reads the file itself.
 
 - **Planner on the same account**: the line is typed into the planner's input, or once its chat is
   ready if it wasn't running. Edit it there and send it yourself.
-- **Planner on another account**: the line waits in the approval popup of
+- **From an Antigravity coder**: typed into the planner the same way, whichever account the planner is on.
+- **Planner on another account**, from a Claude coder: the line waits in the approval popup of
   [Messages between accounts](#messages-between-accounts), where you can edit it, approve it or
   reject it. Those messages need to be on in Settings.
 

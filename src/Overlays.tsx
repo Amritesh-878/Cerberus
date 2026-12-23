@@ -186,14 +186,14 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             tab={open().tab}
             project={open().project}
             profiles={props.profiles}
+            agy={installed(setup().programList() ?? [], "agy") !== undefined}
             onOpen={(choice) =>
               openTask(
                 {
                   tree: tabs().tree,
                   setTree: tabs().setTree,
                   profiles: () => props.profiles,
-                  claude: () =>
-                    installed(setup().programList() ?? [], "claude"),
+                  program: (id) => installed(setup().programList() ?? [], id),
                   prefills: app().prefills,
                   select: tabs().select,
                 },

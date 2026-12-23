@@ -43,9 +43,14 @@ export interface WorktreeDefaults {
   branch: string;
 }
 
+/** The programs a task's coder tab can run. */
+export type TaskProgram = "claude" | "agy";
+
 /** What the dialog hands back: everything the core needs to open the coder tab. */
 export interface TaskChoice {
   taskFile: string;
+  program: TaskProgram;
+  /** Unused on Antigravity CLI, which has no accounts. */
   accountId: AccountId | null;
   worktree: { folder: string; branch: string; base: string } | null;
   /** The project's prompt as the dialog left it; `null` is the default. */
@@ -134,12 +139,12 @@ export function withProjectTasks(
 export function addCoderTab(
   tree: Tree,
   planner: TreeTab,
-  claude: ProgramChoice,
+  program: ProgramChoice,
   account: Account | null,
   plan: TaskPlan,
   now = Date.now(),
 ): [Tree, TabId] | undefined {
-  const launch = tabFor(claude, { account, cwd: plan.cwd });
+  const launch = tabFor(program, { account, cwd: plan.cwd });
   if (!launch) return undefined;
   const withDirs = { ...launch, spec: { ...launch.spec, dirs: plan.dirs } };
   const [added, id] = addTab(
@@ -160,7 +165,7 @@ export interface TaskDeps {
   tree: () => Tree;
   setTree: (tree: Tree) => void;
   profiles: () => Profiles | undefined;
-  claude: () => ProgramChoice | undefined;
+  program: (id: TaskProgram) => ProgramChoice | undefined;
   prefills: Prefills;
   select: (id: TabId) => void;
 }
@@ -175,8 +180,11 @@ export async function openTask(
   const planner = tab && plannerFor(deps.tree(), tab);
   const project = deps.tree().projects.find((p) => p.id === planner?.projectId);
   if (!planner || !project) throw new Error("The planner tab is gone.");
-  const claude = deps.claude();
-  if (!claude) throw new Error("Claude Code isn't installed.");
+  const program = deps.program(choice.program);
+  if (!program) {
+    const name = choice.program === "agy" ? "Antigravity CLI" : "Claude Code";
+    throw new Error(`${name} isn't installed.`);
+  }
   if (choice.worktree) await createWorktree(project.folder, choice.worktree);
   const plan = await planTask({
     taskFile: choice.taskFile,
@@ -192,7 +200,7 @@ export async function openTask(
     deps.profiles()?.accounts.find((a) => a.id === choice.accountId) ?? null;
   // Read again, since the tree may have changed while git ran.
   const now = deps.tree().tabs.find((t) => t.id === planner.id);
-  const added = now && addCoderTab(deps.tree(), now, claude, account, plan);
+  const added = now && addCoderTab(deps.tree(), now, program, account, plan);
   if (!added) throw new Error("The planner tab is gone.");
   const [tree, id] = added;
   deps.setTree(tree);
@@ -204,8 +212,11 @@ export async function openTask(
 export class Prefills {
   private readonly waiting = new Map<TabId, string>();
 
+  /** Adds a line after any still waiting, so a handoff and a move's `continue` both arrive. */
   set(id: TabId, text: string): void {
-    this.waiting.set(id, text);
+    const lines = this.waiting.get(id)?.split("\n") ?? [];
+    if (lines.includes(text)) return;
+    this.waiting.set(id, [...lines, text].join("\n"));
   }
 
   /** Types the waiting prompt, never with Enter, once the chat is ready for it. */
