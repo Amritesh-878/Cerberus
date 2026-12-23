@@ -3,7 +3,7 @@ import type { TabId } from "./tree";
 export type LiveState =
   | { state: "working" }
   | { state: "idle" }
-  /** A tool call waits for the user's yes or no; only Antigravity says so. */
+  /** A tool call or question waits for the user's answer; only Antigravity says so. */
   | { state: "asking" }
   | { state: "limited"; resetsAt: number | null };
 

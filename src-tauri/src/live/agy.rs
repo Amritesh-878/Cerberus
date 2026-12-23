@@ -19,7 +19,7 @@ pub enum AgentState {
     Starting,
     Idle,
     Working,
-    /// A tool call waits for the user's yes or no.
+    /// A tool call waits for the user's yes or no, or a question for an answer.
     Asking,
 }
 
@@ -122,8 +122,11 @@ pub fn read(input: &[u8], at: u64) -> Option<(Report, String)> {
 fn state_of(word: &str) -> Option<AgentState> {
     match word {
         "authenticating" | "initializing" => Some(AgentState::Starting),
-        "idle" => Some(AgentState::Idle),
-        "working" | "tool_use" => Some(AgentState::Working),
+        // `reviewing` is a finished turn with a plan or file still unread, and it stays after later turns too.
+        "idle" | "reviewing" => Some(AgentState::Idle),
+        "working" => Some(AgentState::Working),
+        // Only a call that waits on the user says this; one that just runs is `working`.
+        "tool_use" => Some(AgentState::Asking),
         _ => None,
     }
 }
@@ -309,12 +312,22 @@ pub mod tests {
     }
 
     #[test]
-    fn an_approval_beats_the_state_word_and_an_unknown_word_says_nothing() {
+    fn approvals_and_questions_wait_a_review_has_finished_and_an_unknown_word_says_nothing() {
         let asking = r#""agent_state":"tool_use","tool_confirmation_pending":true"#;
         assert_eq!(state(asking), Some(AgentState::Asking));
         assert_eq!(
             state(r#""agent_state":"tool_use""#),
-            Some(AgentState::Working)
+            Some(AgentState::Asking),
+            "a question has no pending flag"
+        );
+        assert_eq!(
+            state(r#""agent_state":"working","tool_confirmation_pending":true"#),
+            Some(AgentState::Asking),
+            "a subagent's approval"
+        );
+        assert_eq!(
+            state(r#""agent_state":"reviewing""#),
+            Some(AgentState::Idle)
         );
         assert_eq!(state(r#""agent_state":"dreaming""#), None);
         assert_eq!(state(""), None);

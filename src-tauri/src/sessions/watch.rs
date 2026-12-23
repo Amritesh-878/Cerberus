@@ -20,7 +20,7 @@ const SLOW_SEARCH: Duration = Duration::from_secs(2);
 pub enum TabState {
     Working,
     Idle,
-    /// A tool call waits for the user's yes or no; only Antigravity's status line says so.
+    /// A tool call or question waits for the user's answer; only Antigravity's status line says so.
     Asking,
     #[serde(rename_all = "camelCase")]
     Limited {

@@ -195,7 +195,8 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
 - **Title.** A tab you haven't renamed shows the chat's title. It is never saved, so after a restart the
   tab has its default name until its chat is open again. A name you give stays.
 - **Marks and alerts** work as on a Claude tab: working, waiting on you, and an alert when a turn ends.
-  A tool call that needs your approval marks the tab as waiting until you answer it, and alerts too.
+  A tool call that needs your approval, or a question from `agy`, marks the tab as waiting until you
+  answer it, and alerts too. A plan ready to review counts as a finished turn.
 - **Context** shows how full the chat is, and is empty until a chat's first reply. **Compact** types `/compact`
   for you to send.
 - **Usage** shows Antigravity's own 5-hour and weekly Gemini limits, with their reset and when they were read,
