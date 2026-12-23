@@ -183,19 +183,24 @@ impl Follower {
     }
 
     /// An `agy` was typed in the shell tab and runs as process `pid`, in `cwd`; `continued` asks for the folder's newest chat.
+    /// False when it can't be followed, so it should run as typed.
     pub fn typed(
         self: &Arc<Self>,
         pid: u32,
         continued: bool,
         cwd: Option<String>,
         is_running: fn(u32) -> bool,
-    ) {
+    ) -> bool {
         if self.start != Start::Shell {
-            return;
+            return false;
         }
         // A `claude` that just ended still has its chat to save, which must not replace this one's.
         let deadline = Instant::now() + CLAUDE_LAST_WORD;
-        while self.claude.load(Ordering::SeqCst) && Instant::now() < deadline {
+        while self.claude.load(Ordering::SeqCst) {
+            // Its save could still come at any time, so the tab stays with that chat.
+            if Instant::now() >= deadline {
+                return false;
+            }
             thread::sleep(Duration::from_millis(20));
         }
         let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
@@ -235,6 +240,7 @@ impl Follower {
         if let Err(e) = watching {
             eprintln!("could not watch an agy typed in a shell tab: {e}");
         }
+        true
     }
 
     /// Ends the typed `agy` numbered `typed`, if it is still the one followed; the caller holds the turn.
@@ -508,6 +514,19 @@ mod tests {
 
         watcher.join().unwrap();
         assert_eq!(fake.calls(), ["claude saved", STARTED]);
+    }
+
+    #[test]
+    fn an_agy_typed_while_a_claude_has_still_not_been_saved_is_not_followed() {
+        let (fake, follower) = follow(Start::Shell);
+        follower.claude_runs(true);
+
+        assert!(!follower.typed(9, false, Some("/w".to_owned()), |_| true));
+        follower.hear(&line(LATER, Some(FIRST), true));
+
+        assert_eq!(fake.calls(), Vec::<String>::new());
+        follower.claude_runs(false);
+        assert!(follower.typed(9, false, Some("/w".to_owned()), |_| true));
     }
 
     #[test]

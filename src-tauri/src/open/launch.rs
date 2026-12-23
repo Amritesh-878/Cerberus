@@ -120,8 +120,8 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
         let Some(follower) = app.state::<agy_chat::Shells>().of(tab) else {
             return Some((MISSED, String::new()));
         };
-        follower.typed(pid, continued, cwd, is_running);
-        return Some((0, String::new()));
+        let followed = follower.typed(pid, continued, cwd, is_running);
+        return Some((if followed { 0 } else { MISSED }, String::new()));
     }
     let resumed = match kind.as_str() {
         wrapper::RESUME_HERE => Some(Cli::Claude),

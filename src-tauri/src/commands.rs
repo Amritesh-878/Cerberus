@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
@@ -319,6 +319,9 @@ pub async fn pty_spawn(
             Err(e) => {
                 if let Some(tab) = tab {
                     running.ended(tab);
+                    if let Some(host_id) = &host_id {
+                        let _ = host_id.set(None);
+                    }
                     if let Some(follower) = &failed_follower {
                         app.state::<agy_chat::Shells>().drop_if(tab, follower);
                     }
@@ -333,7 +336,7 @@ pub async fn pty_spawn(
             }
         };
         if let Some(host_id) = &host_id {
-            let _ = host_id.set(id);
+            let _ = host_id.set(Some(id));
         }
         if let Some(token) = &token {
             bridge.attach(token, id);
@@ -442,16 +445,13 @@ fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &ChatId) {
     }
 }
 
-/// How long a stop waits for the start it is about to be recorded.
-const STARTED_WAIT: Duration = Duration::from_secs(5);
-
 /// What a tab's Antigravity follower does in the app.
 struct TabHost {
     app: AppHandle,
     tab: TabId,
     events: Channel<InvokeResponseBody>,
-    /// Set once the program has started.
-    id: Arc<OnceLock<SessionId>>,
+    /// Set once the start is over; `None` when it failed.
+    id: Arc<OnceLock<Option<SessionId>>>,
 }
 
 impl TabHost {
@@ -511,12 +511,8 @@ impl agy_chat::Host for TabHost {
                 (Probes::SYSTEM.stop)(pid, since_ms);
                 return;
             }
-            // A report can beat the start's own bookkeeping by a moment.
-            let deadline = Instant::now() + STARTED_WAIT;
-            while id.get().is_none() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            if let Some(&id) = id.get() {
+            // A report can beat the start's own bookkeeping, so this waits until the start is over.
+            if let Some(id) = *id.wait() {
                 app.state::<PtyManager>().kill(id);
             }
         });
@@ -525,7 +521,9 @@ impl agy_chat::Host for TabHost {
     fn open(&self) -> bool {
         self.id
             .get()
-            .is_none_or(|&id| self.app.state::<PtyManager>().is_open(id))
+            .copied()
+            .flatten()
+            .is_none_or(|id| self.app.state::<PtyManager>().is_open(id))
     }
 }
 
