@@ -1,6 +1,7 @@
 import {
   createEffect,
   createResource,
+  createSignal,
   Match,
   onCleanup,
   Show,
@@ -8,6 +9,7 @@ import {
 } from "solid-js";
 
 import { ReleaseNotes } from "./ReleaseNotes";
+import { SettingSwitch } from "./SettingSwitch";
 import type { Confirming, Updates } from "./updateState";
 import { type Running, updateAbout } from "./updates";
 
@@ -176,8 +178,45 @@ function UpdateSteps(props: { updates: Updates }) {
   );
 }
 
-/** The version, and an update check that runs only when the button is pressed. */
-export function UpdateSetting(props: { updates: Updates }) {
+function OnStartSwitch(props: { updates: Updates; on: boolean }) {
+  // The latest click, shown until every save is back, so a failed one falls back to what is saved.
+  const [choice, setChoice] = createSignal<boolean>();
+  const [error, setError] = createSignal<string>();
+  let unsettled = 0;
+  return (
+    <SettingSwitch
+      class="update-on-start"
+      name="Check when Cerberus starts"
+      description="Asks GitHub for the newest version, at most once a day. Nothing downloads by itself."
+      checked={choice() ?? props.on}
+      onChange={(on) => {
+        setChoice(on);
+        unsettled += 1;
+        props.updates
+          .checkOnStart(on)
+          .then(
+            () => {
+              setError(undefined);
+            },
+            (e: unknown) => {
+              setError(String(e));
+            },
+          )
+          .finally(() => {
+            unsettled -= 1;
+            if (unsettled === 0) setChoice(undefined);
+          });
+      }}
+    >
+      <Show when={error()}>
+        <p class="error">Setting not saved: {error()}</p>
+      </Show>
+    </SettingSwitch>
+  );
+}
+
+/** The version, the check for a newer one, and whether that runs on start too. */
+export function UpdateSetting(props: { updates: Updates; onStart: boolean }) {
   const [about] = createResource(updateAbout);
   onCleanup(() => {
     props.updates.left();
@@ -203,6 +242,7 @@ export function UpdateSetting(props: { updates: Updates }) {
             }
           >
             <UpdateSteps updates={props.updates} />
+            <OnStartSwitch updates={props.updates} on={props.onStart} />
           </Show>
         </section>
       )}

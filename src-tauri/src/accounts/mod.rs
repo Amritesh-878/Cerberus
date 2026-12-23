@@ -203,6 +203,12 @@ pub struct Profiles {
     /// The 5-hour use, in percent, at which an account's warning shows.
     #[serde(default = "default_warn_at")]
     pub warn_at: u8,
+    /// Whether to check for updates as Cerberus starts; `None` until the user has answered.
+    #[serde(default)]
+    pub check_updates: Option<bool>,
+    /// When a check on start last ran, answered or not, in Unix seconds.
+    #[serde(default)]
+    pub updates_checked: Option<u64>,
     /// Where setup is, until it is finished or skipped; a file from before the setting has finished it.
     #[serde(default)]
     pub setup: Option<SetupStep>,
@@ -237,6 +243,8 @@ impl Default for Profiles {
             messages: true,
             live: true,
             warn_at: DEFAULT_WARN_AT,
+            check_updates: None,
+            updates_checked: None,
             setup: Some(SetupStep::Install),
             retired: Vec::new(),
             usage: Vec::new(),
@@ -644,6 +652,13 @@ impl Accounts {
     pub fn set_alerts(&self, on: bool) -> Result<Profiles, AccountsError> {
         self.update(|p| {
             p.alerts = on;
+            Ok(())
+        })
+    }
+
+    pub fn set_check_updates(&self, on: bool) -> Result<Profiles, AccountsError> {
+        self.update(|p| {
+            p.check_updates = Some(on);
             Ok(())
         })
     }
@@ -1457,6 +1472,18 @@ mod tests {
         assert_eq!(accounts.load().unwrap().usage, [kept(id)]);
         let saved = fs::read_to_string(app.join("profiles.json")).unwrap();
         assert!(saved.contains(r#""resetsAt": 2000"#));
+    }
+
+    #[test]
+    fn a_check_on_start_is_unanswered_until_the_choice_is_saved() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+
+        assert_eq!(accounts.load().unwrap().check_updates, None);
+        accounts.set_check_updates(false).unwrap();
+        assert_eq!(accounts.load().unwrap().check_updates, Some(false));
+        accounts.set_check_updates(true).unwrap();
+        assert_eq!(accounts.load().unwrap().check_updates, Some(true));
     }
 
     #[test]

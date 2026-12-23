@@ -102,7 +102,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(open::on_second_launch))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        // Only the update commands reach it, and only when the user asks; the webview has no updater permission.
+        // Only the update commands reach it, and only when the user asks or has said yes to a check on start; the webview has no updater permission.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(PtyManager::default())
         .manage(Arc::new(RunningTabs::default()))
@@ -211,6 +211,7 @@ pub fn run() {
             commands::set_panel,
             commands::set_alerts,
             commands::set_suggestions,
+            commands::set_check_updates,
             commands::set_setup_step,
             commands::account_status,
             commands::tree_load,
@@ -274,6 +275,7 @@ pub fn run() {
             services::app::service_unwatch,
             update::update_about,
             update::update_check,
+            update::update_on_start,
             update::update_running,
             update::update_install,
             update::update_open_link,

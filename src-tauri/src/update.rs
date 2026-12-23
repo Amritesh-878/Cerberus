@@ -1,10 +1,10 @@
-//! Updates from this repo's GitHub releases, checked only when the user presses Check for updates.
+//! Updates from this repo's GitHub releases, checked when the user presses Check for updates, or on start once they said yes.
 
 use std::ffi::OsStr;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Error as PluginError, Update, UpdaterExt};
 use tokio::sync::Notify;
 
+use crate::accounts::{Accounts, AccountsError};
 use crate::blocking::blocking;
 use crate::cli_link;
 use crate::pty::{PtyManager, SessionId};
@@ -20,6 +21,8 @@ use crate::services::{Services, View};
 
 /// `latest.json` is a few KB, so a longer wait means the connection is dead.
 const CHECK_LIMIT: Duration = Duration::from_secs(30);
+/// The least time between two checks on start, in seconds.
+const START_CHECK_EVERY_S: u64 = 24 * 60 * 60;
 /// How long a download may bring nothing; a slow one that still moves is left alone.
 const STALL_LIMIT: Duration = Duration::from_secs(60);
 
@@ -35,6 +38,36 @@ pub struct About {
 pub enum Checked {
     UpToDate,
     Available { version: String, notes: String },
+}
+
+/// What a start of Cerberus has to say about updates.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OnStart {
+    /// Whether to check on start has never been answered.
+    Ask,
+    Nothing,
+    Available {
+        version: String,
+        notes: String,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StartStep {
+    Ask,
+    Check,
+    Nothing,
+}
+
+/// `answer` and `last` as saved; a last check in the future means the clock was set back, so it doesn't count.
+fn start_step(answer: Option<bool>, last: Option<u64>, now: u64) -> StartStep {
+    let due = last.is_none_or(|at| at > now || now - at >= START_CHECK_EVERY_S);
+    match answer {
+        None => StartStep::Ask,
+        Some(true) if due => StartStep::Check,
+        Some(_) => StartStep::Nothing,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +143,8 @@ pub enum UpdateError {
     Signature(String),
     #[error("the update has no download for this system")]
     NoDownload,
+    #[error(transparent)]
+    Accounts(#[from] AccountsError),
     #[error("{0}")]
     Other(String),
 }
@@ -157,6 +192,8 @@ pub struct Found {
     downloaded: Mutex<Option<Vec<u8>>>,
     wound_down: Arc<AtomicBool>,
     installing: AtomicBool,
+    /// Set by the first check from Accounts, whose answer a check on start never replaces.
+    by_hand: AtomicBool,
 }
 
 /// Held from the download to the restart, so a reopened Accounts can't start a second install over the first.
@@ -190,6 +227,22 @@ impl Found {
     fn keep(&self, update: Option<Update>) {
         self.keep_download(None);
         *self.update.lock().unwrap_or_else(PoisonError::into_inner) = update;
+    }
+
+    fn begin_by_hand(&self) {
+        // Under the lock, so a check on start either keeps its answer before this or not at all.
+        let _update = self.update.lock().unwrap_or_else(PoisonError::into_inner);
+        self.by_hand.store(true, Ordering::SeqCst);
+    }
+
+    /// Keeps what a check on start found, unless the user has checked by hand since.
+    fn keep_from_start(&self, found: Option<Update>) -> bool {
+        let mut update = self.update.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.by_hand.load(Ordering::SeqCst) {
+            return false;
+        }
+        *update = found;
+        true
     }
 
     fn get(&self) -> Option<Update> {
@@ -295,6 +348,83 @@ pub async fn update_about(app: AppHandle) -> About {
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Checked, UpdateError> {
+    found.begin_by_hand();
+    let update = look(&app, &found).await?;
+    let answer = checked(described(update.as_ref()));
+    found.keep(update);
+    Ok(answer)
+}
+
+/// What this start does. A check is noted before it asks GitHub, so one that fails uses up its day too.
+fn now_s() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// `updates_itself` is false for a .deb or AUR install and a build with no update key, which are never asked either.
+fn begin_start(
+    accounts: &Accounts,
+    updates_itself: bool,
+    clock: impl Fn() -> u64,
+) -> Result<StartStep, AccountsError> {
+    if !updates_itself {
+        return Ok(StartStep::Nothing);
+    }
+    let profiles = accounts.load()?;
+    let mut step = start_step(profiles.check_updates, profiles.updates_checked, clock());
+    if step == StartStep::Check {
+        // Decided again inside the one write, so of two starts at once only the first checks.
+        accounts.update(|p| {
+            // Read again too: a clock read before another start noted its check would seem set back.
+            let now = clock();
+            step = start_step(p.check_updates, p.updates_checked, now);
+            if step == StartStep::Check {
+                p.updates_checked = Some(now);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(step)
+}
+
+/// Asks GitHub only after the user's yes, and at most once a day.
+#[tauri::command]
+pub async fn update_on_start(
+    app: AppHandle,
+    found: State<'_, Found>,
+) -> Result<OnStart, UpdateError> {
+    let keyed = has_key(app.config().plugins.0.get("updater"));
+    let handle = app.clone();
+    let begin = move || {
+        let updates_itself = keyed && !package_managed();
+        begin_start(&handle.state::<Accounts>(), updates_itself, now_s)
+    };
+    match blocking(begin).await? {
+        StartStep::Ask => return Ok(OnStart::Ask),
+        StartStep::Nothing => return Ok(OnStart::Nothing),
+        StartStep::Check => {}
+    }
+    // The user has just looked, so there is nothing to tell.
+    if found.by_hand.load(Ordering::SeqCst) {
+        return Ok(OnStart::Nothing);
+    }
+    let update = look(&app, &found).await?;
+    let answer = checked(described(update.as_ref()));
+    if !found.keep_from_start(update) {
+        return Ok(OnStart::Nothing);
+    }
+    Ok(match answer {
+        Checked::UpToDate => OnStart::Nothing,
+        Checked::Available { version, notes } => OnStart::Available { version, notes },
+    })
+}
+
+fn described(update: Option<&Update>) -> Option<(&str, Option<&str>)> {
+    update.map(|u| (u.version.as_str(), u.body.as_deref()))
+}
+
+async fn look(app: &AppHandle, found: &Found) -> Result<Option<Update>, UpdateError> {
     if blocking(package_managed).await {
         return Err(UpdateError::PackageManaged);
     }
@@ -319,13 +449,7 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
     let update = tokio::time::timeout(CHECK_LIMIT, updater.check())
         .await
         .map_err(|_| UpdateError::NoAnswer)??;
-    let answer = checked(
-        update
-            .as_ref()
-            .map(|u| (u.version.as_str(), u.body.as_deref())),
-    );
-    found.keep(update);
-    Ok(answer)
+    Ok(update)
 }
 
 #[tauri::command]
@@ -409,6 +533,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::accounts::testdir::TestDir;
     use crate::services::{Phase, ServiceView};
 
     #[test]
@@ -529,6 +654,116 @@ mod tests {
     }
 
     #[test]
+    fn a_start_checks_only_after_a_yes_and_once_a_day() {
+        let now = 10 * START_CHECK_EVERY_S;
+        let day_ago = Some(now - START_CHECK_EVERY_S);
+
+        assert_eq!(start_step(None, None, now), StartStep::Ask);
+        assert_eq!(start_step(Some(false), None, now), StartStep::Nothing);
+        assert_eq!(start_step(Some(true), None, now), StartStep::Check);
+        assert_eq!(start_step(Some(true), day_ago, now), StartStep::Check);
+        assert_eq!(
+            start_step(Some(true), Some(now - 60), now),
+            StartStep::Nothing
+        );
+        assert_eq!(
+            start_step(Some(true), Some(now + 60), now),
+            StartStep::Check
+        );
+    }
+
+    #[test]
+    fn a_check_uses_up_its_day_before_it_asks_and_nothing_is_noted_without_a_yes() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        let now = 10 * START_CHECK_EVERY_S;
+        let begin = |at| begin_start(&accounts, true, || at).unwrap();
+
+        assert_eq!(begin(now), StartStep::Ask);
+        assert_eq!(begin(now), StartStep::Ask, "no answer is not a yes");
+        assert_eq!(accounts.load().unwrap().updates_checked, None);
+
+        accounts.set_check_updates(true).unwrap();
+        assert_eq!(begin(now), StartStep::Check);
+        // Whether or not that one was answered.
+        assert_eq!(begin(now + 60), StartStep::Nothing);
+        assert_eq!(begin(now + START_CHECK_EVERY_S), StartStep::Check);
+
+        accounts.set_check_updates(false).unwrap();
+        assert_eq!(begin(now + 9 * START_CHECK_EVERY_S), StartStep::Nothing);
+    }
+
+    #[test]
+    fn a_check_on_start_never_replaces_what_one_by_hand_found() {
+        let found = Found::default();
+        assert!(found.keep_from_start(None));
+
+        found.begin_by_hand();
+        found.keep(None);
+        found.keep_download(Some(vec![1]));
+
+        assert!(!found.keep_from_start(None));
+        assert_eq!(found.take_download(), Some(vec![1]));
+    }
+
+    #[test]
+    fn starts_at_the_same_moment_share_one_check() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        accounts.set_check_updates(true).unwrap();
+        for day in 1..=20 {
+            let now = 10 * day * START_CHECK_EVERY_S;
+            let gate = std::sync::Barrier::new(4);
+            let begin = || {
+                gate.wait();
+                begin_start(&accounts, true, || now).unwrap()
+            };
+            let steps: Vec<StartStep> = std::thread::scope(|scope| {
+                let all: Vec<_> = (0..4).map(|_| scope.spawn(begin)).collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            let checks = steps.iter().filter(|s| **s == StartStep::Check).count();
+            assert_eq!(checks, 1, "day {day}: {steps:?}");
+        }
+    }
+
+    #[test]
+    fn a_start_overtaken_by_a_later_one_does_not_check_too() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        accounts.set_check_updates(true).unwrap();
+        let now = 10 * START_CHECK_EVERY_S;
+        let overtaken = std::cell::Cell::new(false);
+        let clock = || {
+            if overtaken.replace(true) {
+                return now + 2;
+            }
+            // Another start reads the clock after this one, and notes its check first.
+            let other = begin_start(&accounts, true, || now + 1).unwrap();
+            assert_eq!(other, StartStep::Check);
+            now
+        };
+
+        let step = begin_start(&accounts, true, clock).unwrap();
+
+        assert_eq!(step, StartStep::Nothing);
+        assert_eq!(accounts.load().unwrap().updates_checked, Some(now + 1));
+    }
+
+    #[test]
+    fn an_install_that_cant_update_itself_is_never_asked_and_never_checks() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        let now = 10 * START_CHECK_EVERY_S;
+        let begin = || begin_start(&accounts, false, || now).unwrap();
+
+        assert_eq!(begin(), StartStep::Nothing);
+        accounts.set_check_updates(true).unwrap();
+        assert_eq!(begin(), StartStep::Nothing);
+        assert_eq!(accounts.load().unwrap().updates_checked, None);
+    }
+
+    #[test]
     fn only_web_links_open() {
         assert!(is_web_link("https://github.com/a/b/pull/1"));
         assert!(is_web_link("http://localhost:3000"));
@@ -613,7 +848,7 @@ mod tests {
         }
     }
 
-    // The check is the user's button alone: nothing at start or on a timer may build an updater.
+    // Only these commands ask GitHub: the button's, and the one on start, which `start_step` holds to the user's yes.
     #[test]
     fn only_the_update_commands_reach_the_updater() {
         let mut found = Vec::new();

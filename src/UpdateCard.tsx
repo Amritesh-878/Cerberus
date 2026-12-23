@@ -13,21 +13,41 @@ export function UpdateCard(props: { updates: Updates }) {
           <div class="update-actions">
             <button
               type="button"
+              disabled={props.updates.saving()}
               class="go"
               onClick={() => {
-                props.updates.review();
+                card().yes.run();
               }}
             >
-              Review
+              {card().yes.label}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                props.updates.later();
-              }}
-            >
-              Later
-            </button>
+            <Show when={card().no}>
+              {(no) => (
+                <button
+                  type="button"
+                  disabled={props.updates.saving()}
+                  onClick={() => {
+                    no().run();
+                  }}
+                >
+                  {no().label}
+                </button>
+              )}
+            </Show>
+            <Show when={card().off}>
+              {(off) => (
+                <button
+                  type="button"
+                  disabled={props.updates.saving()}
+                  class="quiet-button"
+                  onClick={() => {
+                    off().run();
+                  }}
+                >
+                  {off().label}
+                </button>
+              )}
+            </Show>
           </div>
         </div>
       )}

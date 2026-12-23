@@ -455,6 +455,7 @@ test("a package manager's install says to update there and offers no button", as
   );
   expect(section(root).querySelector("button")).toBeNull();
   expect(calls).toEqual(["update_about"]);
+  expect(section(root).querySelector("input")).toBeNull();
 });
 
 test("Review keeps the news while Accounts can't open, as during setup", async () => {
@@ -463,7 +464,11 @@ test("Review keeps the news while Accounts can't open, as during setup", async (
     return cmd === "update_install" ? refuse("no network") : null;
   });
   let open = false;
-  const updates = createUpdates({ shown: () => open, show: () => undefined });
+  const updates = createUpdates({
+    shown: () => open,
+    show: () => undefined,
+    changed: () => undefined,
+  });
   updates.install({
     kind: "confirming",
     found: { kind: "available", version: "1.1.3", notes: "" },
@@ -481,4 +486,285 @@ test("Review keeps the news while Accounts can't open, as during setup", async (
   updates.review();
   expect(updates.card()).toBeUndefined();
   clearMocks();
+});
+
+const corner = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>(".update-card");
+
+/** The app as it starts, with the core's answers to its one question and every update call recorded. */
+async function starting(
+  answers: unknown[],
+  core: Record<string, Answer> = {},
+  profiles = SAVED,
+): Promise<{ root: HTMLElement; calls: string[]; saved: unknown[] }> {
+  const calls: string[] = [];
+  const saved: unknown[] = [];
+  const root = await renderApp(() => profiles, {
+    ...ptyCore().core,
+    tree_load: () => TREE,
+    update_about: () => ABOUT,
+    update_check: () => {
+      calls.push("update_check");
+      return AVAILABLE;
+    },
+    update_on_start: () => {
+      calls.push("update_on_start");
+      return answers.shift();
+    },
+    set_check_updates: (args) => {
+      saved.push(field(args, "on"));
+      return { ...profiles, checkUpdates: field(args, "on"), revision: 9 };
+    },
+    ...core,
+  });
+  await settle();
+  return { root, calls, saved };
+}
+
+test("a first start asks once, in the corner card, and No is saved with nothing checked", async () => {
+  const { root, calls, saved } = await starting([{ kind: "ask" }]);
+
+  expect(corner(root)?.textContent).toContain(
+    "Check for updates when Cerberus starts?",
+  );
+  click(corner(root) ?? root, "No");
+  await settle();
+
+  expect(saved).toEqual([false]);
+  expect(corner(root)?.textContent).toContain(
+    "You can always check in Accounts > About",
+  );
+  click(corner(root) ?? root, "Got it");
+  await settle();
+  expect(corner(root)).toBeNull();
+  expect(calls).toEqual(["update_on_start"]);
+});
+
+test("Yes is saved and checks at once, and a new version takes the card without the keyboard", async () => {
+  const { root, saved } = await starting([{ kind: "ask" }, AVAILABLE]);
+  const before = document.activeElement;
+
+  click(corner(root) ?? root, "Yes");
+  await settle();
+
+  expect(saved).toEqual([true]);
+  expect(corner(root)?.textContent).toContain("Cerberus 1.1.3 is available");
+  expect(document.activeElement).toBe(before);
+
+  click(corner(root) ?? root, "Review");
+  await settle();
+  expect(button(root, "Update to 1.1.3…")).toBeTruthy();
+  expect(section(root).querySelector(".update-notes h4")?.textContent).toBe(
+    "New",
+  );
+});
+
+test("Later leaves a new version in the top bar, which opens its notes", async () => {
+  const { root } = await starting([AVAILABLE]);
+  click(corner(root) ?? root, "Later");
+  await settle();
+
+  expect(corner(root)).toBeNull();
+  const note = root.querySelector<HTMLButtonElement>(".bar .update-note");
+  expect(note?.textContent).toBe("1.1.3 available");
+  note?.click();
+  await settle();
+  expect(button(root, "Update to 1.1.3…")).toBeTruthy();
+});
+
+test("Don't show again turns the check on start off, and says where to check instead", async () => {
+  const { root, saved } = await starting([AVAILABLE]);
+
+  click(corner(root) ?? root, "Don't show again");
+  await settle();
+
+  expect(saved).toEqual([false]);
+  expect(corner(root)?.textContent).toContain(
+    "You can always check in Accounts > About",
+  );
+  expect(root.querySelector(".bar .update-note")).toBeNull();
+
+  click(corner(root) ?? root, "Got it");
+  await settle();
+  expect(corner(root)).toBeNull();
+});
+
+test("a start with nothing new, or a check that fails, says nothing", async () => {
+  const { root } = await starting([{ kind: "nothing" }]);
+  expect(corner(root)).toBeNull();
+  await cleanup();
+
+  const failed = await starting([], {
+    update_on_start: () => refuse("couldn't reach GitHub (dns error)"),
+  });
+  expect(corner(failed.root)).toBeNull();
+  expect(failed.root.querySelector(".bar .update-note")).toBeNull();
+});
+
+test("an answer that couldn't be saved keeps the question, with the reason", async () => {
+  const { root } = await starting([{ kind: "ask" }], {
+    set_check_updates: () => refuse("disk full (fake)"),
+  });
+  click(corner(root) ?? root, "No");
+  await settle();
+
+  expect(corner(root)?.textContent).toContain("disk full (fake)");
+  expect(button(corner(root) ?? root, "No").disabled).toBe(false);
+});
+
+test("nothing is asked or checked during setup", async () => {
+  const { root, calls } = await starting(
+    [{ kind: "ask" }],
+    {},
+    {
+      ...SAVED,
+      setup: "install",
+    },
+  );
+
+  expect(calls).toEqual([]);
+  expect(corner(root)).toBeNull();
+});
+
+test("the switch shows what Don't show again chose, and turns the check back on", async () => {
+  const { root, saved } = await starting(
+    [AVAILABLE],
+    {},
+    {
+      ...SAVED,
+      checkUpdates: true,
+    },
+  );
+  click(corner(root) ?? root, "Don't show again");
+  await settle();
+  click(corner(root) ?? root, "Got it");
+  click(root, "Accounts");
+  await settle();
+
+  const box = section(root).querySelector<HTMLInputElement>(
+    "input[type=checkbox]",
+  );
+  expect(box?.checked).toBe(false);
+  box?.click();
+  await settle();
+  expect(saved).toEqual([false, true]);
+  expect(box?.checked).toBe(true);
+});
+
+test("Accounts has the switch for the check on start", async () => {
+  const { root, saved } = await starting([{ kind: "nothing" }]);
+  click(root, "Accounts");
+  await settle();
+
+  const box = section(root).querySelector<HTMLInputElement>(
+    "input[type=checkbox]",
+  );
+  expect(box?.checked).toBe(false);
+  box?.click();
+  await settle();
+
+  expect(saved).toEqual([true]);
+  expect(box?.checked).toBe(true);
+});
+
+test("a second click on the question before the first is saved does nothing", async () => {
+  let settleSave: () => void = () => undefined;
+  const { root, saved, calls } = await starting(
+    [{ kind: "ask" }, { kind: "nothing" }],
+    {
+      set_check_updates: (args) => {
+        saved.push(field(args, "on"));
+        return new Promise((resolve) => {
+          settleSave = () => {
+            resolve({ ...SAVED, checkUpdates: true, revision: 9 });
+          };
+        });
+      },
+    },
+  );
+  const card = corner(root) ?? root;
+  click(card, "Yes");
+  click(card, "Yes");
+  click(card, "No");
+  await settle();
+  // Off while it saves, so no click is taken and then ignored.
+  expect(button(card, "Yes").disabled).toBe(true);
+  expect(button(card, "No").disabled).toBe(true);
+  settleSave();
+  await settle();
+
+  expect(saved).toEqual([true]);
+  expect(calls).toEqual(["update_on_start", "update_on_start"]);
+});
+
+test("a switch whose save fails shows the saved choice again", async () => {
+  const { root } = await starting(
+    [{ kind: "nothing" }],
+    { set_check_updates: () => refuse("disk full (fake)") },
+    { ...SAVED, checkUpdates: true },
+  );
+  click(root, "Accounts");
+  await settle();
+  const box = section(root).querySelector<HTMLInputElement>(
+    "input[type=checkbox]",
+  );
+  box?.click();
+  await settle();
+
+  expect(section(root).textContent).toContain("disk full (fake)");
+  expect(box?.checked).toBe(true);
+});
+
+test("a start's news that comes after the choice was made in Accounts is dropped when it no longer fits", async () => {
+  for (const [news, on] of [
+    [{ kind: "ask" }, true],
+    [AVAILABLE, false],
+  ] as const) {
+    let answer: (news: unknown) => void = () => undefined;
+    const { root } = await starting(
+      [],
+      {
+        update_on_start: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      },
+      { ...SAVED, checkUpdates: !on },
+    );
+    click(root, "Accounts");
+    await settle();
+    section(root)
+      .querySelector<HTMLInputElement>("input[type=checkbox]")
+      ?.click();
+    await settle();
+    click(root, "Done");
+    answer(news);
+    await settle();
+
+    expect(corner(root)).toBeNull();
+    await cleanup();
+  }
+});
+
+test("turning the check on in Accounts takes the card that says it is off away", async () => {
+  const { root } = await starting(
+    [AVAILABLE],
+    {},
+    {
+      ...SAVED,
+      checkUpdates: true,
+    },
+  );
+  click(corner(root) ?? root, "Don't show again");
+  await settle();
+  expect(corner(root)?.textContent).toContain("No checks on start");
+
+  click(root, "Accounts");
+  await settle();
+  section(root)
+    .querySelector<HTMLInputElement>("input[type=checkbox]")
+    ?.click();
+  await settle();
+
+  expect(corner(root)).toBeNull();
 });

@@ -1,5 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+import type { Profiles } from "./accounts";
+
 export interface About {
   version: string;
   /** A .deb or AUR install, which only the package manager updates. */
@@ -20,7 +22,7 @@ export function updateAbout(): Promise<About> {
   return invoke<About>("update_about");
 }
 
-/** Asks GitHub for a newer release; only the Check for updates button calls it. */
+/** Asks GitHub for a newer release; for the Check for updates button; `updateOnStart` has its own rules. */
 export function checkForUpdate(): Promise<Checked> {
   return invoke<Checked>("update_check");
 }
@@ -32,6 +34,26 @@ export function updateRunning(): Promise<Running> {
 /** Opens a release notes link in the browser; the core refuses anything but http and https. */
 export function openNotesLink(url: string): Promise<void> {
   return invoke("update_open_link", { url });
+}
+
+/** What a start has to say; the core asks GitHub only after a yes, at most once a day. */
+export function updateOnStart(): Promise<
+  | { kind: "ask" }
+  | { kind: "nothing" }
+  | Extract<Checked, { kind: "available" }>
+> {
+  return invoke("update_on_start");
+}
+
+let checkSaving: Promise<unknown> = Promise.resolve();
+
+/** One save at a time, so the last choice made is the one kept. */
+export function setCheckUpdates(on: boolean): Promise<Profiles> {
+  const saved = checkSaving.then(() =>
+    invoke<Profiles>("set_check_updates", { on }),
+  );
+  checkSaving = saved.catch(() => undefined);
+  return saved;
 }
 
 /** Downloads the update the last check found, then restarts into it; anything running that isn't in `agreed` comes back instead, to ask about. */

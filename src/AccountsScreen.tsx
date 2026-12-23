@@ -104,7 +104,10 @@ export function AccountsScreen(props: {
         <CliInstall />
       </Show>
       <h3>About</h3>
-      <UpdateSetting updates={props.updates} />
+      <UpdateSetting
+        updates={props.updates}
+        onStart={props.profiles.checkUpdates === true}
+      />
       <nav class="step-nav">
         <button
           type="button"

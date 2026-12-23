@@ -1794,6 +1794,23 @@ kbd {
   cursor: pointer;
 }
 
+.update-card button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.update-card .quiet-button {
+  padding: 0 4px;
+  margin-left: auto;
+  color: var(--dim);
+  background: none;
+  border: 0;
+}
+
+.update-card .quiet-button:hover {
+  color: var(--text);
+}
+
 .update-card .go {
   font-weight: 600;
   color: var(--bg);
