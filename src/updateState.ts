@@ -73,7 +73,8 @@ export function createUpdates(page: {
   // How many answers were saved this run, and the last one.
   let choices = 0;
   let lastChoice = false;
-  let answering = false;
+  // An answer is on its way to the disk, so the card takes no other.
+  const [saving, setSaving] = createSignal(false);
   // Said once after a no, since the card it came from is the only place that offered the check.
   const [turnedOff, setTurnedOff] = createSignal(false);
 
@@ -120,15 +121,15 @@ export function createUpdates(page: {
     page.changed(await setCheckUpdates(on));
     choices += 1;
     lastChoice = on;
+    if (on) setTurnedOff(false);
     setAsking(undefined);
   };
   const answer = (on: boolean) => {
-    // A click while the last one is being saved is a slip, not a second answer.
-    if (answering) return;
-    answering = true;
+    if (saving()) return;
+    setSaving(true);
     checkOnStart(on).then(
       () => {
-        answering = false;
+        setSaving(false);
         if (on) {
           start();
           return;
@@ -138,7 +139,7 @@ export function createUpdates(page: {
         setStep((now) => (now.kind === "available" ? { kind: "idle" } : now));
       },
       (error: unknown) => {
-        answering = false;
+        setSaving(false);
         setAsking({ error: String(error) });
       },
     );
@@ -146,6 +147,7 @@ export function createUpdates(page: {
 
   return {
     step,
+    saving,
     start,
     checkOnStart,
     check: () => {

@@ -356,20 +356,28 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
 }
 
 /// What this start does. A check is noted before it asks GitHub, so one that fails uses up its day too.
+fn now_s() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// `updates_itself` is false for a .deb or AUR install and a build with no update key, which are never asked either.
 fn begin_start(
     accounts: &Accounts,
     updates_itself: bool,
-    now: u64,
+    clock: impl Fn() -> u64,
 ) -> Result<StartStep, AccountsError> {
     if !updates_itself {
         return Ok(StartStep::Nothing);
     }
     let profiles = accounts.load()?;
-    let mut step = start_step(profiles.check_updates, profiles.updates_checked, now);
+    let mut step = start_step(profiles.check_updates, profiles.updates_checked, clock());
     if step == StartStep::Check {
         // Decided again inside the one write, so of two starts at once only the first checks.
         accounts.update(|p| {
+            // Read again too: a clock read before another start noted its check would seem set back.
+            let now = clock();
             step = start_step(p.check_updates, p.updates_checked, now);
             if step == StartStep::Check {
                 p.updates_checked = Some(now);
@@ -387,13 +395,10 @@ pub async fn update_on_start(
     found: State<'_, Found>,
 ) -> Result<OnStart, UpdateError> {
     let keyed = has_key(app.config().plugins.0.get("updater"));
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
     let handle = app.clone();
     let begin = move || {
         let updates_itself = keyed && !package_managed();
-        begin_start(&handle.state::<Accounts>(), updates_itself, now)
+        begin_start(&handle.state::<Accounts>(), updates_itself, now_s)
     };
     match blocking(begin).await? {
         StartStep::Ask => return Ok(OnStart::Ask),
@@ -672,7 +677,7 @@ mod tests {
         let dir = TestDir::new();
         let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
         let now = 10 * START_CHECK_EVERY_S;
-        let begin = |at| begin_start(&accounts, true, at).unwrap();
+        let begin = |at| begin_start(&accounts, true, || at).unwrap();
 
         assert_eq!(begin(now), StartStep::Ask);
         assert_eq!(begin(now), StartStep::Ask, "no answer is not a yes");
@@ -711,7 +716,7 @@ mod tests {
             let gate = std::sync::Barrier::new(4);
             let begin = || {
                 gate.wait();
-                begin_start(&accounts, true, now).unwrap()
+                begin_start(&accounts, true, || now).unwrap()
             };
             let steps: Vec<StartStep> = std::thread::scope(|scope| {
                 let all: Vec<_> = (0..4).map(|_| scope.spawn(begin)).collect();
@@ -723,11 +728,34 @@ mod tests {
     }
 
     #[test]
+    fn a_start_overtaken_by_a_later_one_does_not_check_too() {
+        let dir = TestDir::new();
+        let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
+        accounts.set_check_updates(true).unwrap();
+        let now = 10 * START_CHECK_EVERY_S;
+        let overtaken = std::cell::Cell::new(false);
+        let clock = || {
+            if overtaken.replace(true) {
+                return now + 2;
+            }
+            // Another start reads the clock after this one, and notes its check first.
+            let other = begin_start(&accounts, true, || now + 1).unwrap();
+            assert_eq!(other, StartStep::Check);
+            now
+        };
+
+        let step = begin_start(&accounts, true, clock).unwrap();
+
+        assert_eq!(step, StartStep::Nothing);
+        assert_eq!(accounts.load().unwrap().updates_checked, Some(now + 1));
+    }
+
+    #[test]
     fn an_install_that_cant_update_itself_is_never_asked_and_never_checks() {
         let dir = TestDir::new();
         let accounts = Accounts::new(dir.path(), dir.path().to_path_buf());
         let now = 10 * START_CHECK_EVERY_S;
-        let begin = || begin_start(&accounts, false, now).unwrap();
+        let begin = || begin_start(&accounts, false, || now).unwrap();
 
         assert_eq!(begin(), StartStep::Nothing);
         accounts.set_check_updates(true).unwrap();

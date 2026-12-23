@@ -609,6 +609,7 @@ test("an answer that couldn't be saved keeps the question, with the reason", asy
   await settle();
 
   expect(corner(root)?.textContent).toContain("disk full (fake)");
+  expect(button(corner(root) ?? root, "No").disabled).toBe(false);
 });
 
 test("nothing is asked or checked during setup", async () => {
@@ -686,6 +687,9 @@ test("a second click on the question before the first is saved does nothing", as
   click(card, "Yes");
   click(card, "No");
   await settle();
+  // Off while it saves, so no click is taken and then ignored.
+  expect(button(card, "Yes").disabled).toBe(true);
+  expect(button(card, "No").disabled).toBe(true);
   settleSave();
   await settle();
 
@@ -740,4 +744,27 @@ test("a start's news that comes after the choice was made in Accounts is dropped
     expect(corner(root)).toBeNull();
     await cleanup();
   }
+});
+
+test("turning the check on in Accounts takes the card that says it is off away", async () => {
+  const { root } = await starting(
+    [AVAILABLE],
+    {},
+    {
+      ...SAVED,
+      checkUpdates: true,
+    },
+  );
+  click(corner(root) ?? root, "Don't show again");
+  await settle();
+  expect(corner(root)?.textContent).toContain("No checks on start");
+
+  click(root, "Accounts");
+  await settle();
+  section(root)
+    .querySelector<HTMLInputElement>("input[type=checkbox]")
+    ?.click();
+  await settle();
+
+  expect(corner(root)).toBeNull();
 });

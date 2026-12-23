@@ -13,6 +13,7 @@ export function UpdateCard(props: { updates: Updates }) {
           <div class="update-actions">
             <button
               type="button"
+              disabled={props.updates.saving()}
               class="go"
               onClick={() => {
                 card().yes.run();
@@ -24,6 +25,7 @@ export function UpdateCard(props: { updates: Updates }) {
               {(no) => (
                 <button
                   type="button"
+                  disabled={props.updates.saving()}
                   onClick={() => {
                     no().run();
                   }}
@@ -36,6 +38,7 @@ export function UpdateCard(props: { updates: Updates }) {
               {(off) => (
                 <button
                   type="button"
+                  disabled={props.updates.saving()}
                   class="quiet-button"
                   onClick={() => {
                     off().run();
