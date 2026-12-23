@@ -45,8 +45,15 @@ export function updateOnStart(): Promise<
   return invoke("update_on_start");
 }
 
+let checkSaving: Promise<unknown> = Promise.resolve();
+
+/** One save at a time, so the last choice made is the one kept. */
 export function setCheckUpdates(on: boolean): Promise<Profiles> {
-  return invoke<Profiles>("set_check_updates", { on });
+  const saved = checkSaving.then(() =>
+    invoke<Profiles>("set_check_updates", { on }),
+  );
+  checkSaving = saved.catch(() => undefined);
+  return saved;
 }
 
 /** Downloads the update the last check found, then restarts into it; anything running that isn't in `agreed` comes back instead, to ask about. */

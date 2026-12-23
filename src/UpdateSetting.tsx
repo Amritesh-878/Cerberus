@@ -179,22 +179,33 @@ function UpdateSteps(props: { updates: Updates }) {
 }
 
 function OnStartSwitch(props: { updates: Updates; on: boolean }) {
+  // The latest click, shown until every save is back, so a failed one falls back to what is saved.
+  const [choice, setChoice] = createSignal<boolean>();
   const [error, setError] = createSignal<string>();
+  let unsettled = 0;
   return (
     <SettingSwitch
       class="update-on-start"
       name="Check when Cerberus starts"
       description="Asks GitHub for the newest version, at most once a day. Nothing downloads by itself."
-      checked={props.on}
+      checked={choice() ?? props.on}
       onChange={(on) => {
-        props.updates.checkOnStart(on).then(
-          () => {
-            setError(undefined);
-          },
-          (e: unknown) => {
-            setError(String(e));
-          },
-        );
+        setChoice(on);
+        unsettled += 1;
+        props.updates
+          .checkOnStart(on)
+          .then(
+            () => {
+              setError(undefined);
+            },
+            (e: unknown) => {
+              setError(String(e));
+            },
+          )
+          .finally(() => {
+            unsettled -= 1;
+            if (unsettled === 0) setChoice(undefined);
+          });
       }}
     >
       <Show when={error()}>

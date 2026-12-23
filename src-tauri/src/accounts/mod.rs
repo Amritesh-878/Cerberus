@@ -663,13 +663,6 @@ impl Accounts {
         })
     }
 
-    pub fn updates_checked(&self, at: u64) -> Result<Profiles, AccountsError> {
-        self.update(|p| {
-            p.updates_checked = Some(at);
-            Ok(())
-        })
-    }
-
     pub fn set_suggestions(&self, on: bool) -> Result<Profiles, AccountsError> {
         self.update(|p| {
             p.suggestions = on;
@@ -1490,12 +1483,7 @@ mod tests {
         accounts.set_check_updates(false).unwrap();
         assert_eq!(accounts.load().unwrap().check_updates, Some(false));
         accounts.set_check_updates(true).unwrap();
-        accounts.updates_checked(7).unwrap();
-        let saved = accounts.load().unwrap();
-        assert_eq!(
-            (saved.check_updates, saved.updates_checked),
-            (Some(true), Some(7))
-        );
+        assert_eq!(accounts.load().unwrap().check_updates, Some(true));
     }
 
     #[test]

@@ -70,6 +70,10 @@ export function createUpdates(page: {
   // The one-time question, whether to check on start; a failed save shows its reason there.
   const [asking, setAsking] = createSignal<{ error?: string }>();
 
+  // How many answers were saved this run, and the last one.
+  let choices = 0;
+  let lastChoice = false;
+  let answering = false;
   // Said once after a no, since the card it came from is the only place that offered the check.
   const [turnedOff, setTurnedOff] = createSignal(false);
 
@@ -95,9 +99,13 @@ export function createUpdates(page: {
   };
   /** Runs once the app is up; quiet unless there is a question or a new version. */
   const start = () => {
+    const asked = choices;
     updateOnStart().then(
       (news) => {
-        if (news.kind === "ask") setAsking({});
+        // A choice saved since then has answered the question, or turned this news off.
+        const newer = choices !== asked;
+        if (news.kind === "ask" && !newer) setAsking({});
+        if (newer && !lastChoice) return;
         // Whatever he has begun in Accounts meanwhile goes on.
         if (news.kind !== "available" || step().kind !== "idle") return;
         setCardOpen(!page.shown());
@@ -110,11 +118,17 @@ export function createUpdates(page: {
   };
   const checkOnStart = async (on: boolean) => {
     page.changed(await setCheckUpdates(on));
+    choices += 1;
+    lastChoice = on;
     setAsking(undefined);
   };
   const answer = (on: boolean) => {
+    // A click while the last one is being saved is a slip, not a second answer.
+    if (answering) return;
+    answering = true;
     checkOnStart(on).then(
       () => {
+        answering = false;
         if (on) {
           start();
           return;
@@ -124,6 +138,7 @@ export function createUpdates(page: {
         setStep((now) => (now.kind === "available" ? { kind: "idle" } : now));
       },
       (error: unknown) => {
+        answering = false;
         setAsking({ error: String(error) });
       },
     );

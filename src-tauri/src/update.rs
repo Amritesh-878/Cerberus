@@ -192,6 +192,8 @@ pub struct Found {
     downloaded: Mutex<Option<Vec<u8>>>,
     wound_down: Arc<AtomicBool>,
     installing: AtomicBool,
+    /// Set by the first check from Accounts, whose answer a check on start never replaces.
+    by_hand: AtomicBool,
 }
 
 /// Held from the download to the restart, so a reopened Accounts can't start a second install over the first.
@@ -225,6 +227,22 @@ impl Found {
     fn keep(&self, update: Option<Update>) {
         self.keep_download(None);
         *self.update.lock().unwrap_or_else(PoisonError::into_inner) = update;
+    }
+
+    fn begin_by_hand(&self) {
+        // Under the lock, so a check on start either keeps its answer before this or not at all.
+        let _update = self.update.lock().unwrap_or_else(PoisonError::into_inner);
+        self.by_hand.store(true, Ordering::SeqCst);
+    }
+
+    /// Keeps what a check on start found, unless the user has checked by hand since.
+    fn keep_from_start(&self, found: Option<Update>) -> bool {
+        let mut update = self.update.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.by_hand.load(Ordering::SeqCst) {
+            return false;
+        }
+        *update = found;
+        true
     }
 
     fn get(&self) -> Option<Update> {
@@ -330,7 +348,11 @@ pub async fn update_about(app: AppHandle) -> About {
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Checked, UpdateError> {
-    look(&app, &found).await
+    found.begin_by_hand();
+    let update = look(&app, &found).await?;
+    let answer = checked(described(update.as_ref()));
+    found.keep(update);
+    Ok(answer)
 }
 
 /// What this start does. A check is noted before it asks GitHub, so one that fails uses up its day too.
@@ -344,9 +366,16 @@ fn begin_start(
         return Ok(StartStep::Nothing);
     }
     let profiles = accounts.load()?;
-    let step = start_step(profiles.check_updates, profiles.updates_checked, now);
+    let mut step = start_step(profiles.check_updates, profiles.updates_checked, now);
     if step == StartStep::Check {
-        accounts.updates_checked(now)?;
+        // Decided again inside the one write, so of two starts at once only the first checks.
+        accounts.update(|p| {
+            step = start_step(p.check_updates, p.updates_checked, now);
+            if step == StartStep::Check {
+                p.updates_checked = Some(now);
+            }
+            Ok(())
+        })?;
     }
     Ok(step)
 }
@@ -371,13 +400,26 @@ pub async fn update_on_start(
         StartStep::Nothing => return Ok(OnStart::Nothing),
         StartStep::Check => {}
     }
-    Ok(match look(&app, &found).await? {
+    // The user has just looked, so there is nothing to tell.
+    if found.by_hand.load(Ordering::SeqCst) {
+        return Ok(OnStart::Nothing);
+    }
+    let update = look(&app, &found).await?;
+    let answer = checked(described(update.as_ref()));
+    if !found.keep_from_start(update) {
+        return Ok(OnStart::Nothing);
+    }
+    Ok(match answer {
         Checked::UpToDate => OnStart::Nothing,
         Checked::Available { version, notes } => OnStart::Available { version, notes },
     })
 }
 
-async fn look(app: &AppHandle, found: &Found) -> Result<Checked, UpdateError> {
+fn described(update: Option<&Update>) -> Option<(&str, Option<&str>)> {
+    update.map(|u| (u.version.as_str(), u.body.as_deref()))
+}
+
+async fn look(app: &AppHandle, found: &Found) -> Result<Option<Update>, UpdateError> {
     if blocking(package_managed).await {
         return Err(UpdateError::PackageManaged);
     }
@@ -402,13 +444,7 @@ async fn look(app: &AppHandle, found: &Found) -> Result<Checked, UpdateError> {
     let update = tokio::time::timeout(CHECK_LIMIT, updater.check())
         .await
         .map_err(|_| UpdateError::NoAnswer)??;
-    let answer = checked(
-        update
-            .as_ref()
-            .map(|u| (u.version.as_str(), u.body.as_deref())),
-    );
-    found.keep(update);
-    Ok(answer)
+    Ok(update)
 }
 
 #[tauri::command]
@@ -650,6 +686,19 @@ mod tests {
 
         accounts.set_check_updates(false).unwrap();
         assert_eq!(begin(now + 9 * START_CHECK_EVERY_S), StartStep::Nothing);
+    }
+
+    #[test]
+    fn a_check_on_start_never_replaces_what_one_by_hand_found() {
+        let found = Found::default();
+        assert!(found.keep_from_start(None));
+
+        found.begin_by_hand();
+        found.keep(None);
+        found.keep_download(Some(vec![1]));
+
+        assert!(!found.keep_from_start(None));
+        assert_eq!(found.take_download(), Some(vec![1]));
     }
 
     #[test]
