@@ -1143,3 +1143,39 @@ fn antigravitys_limits_from_the_last_run_show_with_their_time() {
     let segment = fx.live.view().agy.five_hour[0];
     assert_eq!((segment.used, segment.as_of), (Some(40.0), Some(1_000)));
 }
+
+/// Hands the app one line as if it had been sent at `at`.
+fn agy_said(fx: &Fixture, ticket: &Ticket, at: u64, left: f64) {
+    let (report, _) = agy::read(agy_input(left, FIFTH).as_bytes(), at).unwrap();
+    fx.live.core.as_ref().unwrap().receive(Line {
+        token: ticket.token.clone(),
+        event: Event::Agy(report),
+    });
+}
+
+#[test]
+fn an_older_low_reading_from_another_tab_neither_shows_nor_warns() {
+    let fx = start(90);
+    let tab = |id| fx.live.register_agy(id, Arc::new(|_| true), true).unwrap();
+    let (first, second) = (tab(7), tab(8));
+
+    agy_said(&fx, &first, 2_000, 0.5);
+    agy_said(&fx, &second, 1_000, 0.05);
+
+    let view = fx.live.view();
+    assert_eq!(agy_used(&view), Some(50.0));
+    assert_eq!(view.agy_warning, None);
+    assert!(fx.agy_warnings.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_line_dated_in_the_future_does_not_hold_back_the_next_ones() {
+    let fx = start(95);
+    let ticket = fx.live.register_agy(7, Arc::new(|_| true), true).unwrap();
+
+    agy_said(&fx, &ticket, u64::MAX, 0.75);
+    std::thread::sleep(Duration::from_millis(5));
+    agy_said(&fx, &ticket, now_ms(), 0.5);
+
+    assert_eq!(agy_used(&fx.live.view()), Some(50.0));
+}

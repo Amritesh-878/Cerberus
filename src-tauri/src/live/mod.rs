@@ -260,6 +260,8 @@ impl Live {
             return None;
         }
         let arg = Some(format!("--settings={}", file.display()));
+        // The last program's line still being heard must not land on this one's card.
+        let _heard = core.heard();
         {
             let mut state = core.state();
             state.links.retain(|_, l| l.tab != tab);
@@ -300,6 +302,7 @@ impl Live {
     pub fn register_agy(&self, tab: TabId, hear: HearAgy, cards: bool) -> Option<Ticket> {
         let core = self.core.as_ref()?;
         let token = link::random_hex(16).ok()?;
+        let _heard = core.heard();
         {
             let mut state = core.state();
             state.links.retain(|_, l| l.tab != tab);
@@ -349,7 +352,7 @@ impl Live {
     pub fn closed(&self, token: &str) {
         let Some(core) = &self.core else { return };
         {
-            let _heard = core.hearing.lock().unwrap_or_else(PoisonError::into_inner);
+            let _heard = core.heard();
             let mut state = core.state();
             let Some(link) = state.links.remove(token) else {
                 return;
@@ -369,9 +372,9 @@ impl Live {
     /// A chat started in a shell tab ended while the shell runs on, so its tasks and numbers end with it.
     pub fn chat_ended(&self, tab: TabId) {
         let Some(core) = &self.core else { return };
+        // A line of the last `agy` still being heard is shown first, so this empties what it wrote.
+        let _heard = core.heard();
         {
-            // A line of the last `agy` still being heard lands first, so this empties what it wrote.
-            let _heard = core.hearing.lock().unwrap_or_else(PoisonError::into_inner);
             let mut state = core.state();
             let now = now_ms();
             state.last_reply.remove(&tab);
@@ -521,6 +524,10 @@ impl Core {
         }
     }
 
+    fn heard(&self) -> MutexGuard<'_, ()> {
+        self.hearing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         // Every change leaves the state whole, so a panic elsewhere does not spoil it.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -583,7 +590,10 @@ impl Core {
         let status = match event {
             Event::Status(status) => status.checked(),
             Event::Agy(report) => {
-                self.agy(&line.token, &report.checked());
+                let mut report = report.checked();
+                // A time still to come would beat every real line until then.
+                report.at = report.at.min(now_ms());
+                self.agy(&line.token, &report);
                 return;
             }
             hooked => {
@@ -676,8 +686,8 @@ impl Core {
     /// An `agy`'s status line: its chat goes to the tab, and with live cards on its context and limits to the cards.
     fn agy(&self, token: &str, report: &agy::Report) {
         let warn_at = self.sink.warn_at();
-        let warned = {
-            let _hearing = self.hearing.lock().unwrap_or_else(PoisonError::into_inner);
+        let warning = {
+            let _hearing = self.heard();
             let link = {
                 let state = self.state();
                 let Some(link) = state.links.get(token) else {
@@ -703,14 +713,20 @@ impl Core {
             if limits.five_hour.is_some() || limits.seven_day.is_some() {
                 state.agy.report(AGY, &limits);
             }
-            limits
+            // Only a reading the meter took: an older one from another tab says nothing about now.
+            let current = state.agy.five_hour(AGY, now_s());
+            let warned = limits
                 .five_hour
-                .is_some_and(|w| state.agy_warner.check(AGY, tab, w, limits.at, warn_at))
+                .filter(|&w| current == Some(w))
+                .is_some_and(|w| state.agy_warner.check(AGY, tab, w, limits.at, warn_at));
+            drop(state);
+            let view = self.view();
+            let warning = view.agy_warning.clone().filter(|_| warned);
+            // Still held, so a chat's end or a new start is never followed by this older view.
+            self.sink.changed(view);
+            warning
         };
         self.save_agy(worth_keeping);
-        let view = self.view();
-        let warning = view.agy_warning.clone().filter(|_| warned);
-        self.sink.changed(view);
         if let Some(warning) = warning {
             self.sink.agy_warned(warning);
         }
