@@ -359,7 +359,8 @@ Ctrl+Shift+R (Cmd+R and Cmd+Shift+R on macOS). Ctrl+R in a terminal still reache
 
 If a save fails, the bar shows "Tabs not saved" and Cerberus retries. Starting Cerberus again
 brings the open window forward instead of opening a second one. An unreadable `tree.db` is kept
-as `tree.db.bad` and Cerberus starts with no saved tabs.
+as `tree.db.bad` and Cerberus starts with no saved tabs. A `tree.db` opened by a version after 1.1.5
+can't be read by 1.1.5 or older: that version leaves the file as it is and doesn't save tabs.
 
 ## Keyboard shortcuts
 
@@ -513,8 +514,8 @@ The gear on the Environment card edits the tab on screen. Nothing changes until 
 
 - **Name:** the tab's title.
 - **Folders:** the main folder (**Change…**) and any extra folders (**Add folder…**, and the cross
-  to remove one), each with its git branch. A Claude Code tab starts with each extra folder as
-  `--add-dir`, every time. Adding one to a running chat also sends `/add-dir <folder>` to it once
+  to remove one), each with its git branch. A Claude Code or Antigravity tab starts with each extra
+  folder as `--add-dir`, every time; shell and Codex tabs have no **Add folder…**. Adding one to a running Claude Code chat also sends `/add-dir <folder>` to it once
   the chat is idle with nothing typed in its input, and the tab says "Added <folder> to the chat"
   (one folder per save; the rest apply on the next start). `/add-dir` is handled by Claude Code
   itself and never reaches the model; it is the only command Cerberus sends with Enter. Removing
