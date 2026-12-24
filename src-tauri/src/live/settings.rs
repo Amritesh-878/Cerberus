@@ -218,25 +218,19 @@ mod tests {
     fn a_settings_file_is_never_read_half_written() {
         let dir = TestDir::new();
         let file = dir.path().join("live").join("agy.json");
-        // Large, so a write in place would be caught part way.
-        let version = |n: usize| json!({ "statusLine": format!("{n}").repeat(400_000) });
-        write(&file, &version(0)).unwrap();
+        let (old, new) = (
+            json!({ "statusLine": "old" }),
+            json!({ "statusLine": "new" }),
+        );
+        write(&file, &old).unwrap();
+        // A CLI that opened the file just before it changes.
+        let reader = fs::File::open(&file).unwrap();
 
-        thread::scope(|scope| {
-            for n in 1..3 {
-                let (file, version) = (&file, &version);
-                scope.spawn(move || {
-                    for turn in 0..20 {
-                        write(file, &version(n + turn % 2)).unwrap();
-                    }
-                });
-            }
-            for _ in 0..60 {
-                let text = fs::read(&file).unwrap();
-                assert!(serde_json::from_slice::<Value>(&text).is_ok());
-            }
-        });
+        write(&file, &new).unwrap();
 
+        assert_eq!(serde_json::from_reader::<_, Value>(reader).unwrap(), old);
+        let now = fs::read(&file).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&now).unwrap(), new);
         let left: Vec<_> = fs::read_dir(file.parent().unwrap()).unwrap().collect();
         assert_eq!(left.len(), 1, "{left:?}");
     }
