@@ -161,6 +161,7 @@ export function createLimitMoves(
       if (tab.launch.program === "agy" && !tabs.ended().has(id)) {
         // Its chat has no account and runs on; only the shell after it moves.
         setTree(moveToAccount(tree(), id, to));
+        tabs.hands.shellMoved(id);
       } else if (tab.launch.program !== "claude") {
         restartOn(id, to);
       } else if (!(await continueOn(id, to, false, true))) {

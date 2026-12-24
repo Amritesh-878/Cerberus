@@ -22,6 +22,8 @@ export interface HandStart {
   wrapped: boolean;
   /** It can be resumed, so it is the tab's own chat now. */
   kept: boolean;
+  /** The tab moved to another account meanwhile, so the shell below the chat is replaced once the chat ends. */
+  moved: boolean;
 }
 
 const NAMES = { claude: "Claude Code", agy: "Antigravity CLI" } as const;
@@ -141,6 +143,7 @@ export function createHandChats(app: HandApp) {
           chatTitle: tab.chatTitle,
           wrapped: chat.wrapped,
           kept: false,
+          moved: false,
         };
         setStarts((all) => new Map(all).set(id, start));
         const { cli } = chat;
@@ -162,6 +165,7 @@ export function createHandChats(app: HandApp) {
       if (chat.saved) {
         forget(id);
         app.ended(id);
+        if (start?.moved) app.setRun(id, start.run + 1);
         return;
       }
       handBack(id);
@@ -213,6 +217,12 @@ export function createHandChats(app: HandApp) {
       return next;
     },
     handBack,
+    /** The running chat goes on; its shell, still on the account the tab left, does not outlive it. */
+    shellMoved: (id: TabId) => {
+      const start = startOf(id);
+      if (start)
+        setStarts((all) => new Map(all).set(id, { ...start, moved: true }));
+    },
     heard,
     reopen,
     forget,

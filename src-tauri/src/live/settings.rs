@@ -144,11 +144,15 @@ pub fn settings(status: Option<&str>, hook: &str, theirs: Option<&TheirLine>) ->
 }
 
 pub fn write(path: &Path, settings: &Value) -> io::Result<()> {
+    write_whole(path, &serde_json::to_vec_pretty(settings)?)
+}
+
+/// Writes a file that a program may be reading as it starts: all of it or none.
+pub fn write_whole(path: &Path, text: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let text = serde_json::to_vec_pretty(settings)?;
-    // One file serves every `agy`, and rarely changes.
+    // One file serves every tab, and rarely changes.
     if fs::read(path).is_ok_and(|now| now == text) {
         return Ok(());
     }

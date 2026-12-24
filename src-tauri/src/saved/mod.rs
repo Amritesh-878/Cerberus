@@ -203,9 +203,23 @@ struct Snapshot {
     ended: HashSet<TabId>,
     /// Kept out of `SavedTree`, so variable values never travel to the webview.
     env: HashMap<TabId, Vec<EnvVar>>,
+    /// Each just-kept typed chat's folder before and since, until the page sends the new one; never written.
+    moved: HashMap<TabId, (Option<String>, Option<String>)>,
 }
 
 impl Snapshot {
+    /// Keeps a typed chat's folder over a save the page sent before it heard of the chat.
+    fn keep_folders(&mut self) {
+        for tab in &mut self.tree.tabs {
+            match self.moved.get(&tab.id) {
+                Some((before, since)) if tab.cwd == *before => tab.cwd.clone_from(since),
+                _ => {
+                    self.moved.remove(&tab.id);
+                }
+            }
+        }
+    }
+
     /// Puts each tab on the CLI its chat belongs to, or that chat could never be resumed from it.
     fn follow_chats(&mut self) {
         for tab in &mut self.tree.tabs {
@@ -366,8 +380,10 @@ impl Saved {
             snapshot.sessions.retain(|id, _| kept.contains(id));
             snapshot.ended.retain(|id| kept.contains(id));
             snapshot.env.retain(|id, _| kept.contains(id));
+            snapshot.moved.retain(|id, _| kept.contains(id));
             snapshot.tree = tree;
             // The page can still send a tab as it was before the chat typed in its shell was saved.
+            snapshot.keep_folders();
             snapshot.follow_chats();
         }
         live.changed();
@@ -405,8 +421,9 @@ impl Saved {
             let Some(saved) = snapshot.tree.tabs.iter_mut().find(|t| t.id == tab) else {
                 return;
             };
-            if let Some(cwd) = cwd {
-                saved.cwd = Some(cwd);
+            if let Some(cwd) = cwd.filter(|cwd| saved.cwd.as_ref() != Some(cwd)) {
+                let before = saved.cwd.replace(cwd.clone());
+                snapshot.moved.insert(tab, (before, Some(cwd)));
             }
             snapshot.sessions.insert(tab, chat);
             snapshot.ended.remove(&tab);
@@ -1014,7 +1031,16 @@ pub(crate) mod tests {
             assert_eq!(tab.cwd, Some(crate::sessions::on_disk_case(&folder)));
             assert_eq!(tab.account, Some(2));
             // The page's last save from before it heard of the chat.
-            saved.save(before).unwrap();
+            saved.save(before.clone()).unwrap();
+            saved.flush();
+            let folder = Some(crate::sessions::on_disk_case(&folder));
+            assert_eq!(saved.tab(3).unwrap().cwd, folder);
+            // Once the page has caught up, a move back to the first folder is the user's.
+            let mut caught_up = before.clone();
+            caught_up.tabs[0].cwd.clone_from(&folder);
+            saved.save(caught_up).unwrap();
+            saved.save(before.clone()).unwrap();
+            assert_eq!(saved.tab(3).unwrap().cwd, before.tabs[0].cwd);
             saved.flush();
             drop(saved);
 

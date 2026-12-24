@@ -143,13 +143,8 @@ fn zsh_files() -> Vec<(&'static str, String)> {
 }
 
 fn write_zsh_dir(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
     for (name, text) in zsh_files() {
-        let path = dir.join(name);
-        if fs::read_to_string(&path).is_ok_and(|old| old == text) {
-            continue;
-        }
-        fs::write(path, text)?;
+        crate::live::settings::write_whole(&dir.join(name), text.as_bytes())?;
     }
     Ok(())
 }

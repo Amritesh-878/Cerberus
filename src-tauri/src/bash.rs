@@ -48,9 +48,16 @@ pub fn for_tab(
     app_data_dir: &Path,
     program: &str,
     args: &[String],
-    user_env: Option<OsString>,
+    own_var: impl Fn(&str) -> Option<OsString>,
 ) -> Option<Setup> {
     if !is_bash(program) || is_apples(program) || !is_plain_login(args) {
+        return None;
+    }
+    // Options asked for through these would be lost when the script leaves POSIX mode.
+    if ["POSIXLY_CORRECT", "BASHOPTS", "SHELLOPTS"]
+        .iter()
+        .any(|name| own_var(name).is_some())
+    {
         return None;
     }
     // The tab still opens, only with its own PATH order.
@@ -60,7 +67,7 @@ pub fn for_tab(
     let mut all = vec!["--posix".to_owned()];
     all.extend_from_slice(args);
     let mut env = vec![("ENV", file.into_os_string())];
-    env.extend(user_env.map(|own| (USER_ENV, own)));
+    env.extend(own_var("ENV").map(|own| (USER_ENV, own)));
     Some(Setup { args: all, env })
 }
 
@@ -82,13 +89,8 @@ fn is_plain_login(args: &[String]) -> bool {
 }
 
 fn write_script(app_data_dir: &Path) -> io::Result<PathBuf> {
-    let dir = app_data_dir.join("shell").join("bash");
-    let file = dir.join(FILE);
-    if fs::read_to_string(&file).is_ok_and(|old| old == SCRIPT) {
-        return Ok(file);
-    }
-    fs::create_dir_all(&dir)?;
-    fs::write(&file, SCRIPT)?;
+    let file = app_data_dir.join("shell").join("bash").join(FILE);
+    crate::live::settings::write_whole(&file, SCRIPT.as_bytes())?;
     Ok(file)
 }
 
@@ -104,14 +106,12 @@ mod tests {
     #[test]
     fn only_a_plain_login_bash_gets_the_script_and_an_env_of_its_own_is_passed_on() {
         let data = TestDir::new();
-        let of = |program: &str, args: &[&str], own: Option<&str>| {
-            for_tab(
-                data.path(),
-                program,
-                &strings(args),
-                own.map(OsString::from),
-            )
+        let with = |name: &'static str, program: &str, args: &[&str], own: Option<&str>| {
+            for_tab(data.path(), program, &strings(args), |asked| {
+                own.filter(|_| asked == name).map(OsString::from)
+            })
         };
+        let of = |program: &str, args: &[&str], own: Option<&str>| with("ENV", program, args, own);
         let file = data.path().join("shell").join("bash").join(FILE);
 
         let setup = of("bash", &["-l"], None).unwrap();
@@ -122,6 +122,9 @@ mod tests {
         assert_eq!(git.args, ["--posix", "--login", "-i"]);
         assert_eq!(git.env[1], (USER_ENV, OsString::from("mine")));
 
+        for options in ["POSIXLY_CORRECT", "BASHOPTS", "SHELLOPTS"] {
+            assert_eq!(with(options, "bash", &["-l"], Some("x")), None, "{options}");
+        }
         assert_eq!(of("bash", &["-l", "build.sh"], None), None);
         assert_eq!(of("bash", &["-c", "ls"], None), None);
         assert_eq!(of("bash", &[], None), None);
@@ -134,7 +137,7 @@ mod tests {
     fn macoss_own_bash_starts_as_before() {
         let data = TestDir::new();
 
-        let setup = for_tab(data.path(), "/bin/bash", &strings(&["-l"]), None);
+        let setup = for_tab(data.path(), "/bin/bash", &strings(&["-l"]), |_| None);
 
         assert_eq!(setup, None);
     }
@@ -188,7 +191,7 @@ mod tests {
         .unwrap();
         fs::write(home.join(".bashrc"), "USER_RC=1\nalias ll='ls -l'\n").unwrap();
         fs::write(home.join(".bash_logout"), "echo goodbye >> ~/said\n").unwrap();
-        let setup = for_tab(root.path(), "bash", &strings(&["-l"]), None).unwrap();
+        let setup = for_tab(root.path(), "bash", &strings(&["-l"]), |_| None).unwrap();
 
         let which = "command -v agy";
         let before = say(&home, None, &bin, which);

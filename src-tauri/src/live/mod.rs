@@ -8,7 +8,7 @@ mod hooks;
 mod meters;
 #[cfg(test)]
 mod replay;
-mod settings;
+pub mod settings;
 #[cfg(test)]
 mod tests;
 mod work;

@@ -392,6 +392,14 @@ impl Warner {
             }
             return false;
         }
+        // Another tab's older reading can name another window; the newer one already said where things stand.
+        if self
+            .open
+            .get(&account)
+            .is_some_and(|open| at_ms < open.seen)
+        {
+            return false;
+        }
         self.warned.insert(account, window.resets_at);
         let open = Open {
             tab,
@@ -738,6 +746,8 @@ mod tests {
         // Another login's window resets at a time of its own.
         warner.check(1, 7, at(3.0, RESET + 9_000), SEEN + 1, 85);
         assert_eq!(shown(&warner), 0);
+        assert!(!warner.check(1, 8, at(90.0, RESET + 9_000), SEEN, 85));
+        assert_eq!(shown(&warner), 0, "an older reading of that window");
         // Back on the first login: shown again, with no second alert.
         assert!(!warner.check(1, 7, at(93.0, RESET), SEEN + 2, 85));
         assert_eq!(shown(&warner), 1);

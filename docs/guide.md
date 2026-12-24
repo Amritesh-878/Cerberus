@@ -372,6 +372,7 @@ Claude Code tab, and it types nothing. PowerShell, zsh and bash put it, and Cerb
 again after your own startup files, whether shell suggestions are on or off. Other shells keep the
 order your files leave, and so does macOS's own `/bin/bash`, which can't be started that way (one
 from Homebrew can): there, a folder your files put first can hide it.
+bash also keeps your order when `POSIXLY_CORRECT`, `BASHOPTS` or `SHELLOPTS` is set for the tab.
 `claude --resume <id>` asks Cerberus where the chat is. If another tab has it open, on any account,
 Cerberus switches to that tab instead of running it twice; `--fork-session` starts a chat of its own,
 so it runs. `claude -c` and the `--resume` picker name no chat before they start, so they aren't

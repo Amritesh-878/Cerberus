@@ -312,47 +312,59 @@ test("a shell after a typed agy's chat keeps its account, now and after a restar
   expect(field(again.spawned[0], "account")).toBe(1);
 });
 
-test("removing the account of an ended agy tab's shell moves that shell and keeps the chat", async () => {
-  let profiles = SAVED;
-  const tree = {
-    ...TREE,
-    tabs: [{ ...tab(2, "named", "agy"), account: 1 }],
-  };
-  const { root, saves, spawned } = await app({
-    tree,
-    ended: [2],
-    profiles: () => profiles,
-    removeAccount: (confirmed) => {
-      if (!confirmed) return { kind: "inUse", tabs: ["alpha / named"] };
-      const on = (id: number) => SAVED.accounts.filter((a) => a.id === id);
-      profiles = {
-        ...SAVED,
-        accounts: on(0),
-        retired: on(1),
-        revision: 1,
-      };
-      return { kind: "removed", profiles };
-    },
+for (const typed of [false, true])
+  test(`removing the account of ${typed ? "a shell with a typed agy" : "an ended agy tab's shell"} moves that shell and keeps the chat`, async () => {
+    let profiles = SAVED;
+    const tree = {
+      ...TREE,
+      tabs: [{ ...tab(2, "named", typed ? "powershell" : "agy"), account: 1 }],
+    };
+    const { root, saves, spawned } = await app({
+      tree,
+      ended: typed ? [] : [2],
+      profiles: () => profiles,
+      removeAccount: (confirmed) => {
+        if (!confirmed) return { kind: "inUse", tabs: ["alpha / named"] };
+        const on = (id: number) => SAVED.accounts.filter((a) => a.id === id);
+        profiles = {
+          ...SAVED,
+          accounts: on(0),
+          retired: on(1),
+          revision: 1,
+        };
+        return { kind: "removed", profiles };
+      },
+    });
+    await open(root, "named");
+    expect(field(spawned[0], "account")).toBe(1);
+    if (typed) {
+      const started = { chat: "started", cwd: null, wrapped: true, cli: "agy" };
+      emit(spawned, 0, started, { chat: "kept" }, up(null));
+      await settle();
+    }
+
+    click(root, "Accounts");
+    await settle();
+    const work = [...root.querySelectorAll<HTMLElement>(".accounts li")].find(
+      (li) => li.querySelector("strong")?.textContent === "work",
+    );
+    click(work ?? root, "Remove");
+    await settle();
+    click(root.querySelector(".row-confirm") ?? root, "Move and remove work");
+    await settle();
+    await settle();
+    await open(root, "named");
+
+    expect(root.querySelector(".removed-note")).toBeNull();
+    if (typed) {
+      expect(spawned, "the running chat is left alone").toHaveLength(1);
+      emit(spawned, 0, { chat: "ended", saved: true });
+      await settle();
+    }
+    expect(spawned).toHaveLength(2);
+    expect(field(spawned.at(-1), "account")).toBe(0);
+    expect(saves.at(-1)?.tabs[0]).toMatchObject({ program: "agy", account: 0 });
   });
-  await open(root, "named");
-  expect(field(spawned[0], "account")).toBe(1);
-
-  click(root, "Accounts");
-  await settle();
-  const work = [...root.querySelectorAll<HTMLElement>(".accounts li")].find(
-    (li) => li.querySelector("strong")?.textContent === "work",
-  );
-  click(work ?? root, "Remove");
-  await settle();
-  click(root.querySelector(".row-confirm") ?? root, "Move and remove work");
-  await settle();
-  await settle();
-  await open(root, "named");
-
-  expect(root.querySelector(".removed-note")).toBeNull();
-  expect(field(spawned.at(-1), "account")).toBe(0);
-  expect(saves.at(-1)?.tabs[0]).toMatchObject({ program: "agy", account: 0 });
-});
 
 test("a shell that exits with an unsaved agy in it starts again as the shell, never as agy", async () => {
   const { root, spawned } = await app();
