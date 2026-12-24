@@ -494,11 +494,18 @@ impl Saved {
         known
     }
 
-    /// The tab's next save holds a folder the user chose, whatever a typed chat had made it.
-    pub fn folder_chosen(&self, tab: TabId) {
-        if let Ok(live) = self.live() {
-            lock(&live.snapshot).moved.remove(&tab);
+    /// Saves the folder the user moved the tab to at once, whatever a typed chat had made it.
+    pub fn folder_chosen(&self, tab: TabId, folder: &str) {
+        let Ok(live) = self.live() else { return };
+        let folder = crate::sessions::on_disk_case(folder);
+        {
+            let mut snapshot = lock(&live.snapshot);
+            snapshot.moved.remove(&tab);
+            if let Some(saved) = snapshot.tree.tabs.iter_mut().find(|t| t.id == tab) {
+                saved.cwd = Some(folder);
+            }
         }
+        live.changed();
     }
 
     /// Clears the ended mark when the tab has a chat of its own program to resume; without one it stays a shell rather than start a new chat.

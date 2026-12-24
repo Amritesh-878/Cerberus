@@ -369,7 +369,7 @@ pub fn move_to_folder(
 ) -> Result<(), ContinueError> {
     move_within(saved, accounts, running, tab, folder, EXIT_WAIT)?;
     // The user picked this folder, even if it is the one a chat typed meanwhile took the tab from.
-    saved.folder_chosen(tab);
+    saved.folder_chosen(tab, folder);
     Ok(())
 }
 
@@ -727,6 +727,10 @@ mod tests {
         world.saved.keep_typed(2, chat, Some(&typed));
 
         move_to_folder(&world.saved, &world.accounts, &world.running, 2, &first).unwrap();
+        // A quit before the page's next save.
+        world.saved.flush();
+        let on_disk = crate::saved::read_unlocked(&world.dir.path().join("app").join("tree.db"));
+        assert_eq!(on_disk.unwrap().tabs[0].cwd.as_ref(), Some(&first));
         world.saved.save(tree).unwrap();
 
         assert_eq!(world.saved.tab(2).unwrap().cwd, Some(first));
