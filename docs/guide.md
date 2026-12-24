@@ -452,6 +452,8 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   54 · out 14K · cache 2.1M", where cache is cache read and cache write together (hover the line for
   each). An account that used one model in the range names it after the account; one that used more
   gets a line per model with its cost and tokens. A model Cerberus has no price for shows "no price".
+  When a new version brings its price, the chat files are read once more to price its earlier replies;
+  replies whose chat file is gone stay without one, and so does that model's total while it covers them.
   The counts come from the usage numbers in each
   account's chat files and its subagents' files, read in memory. A chat copied to another account by
   a move counts once, on the account that had it first. Each reply's counts, time and model are kept
