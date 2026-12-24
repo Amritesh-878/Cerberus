@@ -2,9 +2,10 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use crate::agy::Settings;
 use crate::sessions::is_session_id;
 use crate::wrapper::{self, ARGS_VAR, PIPE_VAR, TAB_VAR};
 
@@ -14,6 +15,8 @@ pub const SETTINGS_VAR: &str = "CERBERUS_AGY_SETTINGS";
 pub const STARTED: &str = "wrapper-agy-started";
 /// Says a chat is about to be resumed, so a tab that has it open is shown instead: `[RESUME_HERE, tab, "<pid> <id>"]`.
 pub const RESUME_HERE: &str = "wrapper-agy-resume-here";
+/// Says an `agy` runs in the tab that was too slow to be followed: `[SLOW, tab, ""]`.
+pub const SLOW: &str = "wrapper-agy-slow";
 
 const SUBCOMMANDS: [&str; 19] = [
     "acp",
@@ -132,8 +135,7 @@ pub fn run() -> ExitCode {
     if is_antigravity
         && let Typed::Chat { resume, continues } = typed(&args)
         && let Some(link) = Link::from_env()
-        // One too old for the settings runs as typed, and the tab stays a shell.
-        && crate::agy::takes_settings(&real)
+        && takes_settings(&real, &link)
     {
         let pid = std::process::id();
         if let Some(id) = resume
@@ -155,6 +157,18 @@ pub fn run() -> ExitCode {
     command.env_remove(ARGS_VAR).env_remove(TAB_VAR);
     command.args(&args);
     wrapper::start(command, "agy", "Antigravity CLI")
+}
+
+/// One too old for the settings, or too slow to say, runs as typed, and the tab stays a shell.
+fn takes_settings(real: &Path, link: &Link) -> bool {
+    match crate::agy::settings(real) {
+        Settings::Taken => true,
+        Settings::TooOld => false,
+        Settings::NoAnswer => {
+            let _ = link.ask(SLOW, "");
+            false
+        }
+    }
 }
 
 /// What the app set on the shell; absent outside a Cerberus shell tab, where the wrapper is plain `agy`.

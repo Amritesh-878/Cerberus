@@ -37,7 +37,7 @@ import {
 import type { SidebarState } from "./sidebarState";
 import { createSplit } from "./split";
 import { createStartArgs } from "./startArgs";
-import { installed } from "./tab";
+import { installed, shellAccount } from "./tab";
 import {
   closeTab,
   emptyTree,
@@ -63,6 +63,9 @@ export interface TabAlert {
   text: string;
   action?: { label: string; run: () => void };
 }
+
+const AGY_SLOW =
+  "Antigravity CLI took too long to answer, so this tab can't follow its chat this time. Start it again to follow it.";
 
 /** The saved tabs, which one is shown, and each tab's run, alert and state on the board. */
 export function createTabs(
@@ -127,7 +130,7 @@ export function createTabs(
   let saving: Promise<void> = Promise.resolve();
   createEffect(
     on(
-      tree,
+      () => hands.toSave(tree()),
       (current) => {
         if (!restored() || treeError() !== undefined) return;
         const next = toSaved(current);
@@ -258,7 +261,9 @@ export function createTabs(
   };
   // A tab left on a removed account keeps its place but runs nothing until its chat moves.
   const onRemoved = (id: TabId) => {
-    const account = tabById(id)?.launch.account;
+    const launch = tabById(id)?.launch;
+    const shell = launch && ended().has(id) ? shellAccount(launch) : null;
+    const account = launch?.account ?? shell;
     const current = profiles();
     return (
       account != null && current !== undefined && isRemoved(current, account.id)
@@ -280,6 +285,8 @@ export function createTabs(
   const startAgain = (id: TabId, args: readonly string[] = []) => {
     const run = runOf(id) + 1;
     batch(() => {
+      hands.handBack(id);
+      if (alerts().get(id)?.text === AGY_SLOW) setAlert(id, undefined);
       startArgs.ask(id, run, args);
       setBoard((b) => cleared(b, id));
       setRun(id, run);
@@ -386,6 +393,10 @@ export function createTabs(
     return [...new Set(tabs.flatMap((t) => t.launch.account?.id ?? []))];
   };
   const heardAgy = (id: TabId, chat: AgyChat) => {
+    if (chat.agy === "slow") {
+      setAlert(id, AGY_SLOW);
+      return;
+    }
     if (chat.agy === "openIn") {
       const { tab } = chat;
       setAlert(id, {

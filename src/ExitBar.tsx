@@ -15,6 +15,8 @@ export function ExitBar(props: {
   /** The chat failed to resume twice in a row: why, and the way to a new chat instead. */
   failed?: string;
   onNewChat?: () => void;
+  /** Find chat lists Claude Code's chats only, so an Antigravity tab names `agy`'s own way back. */
+  agy?: boolean;
   onStart: (args: string[]) => void;
 }) {
   return (
@@ -32,7 +34,11 @@ export function ExitBar(props: {
           {(onNewChat) => (
             <button
               type="button"
-              title="A new chat in this folder and account; the old one stays on disk and in Find chat"
+              title={
+                props.agy
+                  ? "A new chat in this folder; type /resume in agy to go back to the old one"
+                  : "A new chat in this folder and account; the old one stays on disk and in Find chat"
+              }
               onClick={() => {
                 onNewChat()();
               }}

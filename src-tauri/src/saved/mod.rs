@@ -205,6 +205,19 @@ struct Snapshot {
     env: HashMap<TabId, Vec<EnvVar>>,
 }
 
+impl Snapshot {
+    /// Puts each tab on the CLI its chat belongs to, or that chat could never be resumed from it.
+    fn follow_chats(&mut self) {
+        for tab in &mut self.tree.tabs {
+            if let Some(chat) = self.sessions.get(&tab.id)
+                && Cli::of_program(&tab.program) != Some(chat.cli)
+            {
+                chat.cli.name().clone_into(&mut tab.program);
+            }
+        }
+    }
+}
+
 enum Message {
     Changed,
     Flush(Sender<()>),
@@ -354,6 +367,8 @@ impl Saved {
             snapshot.ended.retain(|id| kept.contains(id));
             snapshot.env.retain(|id, _| kept.contains(id));
             snapshot.tree = tree;
+            // The page can still send a tab as it was before the chat typed in its shell was saved.
+            snapshot.follow_chats();
         }
         live.changed();
         Ok(())
@@ -376,6 +391,28 @@ impl Saved {
         if changed {
             live.changed();
         }
+    }
+
+    /// Makes a chat typed in the tab's shell the tab's own: its program, folder and id at once, so no write holds only half of it.
+    pub fn keep_typed(&self, tab: TabId, chat: ChatId, cwd: Option<&str>) {
+        let Ok(live) = self.live() else { return };
+        if !is_session_id(&chat.id) {
+            return;
+        }
+        let cwd = cwd.map(crate::sessions::on_disk_case);
+        {
+            let mut snapshot = lock(&live.snapshot);
+            let Some(saved) = snapshot.tree.tabs.iter_mut().find(|t| t.id == tab) else {
+                return;
+            };
+            if let Some(cwd) = cwd {
+                saved.cwd = Some(cwd);
+            }
+            snapshot.sessions.insert(tab, chat);
+            snapshot.ended.remove(&tab);
+            snapshot.follow_chats();
+        }
+        live.changed();
     }
 
     /// Starts the tab's next run on a new chat; the old one stays on disk, where Find chat still lists it.
@@ -433,11 +470,12 @@ impl Saved {
         known
     }
 
-    /// Clears the ended mark when the tab has a chat to resume; without one it stays a shell rather than start a new chat.
+    /// Clears the ended mark when the tab has a chat of its own program to resume; without one it stays a shell rather than start a new chat.
     pub fn resume(&self, tab: TabId) -> bool {
         let has_chat = self
-            .live()
-            .is_ok_and(|live| lock(&live.snapshot).sessions.contains_key(&tab));
+            .tab(tab)
+            .and_then(|t| self.session_of(tab, Cli::of_program(&t.program)?))
+            .is_some();
         if !has_chat {
             return false;
         }
@@ -829,7 +867,7 @@ pub(crate) mod tests {
         let dir = TestDir::new();
         let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
         saved.save(two_projects()).unwrap();
-        saved.set_session(5, Cli::Agy, SESSION);
+        saved.keep_typed(5, ChatId::new(Cli::Agy, SESSION), None);
         saved.set_session(6, Cli::Claude, OTHER_SESSION);
 
         assert_eq!(saved.session_of(5, Cli::Agy).as_deref(), Some(SESSION));
@@ -942,6 +980,52 @@ pub(crate) mod tests {
         assert!(saved.is_ended(3));
         assert!(saved.resume(6));
         assert!(!saved.is_ended(6));
+    }
+
+    #[test]
+    fn a_chat_of_another_program_is_not_resumed() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        saved.set_ended(6, true);
+        // As in a file written by a build that saved the program without its chat.
+        saved.set_session(6, Cli::Agy, SESSION);
+
+        assert!(!saved.resume(6));
+        assert!(saved.is_ended(6));
+    }
+
+    #[test]
+    fn a_typed_chat_takes_the_tab_with_its_program_folder_and_id_at_once() {
+        for (own, typed) in [(Cli::Claude, Cli::Agy), (Cli::Agy, Cli::Claude)] {
+            let dir = TestDir::new();
+            let path = dir.path().join("tree.db");
+            let saved = Saved::open(&path, |_| {});
+            let mut before = two_projects();
+            before.tabs[0].program = own.name().to_owned();
+            saved.save(before.clone()).unwrap();
+            saved.set_session(3, own, SESSION);
+            saved.set_ended(3, true);
+
+            let folder = dir.path().to_string_lossy().into_owned();
+            saved.keep_typed(3, ChatId::new(typed, OTHER_SESSION), Some(&folder));
+            let tab = saved.tab(3).unwrap();
+            assert_eq!(tab.program, typed.name());
+            assert_eq!(tab.cwd, Some(crate::sessions::on_disk_case(&folder)));
+            assert_eq!(tab.account, Some(2));
+            // The page's last save from before it heard of the chat.
+            saved.save(before).unwrap();
+            saved.flush();
+            drop(saved);
+
+            let restarted = Saved::open(&path, |_| {});
+            assert_eq!(restarted.tab(3).unwrap().program, typed.name());
+            assert_eq!(
+                restarted.session_of(3, typed).as_deref(),
+                Some(OTHER_SESSION)
+            );
+            assert!(!restarted.is_ended(3));
+        }
     }
 
     #[test]

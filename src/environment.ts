@@ -71,6 +71,8 @@ export interface EnvironmentDeps {
   setRun: (id: TabId, run: number) => void;
   /** Sends `/add-dir <folder>` to the tab's running Claude Code chat once it is idle with an empty input; nothing for a shell or a stopped chat. */
   addDir: (id: TabId, folder: string) => void;
+  /** Makes the tab what it was before a chat typed in it that has nothing to resume, as the restart stops that chat. */
+  handBack: (id: TabId) => void;
   setAlert: (id: TabId, alert: string | undefined) => void;
 }
 
@@ -94,6 +96,7 @@ export async function applyEnvironment(
   }
   const run = deps.runOf(id);
   batch(() => {
+    deps.handBack(id);
     deps.setRun(id, 0);
     deps.setAlert(id, undefined);
   });

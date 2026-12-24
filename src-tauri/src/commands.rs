@@ -11,6 +11,7 @@ use crate::accounts::{
     AccountId, Accounts, AccountsError, AuthState, AuthStatus, Candidate, Deletes, LoginFacts,
     PanelPrefs, Profiles, Removal, SetupStep, SignIn, Unread,
 };
+use crate::agy::Settings;
 use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
@@ -31,7 +32,7 @@ use crate::sessions::{
     plan_resume, watch,
 };
 use crate::suggestions::Suggestions;
-use crate::{agy_wrapper, wrapper};
+use crate::{agy_wrapper, bash, wrapper};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,22 +180,35 @@ pub async fn pty_spawn(
                 chat: resumed.clone(),
             });
         }
-        // An unreadable profiles file is reported elsewhere; the shell still opens, as it did before.
-        let suggest = accounts.load().is_ok_and(|p| p.suggestions);
-        if let Some(setup) = app.state::<Suggestions>().for_tab(
-            suggest,
-            runs_claude,
-            &request.program,
-            &request.args,
-        ) {
-            (request.args, request.env) = (setup.args, setup.env);
-        }
-        let bridge = Bridge::clone(&app.state::<Bridge>());
-        let live = Live::clone(&app.state::<Live>());
         let bin = app
             .state::<wrapper::Bin>()
             .dir()
             .map(std::path::Path::to_path_buf);
+        // An unreadable profiles file is reported elsewhere; the shell still opens, as it did before.
+        let suggest = accounts.load().is_ok_and(|p| p.suggestions);
+        let wrapped = bin.is_some() && shell_home.is_some() && tab.is_some();
+        let setup = app
+            .state::<Suggestions>()
+            .for_tab(
+                (suggest, wrapped),
+                runs_claude,
+                &request.program,
+                &request.args,
+            )
+            .or_else(|| {
+                let data = app.path().app_data_dir().ok().filter(|_| wrapped)?;
+                bash::for_tab(
+                    &data,
+                    &request.program,
+                    &request.args,
+                    own_var(&request, "ENV"),
+                )
+            });
+        if let Some(setup) = setup {
+            (request.args, request.env) = (setup.args, setup.env);
+        }
+        let bridge = Bridge::clone(&app.state::<Bridge>());
+        let live = Live::clone(&app.state::<Live>());
         let host = tab.map(|tab| TabHost {
             app: app.clone(),
             tab,
@@ -412,10 +426,8 @@ pub async fn pty_spawn(
                 others,
             };
             let report = TabReport {
-                keeper: Keeper {
-                    saved: Saved::clone(&saved),
-                    tab,
-                },
+                tab,
+                keeper: Keeper::new(Saved::clone(&saved), tab),
                 events: state_events,
                 app: app.clone(),
                 id,
@@ -481,6 +493,13 @@ impl agy_chat::Host for TabHost {
         self.saved().set_ended(self.tab, false);
     }
 
+    fn keep_typed(&self, id: &str, cwd: Option<&str>) {
+        let chat = ChatId::new(Cli::Agy, id);
+        self.saved().keep_typed(self.tab, chat, cwd);
+        // Sent as it is, since `tell_hand` waits for the status line this runs in.
+        self.send(HandChat::Kept);
+    }
+
     fn left(&self) {
         self.app.state::<PtyManager>().left(self.tab, Cli::Agy);
     }
@@ -535,6 +554,7 @@ impl agy_chat::Host for TabHost {
 
 /// Sends a `claude` started in a shell tab to the tab as it starts, works and ends, and keeps its chat in the saved tab.
 struct TabReport {
+    tab: TabId,
     keeper: Keeper,
     events: Channel<InvokeResponseBody>,
     app: AppHandle,
@@ -545,14 +565,14 @@ struct TabReport {
 
 impl Report for TabReport {
     fn chat(&mut self, chat: &HandChat) {
-        let follower = self.app.state::<agy_chat::Shells>().of(self.keeper.tab);
+        let follower = self.app.state::<agy_chat::Shells>().of(self.tab);
         let started = matches!(chat, HandChat::Started { .. });
         if let (true, Some(follower)) = (started, &follower) {
             follower.claude_runs(true);
         }
         self.keeper.chat(chat);
         if matches!(chat, HandChat::Ended { .. }) {
-            self.app.state::<Live>().chat_ended(self.keeper.tab);
+            self.app.state::<Live>().chat_ended(self.tab);
         }
         let chat = match chat {
             HandChat::Started { cwd, .. } => HandChat::Started {
@@ -560,7 +580,7 @@ impl Report for TabReport {
                 wrapped: self
                     .app
                     .state::<wrapper::Wrapped>()
-                    .runs(self.keeper.tab, Probes::SYSTEM.is_running),
+                    .runs(self.tab, Probes::SYSTEM.is_running),
                 cli: Cli::Claude,
             },
             ended => ended.clone(),
@@ -579,8 +599,8 @@ impl Report for TabReport {
         if let Some(id) = id {
             let_go(
                 &manager,
-                &self.keeper.saved,
-                self.keeper.tab,
+                &self.app.state::<Saved>(),
+                self.tab,
                 &ChatId::new(Cli::Claude, id),
             );
         }
@@ -588,6 +608,9 @@ impl Report for TabReport {
 
     fn session(&mut self, id: &str) {
         self.keeper.session(id);
+        if let Ok(body) = HandChat::Kept.body() {
+            let _ = self.events.send(body);
+        }
     }
 
     fn state(&mut self, state: TabState) {
@@ -688,12 +711,7 @@ fn link_shell(
         }
     }
     // The tab's own PATH, when it sets one, is the one the wrapper goes in front of.
-    let path = request
-        .tab_env
-        .iter()
-        .find(|var| var.name.eq_ignore_ascii_case("PATH"))
-        .map(|var| std::ffi::OsString::from(&var.value))
-        .or_else(|| std::env::var_os("PATH"));
+    let path = own_var(request, "PATH");
     let pipe = crate::open::pipe::name(&app.config().identifier);
     request.env.extend(claude.env);
     request.env.extend(wrapper::shell_env(
@@ -705,6 +723,16 @@ fn link_shell(
     ));
     request.args = wrapper::powershell_args(&request.program, std::mem::take(&mut request.args));
     (token, live_token)
+}
+
+/// A variable as the tab would have it: its own, else the app's.
+fn own_var(request: &SpawnRequest, name: &str) -> Option<std::ffi::OsString> {
+    request
+        .tab_env
+        .iter()
+        .find(|var| var.name.eq_ignore_ascii_case(name))
+        .map(|var| std::ffi::OsString::from(&var.value))
+        .or_else(|| std::env::var_os(name))
 }
 
 /// With live cards on, gives the tab its status line settings and token; off leaves the spawn as it was.
@@ -739,8 +767,13 @@ fn link_agy(
     tab: TabId,
     follower: &Arc<Follower>,
 ) -> Option<String> {
-    if !crate::agy::takes_settings(std::path::Path::new(&request.program)) {
-        return None;
+    match crate::agy::settings(std::path::Path::new(&request.program)) {
+        Settings::Taken => {}
+        Settings::TooOld => return None,
+        Settings::NoAnswer => {
+            follower.too_slow();
+            return None;
+        }
     }
     let settings = live.agy_settings()?;
     // With live cards off the chat is still followed, since nothing else gives its id.

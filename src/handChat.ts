@@ -2,7 +2,7 @@ import { batch, createSignal } from "solid-js";
 
 import type { HandChat, ProgramChoice } from "./pty";
 import { reopenAsClaude } from "./saved";
-import { isOtherCli, type Tab, type TabAccount } from "./tab";
+import { isOtherCli, shellAccount, type Tab } from "./tab";
 import {
   defaultTitle,
   setChatTitle,
@@ -20,6 +20,8 @@ export interface HandStart {
   chatTitle: string | undefined;
   /** It came through Cerberus's `claude`, so it has the tab's messages and live cards. */
   wrapped: boolean;
+  /** It can be resumed, so it is the tab's own chat now. */
+  kept: boolean;
 }
 
 const NAMES = { claude: "Claude Code", agy: "Antigravity CLI" } as const;
@@ -49,11 +51,9 @@ export function startedByHand(
   cli: "claude" | "agy",
   choice: ProgramChoice | undefined,
   cwd: string | null,
-  /** The account the shell runs on, which a tab that was an Antigravity one no longer names. */
-  shellAccount?: TabAccount | null,
 ): Tree {
   return withLaunch(tree, id, (t) => {
-    const account = isOtherCli(cli) ? null : (shellAccount ?? t.launch.account);
+    const account = shellAccount(t.launch);
     return {
       ...t.launch,
       program: cli,
@@ -65,7 +65,9 @@ export function startedByHand(
         cwd: cwd ?? t.launch.spec.cwd,
         account: account?.id ?? null,
       },
-      account,
+      ...(isOtherCli(cli)
+        ? { account: null, shellAccount: account }
+        : { account, shellAccount: null }),
       imagePasteKey: choice?.imagePasteKey ?? null,
       input: null,
     };
@@ -74,7 +76,11 @@ export function startedByHand(
 
 /** The tab as it was before the chat, which ended without anything to resume. */
 export function backToShell(tree: Tree, id: TabId, before: Tab): Tree {
-  return withLaunch(tree, id, () => before);
+  // Extra folders can be edited while the chat runs, and that edit stays.
+  return withLaunch(tree, id, ({ launch }) => ({
+    ...before,
+    spec: { ...before.spec, dirs: launch.spec.dirs },
+  }));
 }
 
 /** What the hand-started chats need from the app. */
@@ -98,8 +104,6 @@ export function createHandChats(app: HandApp) {
   const [starts, setStarts] = createSignal<ReadonlyMap<TabId, HandStart>>(
     new Map(),
   );
-  // Each shell's own account for as long as it runs, kept over the chats started in it.
-  const shells = new Map<TabId, { run: number; account: TabAccount | null }>();
   const forget = (id: TabId) => {
     setStarts((all) => {
       if (!all.has(id)) return all;
@@ -113,6 +117,18 @@ export function createHandChats(app: HandApp) {
     return start?.run === app.runOf(id) ? start : undefined;
   };
 
+  /** A chat with nothing to resume is over, or about to be stopped: the tab is what it was before it. */
+  const handBack = (id: TabId) => {
+    const start = starts().get(id);
+    if (!start || start.kept) return;
+    batch(() => {
+      forget(id);
+      const back = backToShell(app.tree(), id, start.launch);
+      app.setTree(setChatTitle(back, id, start.chatTitle));
+      app.markEnded(id, start.ended);
+    });
+  };
+
   const heard = (id: TabId, chat: HandChat) => {
     const tab = app.tree().tabs.find((t) => t.id === id);
     if (!tab) return;
@@ -124,23 +140,12 @@ export function createHandChats(app: HandApp) {
           ended: app.isEnded(id),
           chatTitle: tab.chatTitle,
           wrapped: chat.wrapped,
+          kept: false,
         };
         setStarts((all) => new Map(all).set(id, start));
         const { cli } = chat;
-        let shell = shells.get(id);
-        if (shell?.run !== start.run) {
-          shell = { run: start.run, account: tab.launch.account };
-          shells.set(id, shell);
-        }
         app.setTree(
-          startedByHand(
-            app.tree(),
-            id,
-            cli,
-            app.choice(cli),
-            chat.cwd,
-            shell.account,
-          ),
+          startedByHand(app.tree(), id, cli, app.choice(cli), chat.cwd),
         );
         app.markEnded(id, false);
         app.clear(id);
@@ -148,18 +153,18 @@ export function createHandChats(app: HandApp) {
       return;
     }
     const start = startOf(id);
+    if (chat.chat === "kept") {
+      if (start && !start.kept)
+        setStarts((all) => new Map(all).set(id, { ...start, kept: true }));
+      return;
+    }
     batch(() => {
-      forget(id);
       if (chat.saved) {
+        forget(id);
         app.ended(id);
         return;
       }
-      // Nothing to resume, so the tab is what it was before the chat.
-      if (start) {
-        const back = backToShell(app.tree(), id, start.launch);
-        app.setTree(setChatTitle(back, id, start.chatTitle));
-        app.markEnded(id, start.ended);
-      }
+      handBack(id);
       app.clear(id);
     });
   };
@@ -195,7 +200,19 @@ export function createHandChats(app: HandApp) {
   return {
     byHand: (id: TabId) => startOf(id) !== undefined,
     /** Started outside the wrapper, so it lacks the tab's messages and live cards. */
-    unwrapped: (id: TabId) => startOf(id)?.wrapped === false,
+    unwrapped: (id: TabId) => {
+      const start = startOf(id);
+      // Reopening would drop the tab's ended chat for one that has nothing to resume yet.
+      return start?.wrapped === false && (start.kept || !start.ended);
+    },
+    /** The tree to save: a tab whose chat can't be resumed yet goes in as it was before it. */
+    toSave: (tree: Tree): Tree => {
+      let next = tree;
+      for (const [id, start] of starts())
+        if (!start.kept) next = backToShell(next, id, start.launch);
+      return next;
+    },
+    handBack,
     heard,
     reopen,
     forget,

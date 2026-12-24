@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { AccountId, Profiles } from "./accounts";
 import type { ProgramChoice } from "./pty";
-import { installed, isOtherCli, type Tab } from "./tab";
+import { installed, isOtherCli, shellAccount, type Tab } from "./tab";
 import type {
   Project,
   ProjectId,
@@ -81,7 +81,7 @@ export function toSaved(tree: Tree): SavedTree {
             title: tab.title,
             program: tab.launch.program,
             cwd: tab.launch.spec.cwd,
-            account: tab.launch.account?.id ?? null,
+            account: shellAccount(tab.launch)?.id ?? null,
             dirs: tab.launch.spec.dirs ?? [],
             ...(tab.handoff ? { handoff: tab.handoff } : {}),
           },
@@ -97,8 +97,8 @@ function launchOf(
   programs: readonly ProgramChoice[],
 ): Tab {
   const choice = installed(programs, saved.program);
-  // Antigravity CLI and Codex CLI never run on an account, whatever an older save says.
-  const accountId = isOtherCli(saved.program) ? null : saved.account;
+  // Codex CLI never runs on an account, whatever an older save says; an Antigravity tab's is its shell's.
+  const accountId = saved.program === "codex" ? null : saved.account;
   const account =
     accountId === null
       ? null
@@ -120,7 +120,9 @@ function launchOf(
       dirs: saved.dirs ?? [],
     },
     imagePasteKey: choice?.imagePasteKey ?? null,
-    account,
+    ...(isOtherCli(saved.program)
+      ? { account: null, shellAccount: account }
+      : { account }),
     input: null,
     signIn: false,
   };

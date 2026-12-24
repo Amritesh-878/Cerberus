@@ -29,6 +29,8 @@ pub enum Told {
     Up { title: Option<String> },
     /// Antigravity did not have the chat the tab asked for and opened an empty one.
     NotFound,
+    /// `agy` never said whether it takes Cerberus's status line, so its chat is not followed this time.
+    Slow,
     /// The continued chat already runs in `tab`, so this `agy` is being stopped.
     OpenIn { tab: TabId },
 }
@@ -39,6 +41,8 @@ pub trait Host: Send + Sync + 'static {
     fn take(&self, id: &str) -> Result<(), TabId>;
     /// Saves the chat as the tab's, to resume at its next start.
     fn keep(&self, id: &str);
+    /// The same for one typed in the tab's shell, in the folder `cwd`, which only now takes the place of the tab's last chat.
+    fn keep_typed(&self, id: &str, cwd: Option<&str>);
     /// Lets go of the chat a typed `agy` ran.
     fn left(&self);
     fn keep_ended(&self);
@@ -79,6 +83,8 @@ struct State {
     /// Counts each typed `agy`, so the watcher of an earlier one says nothing about the next.
     typed: u64,
     process: Option<Typed>,
+    /// The typed one's folder.
+    cwd: Option<String>,
     /// Asked for the folder's newest chat, so its first one was picked by no one.
     continued: bool,
     newest: u64,
@@ -172,7 +178,11 @@ impl Follower {
                 // Not saved while another tab has it, or both would resume it; asked again on the next line.
                 return;
             }
-            self.host.keep(id);
+            if self.start == Start::Shell {
+                self.host.keep_typed(id, state.cwd.as_deref());
+            } else {
+                self.host.keep(id);
+            }
             state.chat = Some(id.clone());
         }
         let up = Told::Up {
@@ -193,6 +203,11 @@ impl Follower {
             state.resuming = false;
             self.host.tell(Told::NotFound);
         }
+    }
+
+    /// This start runs without Cerberus's status line, as `agy` was too slow to say it takes one.
+    pub fn too_slow(&self) {
+        self.host.tell(Told::Slow);
     }
 
     /// Whether the program has run a chat that is saved, so its exit ends one.
@@ -240,6 +255,7 @@ impl Follower {
                     pid,
                     since_ms: started.saturating_sub(WRAPPER_AGE_MS),
                 }),
+                cwd: cwd.clone(),
                 continued,
                 // A last line of the one before says nothing about this one.
                 newest: started,
@@ -350,6 +366,9 @@ mod tests {
         fn keep(&self, id: &str) {
             self.note(format!("keep {}", &id[..1]));
         }
+        fn keep_typed(&self, id: &str, cwd: Option<&str>) {
+            self.note(format!("keep typed {} in {cwd:?}", &id[..1]));
+        }
         fn left(&self) {
             self.note("left");
         }
@@ -393,6 +412,15 @@ mod tests {
     }
 
     const UP: &str = r#"{"agy":"up","title":null}"#;
+
+    #[test]
+    fn an_agy_too_slow_to_follow_is_told_to_its_tab() {
+        let (fake, follower) = follow(Start::Shell);
+
+        follower.too_slow();
+
+        assert_eq!(fake.calls(), [r#"{"agy":"slow"}"#]);
+    }
 
     #[test]
     fn a_real_chat_is_kept_once_it_has_an_id_then_named_then_left_by_clear() {
@@ -616,7 +644,7 @@ mod tests {
         follower.hear(&line(2, Some(SECOND), true));
         assert_eq!(fake.calls(), [STARTED], "a line from before it was typed");
         follower.hear(&line(LATER, Some(FIRST), true));
-        assert_eq!(fake.calls(), ["keep 1", UP]);
+        assert_eq!(fake.calls(), [r#"keep typed 1 in Some("/w")"#, UP]);
 
         RUNS.store(false, Ordering::SeqCst);
         let ended = r#"{"chat":"ended","saved":true}"#;

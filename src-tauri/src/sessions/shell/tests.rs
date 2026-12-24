@@ -227,7 +227,7 @@ struct Seen {
     events: Arc<Mutex<Vec<String>>>,
     running: Arc<Mutex<Vec<Option<String>>>>,
     open: Arc<AtomicBool>,
-    keeper: Option<Arc<Keeper>>,
+    keeper: Option<Arc<Mutex<Keeper>>>,
 }
 
 impl Seen {
@@ -236,7 +236,7 @@ impl Seen {
             events: Arc::default(),
             running: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
-            keeper: keeper.map(Arc::new),
+            keeper: keeper.map(|k| Arc::new(Mutex::new(k))),
         }
     }
 
@@ -260,7 +260,7 @@ impl Seen {
 impl Report for Seen {
     fn chat(&mut self, chat: &HandChat) {
         if let Some(keeper) = &self.keeper {
-            keeper.chat(chat);
+            keeper.lock().unwrap().chat(chat);
         }
         self.push(format!("chat {}", serde_json::to_string(chat).unwrap()));
     }
@@ -271,7 +271,7 @@ impl Report for Seen {
 
     fn session(&mut self, id: &str) {
         if let Some(keeper) = &self.keeper {
-            keeper.session(id);
+            keeper.lock().unwrap().session(id);
         }
         self.push(format!("session {id}"));
     }
@@ -304,10 +304,7 @@ fn a_followed_chat_saves_its_id_and_ends_as_the_tabs_ended_chat() {
     let db = TestDir::new();
     let saved = Saved::open(&db.path().join("tree.db"), |_| {});
     saved.save(two_projects()).unwrap();
-    let seen = Seen::new(Some(Keeper {
-        saved: saved.clone(),
-        tab: 5,
-    }));
+    let seen = Seen::new(Some(Keeper::new(saved.clone(), 5)));
     let (stop, stopped) = mpsc::channel::<()>();
     let watcher = watch_shell(
         shell_on(dir.path(), now_ms() - 1_000, child),
@@ -318,10 +315,21 @@ fn a_followed_chat_saves_its_id_and_ends_as_the_tabs_ended_chat() {
 
     write_session(dir.path(), CLAUDE, dir.path(), "busy");
     seen.wait_for(|e| has(e, "working"));
+    let before = saved.tab(5).unwrap();
+    assert_eq!(before.program, "powershell", "nothing to resume yet");
     write_session(dir.path(), CLAUDE, dir.path(), "idle");
     write_transcript(dir.path(), dir.path());
     seen.wait_for(|e| has(e, "session"));
     assert_eq!(saved.session_of(5, Cli::Claude).as_deref(), Some(SESSION));
+    let kept = saved.tab(5).unwrap();
+    assert_eq!(
+        (kept.program.as_str(), kept.account),
+        ("claude", before.account)
+    );
+    assert_eq!(
+        kept.cwd,
+        Some(crate::sessions::on_disk_case(&dir.path().to_string_lossy()))
+    );
     assert!(!saved.is_ended(5), "a running chat is not ended");
     fs::remove_file(dir.path().join("sessions").join(format!("{CLAUDE}.json"))).unwrap();
     let events = seen.wait_for(|e| has(e, "ended"));

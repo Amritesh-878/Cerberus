@@ -47,26 +47,28 @@ impl Suggestions {
     }
 
     /// `None` starts the program exactly as asked: the setting is off, the tab runs Claude Code, or the shell needs nothing.
+    /// `wrapped`: the shell gets Cerberus's `claude` and `agy`, which zsh needs its files for with the setting off too.
     pub fn for_tab(
         &self,
-        on: bool,
+        (on, wrapped): (bool, bool),
         runs_claude: bool,
         program: &str,
         args: &[String],
     ) -> Option<Setup> {
-        if !on || runs_claude {
+        if runs_claude {
             return None;
         }
         match shell_of(program)? {
-            Shell::Zsh => self.zsh(args),
-            Shell::PowerShell => Some(Setup {
+            Shell::Zsh if on || wrapped => self.zsh(on, args),
+            Shell::PowerShell if on => Some(Setup {
                 args: pwsh_args(args)?,
                 env: Vec::new(),
             }),
+            _ => None,
         }
     }
 
-    fn zsh(&self, args: &[String]) -> Option<Setup> {
+    fn zsh(&self, on: bool, args: &[String]) -> Option<Setup> {
         if !self.zsh_supported {
             return None;
         }
@@ -84,7 +86,7 @@ impl Suggestions {
         }
         Some(Setup {
             args: args.to_vec(),
-            env: zsh_env(&self.zsh_dir, self.user_zdotdir.clone()),
+            env: zsh_env(on, &self.zsh_dir, self.user_zdotdir.clone()),
         })
     }
 }
@@ -113,8 +115,13 @@ fn pwsh_args(args: &[String]) -> Option<Vec<String>> {
     Some(all)
 }
 
-fn zsh_env(wrapper: &Path, user_zdotdir: Option<OsString>) -> Vec<(&'static str, OsString)> {
+fn zsh_env(
+    on: bool,
+    wrapper: &Path,
+    user_zdotdir: Option<OsString>,
+) -> Vec<(&'static str, OsString)> {
     let mut env = vec![("ZDOTDIR", wrapper.as_os_str().to_owned())];
+    env.extend(on.then(|| ("CERBERUS_SUGGEST", "1".into())));
     // Without it the wrapper reads your files from `HOME`, as zsh itself would.
     env.extend(
         user_zdotdir
@@ -154,12 +161,19 @@ else
   ZDOTDIR=$CERBERUS_USER_ZDOTDIR
 fi
 "#;
-const FORGET: &str = "builtin unset CERBERUS_USER_ZDOTDIR _cerberus_wrapper\n";
+const FORGET: &str = "builtin unset CERBERUS_USER_ZDOTDIR CERBERUS_SUGGEST _cerberus_wrapper\n";
 
 /// Each file runs yours from your `ZDOTDIR` (else `HOME`), then points zsh back here for the next one.
-// After your .zshrc, which may put another `claude` first, so the tab's own wrapper stays in front.
+// After your .zshrc, and once more at the first prompt, as your .zlogin runs in between and either may put another `claude` first.
 const ZSH_WRAPPER_FIRST: &str = r#"if [[ -n ${CERBERUS_BIN-} ]]; then
   path=("$CERBERUS_BIN" ${path:#$CERBERUS_BIN})
+  _cerberus_first() {
+    path=("$CERBERUS_BIN" ${path:#$CERBERUS_BIN})
+    precmd_functions=(${precmd_functions:#_cerberus_first})
+    builtin unfunction _cerberus_first
+  }
+  typeset -ga precmd_functions
+  precmd_functions+=(_cerberus_first)
 fi
 "#;
 
@@ -192,7 +206,7 @@ CERBERUS_USER_ZDOTDIR=${{ZDOTDIR:-$HOME}}
             text.push_str(ZSH_WRAPPER_FIRST);
             text.push_str(RESTORE);
             text.push_str(&format!(
-                r#"if ! (( $+functions[_zsh_autosuggest_start] )); then
+                r#"if [[ -n ${{CERBERUS_SUGGEST-}} ]] && ! (( $+functions[_zsh_autosuggest_start] )); then
   builtin source "$_cerberus_wrapper/{PLUGIN_FILE}"
 fi
 "#
@@ -278,7 +292,7 @@ mod tests {
         let user = text.find("builtin source \"$ZDOTDIR/.zshrc\"").unwrap();
         let restored = text.find(RESTORE).unwrap();
         let guard = text
-            .find("if ! (( $+functions[_zsh_autosuggest_start] )); then")
+            .find("&& ! (( $+functions[_zsh_autosuggest_start] )); then")
             .unwrap();
         let plugin = text
             .find("builtin source \"$_cerberus_wrapper/zsh-autosuggestions.zsh\"")
@@ -310,17 +324,18 @@ mod tests {
         let wrapper = Path::new("/data/shell/zsh");
 
         assert_eq!(
-            zsh_env(wrapper, None),
+            zsh_env(false, wrapper, None),
             [("ZDOTDIR", OsString::from("/data/shell/zsh"))]
         );
         assert_eq!(
-            zsh_env(wrapper, Some(OsString::new())),
+            zsh_env(false, wrapper, Some(OsString::new())),
             [("ZDOTDIR", OsString::from("/data/shell/zsh"))]
         );
         assert_eq!(
-            zsh_env(wrapper, Some(OsString::from("/u/.config/zsh"))),
+            zsh_env(true, wrapper, Some(OsString::from("/u/.config/zsh"))),
             [
                 ("ZDOTDIR", OsString::from("/data/shell/zsh")),
+                ("CERBERUS_SUGGEST", OsString::from("1")),
                 ("CERBERUS_USER_ZDOTDIR", OsString::from("/u/.config/zsh")),
             ]
         );
@@ -375,13 +390,13 @@ mod tests {
         let s = suggestions(data.path());
         let args = strings(&["-l"]);
 
-        assert_eq!(s.for_tab(false, false, "/bin/zsh", &args), None);
+        assert_eq!(s.for_tab((false, false), false, "/bin/zsh", &args), None);
         assert_eq!(
-            s.for_tab(false, false, "pwsh", &strings(&["-NoLogo"])),
+            s.for_tab((false, true), false, "pwsh", &strings(&["-NoLogo"])),
             None
         );
-        assert_eq!(s.for_tab(true, true, "/bin/zsh", &args), None);
-        assert_eq!(s.for_tab(true, true, "pwsh", &[]), None);
+        assert_eq!(s.for_tab((true, true), true, "/bin/zsh", &args), None);
+        assert_eq!(s.for_tab((true, true), true, "pwsh", &[]), None);
         assert!(!data.path().join("shell").exists());
     }
 
@@ -390,8 +405,9 @@ mod tests {
         let data = TestDir::new();
         let s = suggestions(data.path());
 
-        assert_eq!(s.for_tab(true, false, "/opt/homebrew/bin/fish", &[]), None);
-        assert_eq!(s.for_tab(true, false, "/bin/bash", &strings(&["-l"])), None);
+        for (shell, args) in [("/opt/homebrew/bin/fish", &[][..]), ("/bin/bash", &["-l"])] {
+            assert_eq!(s.for_tab((true, true), false, shell, &strings(args)), None);
+        }
     }
 
     #[test]
@@ -401,9 +417,10 @@ mod tests {
         let dir = data.path().join("shell").join("zsh");
 
         let setup = s
-            .for_tab(true, false, "/bin/zsh", &strings(&["-l"]))
+            .for_tab((false, true), false, "/bin/zsh", &strings(&["-l"]))
             .unwrap();
 
+        // With suggestions off it still comes, only to put the wrapper first.
         assert_eq!(setup.args, ["-l"]);
         assert_eq!(setup.env, [("ZDOTDIR", dir.clone().into_os_string())]);
         for (name, text) in zsh_files() {
@@ -434,7 +451,7 @@ mod tests {
             ..suggestions(data.path())
         };
 
-        assert_eq!(s.for_tab(true, false, "zsh", &[]), None);
+        assert_eq!(s.for_tab((true, true), false, "zsh", &[]), None);
     }
 
     /// Runs a real login, interactive zsh and prints what its startup left behind; only macOS always ships `/bin/zsh`.
@@ -445,7 +462,7 @@ mod tests {
             ..suggestions(data)
         };
         let setup = s
-            .for_tab(true, false, "/bin/zsh", &strings(&["-l"]))
+            .for_tab((true, true), false, "/bin/zsh", &strings(&["-l"]))
             .unwrap();
         let report = concat!(
             "print -r -- \"state env=${USER_ENV-} profile=${USER_PROFILE-} rc=${USER_RC-} ",
@@ -485,6 +502,55 @@ mod tests {
         fs::write(dir.join(".zprofile"), "USER_PROFILE=1\n").unwrap();
         fs::write(dir.join(".zshrc"), format!("USER_RC=1\n{rc_extra}")).unwrap();
         fs::write(dir.join(".zlogin"), "USER_LOGIN=1\n").unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_real_zsh_has_the_wrapper_first_at_its_prompt_with_suggestions_on_or_off() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        let root = TestDir::new();
+        let home = root.path().join("home");
+        let bin = root.path().join("app data").join("bin");
+        let own = home.join("own");
+        for dir in [&bin, &own] {
+            fs::create_dir_all(dir).unwrap();
+            let agy = dir.join("agy");
+            fs::write(&agy, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&agy, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // The last file a login zsh runs.
+        fs::write(home.join(".zlogin"), "path=($HOME/own $path)\n").unwrap();
+
+        for on in [true, false] {
+            let s = suggestions(root.path());
+            let setup = s
+                .for_tab((on, true), false, "/bin/zsh", &strings(&["-l"]))
+                .unwrap();
+            let mut child = Command::new("/bin/zsh")
+                .args(&setup.args)
+                .arg("-i")
+                .env_clear()
+                .env("HOME", &home)
+                .env("PATH", "/usr/bin:/bin")
+                .env("TERM", "xterm-256color")
+                .env("CERBERUS_BIN", &bin)
+                .envs(setup.env)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut input = child.stdin.take().unwrap();
+            let report = "print -r -- \"said $(whence -p agy) ${+functions[_zsh_autosuggest_start]} ${+functions[_cerberus_first]}\"";
+            writeln!(input, "{report}\nexit").unwrap();
+            drop(input);
+            let out = child.wait_with_output().unwrap();
+            let out = String::from_utf8_lossy(&out.stdout).into_owned();
+            let want = format!("said {} {} 0", bin.join("agy").display(), u8::from(on));
+            assert!(out.contains(&want), "{want:?} not in {out:?}");
+        }
     }
 
     #[cfg(target_os = "macos")]

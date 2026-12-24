@@ -155,7 +155,7 @@ test("a program no longer installed keeps its tab, which fails visibly when open
   expect(tab?.launch.account).toEqual({ id: 7, name: "removed account" });
 });
 
-test("a saved Antigravity CLI or Codex CLI tab comes back with no account, whatever was saved", () => {
+test("a saved Antigravity CLI or Codex CLI tab shows no account, and only the first keeps its shell's", () => {
   const tab = (id: number, program: string) => ({
     id,
     projectId: 1,
@@ -171,8 +171,9 @@ test("a saved Antigravity CLI or Codex CLI tab comes back with no account, whate
     nextId: 4,
   };
 
-  for (const restored of fromSaved(saved, PROFILES, [CLAUDE]).tabs) {
-    expect(restored.launch.account).toBeNull();
-    expect(restored.launch.spec.account).toBeNull();
-  }
+  const restored = fromSaved(saved, PROFILES, [CLAUDE]);
+
+  expect(restored.tabs.map((t) => t.launch.account)).toEqual([null, null]);
+  expect(restored.tabs.map((t) => t.launch.spec.account)).toEqual([0, null]);
+  expect(toSaved(restored).tabs.map((t) => t.account)).toEqual([0, null]);
 });
