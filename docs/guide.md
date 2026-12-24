@@ -81,7 +81,8 @@ whether alerts and shell suggestions are on.
   account can't be removed.
 - **A tab whose account is gone** says "Work was removed. This chat is saved." with **Move to
   `<account>`** (the New tabs use account) and **Other account…**. If an account you have uses the
-  same folder, the tab goes to it by itself.
+  same folder, the tab goes to it by itself. On Linux, folders that differ only in upper and lower
+  case are two folders.
 - **Chats Claude Code deletes.** Claude Code deletes a chat's file once it has gone unused for the
   account's `cleanupPeriodDays` (30 when unset), and then Find chat, resume and Move can't reach it.
   An account kept for less than a year says "Claude Code deletes this account's chats after 30
