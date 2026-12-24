@@ -1,6 +1,7 @@
 //! API list prices per million tokens, for an estimate only; a model not here shows its tokens with no price.
 
 use crate::tokens::Tokens;
+use crate::tokens::store::hash;
 
 /// Dollars per million tokens.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -10,6 +11,7 @@ struct Rates {
     cache_read: f64,
 }
 
+#[derive(Debug)]
 struct Price {
     id: &'static str,
     name: &'static str,
@@ -174,6 +176,17 @@ fn price_of(model: &str) -> Option<&'static Price> {
                     && rest[1..].bytes().all(|b| b.is_ascii_digit())
             })
     })
+}
+
+/// A number for the price table as it is now, never 0, so a store can tell that prices came or changed since.
+pub fn table_mark() -> i32 {
+    let mark = hash(&format!("{PRICES:?}")).to_ne_bytes();
+    i32::from_ne_bytes([mark[0], mark[1], mark[2], mark[3]]) | 1
+}
+
+/// Whether a reply of this model and mode has a price here.
+pub fn has_price(model: &str, fast: bool) -> bool {
+    price_of(model).is_some_and(|p| !fast || p.fast.is_some())
 }
 
 /// A short name for a model id, or the id itself when the table doesn't know it.
