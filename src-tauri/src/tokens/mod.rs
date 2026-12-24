@@ -61,6 +61,8 @@ pub struct Ledger {
     /// `None` until the store opens; a busy one is tried again on the next look.
     store: Option<Store>,
     recorded: HashMap<PathBuf, Recorded>,
+    /// Replies from before a price came were looked at in this run, whether or not all could be read.
+    repriced: bool,
     /// The last answer, with the day, offset and accounts it was for; it stands while nothing new is recorded.
     last: Option<(i64, i32, Vec<AccountId>, Vec<AccountTokens>)>,
 }
@@ -89,6 +91,7 @@ impl Ledger {
             file,
             store: None,
             recorded: HashMap::new(),
+            repriced: false,
             last: None,
         }
     }
@@ -106,6 +109,7 @@ impl Ledger {
         }
         let oldest_ms = now_ms.saturating_sub(KEEP_DAYS * DAY_MS);
         let mut changed = self.record(accounts, oldest_ms);
+        changed |= self.reprice(accounts, oldest_ms);
         let Some(store) = &mut self.store else {
             return Vec::new();
         };
@@ -213,6 +217,74 @@ impl Ledger {
         }
         changed
     }
+
+    /// After the price table changed, reads the chat files once more to price kept replies whose model has a price now. True when any got one.
+    fn reprice(&mut self, accounts: &[(AccountId, PathBuf)], oldest_ms: u64) -> bool {
+        let Some(store) = &mut self.store else {
+            return false;
+        };
+        if self.repriced || accounts.is_empty() {
+            return false;
+        }
+        self.repriced = true;
+        let mut changed = false;
+        if let Err(e) = price_kept(store, accounts, oldest_ms, &mut changed) {
+            eprintln!("tokens: could not price older replies: {e}");
+        }
+        changed
+    }
+}
+
+/// The table is noted only once every file was read, so a pass cut short is made again at the next start.
+fn price_kept(
+    store: &mut Store,
+    accounts: &[(AccountId, PathBuf)],
+    oldest_ms: u64,
+    changed: &mut bool,
+) -> rusqlite::Result<()> {
+    let mark = prices::table_mark();
+    if store.priced_by()? == mark {
+        return Ok(());
+    }
+    let mut wanted = store.unpriced()?;
+    wanted.retain(|(model, fast)| prices::has_price(model, *fast));
+    let mut all_read = true;
+    let mut found = Vec::new();
+    if !wanted.is_empty() {
+        for (_, config_dir) in accounts {
+            for (path, _, modified) in chat_files(config_dir) {
+                if modified < oldest_ms {
+                    continue;
+                }
+                let mut parsed = Parsed::default();
+                match read_from(&path, 0, &mut parsed) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => {
+                        eprintln!("tokens: could not read a chat file: {e}");
+                        all_read = false;
+                        continue;
+                    }
+                    Ok(_) => {}
+                }
+                for r in parsed.replies {
+                    if wanted.contains(&(r.model.clone(), r.fast))
+                        && let Some(cost) = prices::cost(&r.model, r.fast, &r.tokens, r.written_1h)
+                    {
+                        found.push((r, cost));
+                    }
+                }
+                if found.len() >= BATCH_REPLIES {
+                    *changed |= store.price(&found)? > 0;
+                    found.clear();
+                }
+            }
+        }
+        *changed |= store.price(&found)? > 0;
+    }
+    if all_read {
+        store.set_priced_by(mark)?;
+    }
+    Ok(())
 }
 
 /// Commits the waiting files' replies and places together; on failure their places stay, so the next look records them again.

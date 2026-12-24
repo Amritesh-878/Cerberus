@@ -1,6 +1,7 @@
 //! API list prices per million tokens, for an estimate only; a model not here shows its tokens with no price.
 
 use crate::tokens::Tokens;
+use crate::tokens::store::hash;
 
 /// Dollars per million tokens.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -10,6 +11,7 @@ struct Rates {
     cache_read: f64,
 }
 
+#[derive(Debug)]
 struct Price {
     id: &'static str,
     name: &'static str,
@@ -34,7 +36,7 @@ const fn rates(input: f64, output: f64, cache_read: f64) -> Rates {
     }
 }
 
-// Anthropic's first-party list prices as of 2026-11; cache reads are 0.1x input unless the model says otherwise.
+// Anthropic's first-party list prices as of 2026-12-24; cache reads are 0.1x input unless the model says otherwise.
 const PRICES: &[Price] = &[
     Price {
         id: "claude-fable-5-2",
@@ -79,6 +81,13 @@ const PRICES: &[Price] = &[
         fast: None,
     },
     Price {
+        id: "claude-opus-5-6",
+        name: "Opus 5.6",
+        rates: rates(4.0, 20.0, 0.20),
+        long: None,
+        fast: Some((8.0, 40.0)),
+    },
+    Price {
         id: "claude-opus-5-5",
         name: "Opus 5.5",
         rates: rates(4.0, 20.0, 0.20),
@@ -110,6 +119,13 @@ const PRICES: &[Price] = &[
         id: "claude-opus-4-6",
         name: "Opus 4.6",
         rates: rates(5.0, 25.0, 0.50),
+        long: None,
+        fast: None,
+    },
+    Price {
+        id: "claude-sonnet-5-6",
+        name: "Sonnet 5.6",
+        rates: rates(2.0, 10.0, 0.10),
         long: None,
         fast: None,
     },
@@ -160,6 +176,17 @@ fn price_of(model: &str) -> Option<&'static Price> {
                     && rest[1..].bytes().all(|b| b.is_ascii_digit())
             })
     })
+}
+
+/// A number for the price table as it is now, never 0, so a store can tell that prices came or changed since.
+pub fn table_mark() -> i32 {
+    let mark = hash(&format!("{PRICES:?}")).to_ne_bytes();
+    i32::from_ne_bytes([mark[0], mark[1], mark[2], mark[3]]) | 1
+}
+
+/// Whether a reply of this model and mode has a price here.
+pub fn has_price(model: &str, fast: bool) -> bool {
+    price_of(model).is_some_and(|p| !fast || p.fast.is_some())
 }
 
 /// A short name for a model id, or the id itself when the table doesn't know it.
@@ -225,6 +252,27 @@ mod tests {
             cost("claude-opus-5-5", false, &all, 1_000_000),
             4.0 + 20.0 + 0.2 + 8.0
         ));
+    }
+
+    #[test]
+    fn the_5_6_models_have_their_own_prices_whatever_the_prompt_length() {
+        let all = tokens(1_000_000, 1_000_000, 1_000_000, 1_000_000);
+
+        assert_eq!(name_of("claude-opus-5-6"), "Opus 5.6");
+        assert_eq!(name_of("claude-sonnet-5-6"), "Sonnet 5.6");
+        assert!(near(
+            cost("claude-opus-5-6", false, &all, 0),
+            4.0 + 20.0 + 0.2 + 5.0
+        ));
+        assert!(near(
+            cost("claude-opus-5-6", true, &all, 0),
+            8.0 + 40.0 + 0.4 + 10.0
+        ));
+        assert!(near(
+            cost("claude-sonnet-5-6", false, &all, 1_000_000),
+            2.0 + 10.0 + 0.1 + 4.0
+        ));
+        assert_eq!(cost("claude-sonnet-5-6", true, &all, 0), None);
     }
 
     #[test]

@@ -48,14 +48,21 @@ pub enum TreeError {
 }
 
 impl TreeError {
-    /// A file that is not a database, or holds a tree that breaks the rules; a newer or busy file is not corrupt.
+    /// A file that is not a database, lacks a table or column, or holds a tree that breaks the rules; a newer or busy file is not corrupt.
     fn is_corrupt(&self) -> bool {
         match self {
             Self::Invalid(_) => true,
-            Self::Db(e) => matches!(
-                e.sqlite_error_code(),
-                Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
-            ),
+            Self::Db(e) => {
+                // SQLite's plain error is about the SQL, which is fixed here, so the file's tables are not what its version says.
+                let wrong_tables = e
+                    .sqlite_error()
+                    .is_some_and(|e| e.extended_code == rusqlite::ffi::SQLITE_ERROR);
+                wrong_tables
+                    || matches!(
+                        e.sqlite_error_code(),
+                        Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+                    )
+            }
             _ => false,
         }
     }
@@ -485,6 +492,20 @@ impl Saved {
             live.changed();
         }
         known
+    }
+
+    /// Saves the folder the user moved the tab to at once, whatever a typed chat had made it.
+    pub fn folder_chosen(&self, tab: TabId, folder: &str) {
+        let Ok(live) = self.live() else { return };
+        let folder = crate::sessions::on_disk_case(folder);
+        {
+            let mut snapshot = lock(&live.snapshot);
+            snapshot.moved.remove(&tab);
+            if let Some(saved) = snapshot.tree.tabs.iter_mut().find(|t| t.id == tab) {
+                saved.cwd = Some(folder);
+            }
+        }
+        live.changed();
     }
 
     /// Clears the ended mark when the tab has a chat of its own program to resume; without one it stays a shell rather than start a new chat.
@@ -1035,6 +1056,8 @@ pub(crate) mod tests {
             saved.flush();
             let folder = Some(crate::sessions::on_disk_case(&folder));
             assert_eq!(saved.tab(3).unwrap().cwd, folder);
+            let on_disk = read_unlocked(&path).unwrap();
+            assert_eq!(on_disk.tabs[0].cwd, folder, "what a restart reads");
             // Once the page has caught up, a move back to the first folder is the user's.
             let mut caught_up = before.clone();
             caught_up.tabs[0].cwd.clone_from(&folder);
@@ -1120,6 +1143,36 @@ pub(crate) mod tests {
             Saved::open(&path, |_| {}).load().unwrap().tree,
             two_projects()
         );
+    }
+
+    #[test]
+    fn a_file_with_missing_tables_is_set_aside_and_a_newer_one_is_not() {
+        for table in ["projects", "tabs", "meta"] {
+            let dir = TestDir::new();
+            let path = dir.path().join("tree.db");
+            drop(Db::open(&path).unwrap());
+            let damage = rusqlite::Connection::open(&path).unwrap();
+            damage
+                .execute_batch(&format!("DROP TABLE {table}"))
+                .unwrap();
+            drop(damage);
+
+            let saved = Saved::open(&path, |_| {});
+
+            let notice = saved.load().unwrap().notice;
+            assert!(notice.is_some_and(|n| n.contains("tree.db.bad")), "{table}");
+            assert!(saved.save(two_projects()).is_ok());
+            assert!(dir.path().join("tree.db.bad").is_file());
+        }
+
+        let dir = TestDir::new();
+        let path = dir.path().join("tree.db");
+        let newer = rusqlite::Connection::open(&path).unwrap();
+        newer.execute_batch("CREATE TABLE later (x)").unwrap();
+        newer.pragma_update(None, "user_version", 99).unwrap();
+        drop(newer);
+        assert!(Saved::open(&path, |_| {}).load().is_err());
+        assert!(!dir.path().join("tree.db.bad").exists());
     }
 
     #[test]

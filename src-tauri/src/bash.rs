@@ -49,6 +49,7 @@ pub fn for_tab(
     program: &str,
     args: &[String],
     own_var: impl Fn(&str) -> Option<OsString>,
+    mut inherited: impl Iterator<Item = OsString>,
 ) -> Option<Setup> {
     if !is_bash(program) || is_apples(program) || !is_plain_login(args) {
         return None;
@@ -57,6 +58,7 @@ pub fn for_tab(
     if ["POSIXLY_CORRECT", "BASHOPTS", "SHELLOPTS"]
         .iter()
         .any(|name| own_var(name).is_some())
+        || inherited.any(|name| posix_refuses(&name.to_string_lossy()))
     {
         return None;
     }
@@ -69,6 +71,16 @@ pub fn for_tab(
     let mut env = vec![("ENV", file.into_os_string())];
     env.extend(own_var("ENV").map(|own| (USER_ENV, own)));
     Some(Setup { args: all, env })
+}
+
+/// An exported function, such as `foo-bar`, that bash takes in only outside POSIX mode.
+fn posix_refuses(variable: &str) -> bool {
+    let Some(name) = variable.strip_prefix("BASH_FUNC_") else {
+        return false;
+    };
+    let name = name.trim_end_matches("%%");
+    name.starts_with(|c: char| c.is_ascii_digit())
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn is_bash(program: &str) -> bool {
@@ -107,9 +119,13 @@ mod tests {
     fn only_a_plain_login_bash_gets_the_script_and_an_env_of_its_own_is_passed_on() {
         let data = TestDir::new();
         let with = |name: &'static str, program: &str, args: &[&str], own: Option<&str>| {
-            for_tab(data.path(), program, &strings(args), |asked| {
-                own.filter(|_| asked == name).map(OsString::from)
-            })
+            for_tab(
+                data.path(),
+                program,
+                &strings(args),
+                |asked| own.filter(|_| asked == name).map(OsString::from),
+                std::iter::empty(),
+            )
         };
         let of = |program: &str, args: &[&str], own: Option<&str>| with("ENV", program, args, own);
         let file = data.path().join("shell").join("bash").join(FILE);
@@ -125,6 +141,18 @@ mod tests {
         for options in ["POSIXLY_CORRECT", "BASHOPTS", "SHELLOPTS"] {
             assert_eq!(with(options, "bash", &["-l"], Some("x")), None, "{options}");
         }
+        let inherits = |name: &str| {
+            let names = [OsString::from("PATH"), OsString::from(name)];
+            for_tab(
+                data.path(),
+                "bash",
+                &strings(&["-l"]),
+                |_| None,
+                names.into_iter(),
+            )
+        };
+        assert_eq!(inherits("BASH_FUNC_foo-bar%%"), None);
+        assert!(inherits("BASH_FUNC_foo_bar%%").is_some());
         assert_eq!(of("bash", &["-l", "build.sh"], None), None);
         assert_eq!(of("bash", &["-c", "ls"], None), None);
         assert_eq!(of("bash", &[], None), None);
@@ -137,7 +165,13 @@ mod tests {
     fn macoss_own_bash_starts_as_before() {
         let data = TestDir::new();
 
-        let setup = for_tab(data.path(), "/bin/bash", &strings(&["-l"]), |_| None);
+        let setup = for_tab(
+            data.path(),
+            "/bin/bash",
+            &strings(&["-l"]),
+            |_| None,
+            std::iter::empty(),
+        );
 
         assert_eq!(setup, None);
     }
@@ -191,7 +225,14 @@ mod tests {
         .unwrap();
         fs::write(home.join(".bashrc"), "USER_RC=1\nalias ll='ls -l'\n").unwrap();
         fs::write(home.join(".bash_logout"), "echo goodbye >> ~/said\n").unwrap();
-        let setup = for_tab(root.path(), "bash", &strings(&["-l"]), |_| None).unwrap();
+        let setup = for_tab(
+            root.path(),
+            "bash",
+            &strings(&["-l"]),
+            |_| None,
+            std::iter::empty(),
+        )
+        .unwrap();
 
         let which = "command -v agy";
         let before = say(&home, None, &bin, which);

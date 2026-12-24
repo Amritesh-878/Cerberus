@@ -355,7 +355,6 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Che
     Ok(answer)
 }
 
-/// What this start does. A check is noted before it asks GitHub, so one that fails uses up its day too.
 fn now_s() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -380,6 +379,7 @@ fn begin_start(
             let now = clock();
             step = start_step(p.check_updates, p.updates_checked, now);
             if step == StartStep::Check {
+                // Noted before GitHub is asked, so a check that fails uses up its day too.
                 p.updates_checked = Some(now);
             }
             Ok(())

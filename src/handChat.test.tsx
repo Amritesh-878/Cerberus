@@ -133,8 +133,10 @@ test("a claude started in a shell tab makes it a Claude tab while it runs", asyn
     "Started by hand: messages need a Claude tab.",
   );
   // Nothing to resume yet, so a quit now must find the shell it was.
-  const shell = { program: "powershell", cwd: FOLDER };
-  expect(savedTab(app.saves, 2) ?? shell).toMatchObject(shell);
+  expect(savedTab(app.saves, 2)).toMatchObject({
+    program: "powershell",
+    cwd: FOLDER,
+  });
 
   emit(app.pty.spawned, 0, { chat: "kept" });
   await settle();

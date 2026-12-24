@@ -297,6 +297,135 @@ fn a_store_from_a_newer_build_is_left_alone_and_a_broken_one_set_aside() {
 }
 
 #[test]
+fn a_broken_store_is_set_aside_with_its_log_and_an_older_ones_goes() {
+    let dir = TestDir::new();
+    let file = dir.path().join("usage.db");
+    let beside = |name: &str| dir.path().join(name);
+    let broken = "not a database at all, just bytes that are long enough to look like a header";
+    fs::write(&file, broken).unwrap();
+    fs::write(beside("usage.db-wal"), "fake log").unwrap();
+    fs::write(beside("usage.db-shm"), "fake index").unwrap();
+
+    drop(Store::open(&file).unwrap());
+
+    let kept = |end: &str| fs::read_to_string(beside(&format!("usage.db.unreadable{end}")));
+    assert_eq!(kept("").unwrap(), broken);
+    assert_eq!(kept("-wal").unwrap(), "fake log");
+    assert!(beside("usage.db.unreadable-shm").is_file());
+
+    fs::write(&file, broken).unwrap();
+    drop(Store::open(&file).unwrap());
+    assert!(kept("-wal").is_err(), "the older store's log is gone");
+}
+
+/// `reply_line` with a cache write, `hour` of it kept for an hour.
+fn cached_line(id: &str, model: &str, written: u64, hour: u64) -> String {
+    reply_line(id, "2026-11-25T09:00:00Z", model, 1_000_000, 0).replace(
+        r#""output_tokens":0"#,
+        &format!(
+            r#""output_tokens":0,"cache_creation_input_tokens":{written},"cache_creation":{{"ephemeral_1h_input_tokens":{hour}}}"#
+        ),
+    )
+}
+
+#[test]
+fn replies_from_before_a_price_came_get_it_once_with_their_counts_and_account_unchanged() {
+    const OPUS: &str = "claude-opus-5-6";
+    const SONNET: &str = "claude-sonnet-5-6";
+    let dir = TestDir::new();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    let shared = cached_line("shared", OPUS, 1_000_000, 1_000_000);
+    let source = chat(&a, "source", std::slice::from_ref(&shared));
+    chat(&a, "own", &[cached_line("own", OPUS, 1_000_000, 0)]);
+    let gone = chat(&a, "gone", &[cached_line("gone", SONNET, 0, 0)]);
+    chat(&b, "copy", &[shared]);
+    let accounts = [(1, a), (2, b)];
+    let file = dir.path().join("usage.db");
+    let mut old = Ledger::new(file.clone());
+    let priced = old.view(&accounts, 0, NOW);
+    // $4 in with $8 for the hour's write, and $4 in with $5 for the other.
+    assert_eq!(row(&priced[0].today, "Opus 5.6").cost, Some(21.0));
+    for model in [OPUS, SONNET] {
+        old.store.as_ref().unwrap().unprice(model, 0);
+    }
+    drop(old);
+    fs::remove_file(source).unwrap();
+    fs::remove_file(gone).unwrap();
+
+    let mut new = Ledger::new(file.clone());
+    let view = new.view(&accounts, 0, NOW);
+
+    assert_eq!(view[0].month, {
+        let mut same = priced[0].month.clone();
+        for r in same.iter_mut().filter(|r| r.model == "Sonnet 5.6") {
+            r.cost = None;
+        }
+        same
+    });
+    assert_eq!(view[1], priced[1], "the copy counts for no one else");
+    assert_eq!(new.store.as_ref().unwrap().owner_of("shared"), Some(1));
+    let mark = new.store.as_ref().unwrap().priced_by().unwrap();
+    assert_eq!(mark, prices::table_mark());
+
+    // The same table again: nothing is read, though a price is missing.
+    new.store.as_ref().unwrap().unprice(OPUS, mark);
+    drop(new);
+    let view = Ledger::new(file.clone()).view(&accounts, 0, NOW);
+    assert_eq!(row(&view[0].today, "Opus 5.6").cost, None);
+
+    // Another table: read once more.
+    let store = Store::open(&file).unwrap();
+    store.set_priced_by(mark ^ 2).unwrap();
+    drop(store);
+    let view = Ledger::new(file).view(&accounts, 0, NOW);
+    assert_eq!(row(&view[0].today, "Opus 5.6").cost, Some(21.0));
+}
+
+#[test]
+fn a_reply_read_again_after_its_model_got_a_price_is_no_longer_without_one() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acc");
+    let line = cached_line("m1", "claude-opus-5-6", 0, 0);
+    let file = chat(&home, "chat", std::slice::from_ref(&line));
+    let mut ledger = Ledger::new(dir.path().join("usage.db"));
+    ledger.view(&[(1, home.clone())], 0, NOW);
+    let store = ledger.store.as_ref().unwrap();
+    store.unprice("claude-opus-5-6", prices::table_mark());
+
+    append(&file, &format!("{line}\n"));
+    let view = ledger.view(&[(1, home)], 0, NOW);
+
+    assert_eq!(row(&view[0].today, "Opus 5.6").cost, Some(4.0));
+    assert_eq!(input_of(&view[0].today, "Opus 5.6"), 1_000_000);
+}
+
+#[test]
+fn a_half_written_copy_of_a_reply_never_gives_it_its_price() {
+    const OPUS: &str = "claude-opus-5-6";
+    let dir = TestDir::new();
+    let home = dir.path().join("acc");
+    let said = |output| reply_line("m1", "2026-11-25T09:00:00Z", OPUS, 0, output);
+    let short = chat(&home, "a-short", &[said(100_000)]);
+    let whole = chat(&home, "b-whole", &[said(1_000_000)]);
+    let accounts = [(1, home.clone())];
+    let file = dir.path().join("usage.db");
+    Ledger::new(file.clone()).view(&accounts, 0, NOW);
+    let cost_after = |mark: i32| {
+        Store::open(&file).unwrap().unprice(OPUS, mark);
+        let view = Ledger::new(file.clone()).view(&accounts, 0, NOW);
+        assert_eq!(row(&view[0].today, "Opus 5.6").tokens.output, 1_000_000);
+        row(&view[0].today, "Opus 5.6").cost
+    };
+
+    assert_eq!(cost_after(0), Some(20.0), "both versions are there");
+
+    fs::remove_file(&whole).unwrap();
+    assert_eq!(cost_after(0), None, "only the short one is left");
+    append(&short, &format!("{}\n", said(100_000)));
+    assert_eq!(cost_after(prices::table_mark()), None, "read as a new line");
+}
+
+#[test]
 fn a_store_held_by_another_program_is_left_alone_and_counted_once_it_is_free() {
     let dir = TestDir::new();
     let home = dir.path().join("acc");
@@ -567,8 +696,19 @@ fn bench_first_scan_then_refreshes() {
     Ledger::new(dir.path().join("usage.db")).view(&accounts, 0, now_ms);
     let restart = started.elapsed();
 
+    let store = Store::open(&dir.path().join("usage.db")).unwrap();
+    store.unprice("claude-opus-5-6", 0);
+    drop(store);
+    let mut ledger = Ledger::new(dir.path().join("usage.db"));
+    let started = std::time::Instant::now();
+    let view = ledger.view(&accounts, 0, now_ms);
+    let reprice = started.elapsed();
+    let left = ledger.store.as_ref().unwrap().unpriced().unwrap();
+    assert!(left.iter().all(|(m, _)| m != "claude-opus-5-6"), "{left:?}");
+    assert!(!view.is_empty());
+
     println!(
-        "files {files}, first scan {first:?}, refresh after {appended} bytes appended {refresh:?}, refresh with nothing new {idle:?}, first look after a restart {restart:?}, store {} bytes",
+        "first look after a price came {reprice:?}, files {files}, first scan {first:?}, refresh after {appended} bytes appended {refresh:?}, refresh with nothing new {idle:?}, first look after a restart {restart:?}, store {} bytes",
         fs::metadata(dir.path().join("usage.db")).map_or(0, |m| m.len())
     );
 }

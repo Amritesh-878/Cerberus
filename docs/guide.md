@@ -81,7 +81,8 @@ whether alerts and shell suggestions are on.
   account can't be removed.
 - **A tab whose account is gone** says "Work was removed. This chat is saved." with **Move to
   `<account>`** (the New tabs use account) and **Other account…**. If an account you have uses the
-  same folder, the tab goes to it by itself.
+  same folder, the tab goes to it by itself. On Linux, folders that differ only in upper and lower
+  case are two folders.
 - **Chats Claude Code deletes.** Claude Code deletes a chat's file once it has gone unused for the
   account's `cleanupPeriodDays` (30 when unset), and then Find chat, resume and Move can't reach it.
   An account kept for less than a year says "Claude Code deletes this account's chats after 30
@@ -391,9 +392,10 @@ window's own right-click menu (text boxes and the app's menus keep theirs), F5, 
 Ctrl+Shift+R (Cmd+R and Cmd+Shift+R on macOS). Ctrl+R in a terminal still reaches the shell.
 
 If a save fails, the bar shows "Tabs not saved" and Cerberus retries. Starting Cerberus again
-brings the open window forward instead of opening a second one. An unreadable `tree.db` is kept
-as `tree.db.bad` and Cerberus starts with no saved tabs. A `tree.db` opened by a version after 1.1.5
-can't be read by 1.1.5 or older: that version leaves the file as it is and doesn't save tabs.
+brings the open window forward instead of opening a second one. An unreadable `tree.db`, or one
+with missing tables, is kept as `tree.db.bad` and Cerberus starts with no saved tabs. A `tree.db`
+opened by a version after 1.1.5 can't be read by 1.1.5 or older: that version leaves the file as it is
+and doesn't save tabs.
 
 ## Keyboard shortcuts
 
@@ -450,6 +452,8 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   54 · out 14K · cache 2.1M", where cache is cache read and cache write together (hover the line for
   each). An account that used one model in the range names it after the account; one that used more
   gets a line per model with its cost and tokens. A model Cerberus has no price for shows "no price".
+  When a new version brings its price, the chat files are read once more to price its earlier replies;
+  replies whose chat file is gone stay without one, and so does that model's total while it covers them.
   The counts come from the usage numbers in each
   account's chat files and its subagents' files, read in memory. A chat copied to another account by
   a move counts once, on the account that had it first. Each reply's counts, time and model are kept
@@ -971,9 +975,11 @@ install by hand.
 | Status line settings for live cards (`live/tab-<id>.json`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 | Token counts per reply (`usage.db`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 
-Uninstalling on Windows keeps this folder unless you tick the box to delete the app data. An
+Uninstalling on Windows keeps this folder unless you tick the box to delete the app data. A
 damaged `profiles.json` is kept as `profiles.json.bad` and the app offers to start fresh; one a newer
 version wrote, or one that can't be opened, is left as it is, with what to do about it.
+A damaged `usage.db` is kept as `usage.db.unreadable`, with its `-wal` and `-shm` files, and the last 90
+days are counted again from the chat files still there.
 
 ## Building from source
 

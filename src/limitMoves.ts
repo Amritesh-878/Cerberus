@@ -1,6 +1,7 @@
 import { batch, createEffect, createMemo, createSignal, on } from "solid-js";
 
-import { type Account, type AccountId, sameFolder } from "./accounts";
+import type { Account, AccountId } from "./accounts";
+import { sameFolder } from "./folders";
 import type { AppSetup } from "./appSetup";
 import { cleared, type LiveState } from "./board";
 import { continueOnAccount, tabHasChat } from "./carry";
