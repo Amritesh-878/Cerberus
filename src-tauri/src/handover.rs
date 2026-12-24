@@ -367,7 +367,10 @@ pub fn move_to_folder(
     tab: TabId,
     folder: &str,
 ) -> Result<(), ContinueError> {
-    move_within(saved, accounts, running, tab, folder, EXIT_WAIT)
+    move_within(saved, accounts, running, tab, folder, EXIT_WAIT)?;
+    // The user picked this folder, even if it is the one a chat typed meanwhile took the tab from.
+    saved.folder_chosen(tab);
+    Ok(())
 }
 
 fn move_within(
@@ -704,6 +707,29 @@ mod tests {
             let carried = crate::sessions::transcript(&home, folder, NEWER_ID);
             assert!(carried.is_some(), "to account: {to_account}");
         }
+    }
+
+    #[test]
+    fn a_move_back_to_the_folder_a_typed_chat_left_stays() {
+        let world = world();
+        let folder = |name: &str| {
+            let dir = world.dir.path().join(name);
+            fs::create_dir_all(&dir).unwrap();
+            crate::sessions::on_disk_case(&dir.to_string_lossy())
+        };
+        let (first, typed) = (folder("first"), folder("typed"));
+        let mut tree = world.saved.load().unwrap().tree;
+        for tab in &mut tree.tabs {
+            tab.cwd = Some(first.clone());
+        }
+        world.saved.save(tree.clone()).unwrap();
+        let chat = crate::sessions::ChatId::new(Cli::Claude, NEWER_ID);
+        world.saved.keep_typed(2, chat, Some(&typed));
+
+        move_to_folder(&world.saved, &world.accounts, &world.running, 2, &first).unwrap();
+        world.saved.save(tree).unwrap();
+
+        assert_eq!(world.saved.tab(2).unwrap().cwd, Some(first));
     }
 
     #[test]

@@ -487,6 +487,13 @@ impl Saved {
         known
     }
 
+    /// The tab's next save holds a folder the user chose, whatever a typed chat had made it.
+    pub fn folder_chosen(&self, tab: TabId) {
+        if let Ok(live) = self.live() {
+            lock(&live.snapshot).moved.remove(&tab);
+        }
+    }
+
     /// Clears the ended mark when the tab has a chat of its own program to resume; without one it stays a shell rather than start a new chat.
     pub fn resume(&self, tab: TabId) -> bool {
         let has_chat = self
@@ -1035,6 +1042,8 @@ pub(crate) mod tests {
             saved.flush();
             let folder = Some(crate::sessions::on_disk_case(&folder));
             assert_eq!(saved.tab(3).unwrap().cwd, folder);
+            let on_disk = read_unlocked(&path).unwrap();
+            assert_eq!(on_disk.tabs[0].cwd, folder, "what a restart reads");
             // Once the page has caught up, a move back to the first folder is the user's.
             let mut caught_up = before.clone();
             caught_up.tabs[0].cwd.clone_from(&folder);

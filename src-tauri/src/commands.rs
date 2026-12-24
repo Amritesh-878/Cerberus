@@ -197,9 +197,13 @@ pub async fn pty_spawn(
             )
             .or_else(|| {
                 let data = app.path().app_data_dir().ok().filter(|_| wrapped)?;
-                bash::for_tab(&data, &request.program, &request.args, |name| {
-                    own_var(&request, name)
-                })
+                bash::for_tab(
+                    &data,
+                    &request.program,
+                    &request.args,
+                    |name| own_var(&request, name),
+                    std::env::vars_os().map(|(name, _)| name),
+                )
             });
         if let Some(setup) = setup {
             (request.args, request.env) = (setup.args, setup.env);
