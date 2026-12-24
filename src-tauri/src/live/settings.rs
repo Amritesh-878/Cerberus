@@ -3,6 +3,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -144,7 +147,33 @@ pub fn write(path: &Path, settings: &Value) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(path, serde_json::to_vec_pretty(settings)?)
+    let text = serde_json::to_vec_pretty(settings)?;
+    // One file serves every `agy`, and rarely changes.
+    if fs::read(path).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    let whole = path.with_extension(format!("{}-{next}.tmp", std::process::id()));
+    // Renamed into place, so a CLI starting now never reads part of it.
+    let placed = fs::write(&whole, text).and_then(|()| replace(&whole, path));
+    if placed.is_err() {
+        let _ = fs::remove_file(&whole);
+    }
+    placed
+}
+
+/// Windows refuses to replace a file another program has open, which a reader holds for a moment only.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..20 {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+    fs::rename(from, to)
 }
 
 #[cfg(test)]
@@ -179,6 +208,33 @@ mod tests {
         assert_eq!(line.padding, Some(json!(2)));
         assert_eq!(line.refresh_interval, Some(json!(5)));
         assert!(!format!("{line:?}").contains("FAKE-SECRET"));
+    }
+
+    #[test]
+    fn a_settings_file_is_never_read_half_written() {
+        let dir = TestDir::new();
+        let file = dir.path().join("live").join("agy.json");
+        // Large, so a write in place would be caught part way.
+        let version = |n: usize| json!({ "statusLine": format!("{n}").repeat(400_000) });
+        write(&file, &version(0)).unwrap();
+
+        thread::scope(|scope| {
+            for n in 1..3 {
+                let (file, version) = (&file, &version);
+                scope.spawn(move || {
+                    for turn in 0..20 {
+                        write(file, &version(n + turn % 2)).unwrap();
+                    }
+                });
+            }
+            for _ in 0..60 {
+                let text = fs::read(&file).unwrap();
+                assert!(serde_json::from_slice::<Value>(&text).is_ok());
+            }
+        });
+
+        let left: Vec<_> = fs::read_dir(file.parent().unwrap()).unwrap().collect();
+        assert_eq!(left.len(), 1, "{left:?}");
     }
 
     #[test]
