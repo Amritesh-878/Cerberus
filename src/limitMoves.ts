@@ -241,6 +241,16 @@ export function createLimitMoves(
       },
     ),
   );
+  // A newer reading below the line, a reset or a dismissal ends a warning in the core, and its popup with it.
+  createEffect(
+    on(
+      () => live().warnings,
+      (now, before: readonly LiveWarning[] = []) => {
+        for (const { account } of before)
+          if (!now.some((w) => w.account === account)) warnDone(account);
+      },
+    ),
+  );
   // The low-limit popup over the shown tab, with the core's latest numbers; a full window has the limit popup instead.
   const warnShown = createMemo(() => {
     const id = shown();

@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(setup, None);
     }
 
-    /// Runs a real login, interactive bash and gives back what `report` prints in it.
+    /// Runs a real login, interactive bash and gives back what `report` prints in it, apart from what a system prints at login.
     #[cfg(target_os = "linux")]
     fn say(home: &Path, setup: Option<&Setup>, bin: &Path, report: &str) -> String {
         use std::io::Write;
@@ -155,15 +155,15 @@ mod tests {
             .env("CERBERUS_BIN", bin)
             .envs(setup.map(|s| s.env.clone()).unwrap_or_default())
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let mut input = child.stdin.take().unwrap();
-        writeln!(input, "{report}; exit").unwrap();
+        writeln!(input, "{{ {report}; }} > ~/said; exit").unwrap();
         drop(input);
-        let out = child.wait_with_output().unwrap();
-        String::from_utf8(out.stdout).unwrap()
+        assert!(child.wait().unwrap().success());
+        fs::read_to_string(home.join("said")).unwrap()
     }
 
     #[cfg(target_os = "linux")]
@@ -187,7 +187,7 @@ mod tests {
         )
         .unwrap();
         fs::write(home.join(".bashrc"), "USER_RC=1\nalias ll='ls -l'\n").unwrap();
-        fs::write(home.join(".bash_logout"), "echo goodbye\n").unwrap();
+        fs::write(home.join(".bash_logout"), "echo goodbye >> ~/said\n").unwrap();
         let setup = for_tab(root.path(), "bash", &strings(&["-l"]), None).unwrap();
 
         let which = "command -v agy";

@@ -530,7 +530,8 @@ mod tests {
                 .unwrap();
             let mut child = Command::new("/bin/zsh")
                 .args(&setup.args)
-                .arg("-i")
+                // With its line editor on, zsh reads a terminal it finds instead of the piped lines.
+                .args(["-i", "+o", "zle"])
                 .env_clear()
                 .env("HOME", &home)
                 .env("PATH", "/usr/bin:/bin")

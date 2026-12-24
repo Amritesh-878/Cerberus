@@ -201,12 +201,13 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
   for you to send.
 - **Usage** shows Antigravity's own 5-hour and weekly Gemini limits, with their reset and when they were read,
   under the same rules as a Claude account's. They come with replies in Cerberus tabs. The last numbers
-  and their times are kept in `profiles.json`. Past the warning line a bar over the tab says so; there is one
-  Antigravity sign-in per machine, so it offers no move.
+  and their times are kept in `profiles.json`. Past the warning line a bar over the tab says so, until a newer
+  reading is below it; there is one Antigravity sign-in per machine, so it offers no move.
 - **Skills** and **Connectors** list Antigravity's plugins (with the skills they bring) and MCP servers, and
   whether each is on. Cerberus runs `agy plugin list --json` and `agy mcp list` for them, only while the card is
   open, and keeps the names and the switch: never a command, URL, argument or path.
 - **`agy` typed in a shell tab** makes it an Antigravity tab until that `agy` exits, as `claude` does.
+  The tab then shows no account, but the shell that follows still runs on the shell tab's own.
   Subcommands (`agy mcp list`), print mode (`-p`), `--hub`, `--remote-agent` and an `agy` given its own
   `--settings` run as typed, and the tab stays a shell.
 - **Extra folders** from **Edit environment** are passed as `--add-dir` at the next start.
@@ -221,7 +222,9 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
   itself: it is the only way to learn the chat's id, which resume needs. A tab already running keeps reporting
   its limits, and can still warn, until its next start; one started with the cards off shows them only after a
   start with them on.
-- An `agy` too old for `--settings` still opens, with only Skills and Connectors.
+- An `agy` too old for `--settings` still opens, with only Skills and Connectors. Cerberus asks
+  `agy --help` whether it takes it. One that gives no answer, even when asked again for longer, opens the
+  same way for that start, and the tab says its chat isn't followed this time.
 
 - **Shift+Enter** sends Ctrl+J, which both CLIs document as a new line in the prompt.
 - **A restart** starts Codex CLI fresh in the same folder. Reopen a chat inside it with `/resume`, or
@@ -357,14 +360,18 @@ the same folder in another tab or window is never taken for it. Once the chat ha
 message, the tab saves it, so a restart brings the tab back as a Claude Code tab resuming it, in
 the folder it ran in. When it exits, the tab is a shell again with that chat as its ended chat, so
 **Resume chat** and **Continue the ended chat on…** use it. A chat that exits before its first
-message leaves the tab as it was. Flags you typed (such as `--model`) aren't kept: after a restart
+message leaves the tab as it was. Until that first message, a restart, a crash or a new folder in
+**Edit environment** also finds the tab as it was, with the chat it had before. Flags you typed (such as `--model`) aren't kept: after a restart
 the chat resumes with the tab's usual start. A `claude -p` run is a command, not a chat, and is not
 followed. Tracking follows the tab's own account: a `claude` you start with another
 `CLAUDE_CONFIG_DIR` set in the shell is not followed.
 
 Shell tabs put Cerberus's own `claude` first on their PATH. It runs the real `claude` with
 your arguments and the tab's Cerberus settings, so the chat has messages and live cards like any
-Claude Code tab, and it types nothing. PowerShell and zsh put it first again after your profile.
+Claude Code tab, and it types nothing. PowerShell, zsh and bash put it, and Cerberus's `agy`, first
+again after your own startup files, whether shell suggestions are on or off. Other shells keep the
+order your files leave, and so does macOS's own `/bin/bash`, which can't be started that way (one
+from Homebrew can): there, a folder your files put first can hide it.
 `claude --resume <id>` asks Cerberus where the chat is. If another tab has it open, on any account,
 Cerberus switches to that tab instead of running it twice; `--fork-session` starts a chat of its own,
 so it runs. `claude -c` and the `--resume` picker name no chat before they start, so they aren't
@@ -591,7 +598,7 @@ popup waits for it and, with desktop alerts on, a notification says so. Like the
 first, as the default (accounts with no reading yet come after the ones with one), and
 **Not now**. An account's button moves the chat in one click; nothing moves without it. **Not now**
 leaves a small bar over the chat: **Show** opens the popup again, and **Dismiss** hides it until
-the next window.
+the next window. A newer reading below the line closes both.
 
 **A big chat whose cache has expired.** Claude keeps a chat's prompt cache for a while (about an
 hour on a subscription, five minutes on an API key), and the first reply after it expires rereads
@@ -878,10 +885,12 @@ Cerberus never types into the shell.
 | PowerShell 7 (`pwsh`) | After your profile, `Set-PSReadLineOption -PredictionSource History`, but only when PSReadLine is 2.1 or newer and predictions are off. A prediction source you already chose is kept |
 | Windows PowerShell 5.1 | Nothing changes: it ships PSReadLine 2.0, which has no predictions. Install PowerShell 7, or PSReadLine 2.1 or newer, to get them |
 | fish | Nothing: fish suggests by itself |
-| bash and Git Bash | Nothing yet |
+| bash and Git Bash | No suggestions yet |
 
 The setting is **Accounts > Suggestions from history**, on by default, and applies to shell tabs
-started after you change it. Off, shells start exactly as before. Claude Code tabs never get it;
+started after you change it. Off, shells get no suggestions. zsh still starts through the files above, and
+bash through one of its own (`shell/bash/start.bash`) that runs yours as a login bash does: both then put
+Cerberus's `claude` and `agy` first on `PATH`. Claude Code tabs never get it;
 a tab whose chat ended and became a shell does. A shell tab started with its own command or
 script (`pwsh -c ...`) is left alone, and so is the login shell Cerberus reads `PATH` from at
 start on macOS.
@@ -956,7 +965,7 @@ install by hand.
 | Accounts and settings (`profiles.json`) | `%APPDATA%\com.cerberus.terminal` | `~/Library/Application Support/com.cerberus.terminal` | `~/.config/com.cerberus.terminal` |
 | Saved tabs (`tree.db`) | same folder | same folder | same folder |
 | Services (`services.json`) | same folder | same folder | same folder |
-| zsh suggestion files (`shell/zsh`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
+| zsh and bash start files (`shell/zsh`, `shell/bash`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 | MCP config for messages between accounts (`mcp.json`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 | Status line settings for live cards (`live/tab-<id>.json`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 | Token counts per reply (`usage.db`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
