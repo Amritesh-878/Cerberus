@@ -654,6 +654,21 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_agy_cleared_and_left_with_nothing_new_said_still_ends_as_saved() {
+        let (fake, follower) = follow(Start::Shell);
+        follower.typed(9, false, Some("/w".to_owned()), |_| true);
+        follower.hear(&line(LATER, Some(FIRST), true));
+        follower.hear(&line(LATER + 1, Some(SECOND), true));
+        follower.hear(&line(LATER + 2, None, true));
+        fake.calls();
+
+        follower.typed(10, false, Some("/w".to_owned()), |_| true);
+
+        let ended = r#"{"chat":"ended","saved":true}"#;
+        assert_eq!(fake.calls(), ["left", "keep ended", ended, STARTED]);
+    }
+
+    #[test]
     fn a_typed_agy_with_no_chat_hands_the_shell_back_and_one_closed_with_the_shell_is_not_ended() {
         let (fake, follower) = follow(Start::Shell);
         follower.typed(9, false, Some("/w".to_owned()), |_| false);
