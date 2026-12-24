@@ -623,7 +623,6 @@ fn on_profiles(dir: &TestDir) -> (Live, Arc<Mutex<u32>>) {
     (live, writes)
 }
 
-/// A status line every 300 ms, its numbers unchanged, for each tick counted from the first.
 /// Sends one status line as `token`'s tab would at `at`.
 fn send_at(live: &Live, token: &str, input: &str, at: u64) {
     live.core.as_ref().unwrap().receive(event::Line {
@@ -685,6 +684,7 @@ fn a_reply_with_the_same_percentages_still_moves_the_time() {
     assert_eq!(at(), Some(3_000), "the prompt cache was renewed");
 }
 
+/// A status line every 300 ms, its numbers unchanged, for each tick counted from the first.
 fn stream(live: &Live, token: &str, ticks: std::ops::Range<u64>) {
     let core = live.core.as_ref().unwrap();
     for tick in ticks {
