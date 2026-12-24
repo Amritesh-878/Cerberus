@@ -400,6 +400,32 @@ fn a_reply_read_again_after_its_model_got_a_price_is_no_longer_without_one() {
 }
 
 #[test]
+fn a_half_written_copy_of_a_reply_never_gives_it_its_price() {
+    const OPUS: &str = "claude-opus-5-6";
+    let dir = TestDir::new();
+    let home = dir.path().join("acc");
+    let said = |output| reply_line("m1", "2026-11-25T09:00:00Z", OPUS, 0, output);
+    let short = chat(&home, "a-short", &[said(100_000)]);
+    let whole = chat(&home, "b-whole", &[said(1_000_000)]);
+    let accounts = [(1, home.clone())];
+    let file = dir.path().join("usage.db");
+    Ledger::new(file.clone()).view(&accounts, 0, NOW);
+    let cost_after = |mark: i32| {
+        Store::open(&file).unwrap().unprice(OPUS, mark);
+        let view = Ledger::new(file.clone()).view(&accounts, 0, NOW);
+        assert_eq!(row(&view[0].today, "Opus 5.6").tokens.output, 1_000_000);
+        row(&view[0].today, "Opus 5.6").cost
+    };
+
+    assert_eq!(cost_after(0), Some(20.0), "both versions are there");
+
+    fs::remove_file(&whole).unwrap();
+    assert_eq!(cost_after(0), None, "only the short one is left");
+    append(&short, &format!("{}\n", said(100_000)));
+    assert_eq!(cost_after(prices::table_mark()), None, "read as a new line");
+}
+
+#[test]
 fn a_store_held_by_another_program_is_left_alone_and_counted_once_it_is_free() {
     let dir = TestDir::new();
     let home = dir.path().join("acc");

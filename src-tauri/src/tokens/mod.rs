@@ -251,7 +251,7 @@ fn price_kept(
     let mut all_read = true;
     let mut found = Vec::new();
     if !wanted.is_empty() {
-        for (account, config_dir) in accounts {
+        for (_, config_dir) in accounts {
             for (path, _, modified) in chat_files(config_dir) {
                 if modified < oldest_ms {
                     continue;
@@ -270,7 +270,7 @@ fn price_kept(
                     if wanted.contains(&(r.model.clone(), r.fast))
                         && let Some(cost) = prices::cost(&r.model, r.fast, &r.tokens, r.written_1h)
                     {
-                        found.push((*account, r, cost));
+                        found.push((r, cost));
                     }
                 }
                 if found.len() >= BATCH_REPLIES {

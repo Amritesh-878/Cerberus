@@ -234,7 +234,10 @@ impl Store {
                     output = max(output, excluded.output),
                     cache_read = max(cache_read, excluded.cache_read),
                     cache_write = max(cache_write, excluded.cache_write),
-                    cost = coalesce(max(cost, excluded.cost), excluded.cost, cost)
+                    cost = CASE
+                        WHEN cost IS NULL AND (excluded.input < input OR excluded.output < output
+                            OR excluded.cache_read < cache_read OR excluded.cache_write < cache_write) THEN NULL
+                        ELSE coalesce(max(cost, excluded.cost), excluded.cost, cost) END
                  WHERE account = excluded.account",
             )?;
             let mut place = tx.prepare_cached(
@@ -287,20 +290,19 @@ impl Store {
     }
 
     /// Gives kept replies that have no price theirs, and changes nothing else; how many got one.
-    pub fn price(&mut self, replies: &[(AccountId, Reply, f64)]) -> rusqlite::Result<usize> {
+    pub fn price(&mut self, replies: &[(Reply, f64)]) -> rusqlite::Result<usize> {
         let tx = self.connection.transaction()?;
         let mut priced = 0;
         {
-            // Another account's copy of the chat may be all that is left, and counts only when it holds the same reply whole.
+            // A copied chat can hold a reply half written, whose price would be too low, so only the version counted here gives one.
             let mut update = tx.prepare_cached(
-                "UPDATE replies SET cost = ?2 WHERE id = ?1 AND cost IS NULL AND (account = ?3
-                    OR (input = ?4 AND output = ?5 AND cache_read = ?6 AND cache_write = ?7))",
+                "UPDATE replies SET cost = ?2 WHERE id = ?1 AND cost IS NULL
+                    AND input = ?3 AND output = ?4 AND cache_read = ?5 AND cache_write = ?6",
             )?;
-            for (account, reply, cost) in replies {
+            for (reply, cost) in replies {
                 priced += update.execute(params![
                     key_of(&reply.id),
                     cost,
-                    account,
                     signed(reply.tokens.input),
                     signed(reply.tokens.output),
                     signed(reply.tokens.cache_read),
