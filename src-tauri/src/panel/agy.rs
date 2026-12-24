@@ -55,6 +55,11 @@ struct PluginIn {
 }
 
 fn plugins(json: &[u8]) -> Option<Vec<Plugin>> {
+    // 1.6.3 prints `[]` when there are none; its plain list says this, and another version may print nothing.
+    let none = json.trim_ascii();
+    if none.is_empty() || none.starts_with(b"No plugins") {
+        return Some(Vec::new());
+    }
     let name = |n: String| short_name(&n, MOST_NAME);
     let read: Vec<PluginIn> = serde_json::from_slice(json).ok()?;
     Some(
@@ -223,6 +228,13 @@ zed: odd - name (disabled)  stdio  enabled   node x.js
             ]
         );
         assert!(!format!("{found:?}").contains("FAKE-SECRET"));
-        assert_eq!(plugins(b"No plugins installed."), None);
+    }
+
+    #[test]
+    fn no_plugins_is_an_empty_list_however_agy_says_so() {
+        for said in ["[]\n", "No plugins installed.\n", "", "\r\n"] {
+            assert_eq!(plugins(said.as_bytes()), Some(Vec::new()), "{said:?}");
+        }
+        assert_eq!(plugins(b"Plugins: notes"), None);
     }
 }
