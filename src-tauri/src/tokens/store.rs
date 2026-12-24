@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use std::time::Duration;
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, params};
 
 use crate::accounts::AccountId;
@@ -78,6 +80,31 @@ fn not_a_store(e: &rusqlite::Error) -> bool {
     )
 }
 
+/// Renames the store and its `-wal` and `-shm` files, over any set aside before.
+fn set_aside(file: &Path) -> io::Result<()> {
+    let kept = file.with_extension("db.unreadable");
+    let beside = |path: &Path, end: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(end);
+        PathBuf::from(name)
+    };
+    // The store goes last, so a move that stops halfway is tried again at the next start.
+    for end in ["-wal", "-shm", ""] {
+        let to = beside(&kept, end);
+        match fs::rename(beside(file, end), &to) {
+            // An older one's log does not belong to this store.
+            Err(e) if e.kind() == ErrorKind::NotFound && !end.is_empty() => {
+                match fs::remove_file(&to) {
+                    Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+            }
+            other => other?,
+        }
+    }
+    Ok(())
+}
+
 /// A stable 64-bit FNV-1a hash of a message id, so the file holds no ids and a reply is still recognised.
 fn key_of(id: &str) -> i64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -104,10 +131,11 @@ impl Store {
             Ok(None) => Self::in_memory(),
             Err(e) if not_a_store(&e) => {
                 eprintln!("tokens: the reply store can't be read ({e}); it was set aside");
-                let _ = fs::rename(file, file.with_extension("db.unreadable"));
-                Self::open_file(file)
+                // A log left behind would be read into the new store, so without the whole move there is none on disk.
+                set_aside(file)
+                    .inspect_err(|e| eprintln!("tokens: it could not be set aside: {e}"))
                     .ok()
-                    .flatten()
+                    .and_then(|()| Self::open_file(file).ok().flatten())
                     .or_else(Self::in_memory)
             }
             Err(e) => {
@@ -124,6 +152,8 @@ impl Store {
             let _ = fs::create_dir_all(dir);
         }
         let connection = Connection::open(file)?;
+        // Closing would delete the log of a store that turns out damaged or newer.
+        connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         // A store held by another program is tried again on the next look, so the card doesn't wait long for it.
         connection.busy_timeout(BUSY_WAIT)?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -138,6 +168,7 @@ impl Store {
             connection.execute_batch(FILES)?;
             connection.pragma_update(None, "user_version", VERSION)?;
         }
+        connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Ok(Some(Self { connection }))
     }
 

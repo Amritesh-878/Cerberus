@@ -297,6 +297,28 @@ fn a_store_from_a_newer_build_is_left_alone_and_a_broken_one_set_aside() {
 }
 
 #[test]
+fn a_broken_store_is_set_aside_with_its_log_and_an_older_ones_goes() {
+    let dir = TestDir::new();
+    let file = dir.path().join("usage.db");
+    let beside = |name: &str| dir.path().join(name);
+    let broken = "not a database at all, just bytes that are long enough to look like a header";
+    fs::write(&file, broken).unwrap();
+    fs::write(beside("usage.db-wal"), "fake log").unwrap();
+    fs::write(beside("usage.db-shm"), "fake index").unwrap();
+
+    drop(Store::open(&file).unwrap());
+
+    let kept = |end: &str| fs::read_to_string(beside(&format!("usage.db.unreadable{end}")));
+    assert_eq!(kept("").unwrap(), broken);
+    assert_eq!(kept("-wal").unwrap(), "fake log");
+    assert!(beside("usage.db.unreadable-shm").is_file());
+
+    fs::write(&file, broken).unwrap();
+    drop(Store::open(&file).unwrap());
+    assert!(kept("-wal").is_err(), "the older store's log is gone");
+}
+
+#[test]
 fn a_store_held_by_another_program_is_left_alone_and_counted_once_it_is_free() {
     let dir = TestDir::new();
     let home = dir.path().join("acc");

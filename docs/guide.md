@@ -391,9 +391,10 @@ window's own right-click menu (text boxes and the app's menus keep theirs), F5, 
 Ctrl+Shift+R (Cmd+R and Cmd+Shift+R on macOS). Ctrl+R in a terminal still reaches the shell.
 
 If a save fails, the bar shows "Tabs not saved" and Cerberus retries. Starting Cerberus again
-brings the open window forward instead of opening a second one. An unreadable `tree.db` is kept
-as `tree.db.bad` and Cerberus starts with no saved tabs. A `tree.db` opened by a version after 1.1.5
-can't be read by 1.1.5 or older: that version leaves the file as it is and doesn't save tabs.
+brings the open window forward instead of opening a second one. An unreadable `tree.db`, or one
+with missing tables, is kept as `tree.db.bad` and Cerberus starts with no saved tabs. A `tree.db`
+opened by a version after 1.1.5 can't be read by 1.1.5 or older: that version leaves the file as it is
+and doesn't save tabs.
 
 ## Keyboard shortcuts
 
@@ -971,9 +972,11 @@ install by hand.
 | Status line settings for live cards (`live/tab-<id>.json`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 | Token counts per reply (`usage.db`) | same folder | same folder | `~/.local/share/com.cerberus.terminal` |
 
-Uninstalling on Windows keeps this folder unless you tick the box to delete the app data. An
+Uninstalling on Windows keeps this folder unless you tick the box to delete the app data. A
 damaged `profiles.json` is kept as `profiles.json.bad` and the app offers to start fresh; one a newer
 version wrote, or one that can't be opened, is left as it is, with what to do about it.
+A damaged `usage.db` is kept as `usage.db.unreadable`, with its `-wal` and `-shm` files, and the last 90
+days are counted again from the chat files still there.
 
 ## Building from source
 
