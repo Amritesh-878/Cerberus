@@ -1,3 +1,5 @@
+import { sameFolder } from "./folders";
+import { type Platform, PLATFORM } from "./keys";
 import {
   isPlanner,
   type Project,
@@ -111,21 +113,12 @@ export function projectNudge(
   return tree.projects[at + 2]?.id ?? null;
 }
 
-// Windows folders (a drive letter or a UNC share) match in any case; elsewhere case and backslashes are part of the name.
-function sameFolder(a: string, b: string): boolean {
-  const windows = [a, b].some((path) => /^([a-z]:|\\\\)/i.test(path));
-  const plain = (path: string) =>
-    windows
-      ? path.replace(/[\\/]+$/, "").toLowerCase()
-      : path.replace(/\/+$/, "");
-  return plain(a) === plain(b);
-}
-
 /** The first tab a move takes to another project whose folder it doesn't run in, the dragged one or a sub-tab it carries, so the user is asked first. */
 export function crossesFolder(
   before: Tree,
   after: Tree,
   id: TabId,
+  platform: Platform = PLATFORM,
 ): { project: Project; tab: TreeTab; folder: string } | undefined {
   const moved = [
     ...after.tabs.filter((t) => t.id === id),
@@ -136,7 +129,11 @@ export function crossesFolder(
     if (!was || was.projectId === now.projectId) continue;
     const project = after.projects.find((p) => p.id === now.projectId);
     const folder = now.launch.spec.cwd;
-    if (project && folder !== null && !sameFolder(folder, project.folder))
+    if (
+      project &&
+      folder !== null &&
+      !sameFolder(folder, project.folder, platform)
+    )
       return { project, tab: now, folder };
   }
   return undefined;

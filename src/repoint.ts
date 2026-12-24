@@ -1,4 +1,5 @@
-import { isRemoved, type Profiles, sameFolder } from "./accounts";
+import { isRemoved, type Profiles } from "./accounts";
+import { sameFolder } from "./folders";
 import { shellAccount } from "./tab";
 import { moveToAccount, type Tree } from "./tree";
 

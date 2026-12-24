@@ -183,7 +183,7 @@ test("a move to a project in another folder is asked about first", () => {
       p.id === 2 ? { ...p, folder: "C:\\Code\\P1\\" } : p,
     ),
   };
-  expect(crossesFolder(tree, home, 5)).toBeUndefined();
+  expect(crossesFolder(tree, home, 5, "other")).toBeUndefined();
 });
 
 // The tree with one tab's folder changed, as Edit environment does.
@@ -212,7 +212,7 @@ test("a planner whose own folder is the new project's still asks for a sub-tab i
   });
 });
 
-test("outside Windows, folders that differ only in case are two folders", () => {
+test("on Linux, folders that differ only in case are two folders", () => {
   const tree = {
     ...inFolder(sample(), 5, "/work/Repo"),
     projects: sample().projects.map((p) =>
@@ -221,7 +221,8 @@ test("outside Windows, folders that differ only in case are two folders", () => 
   };
   const moved = placeTab(tree, 5, { kind: "end", project: 2 });
 
-  expect(crossesFolder(tree, moved, 5)?.folder).toBe("/work/Repo");
+  expect(crossesFolder(tree, moved, 5, "linux")?.folder).toBe("/work/Repo");
+  expect(crossesFolder(tree, moved, 5, "mac")).toBeUndefined();
   const slashed = inFolder(moved, 5, String.raw`/work/Repo\dir`);
   const named = {
     ...slashed,
@@ -229,7 +230,7 @@ test("outside Windows, folders that differ only in case are two folders", () => 
       p.id === 2 ? { ...p, folder: String.raw`/work/repo\dir` } : p,
     ),
   };
-  expect(crossesFolder(tree, named, 5)?.folder).toBe(
+  expect(crossesFolder(tree, named, 5, "linux")?.folder).toBe(
     String.raw`/work/Repo\dir`,
   );
 });
