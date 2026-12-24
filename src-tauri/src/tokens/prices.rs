@@ -34,7 +34,7 @@ const fn rates(input: f64, output: f64, cache_read: f64) -> Rates {
     }
 }
 
-// Anthropic's first-party list prices as of 2026-11; cache reads are 0.1x input unless the model says otherwise.
+// Anthropic's first-party list prices as of 2026-12-24; cache reads are 0.1x input unless the model says otherwise.
 const PRICES: &[Price] = &[
     Price {
         id: "claude-fable-5-2",
@@ -79,6 +79,13 @@ const PRICES: &[Price] = &[
         fast: None,
     },
     Price {
+        id: "claude-opus-5-6",
+        name: "Opus 5.6",
+        rates: rates(4.0, 20.0, 0.20),
+        long: None,
+        fast: Some((8.0, 40.0)),
+    },
+    Price {
         id: "claude-opus-5-5",
         name: "Opus 5.5",
         rates: rates(4.0, 20.0, 0.20),
@@ -110,6 +117,13 @@ const PRICES: &[Price] = &[
         id: "claude-opus-4-6",
         name: "Opus 4.6",
         rates: rates(5.0, 25.0, 0.50),
+        long: None,
+        fast: None,
+    },
+    Price {
+        id: "claude-sonnet-5-6",
+        name: "Sonnet 5.6",
+        rates: rates(2.0, 10.0, 0.10),
         long: None,
         fast: None,
     },
@@ -225,6 +239,27 @@ mod tests {
             cost("claude-opus-5-5", false, &all, 1_000_000),
             4.0 + 20.0 + 0.2 + 8.0
         ));
+    }
+
+    #[test]
+    fn the_5_6_models_have_their_own_prices_whatever_the_prompt_length() {
+        let all = tokens(1_000_000, 1_000_000, 1_000_000, 1_000_000);
+
+        assert_eq!(name_of("claude-opus-5-6"), "Opus 5.6");
+        assert_eq!(name_of("claude-sonnet-5-6"), "Sonnet 5.6");
+        assert!(near(
+            cost("claude-opus-5-6", false, &all, 0),
+            4.0 + 20.0 + 0.2 + 5.0
+        ));
+        assert!(near(
+            cost("claude-opus-5-6", true, &all, 0),
+            8.0 + 40.0 + 0.4 + 10.0
+        ));
+        assert!(near(
+            cost("claude-sonnet-5-6", false, &all, 1_000_000),
+            2.0 + 10.0 + 0.1 + 4.0
+        ));
+        assert_eq!(cost("claude-sonnet-5-6", true, &all, 0), None);
     }
 
     #[test]
