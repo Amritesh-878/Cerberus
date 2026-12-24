@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 
+import type { Profiles } from "./accounts";
 import {
   activeTitle,
   CHOICES,
@@ -63,6 +64,8 @@ async function app(
     resume?: string;
     panel?: boolean;
     tree?: SavedTree;
+    profiles?: () => Profiles;
+    removeAccount?: (confirmed: boolean) => unknown;
   } = {},
 ) {
   const pty = ptyCore();
@@ -71,7 +74,9 @@ async function app(
     ...SAVED,
     panel: { ...SAVED.panel, open: options.panel ?? false },
   };
-  const root = await renderApp(() => profiles, {
+  const root = await renderApp(options.profiles ?? (() => profiles), {
+    remove_account: (args) =>
+      options.removeAccount?.(field(args, "confirmed") === true),
     ...pty.core,
     pty_spawn: (args) => ({
       ...pty.core.pty_spawn(args),
@@ -305,6 +310,48 @@ test("a shell after a typed agy's chat keeps its account, now and after a restar
   const again = await app({ tree: { ...tree, tabs }, ended: [4] });
   await open(again.root, "Antigravity CLI");
   expect(field(again.spawned[0], "account")).toBe(1);
+});
+
+test("removing the account of an ended agy tab's shell moves that shell and keeps the chat", async () => {
+  let profiles = SAVED;
+  const tree = {
+    ...TREE,
+    tabs: [{ ...tab(2, "named", "agy"), account: 1 }],
+  };
+  const { root, saves, spawned } = await app({
+    tree,
+    ended: [2],
+    profiles: () => profiles,
+    removeAccount: (confirmed) => {
+      if (!confirmed) return { kind: "inUse", tabs: ["alpha / named"] };
+      const on = (id: number) => SAVED.accounts.filter((a) => a.id === id);
+      profiles = {
+        ...SAVED,
+        accounts: on(0),
+        retired: on(1),
+        revision: 1,
+      };
+      return { kind: "removed", profiles };
+    },
+  });
+  await open(root, "named");
+  expect(field(spawned[0], "account")).toBe(1);
+
+  click(root, "Accounts");
+  await settle();
+  const work = [...root.querySelectorAll<HTMLElement>(".accounts li")].find(
+    (li) => li.querySelector("strong")?.textContent === "work",
+  );
+  click(work ?? root, "Remove");
+  await settle();
+  click(root.querySelector(".row-confirm") ?? root, "Move and remove work");
+  await settle();
+  await settle();
+  await open(root, "named");
+
+  expect(root.querySelector(".removed-note")).toBeNull();
+  expect(field(spawned.at(-1), "account")).toBe(0);
+  expect(saves.at(-1)?.tabs[0]).toMatchObject({ program: "agy", account: 0 });
 });
 
 test("a shell that exits with an unsaved agy in it starts again as the shell, never as agy", async () => {

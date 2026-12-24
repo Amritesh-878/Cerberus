@@ -120,6 +120,7 @@ export function createLimitMoves(
         return true;
       },
       async (error: unknown) => {
+        tabs.hands.handBack(id);
         // Asked only now, as the move has stopped the tab and its last message is saved.
         const leaving = quiet || tabs.onRemoved(id);
         if (leaving && !(await tabHasChat(id).catch(() => true))) {
@@ -132,7 +133,6 @@ export function createLimitMoves(
           });
           return true;
         }
-        tabs.hands.handBack(id);
         if (!quiet)
           setMoveFailed({ account: account.name, reason: String(error) });
         restart();
