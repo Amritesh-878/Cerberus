@@ -12,7 +12,7 @@ import { RemovedNote } from "./RemovedNote";
 import { ServiceOutput } from "./ServiceOutput";
 import { SplitEdge } from "./SidebarEdge";
 import { newTabLabel, setupGaps, stepFor } from "./steps";
-import { tabKind } from "./tab";
+import { shellAccount, tabKind } from "./tab";
 import type { TabAlert } from "./tabsState";
 import { TerminalView } from "./Terminal";
 import type { TabId, TreeTab } from "./tree";
@@ -65,7 +65,7 @@ function TabPane(props: {
           fallback={
             <Show when={tabs().onRemoved(id())}>
               <RemovedNote
-                name={props.tab.launch.account?.name ?? "This account"}
+                name={shellAccount(props.tab.launch)?.name ?? "This account"}
                 chat={props.tab.launch.program === "claude"}
                 to={tabs().defaultTarget()}
                 accounts={props.profiles.accounts}
@@ -110,6 +110,7 @@ function TabPane(props: {
         }}
         onExit={() => {
           const at = id();
+          tabs().hands.handBack(at);
           tabs().setBoard((b) => exited(b, at));
         }}
         onStartFailed={() => {
@@ -119,6 +120,7 @@ function TabPane(props: {
         }}
         onLost={() => {
           const at = id();
+          tabs().hands.handBack(at);
           tabs().markLost(at);
           tabs().setBoard((b) => exited(b, at));
         }}

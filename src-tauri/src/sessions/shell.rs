@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::saved::{Saved, TabId};
 use crate::sessions::procs::Probes;
 use crate::sessions::watch::{Follower, read_current};
-use crate::sessions::{Cli, SessionFile, TabState, Watched};
+use crate::sessions::{ChatId, Cli, SessionFile, TabState, Watched};
 
 // Looking costs one listing of the account's `sessions` folder; the process walk runs only for a new file in it.
 const LOOK: Duration = Duration::from_secs(1);
@@ -27,6 +27,8 @@ pub enum HandChat {
         wrapped: bool,
         cli: Cli,
     },
+    /// The chat can be resumed now, so it is the tab's own from here on.
+    Kept,
     /// `saved` when the chat can be resumed, so the tab keeps it as its ended chat.
     Ended { saved: bool },
 }
@@ -218,19 +220,34 @@ pub fn watch_shell(
 
 /// Keeps a chat started by hand in the tab's saved record: a restart resumes it, and its end leaves it as the ended chat.
 pub struct Keeper {
-    pub saved: Saved,
-    pub tab: TabId,
+    saved: Saved,
+    tab: TabId,
+    /// The running chat's folder.
+    cwd: Option<String>,
 }
 
 impl Keeper {
-    pub fn session(&self, id: &str) {
-        self.saved.set_session(self.tab, Cli::Claude, id);
-        self.saved.set_ended(self.tab, false);
+    pub fn new(saved: Saved, tab: TabId) -> Self {
+        Self {
+            saved,
+            tab,
+            cwd: None,
+        }
     }
 
-    pub fn chat(&self, chat: &HandChat) {
-        if *chat == (HandChat::Ended { saved: true }) {
-            self.saved.set_ended(self.tab, true);
+    pub fn session(&self, id: &str) {
+        let chat = ChatId::new(Cli::Claude, id);
+        self.saved.keep_typed(self.tab, chat, self.cwd.as_deref());
+    }
+
+    pub fn chat(&mut self, chat: &HandChat) {
+        match chat {
+            // Not the tab's yet: until it can be resumed, a quit leaves the tab as it was.
+            HandChat::Started { cwd, .. } => self.cwd.clone_from(cwd),
+            HandChat::Ended { saved: true } => {
+                self.saved.set_ended(self.tab, true);
+            }
+            HandChat::Kept | HandChat::Ended { saved: false } => {}
         }
     }
 }

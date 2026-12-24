@@ -515,6 +515,19 @@ test("Not now leaves a bar whose Show opens the popup again, and Dismiss tells t
   expect(live.calls.map((c) => c.cmd)).not.toContain("continue_on_account");
 });
 
+test("a warning the core ends for a newer reading closes its popup and its bar", async () => {
+  const live = liveCore();
+  const root = await renderApp(live.profiles, live.core);
+  await open(root, "planner");
+
+  await warn(WARNING);
+  expect(popup()).not.toBeNull();
+  await emitEvent("live", VIEW);
+  await settle();
+  expect(popup()).toBeNull();
+  expect(root.querySelector(".live-warning")).toBeNull();
+});
+
 test("a warning with no signed-in account below the line offers no move", async () => {
   const live = liveCore();
   const root = await renderApp(live.profiles, live.core);

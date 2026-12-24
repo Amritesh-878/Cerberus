@@ -113,6 +113,7 @@ export function createAppModel() {
         return;
       addDirs.add(id, folder);
     },
+    handBack: tabs.hands.handBack,
     setAlert,
   };
   const saveEnvironment = (id: TabId, change: EnvironmentChange) => {

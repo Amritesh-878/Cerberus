@@ -341,7 +341,17 @@ pub struct Warning {
 #[derive(Debug, Default)]
 pub struct Warner {
     warned: HashMap<AccountId, u64>,
-    open: BTreeMap<AccountId, (TabId, Window, u64)>,
+    open: BTreeMap<AccountId, Open>,
+}
+
+#[derive(Debug)]
+struct Open {
+    tab: TabId,
+    window: Window,
+    /// When the newest reading came, in Unix milliseconds.
+    seen: u64,
+    /// The newest reading is past the line; one below it hides the warning without dismissing it.
+    past: bool,
 }
 
 impl Warner {
@@ -355,7 +365,16 @@ impl Warner {
         warn_at: u8,
     ) -> bool {
         // A reading of a window that had reset when it came says nothing about the window now running.
-        if window.used < f64::from(warn_at) || window.resets_at.saturating_mul(1000) <= at_ms {
+        if window.resets_at.saturating_mul(1000) <= at_ms {
+            return false;
+        }
+        if window.used < f64::from(warn_at) {
+            if let Some(open) = self.open.get_mut(&account)
+                && at_ms >= open.seen
+            {
+                open.past = false;
+                open.seen = at_ms;
+            }
             return false;
         }
         if self
@@ -364,16 +383,31 @@ impl Warner {
             .is_some_and(|&warned| warned.abs_diff(window.resets_at) <= SAME_WINDOW_S)
         {
             // Same window: a banner still showing follows the newer use, a dismissed one stays gone.
-            if let Some((_, shown, seen)) = self.open.get_mut(&account)
-                && at_ms >= *seen
+            if let Some(open) = self.open.get_mut(&account)
+                && at_ms >= open.seen
             {
-                shown.used = window.used;
-                *seen = at_ms;
+                open.window.used = window.used;
+                open.seen = at_ms;
+                open.past = true;
             }
             return false;
         }
+        // Another tab's older reading can name another window; the newer one already said where things stand.
+        if self
+            .open
+            .get(&account)
+            .is_some_and(|open| at_ms < open.seen)
+        {
+            return false;
+        }
         self.warned.insert(account, window.resets_at);
-        self.open.insert(account, (tab, window, at_ms));
+        let open = Open {
+            tab,
+            window,
+            seen: at_ms,
+            past: true,
+        };
+        self.open.insert(account, open);
         true
     }
 
@@ -387,11 +421,11 @@ impl Warner {
         is_on: impl Fn(TabId, AccountId) -> bool,
         next: impl Fn(AccountId) -> Option<TabId>,
     ) {
-        for (&account, (tab, ..)) in &mut self.open {
-            if !is_on(*tab, account)
+        for (&account, open) in &mut self.open {
+            if !is_on(open.tab, account)
                 && let Some(next) = next(account)
             {
-                *tab = next;
+                open.tab = next;
             }
         }
     }
@@ -406,13 +440,13 @@ impl Warner {
     ) -> Vec<Warning> {
         self.open
             .iter()
-            .filter(|(_, (_, w, _))| w.resets_at > now_s)
-            .map(|(&account, &(tab, w, as_of))| Warning {
+            .filter(|(_, open)| open.past && open.window.resets_at > now_s)
+            .map(|(&account, open)| Warning {
                 account,
-                tab,
-                used: w.used,
-                resets_at: w.resets_at,
-                as_of,
+                tab: open.tab,
+                used: open.window.used,
+                resets_at: open.window.resets_at,
+                as_of: open.seen,
                 offers: offers(meters, accounts, account, warn_at, now_s),
             })
             .collect()
@@ -698,6 +732,30 @@ mod tests {
         let shown = warner.view(&Meters::default(), &[1], 85, NOW);
         assert_eq!(shown[0].used, 91.0, "the banner follows the newer use");
         assert!(warner.check(1, 7, at(86.0, RESET + SAME_WINDOW_S + 1), SEEN, 85));
+    }
+
+    #[test]
+    fn a_newer_reading_below_the_line_closes_the_warning_and_an_older_one_does_not() {
+        let mut warner = Warner::default();
+        let at = |used, resets_at| Window { used, resets_at };
+        let shown = |warner: &Warner| warner.view(&Meters::default(), &[1], 85, NOW).len();
+        assert!(warner.check(1, 7, at(92.0, RESET), SEEN, 85));
+
+        warner.check(1, 8, at(40.0, RESET), SEEN - 1, 85);
+        assert_eq!(shown(&warner), 1, "an older reading");
+        // Another login's window resets at a time of its own.
+        warner.check(1, 7, at(3.0, RESET + 9_000), SEEN + 1, 85);
+        assert_eq!(shown(&warner), 0);
+        assert!(!warner.check(1, 8, at(90.0, RESET + 9_000), SEEN, 85));
+        assert_eq!(shown(&warner), 0, "an older reading of that window");
+        // Back on the first login: shown again, with no second alert.
+        assert!(!warner.check(1, 7, at(93.0, RESET), SEEN + 2, 85));
+        assert_eq!(shown(&warner), 1);
+
+        warner.dismiss(1);
+        warner.check(1, 7, at(3.0, RESET), SEEN + 3, 85);
+        assert!(!warner.check(1, 7, at(94.0, RESET), SEEN + 4, 85));
+        assert_eq!(shown(&warner), 0, "dismissed for the rest of its window");
     }
 
     #[test]

@@ -282,7 +282,10 @@ fn continue_within(
         let name = accounts.load()?.account(account)?.name.clone();
         return Err(ContinueError::SignedOut(name));
     }
-    let cwd = saved_tab
+    // Read again, as a chat typed in the tab can become its own, in another folder, while the move waits.
+    let cwd = saved
+        .tab(tab)
+        .ok_or(ContinueError::NoTab)?
         .cwd
         .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
     let running_by = &running.probes.running_by;
@@ -380,10 +383,11 @@ fn move_within(
         return Err(ContinueError::NoFolder);
     }
     let _moving = running.begin_move(tab).ok_or(ContinueError::Busy)?;
-    let saved_tab = saved.tab(tab).ok_or(ContinueError::NoTab)?;
     if !running.settle(tab, wait) {
         return Err(ContinueError::Running);
     }
+    // Read once all has ended, as a chat typed in the tab can become its own, in another folder, at the last look.
+    let saved_tab = saved.tab(tab).ok_or(ContinueError::NoTab)?;
     // A shell, or a chat that never started, has nothing to carry.
     let Some(id) = saved.session_of(tab, Cli::Claude) else {
         return Ok(());
@@ -655,6 +659,51 @@ mod tests {
         let home = world.dir.path().join(".claude-personal");
         assert!(crate::sessions::transcript(&home, &plans, ID).is_some());
         assert!(!world.copied(ID).exists(), "the chat left its account");
+    }
+
+    #[test]
+    fn a_typed_chat_kept_while_a_move_waits_is_carried_from_its_own_folder() {
+        for to_account in [false, true] {
+            let world = world();
+            let folder = |name: &str| {
+                let dir = world.dir.path().join(name);
+                fs::create_dir_all(&dir).unwrap();
+                crate::sessions::on_disk_case(&dir.to_string_lossy())
+            };
+            let (own, plans) = (folder("own"), folder("plans"));
+            let home = world.dir.path().join(".claude-personal");
+            let project = home.join("projects").join(slug(&own));
+            fs::create_dir_all(&project).unwrap();
+            fs::write(project.join(format!("{NEWER_ID}.jsonl")), "typed").unwrap();
+            let (saved, chat_folder) = (world.saved.clone(), own.clone());
+            world.running.watching(
+                2,
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(50));
+                    let chat = crate::sessions::ChatId::new(Cli::Claude, NEWER_ID);
+                    saved.keep_typed(2, chat, Some(&chat_folder));
+                }),
+            );
+
+            let (home, folder) = if to_account {
+                world.continue_to(1, true).unwrap();
+                (world.dir.path().join(".claude-work"), &own)
+            } else {
+                move_within(
+                    &world.saved,
+                    &world.accounts,
+                    &world.running,
+                    2,
+                    &plans,
+                    Duration::from_secs(5),
+                )
+                .unwrap();
+                (home, &plans)
+            };
+
+            let carried = crate::sessions::transcript(&home, folder, NEWER_ID);
+            assert!(carried.is_some(), "to account: {to_account}");
+        }
     }
 
     #[test]

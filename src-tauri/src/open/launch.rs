@@ -123,6 +123,12 @@ fn wrapper_answer(app: &AppHandle, args: &[String]) -> Option<(i32, String)> {
         let followed = follower.typed(pid, continued, cwd, is_running);
         return Some((if followed { 0 } else { MISSED }, String::new()));
     }
+    if kind == agy_wrapper::SLOW {
+        if let Some(follower) = app.state::<agy_chat::Shells>().of(tab) {
+            follower.too_slow();
+        }
+        return Some((0, String::new()));
+    }
     let resumed = match kind.as_str() {
         wrapper::RESUME_HERE => Some(Cli::Claude),
         agy_wrapper::RESUME_HERE => Some(Cli::Agy),

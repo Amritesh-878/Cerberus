@@ -250,6 +250,7 @@ impl Db {
             sessions,
             ended,
             env,
+            moved: HashMap::new(),
         })
     }
 
@@ -327,6 +328,7 @@ mod tests {
             sessions: HashMap::from([(3, ChatId::new(Cli::Claude, SESSION))]),
             ended: HashSet::new(),
             env: HashMap::new(),
+            moved: HashMap::new(),
         };
         snapshot.tree.tabs.swap(0, 2);
 
@@ -343,6 +345,7 @@ mod tests {
             sessions: HashMap::from([(3, ChatId::new(Cli::Claude, SESSION))]),
             ended: HashSet::from([3]),
             env: HashMap::new(),
+            moved: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -395,6 +398,7 @@ mod tests {
             sessions: HashMap::new(),
             ended: HashSet::new(),
             env: HashMap::new(),
+            moved: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -438,6 +442,7 @@ mod tests {
             sessions: HashMap::new(),
             ended: HashSet::new(),
             env: HashMap::new(),
+            moved: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -671,6 +676,7 @@ mod tests {
                 sessions: HashMap::new(),
                 ended: HashSet::new(),
                 env: HashMap::new(),
+                moved: HashMap::new(),
             }
         );
     }
@@ -684,6 +690,7 @@ mod tests {
             sessions: HashMap::new(),
             ended: HashSet::new(),
             env: HashMap::new(),
+            moved: HashMap::new(),
         };
         Db::open(&path).unwrap().write(&snapshot).unwrap();
 
@@ -703,6 +710,7 @@ mod tests {
             sessions: HashMap::new(),
             ended: HashSet::new(),
             env: HashMap::new(),
+            moved: HashMap::new(),
         })
         .unwrap();
 

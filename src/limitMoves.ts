@@ -15,6 +15,7 @@ import { AFTER_LIMIT, type LimitHit, limitOffers, LimitQueue } from "./limits";
 import { sendWarning } from "./notify";
 import type { Prefills } from "./startTask";
 import type { Tabs } from "./tabsState";
+import { shellAccount } from "./tab";
 import { moveToAccount, type TabId } from "./tree";
 
 /** The limit and low-limit popups, and moving a chat to another account from them or from a menu. */
@@ -82,6 +83,7 @@ export function createLimitMoves(
   // A tab with no chat to carry just starts again on the account picked.
   const restartOn = (id: TabId, account: Account) => {
     batch(() => {
+      tabs.hands.handBack(id);
       setTree(moveToAccount(tree(), id, account));
       setRun(id, runOf(id) + 1);
     });
@@ -110,6 +112,7 @@ export function createLimitMoves(
     };
     return continueOnAccount(id, account.id).then(
       () => {
+        tabs.hands.handBack(id);
         setTree(moveToAccount(tree(), id, account));
         tabs.markEnded(id, false);
         if (afterLimit) prefills.set(id, AFTER_LIMIT);
@@ -117,6 +120,7 @@ export function createLimitMoves(
         return true;
       },
       async (error: unknown) => {
+        tabs.hands.handBack(id);
         // Asked only now, as the move has stopped the tab and its last message is saved.
         const leaving = quiet || tabs.onRemoved(id);
         if (leaving && !(await tabHasChat(id).catch(() => true))) {
@@ -140,15 +144,24 @@ export function createLimitMoves(
   const moveTabsOff = async (from: AccountId, to: Account) => {
     const source = setup.profiles()?.accounts.find((a) => a.id === from);
     const ids = tree()
-      .tabs.filter((t) => t.launch.account?.id === from)
+      .tabs.filter((t) => shellAccount(t.launch)?.id === from)
       .map((t) => t.id);
     const stayed: string[] = [];
     for (const id of ids) {
-      const tab = tabById(id);
       // A tab already moving finishes its own move.
-      if (!tab || moving().has(id)) continue;
+      if (!tabById(id) || moving().has(id)) continue;
       if (source && sameFolder(source.configDir, to.configDir)) {
         setTree(moveToAccount(tree(), id, to));
+        continue;
+      }
+      // The move stops a chat typed in the tab, so one with nothing to resume gives way to the tab's own.
+      tabs.hands.handBack(id);
+      const tab = tabById(id);
+      if (!tab) continue;
+      if (tab.launch.program === "agy" && !tabs.ended().has(id)) {
+        // Its chat has no account and runs on; only the shell after it moves.
+        setTree(moveToAccount(tree(), id, to));
+        tabs.hands.shellMoved(id);
       } else if (tab.launch.program !== "claude") {
         restartOn(id, to);
       } else if (!(await continueOn(id, to, false, true))) {
@@ -226,6 +239,16 @@ export function createLimitMoves(
             asOf: w.asOf,
           });
         }
+      },
+    ),
+  );
+  // A newer reading below the line, a reset or a dismissal ends a warning in the core, and its popup with it.
+  createEffect(
+    on(
+      () => live().warnings,
+      (now, before: readonly LiveWarning[] = []) => {
+        for (const { account } of before)
+          if (!now.some((w) => w.account === account)) warnDone(account);
       },
     ),
   );

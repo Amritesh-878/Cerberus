@@ -8,6 +8,7 @@ export interface SpawnSpec {
   args: string[];
   /** `null` starts in the user's home folder. */
   cwd: string | null;
+  /** The account a shell in the tab runs on too, which an Antigravity chat itself ignores. */
   account: number | null;
   /** Folders beside `cwd` that a Claude Code or Antigravity chat starts with; the core checks each one. Missing means none. */
   dirs?: string[];
@@ -44,12 +45,15 @@ export type HandChat =
       wrapped: boolean;
       cli: "claude" | "agy";
     }
+  /** The chat can be resumed from here on. */
+  | { chat: "kept" }
   | { chat: "ended"; saved: boolean };
 
-/** An Antigravity chat: up with its title, not found when resumed, or already running in another tab. */
+/** An Antigravity chat: up with its title, not found when resumed, already running in another tab, or not followed as `agy` was too slow to answer. */
 export type AgyChat =
   | { agy: "up"; title: string | null }
   | { agy: "notFound" }
+  | { agy: "slow" }
   | { agy: "openIn"; tab: number };
 
 export interface SessionHandlers {

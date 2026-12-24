@@ -3,6 +3,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -141,10 +144,40 @@ pub fn settings(status: Option<&str>, hook: &str, theirs: Option<&TheirLine>) ->
 }
 
 pub fn write(path: &Path, settings: &Value) -> io::Result<()> {
+    write_whole(path, &serde_json::to_vec_pretty(settings)?)
+}
+
+/// Writes a file that a program may be reading as it starts: all of it or none.
+pub fn write_whole(path: &Path, text: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(path, serde_json::to_vec_pretty(settings)?)
+    // One file serves every tab, and rarely changes.
+    if fs::read(path).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    let whole = path.with_extension(format!("{}-{next}.tmp", std::process::id()));
+    // Renamed into place, so a CLI starting now never reads part of it.
+    let placed = fs::write(&whole, text).and_then(|()| replace(&whole, path));
+    if placed.is_err() {
+        let _ = fs::remove_file(&whole);
+    }
+    placed
+}
+
+/// Windows refuses to replace a file another program has open, which a reader holds for a moment only.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..20 {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+    fs::rename(from, to)
 }
 
 #[cfg(test)]
@@ -179,6 +212,27 @@ mod tests {
         assert_eq!(line.padding, Some(json!(2)));
         assert_eq!(line.refresh_interval, Some(json!(5)));
         assert!(!format!("{line:?}").contains("FAKE-SECRET"));
+    }
+
+    #[test]
+    fn a_settings_file_is_never_read_half_written() {
+        let dir = TestDir::new();
+        let file = dir.path().join("live").join("agy.json");
+        let (old, new) = (
+            json!({ "statusLine": "old" }),
+            json!({ "statusLine": "new" }),
+        );
+        write(&file, &old).unwrap();
+        // A CLI that opened the file just before it changes.
+        let reader = fs::File::open(&file).unwrap();
+
+        write(&file, &new).unwrap();
+
+        assert_eq!(serde_json::from_reader::<_, Value>(reader).unwrap(), old);
+        let now = fs::read(&file).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&now).unwrap(), new);
+        let left: Vec<_> = fs::read_dir(file.parent().unwrap()).unwrap().collect();
+        assert_eq!(left.len(), 1, "{left:?}");
     }
 
     #[test]

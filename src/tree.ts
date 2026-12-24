@@ -1,4 +1,4 @@
-import type { Tab, TabAccount } from "./tab";
+import { isOtherCli, type Tab, type TabAccount } from "./tab";
 
 export type ProjectId = number;
 export type TabId = number;
@@ -186,9 +186,13 @@ export function moveToAccount(
     ...tree,
     tabs: tree.tabs.map((t) => {
       if (t.id !== id) return t;
+      const moved = { id: account.id, name: account.name };
       const launch: Tab = {
         ...t.launch,
-        account: { id: account.id, name: account.name },
+        // An Antigravity chat has no account; only the shell after it moves.
+        ...(isOtherCli(t.launch.program)
+          ? { shellAccount: moved }
+          : { account: moved }),
         spec: { ...t.launch.spec, account: account.id },
       };
       const title =

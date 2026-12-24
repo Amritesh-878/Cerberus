@@ -66,6 +66,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             unstarted={tabs().neverStarted(tab().id)}
             canContinue={mayContinue(tab().id)}
             failed={tabs().resumeFailure(tab().id)}
+            agy={tab().launch.program === "agy"}
             onNewChat={() => {
               const id = tab().id;
               newChat(id).then(

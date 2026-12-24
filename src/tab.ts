@@ -14,6 +14,8 @@ export interface Tab {
   spec: SpawnSpec;
   imagePasteKey: string | null;
   account: TabAccount | null;
+  /** The account of the shell an Antigravity chat was typed in, for the shell that follows it; the chat itself has none. */
+  shellAccount?: TabAccount | null;
   /** Typed into the program once it starts, never followed by Enter. */
   input: string | null;
   /** Opened to sign the account in, so the tab shows how to finish. */
@@ -32,6 +34,11 @@ export const OTHER_CLIS = ["agy", "codex"] as const;
 
 export function isOtherCli(program: string): boolean {
   return (OTHER_CLIS as readonly string[]).includes(program);
+}
+
+/** The account a shell in the tab runs on. */
+export function shellAccount(tab: Tab): TabAccount | null {
+  return tab.account ?? tab.shellAccount ?? null;
 }
 
 /** How the terminal treats keys: a tab whose chat ended runs a shell. */

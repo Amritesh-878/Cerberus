@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 #[cfg(unix)]
 const OWN_FLAGS: [&str; 2] = ["--conversation", "--dangerously-skip-permissions"];
 const HELP_TIMEOUT: Duration = Duration::from_secs(3);
+/// A first start can wait on a virus scan or a cold disk, so one that said nothing is asked once more for this long.
+const SLOW_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Answers by file and modification time, since the help check starts the program.
 static HELP: Mutex<Option<HashMap<PathBuf, (SystemTime, String)>>> = Mutex::new(None);
@@ -31,7 +33,7 @@ pub fn is_antigravity(agy: &Path) -> bool {
         return true;
     }
     // A program that did not answer in time is asked again next time, not ruled out.
-    help(agy).is_some_and(|help| OWN_FLAGS.iter().all(|flag| help.contains(flag)))
+    help(agy, HELP_TIMEOUT).is_some_and(|help| OWN_FLAGS.iter().all(|flag| help.contains(flag)))
 }
 
 // The Windows installer's folder is known, so no other `agy` is taken there.
@@ -40,13 +42,30 @@ pub fn is_antigravity(_agy: &Path) -> bool {
     false
 }
 
-/// Whether it takes `--settings`, without which an older `agy` would refuse to start.
-pub fn takes_settings(agy: &Path) -> bool {
-    help(agy).is_some_and(|help| help.contains("--settings"))
+/// Whether an `agy` can be started with Cerberus's status line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settings {
+    Taken,
+    /// It is from before `--settings` and would refuse to start with it.
+    TooOld,
+    /// It never said, which does not make it old.
+    NoAnswer,
+}
+
+pub fn settings(agy: &Path) -> Settings {
+    settings_within(agy, [HELP_TIMEOUT, SLOW_TIMEOUT])
+}
+
+fn settings_within(agy: &Path, waits: [Duration; 2]) -> Settings {
+    match waits.into_iter().find_map(|wait| help(agy, wait)) {
+        Some(help) if help.contains("--settings") => Settings::Taken,
+        Some(_) => Settings::TooOld,
+        None => Settings::NoAnswer,
+    }
 }
 
 /// Its help text, asked for once per version of the file; `None` when it did not answer.
-fn help(agy: &Path) -> Option<String> {
+fn help(agy: &Path, wait: Duration) -> Option<String> {
     let modified = agy.metadata().and_then(|m| m.modified()).ok()?;
     let mut known = HELP.lock().unwrap_or_else(PoisonError::into_inner);
     let known = known.get_or_insert_with(HashMap::new);
@@ -57,10 +76,69 @@ fn help(agy: &Path) -> Option<String> {
     }
     let mut command = crate::user_env::command(agy);
     command.arg("--help");
-    let ran = crate::run::run_joined(command, HELP_TIMEOUT).ok()?;
+    let ran = crate::run::run_joined(command, wait).ok()?;
     let help = String::from_utf8_lossy(&ran.stdout).into_owned();
+    if help.trim().is_empty() {
+        return None;
+    }
     known.insert(agy.to_path_buf(), (modified, help.clone()));
     Some(help)
+}
+
+#[cfg(test)]
+mod slow_tests {
+    use super::*;
+    use crate::accounts::testdir::TestDir;
+
+    /// A stand-in `agy` whose first `slow` runs hang and whose later ones print its help.
+    fn slow_agy(dir: &Path, slow: usize) -> PathBuf {
+        let ran = |n: usize| dir.join(format!("ran-{n}"));
+        #[cfg(windows)]
+        {
+            let agy = dir.join("agy.cmd");
+            let hangs: String = (0..slow)
+                .map(|n| {
+                    let ran = ran(n).display().to_string();
+                    format!("if not exist \"{ran}\" (\r\n  echo x> \"{ran}\"\r\n  ping -n 30 127.0.0.1 >nul\r\n)\r\n")
+                })
+                .collect();
+            std::fs::write(&agy, format!("@echo off\r\n{hangs}echo   --settings\r\n")).unwrap();
+            agy
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let agy = dir.join("agy");
+            let hangs: String = (0..slow)
+                .map(|n| {
+                    let ran = ran(n).display().to_string();
+                    format!("[ -e '{ran}' ] || {{ : > '{ran}'; sleep 30; }}\n")
+                })
+                .collect();
+            std::fs::write(&agy, format!("#!/bin/sh\n{hangs}echo '  --settings'\n")).unwrap();
+            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+            agy
+        }
+    }
+
+    #[test]
+    fn a_slow_agy_is_asked_once_more_and_never_called_too_old() {
+        let waits = [Duration::from_secs(2), Duration::from_secs(10)];
+        let once = TestDir::new();
+        assert_eq!(
+            settings_within(&slow_agy(once.path(), 1), waits),
+            Settings::Taken
+        );
+
+        let never = TestDir::new();
+        let agy = slow_agy(never.path(), 2);
+        assert_eq!(settings_within(&agy, [waits[0]; 2]), Settings::NoAnswer);
+        assert_eq!(
+            settings_within(&agy, waits),
+            Settings::Taken,
+            "it is asked again at the next start"
+        );
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -107,8 +185,8 @@ mod tests {
         script(&new, "printf '  --conversation\\n  --settings\\n' >&2");
         script(&old, "printf '  --conversation\\n' >&2");
 
-        assert!(takes_settings(&new));
-        assert!(!takes_settings(&old));
+        assert_eq!(settings(&new), Settings::Taken);
+        assert_eq!(settings(&old), Settings::TooOld);
     }
 
     #[test]

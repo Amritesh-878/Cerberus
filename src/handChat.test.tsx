@@ -132,6 +132,12 @@ test("a claude started in a shell tab makes it a Claude tab while it runs", asyn
   expect(root.querySelector(".hand-bar")?.textContent).toContain(
     "Started by hand: messages need a Claude tab.",
   );
+  // Nothing to resume yet, so a quit now must find the shell it was.
+  const shell = { program: "powershell", cwd: FOLDER };
+  expect(savedTab(app.saves, 2) ?? shell).toMatchObject(shell);
+
+  emit(app.pty.spawned, 0, { chat: "kept" });
+  await settle();
   // Saved as a Claude tab in the chat's folder, so a restart resumes that chat.
   expect(savedTab(app.saves, 2)).toMatchObject({
     program: "claude",
@@ -151,6 +157,7 @@ test("when it exits with a chat to resume, the tab is a shell whose ended chat i
     0,
     { chat: "started", cwd: null, wrapped: false, cli: "claude" },
     { state: "idle" },
+    { chat: "kept" },
     { chat: "ended", saved: true },
   );
   await settle();
@@ -214,6 +221,68 @@ test("an ended tab running a new claude by hand goes back to its ended chat if t
   await openMenu(root, "planner");
   expect(menuItems(root)[0]).toBe("Resume chat");
 });
+
+for (const [own, typed] of [
+  ["claude", "agy"],
+  ["agy", "claude"],
+] as const) {
+  test(`an ended ${own} chat's tab is saved as it was while a typed ${typed} has nothing to resume`, async () => {
+    const app = core([3]);
+    const tree = {
+      ...TREE,
+      tabs: TREE.tabs.map((t) => (t.id === 3 ? { ...t, program: own } : t)),
+    };
+    const moved: unknown[] = [];
+    const root = await renderApp(
+      () => ({ ...SAVED, panel: { ...SAVED.panel, open: true } }),
+      {
+        ...app.core,
+        tree_load: () => ({ tree, notice: null, ended: [3] }),
+        tab_env: () => [],
+        tab_move_folder: (args: unknown) => {
+          moved.push(field(args, "folder"));
+        },
+        "plugin:dialog|open": () => ELSEWHERE,
+        panel_changes: () => ({ kind: "notRepo" }),
+        panel_prs: () => [],
+        panel_connectors: () => ({ servers: [], unreadable: [] }),
+        panel_skills: () => [],
+      },
+    );
+    await open(root, "planner");
+    emit(app.pty.spawned, 0, {
+      chat: "started",
+      cwd: String.raw`C:\other`,
+      wrapped: true,
+      cli: typed,
+    });
+    await settle();
+    // A rename while it runs saves the tree again.
+    click(root, "Edit environment");
+    await settle();
+    const name = root.querySelector<HTMLInputElement>(".env-dialog input");
+    if (!name) throw new Error("no name box");
+    name.value = "renamed";
+    name.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    click(root.querySelector(".env-dialog") ?? root, "Save");
+    await settle();
+    const was = { title: "renamed", program: own, account: 1 };
+    expect(savedTab(app.saves, 3)).toMatchObject({ ...was, cwd: FOLDER });
+
+    // A new main folder stops the typed chat, and the tab's own moves there.
+    click(root, "Edit environment");
+    await settle();
+    click(root.querySelector(".env-dialog") ?? root, "Change…");
+    await settle();
+    click(root.querySelector(".env-dialog") ?? root, "Save");
+    await settle();
+    await settle();
+    expect(moved).toEqual([ELSEWHERE]);
+    expect(savedTab(app.saves, 3)).toMatchObject({ ...was, cwd: ELSEWHERE });
+    await openMenu(root, "renamed");
+    expect(menuItems(root)).toContain("Resume chat");
+  });
+}
 
 test("a claude started in an ended tab's shell clears the ended notice", async () => {
   const app = core([3]);
@@ -449,12 +518,12 @@ test("a hand chat's tab moves with its account's removal and keeps no bar", asyn
     },
   });
   await open(root, "shell");
-  emit(app.pty.spawned, 0, {
-    chat: "started",
-    cwd: ELSEWHERE,
-    wrapped: false,
-    cli: "claude",
-  });
+  emit(
+    app.pty.spawned,
+    0,
+    { chat: "started", cwd: ELSEWHERE, wrapped: false, cli: "claude" },
+    { chat: "kept" },
+  );
   await settle();
   expect(root.querySelector(".hand-bar")).not.toBeNull();
 
