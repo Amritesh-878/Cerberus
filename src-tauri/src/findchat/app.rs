@@ -157,6 +157,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_webview_saves_nothing_typed_in_the_search_box() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+
+        // WebView2's form history ignores `autocomplete="off"`, so only the window's switch stops it.
+        for window in config["app"]["windows"].as_array().unwrap() {
+            assert_eq!(window["generalAutofillEnabled"], false);
+        }
+    }
+
+    #[test]
     fn an_antigravity_chat_resumes_once_and_only_by_an_id() {
         let open = HashMap::from([("aaaaaaaa-1".to_owned(), 7)]);
 

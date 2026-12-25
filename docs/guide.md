@@ -721,7 +721,7 @@ account and folder. Paste a chat's id, alone or as `agy --conversation <id>`, to
 The search reads each account's `projects` folder on a background thread, and results come in as
 they are found; each new keystroke stops the last search. Nothing it reads is written anywhere,
 logged or kept: it lives in memory while the dialog is open and is dropped when it closes, Antigravity's titles
-included.
+included. What you type in the box isn't saved either.
 `history.jsonl` is never read.
 
 ## Moving a chat to another account
