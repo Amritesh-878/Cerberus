@@ -101,6 +101,7 @@ export function ServiceOutput(props: {
           <Show when={props.problem}>{(problem) => <p>{problem()}</p>}</Show>
           <button
             type="button"
+            class="secondary"
             onClick={() => {
               props.onStart();
             }}

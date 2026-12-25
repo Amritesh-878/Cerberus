@@ -3294,7 +3294,7 @@ button.card-row:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.service-empty button {
+.service-empty .secondary {
   width: auto;
   padding: 0 14px;
   margin: 0;
