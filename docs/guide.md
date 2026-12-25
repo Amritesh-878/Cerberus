@@ -334,6 +334,9 @@ reads the file itself.
   [Messages between accounts](#messages-between-accounts), where you can edit it, approve it or
   reject it. Those messages need to be on in Settings.
 
+The line starts on a new line when the planner's input may already hold text. A planner tab that has gone
+back to being a shell, with no chat to resume, is offered no handoff.
+
 The row then shows `TASK-025 · handoff sent`, and the menu offers **Send to planner again**.
 
 A coder tab you opened by hand, under a planner, has **Send handoff…** in its menu instead. It asks

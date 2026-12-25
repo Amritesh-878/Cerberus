@@ -14,7 +14,7 @@ import { sendWarning } from "./notify";
 import { plannerFor, type Prefills } from "./startTask";
 import { runsChat } from "./tab";
 import type { Tabs } from "./tabsState";
-import { setHandoff, type TabId } from "./tree";
+import { setHandoff, type TabId, type TreeTab } from "./tree";
 
 /** Start a task from a planner, and a coder tab's handoff back to it. */
 export function createTaskFlow(deps: {
@@ -112,7 +112,6 @@ export function createTaskFlow(deps: {
   const [handoffFailed, setHandoffFailed] = createSignal<string>();
   // Typed in for the user to send; a planner that isn't ready, has stopped or is moving accounts gets it once its chat is idle.
   const typeForPlanner = (planner: TabId, text: string) => {
-    const typer = inputs.typers.get(planner);
     const last = inputs.lastState.get(planner);
     // Text typed while `agy` waits for an answer would land on its question.
     const ready =
@@ -121,9 +120,12 @@ export function createTaskFlow(deps: {
         : last !== undefined;
     // A stopped or moving pane keeps its typer and last state, though nothing there reads them.
     const up = ready && tabs.isRunning(planner) && !deps.moving().has(planner);
-    if (typer && up) typer(text);
+    if (inputs.typers.has(planner) && up) inputs.typeLine(planner, text);
     else prefills.set(planner, text);
   };
+  // A shell left by a typed chat that saved nothing has no chat to tell; an ended chat can still be resumed.
+  const hasChat = (planner: TreeTab | undefined) =>
+    planner !== undefined && runsChat(planner.launch.program);
   /** Tells the parent planner where the handoff is: typed in when either is on Antigravity or both share an account, else the approval popup. */
   const sendHandoff = (id: TabId, file: string) => {
     const tab = tabById(id);
@@ -140,6 +142,10 @@ export function createTaskFlow(deps: {
           coder.parentId === planner.id ? tabById(planner.id) : undefined;
         if (!target) {
           setHandoffFailed("The planner tab closed");
+          return;
+        }
+        if (!hasChat(target)) {
+          setHandoffFailed("The planner tab has no chat to send it to");
           return;
         }
         tabs.select(id);
@@ -188,6 +194,35 @@ export function createTaskFlow(deps: {
     );
   };
 
+  /** What a coder tab's menu offers: its ready handoff, or a file to choose. */
+  const handoffAction = (
+    id: TabId,
+  ): { label: string; run: () => void } | undefined => {
+    const tab = tabById(id);
+    const parentId = tab?.parentId ?? null;
+    const parent = parentId === null ? undefined : tabById(parentId);
+    if (!tab || !runsChat(tab.launch.program) || !hasChat(parent))
+      return undefined;
+    const handoff = tab.handoff;
+    if (handoff && handoff.state !== "working") {
+      return {
+        label:
+          handoff.state === "sent"
+            ? "Send to planner again"
+            : "Send to planner",
+        run: () => {
+          sendHandoff(id, handoff.file);
+        },
+      };
+    }
+    return {
+      label: "Send handoff…",
+      run: () => {
+        chooseHandoff(id);
+      },
+    };
+  };
+
   return {
     startingTask,
     setStartingTask,
@@ -199,37 +234,13 @@ export function createTaskFlow(deps: {
     // The shown tab's handoff, once ready, for the bar's Send to planner.
     readyHandoff: () => {
       const id = shown();
-      return id !== undefined && tabById(id)?.handoff?.state === "ready"
+      return id !== undefined &&
+        tabById(id)?.handoff?.state === "ready" &&
+        handoffAction(id)
         ? id
         : undefined;
     },
-    /** What a coder tab's menu offers: its ready handoff, or a file to choose. */
-    handoffAction: (
-      id: TabId,
-    ): { label: string; run: () => void } | undefined => {
-      const tab = tabById(id);
-      const parentId = tab?.parentId ?? null;
-      const parent = parentId === null ? undefined : tabById(parentId);
-      if (!tab || !runsChat(tab.launch.program) || !parent) return undefined;
-      const handoff = tab.handoff;
-      if (handoff && handoff.state !== "working") {
-        return {
-          label:
-            handoff.state === "sent"
-              ? "Send to planner again"
-              : "Send to planner",
-          run: () => {
-            sendHandoff(id, handoff.file);
-          },
-        };
-      }
-      return {
-        label: "Send handoff…",
-        run: () => {
-          chooseHandoff(id);
-        },
-      };
-    },
+    handoffAction,
   };
 }
 

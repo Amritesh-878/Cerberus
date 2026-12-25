@@ -278,7 +278,15 @@ export function createAppModel() {
     chatShown,
     /** A chat's state report, passed to everything that waits on what its chat is doing. */
     reportState: (id: TabId, state: LiveState) => {
-      prefills.reported(id, state, inputs.typers.get(id));
+      prefills.reported(
+        id,
+        state,
+        inputs.typers.has(id)
+          ? (text) => {
+              inputs.typeLine(id, text);
+            }
+          : undefined,
+      );
       limits.limitReported(id, state);
       inputs.lastState.set(id, state.state);
       cacheHints.reported(id, state);

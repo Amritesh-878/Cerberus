@@ -472,7 +472,7 @@ export function TerminalView(props: {
           if (data === "\r") untrack(() => props.onRestart)?.();
           return;
         }
-        typed = holdsText(typed, data);
+        typed = holdsText(typed, data, kind);
         if (typed) untrack(() => props.onTyping)?.();
         session?.write(data);
       }),
