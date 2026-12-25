@@ -216,8 +216,8 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
 - **Extra folders** from **Edit environment** are passed as `--add-dir` at the next start.
 - **Your own `agy` status line is hidden** in these tabs, since one run has one status line. Cerberus shows
   the approval mode (Shift+Tab changes it), the model and how full the context is instead. `agy` names no mode
-  while it asks before each edit and command, nor in the first seconds after a start; the line then says only
-  `shift+tab to change mode`. Start `agy --settings <your file>` in a shell tab
+  while it asks before each edit and command, nor in the first seconds after a start; the line then says
+  `shift+tab to change mode` in its place. Start `agy --settings <your file>` in a shell tab
   to keep yours, without the links above.
 - **One chat, two tabs.** Cerberus doesn't start a chat that another tab runs. It can't stop you from
   picking one with `/resume` inside `agy`; that tab then doesn't save the chat while the other one runs

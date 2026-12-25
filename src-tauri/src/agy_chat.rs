@@ -99,6 +99,8 @@ struct State {
     held_since: Option<u64>,
     /// Running commands that already outlasted the hold, so a server delays only the first turn's end.
     outlasted: u32,
+    /// How many ran at the last line.
+    commands: u32,
     resuming: bool,
     stopped: bool,
 }
@@ -123,6 +125,11 @@ fn now_ms() -> u64 {
 
 /// Counts by the lines' own times, since `agy` sends one about twice a second while a command runs.
 fn held_by_command(state: &mut State, report: &Report) -> bool {
+    let before = std::mem::replace(&mut state.commands, report.commands);
+    if report.commands < before && before > state.outlasted {
+        // Only a count is sent, so the one left may be the newer one, which has not had its own hold.
+        state.outlasted = 0;
+    }
     state.outlasted = state.outlasted.min(report.commands);
     if report.state != Some(AgentState::Idle) || report.commands <= state.outlasted {
         state.held_since = None;
@@ -561,7 +568,14 @@ mod tests {
 
         assert_eq!(said(50_000, AgentState::Working, 2), [TabState::Working]);
         assert_eq!(said(51_000, AgentState::Idle, 2), [], "a second command");
-        assert_eq!(said(52_000, AgentState::Idle, 1), [TabState::Idle]);
+        assert_eq!(
+            said(52_000, AgentState::Idle, 1),
+            [],
+            "the one left may be the second"
+        );
+        assert_eq!(said(81_000, AgentState::Idle, 1), [TabState::Idle]);
+        assert_eq!(said(90_000, AgentState::Working, 1), [TabState::Working]);
+        assert_eq!(said(91_000, AgentState::Idle, 0), [TabState::Idle]);
     }
 
     #[test]

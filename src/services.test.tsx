@@ -423,6 +423,8 @@ test("a stopped service with nothing printed says so and offers Start, until tex
   expect(note(), "a cleared screen is still blank").not.toBeNull();
   await print("ready\r\n");
   expect(note()).toBeNull();
+  await print("\x1b[2J\x1b[3J\x1b[H");
+  expect(note(), "cleared again").not.toBeNull();
 });
 
 test("opening Accounts closes a service's output, so the page shows", async () => {

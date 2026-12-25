@@ -58,14 +58,11 @@ export function ServiceOutput(props: {
     }, FIT_INTERVAL_MS);
     const observer = new ResizeObserver(refit.call);
     observer.observe(element);
-    let printed = false;
     // Read once: a new service gets a new view, keyed by the caller.
     const stop = watchOutput(props.service, (bytes) => {
       // Read once drawn, since a shell's first bytes only set the screen up.
       term.write(bytes, () => {
-        if (printed || !hasText(term)) return;
-        printed = true;
-        setBlank(false);
+        setBlank(!hasText(term));
       });
     });
     const copy = term.onSelectionChange(() => {
