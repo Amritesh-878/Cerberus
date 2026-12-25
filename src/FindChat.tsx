@@ -12,6 +12,7 @@ import {
 import { backdropDismiss } from "./backdrop";
 import { pickFolder, type Profiles, savedColor } from "./accounts";
 import {
+  chatKey,
   closeFind,
   type FindBatch,
   type FoundChat,
@@ -23,7 +24,7 @@ import type { Mark } from "./fuzzy";
 import { AccountDot, CloseIcon, ProgramIcon, SearchIcon } from "./icons";
 import { keepInside } from "./ShortcutsSheet";
 import { matchTabs, type TabHit } from "./tabSearch";
-import { folderName, type TabId } from "./tree";
+import { folderName, type Project, type TabId } from "./tree";
 
 // Long enough to skip the searches between quick keystrokes, short enough to feel live.
 const TYPING_MS = 120;
@@ -64,13 +65,15 @@ function Marked(props: { text: string; marks: readonly Mark[] }) {
   );
 }
 
-/** One list for open tabs and every account's chats: Enter on a tab shows it, on a chat opens it in its folder on its account. */
+/** One list for open tabs, every account's chats and Antigravity's: Enter on a tab shows it, on a chat opens it in its folder on its account. */
 export function FindChat(props: {
   profiles: Profiles;
   /** Every open tab, in the sidebar's order. */
   tabs: TabHit["tab"][];
   onSwitch: (tab: TabId) => void;
-  /** Opens the chat, in `folder` when its own is gone; the dialog closes once it resolves. */
+  /** Where an Antigravity chat can open, the shown project first. */
+  projects: Project[];
+  /** Opens the chat, in `folder` when its own is gone or not known; the dialog closes once it resolves. */
   onOpen: (chat: FoundChat, folder?: string) => Promise<void>;
   onClose: () => void;
 }) {
@@ -79,37 +82,44 @@ export function FindChat(props: {
   const [done, setDone] = createSignal<number>();
   const [selected, setSelected] = createSignal(0);
   const [gone, setGone] = createSignal<FoundChat>();
+  /** What came of Antigravity's titles in this search, once known. */
+  const [agy, setAgy] =
+    createSignal<Extract<FindBatch, { kind: "antigravity" }>>();
+  /** The Antigravity chat whose project is being picked, and the pick. */
+  const [asking, setAsking] = createSignal<FoundChat>();
+  const [into, setInto] = createSignal(0);
   const [error, setError] = createSignal<string>();
   const [opening, setOpening] = createSignal(false);
   // The newest search seen; a batch from an older one is dropped, a newer one starts the list over.
   let newest = 0;
   let typing: ReturnType<typeof setTimeout> | undefined;
 
+  const startOver = (search: number) => {
+    newest = search;
+    setChats([]);
+    setDone(undefined);
+    setAgy(undefined);
+  };
   const onBatch = (batch: FindBatch) => {
     if (batch.search < newest) return;
     if (batch.search > newest) {
-      newest = batch.search;
-      setChats([]);
-      setDone(undefined);
+      startOver(batch.search);
       setSelected(0);
     }
-    if (batch.kind === "found") setChats((list) => merged(list, batch.chats));
-    else setDone(batch.searched);
+    if (batch.kind === "found") add(batch.chats);
+    else if (batch.kind === "done") setDone(batch.searched);
+    else setAgy(batch);
   };
   const search = (text: string) => {
     if (!searchesChats(text)) {
       // Only a newer search can replace the list, so the old one is cleared here.
-      newest += 1;
-      setChats([]);
-      setDone(undefined);
+      startOver(newest + 1);
       return;
     }
     startFind(text, onBatch).then(
       (number) => {
         if (number > newest) {
-          newest = number;
-          setChats([]);
-          setDone(undefined);
+          startOver(number);
           setSelected(0);
         }
       },
@@ -117,11 +127,16 @@ export function FindChat(props: {
     );
   };
 
+  // Claude's chats and Antigravity's are searched apart, so one's close matches go when the other holds every word.
+  const listed = createMemo(() => {
+    const whole = chats().filter((chat) => chat.group !== "close");
+    return whole.length > 0 ? whole : chats();
+  });
   // A chat already open in a tab shows once, as that tab, even when only its words matched.
   // Memos, since every row reads them and an arrow key would otherwise redo the match once per row.
   const shownTabs = createMemo((): TabHit[] => {
     const matched = matchTabs(props.tabs, query());
-    const viaChats = chats()
+    const viaChats = listed()
       .map((chat) => chat.openIn)
       .filter((id): id is number => id !== null)
       .filter((id) => !matched.some((hit) => hit.tab.id === id))
@@ -131,13 +146,23 @@ export function FindChat(props: {
     return [...matched, ...viaChats];
   });
   const shownChats = createMemo(() =>
-    chats().filter((chat) => chat.openIn === null),
+    listed().filter((chat) => chat.openIn === null),
   );
-  // The core sends close matches only when nothing held every word, so the two never mix.
   const closeOnly = () =>
     shownChats().length > 0 &&
     shownChats().every((chat) => chat.group === "close");
   const rowCount = () => shownTabs().length + shownChats().length;
+  const rowKeys = () => [
+    ...shownTabs().map((hit) => `tab/${String(hit.tab.id)}`),
+    ...shownChats().map(chatKey),
+  ];
+  // Antigravity's chats can land above a row already picked, which then keeps the choice, or hide it.
+  const add = (more: FoundChat[]) => {
+    const picked = selected() > 0 ? rowKeys()[selected()] : undefined;
+    setChats((list) => merged(list, more));
+    if (picked !== undefined)
+      setSelected(Math.max(0, rowKeys().indexOf(picked)));
+  };
   const pick = (at: number) => {
     const tabs = shownTabs();
     const hit = tabs[at];
@@ -152,6 +177,16 @@ export function FindChat(props: {
         "Removed account");
   const open = (chat: FoundChat | undefined, folder?: string) => {
     if (!chat || opening()) return;
+    if (chat.cli === "agy" && folder === undefined) {
+      setGone(undefined);
+      setInto(0);
+      setAsking(chat);
+      queueMicrotask(() =>
+        sheet?.querySelector<HTMLElement>(".find-ask .primary")?.focus(),
+      );
+      return;
+    }
+    setAsking(undefined);
     if (!chat.folderExists && chat.openIn === null && folder === undefined) {
       setGone(chat);
       return;
@@ -175,6 +210,36 @@ export function FindChat(props: {
     );
   };
 
+  const status = () => {
+    if (!searchesChats(query())) return "Type two letters to search chats";
+    const [found, searched] = [listed().length, done()];
+    if (searched === undefined) {
+      return found > 0 ? `${String(found)} chats so far…` : "Searching chats…";
+    }
+    if (found === 0) {
+      if (agy() === undefined) return "Searching Antigravity chats…";
+      return query().trim() === "" ? "No chats yet" : "No chats match";
+    }
+    if (shownChats().length === 0) return "Every chat found is open above";
+    if (closeOnly()) return "No chat has every word";
+    const all = searched + (agy()?.searched ?? 0);
+    return `${String(shownChats().length)} of ${String(all)} chats`;
+  };
+  const agyNote = () => {
+    const said = agy();
+    if (said?.state === "failed")
+      return "Antigravity chats couldn't be listed.";
+    return said?.state === "listed"
+      ? "Antigravity chats are found by title only."
+      : undefined;
+  };
+
+  // Back to the box, since the button that was focused goes with its question.
+  const stopAsking = () => {
+    setAsking(undefined);
+    sheet?.querySelector<HTMLInputElement>("input")?.focus();
+  };
+
   let sheet: HTMLDivElement | undefined;
   let list: HTMLUListElement | undefined;
   const listId = createUniqueId();
@@ -195,13 +260,22 @@ export function FindChat(props: {
       if (event.key === "Escape") {
         event.preventDefault();
         if (gone()) setGone(undefined);
+        else if (asking()) stopAsking();
         else props.onClose();
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        // The list of projects moves by itself while it has the focus.
+        if (event.target instanceof HTMLSelectElement) return;
         event.preventDefault();
-        move(event.key === "ArrowDown" ? 1 : -1);
+        const by = event.key === "ArrowDown" ? 1 : -1;
+        if (!asking()) move(by);
+        else
+          setInto((at) =>
+            Math.max(0, Math.min(props.projects.length - 1, at + by)),
+          );
       } else if (
         event.key === "Enter" &&
         !gone() &&
+        !asking() &&
         !event.isComposing &&
         // A focused button, such as Close, does what it says instead.
         !(event.target instanceof HTMLButtonElement)
@@ -257,6 +331,7 @@ export function FindChat(props: {
                 setQuery(text);
                 setSelected(0);
                 setGone(undefined);
+                setAsking(undefined);
                 clearTimeout(typing);
                 typing = setTimeout(() => {
                   search(text);
@@ -301,6 +376,70 @@ export function FindChat(props: {
                 >
                   Choose a folder…
                 </button>
+              </div>
+            </div>
+          )}
+        </Show>
+        <Show when={asking()}>
+          {(chat) => (
+            <div
+              class="find-gone find-ask"
+              role="group"
+              aria-label="Where to open the chat"
+            >
+              <p>
+                {props.projects.length > 0
+                  ? "Open it in which project? "
+                  : "Open it in which folder? "}
+                Antigravity doesn't say which folder a chat belongs to. The chat
+                keeps working in its own, and can use the one you pick too.
+              </p>
+              <Show when={props.projects.length > 0}>
+                <select
+                  aria-label="Project"
+                  title={props.projects[into()]?.folder}
+                  onChange={(event) =>
+                    setInto(event.currentTarget.selectedIndex)
+                  }
+                >
+                  <For each={props.projects}>
+                    {(project, at) => (
+                      <option selected={at() === into()}>{project.name}</option>
+                    )}
+                  </For>
+                </select>
+              </Show>
+              <div class="find-gone-actions">
+                <button type="button" class="secondary" onClick={stopAsking}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  classList={{
+                    secondary: props.projects.length > 0,
+                    primary: props.projects.length === 0,
+                  }}
+                  disabled={opening()}
+                  onClick={() => {
+                    choose(chat());
+                  }}
+                >
+                  Choose a folder…
+                </button>
+                <Show when={props.projects[into()]}>
+                  {(project) => (
+                    <button
+                      type="button"
+                      class="primary"
+                      disabled={opening()}
+                      onClick={() => {
+                        open(chat(), project().folder);
+                      }}
+                    >
+                      Open
+                    </button>
+                  )}
+                </Show>
               </div>
             </div>
           )}
@@ -398,27 +537,37 @@ export function FindChat(props: {
                   <span class="find-when">{whenText(chat.last)}</span>
                 </div>
                 <div class="find-line find-meta">
-                  <Show when={chat.account !== null}>
-                    <AccountDot
-                      id={chat.account ?? 0}
-                      color={savedColor(props.profiles, chat.account ?? 0)}
-                    />
-                  </Show>
-                  <span>{accountName(chat.account)}</span>
-                  <span
-                    class="find-folder"
-                    classList={{ gone: !chat.folderExists }}
+                  <Show
+                    when={chat.cli === "claude"}
+                    fallback={
+                      <>
+                        <ProgramIcon program="agy" size={11} />
+                        <span>Antigravity CLI</span>
+                      </>
+                    }
                   >
-                    <Show when={chat.folder} fallback="No folder">
-                      {(folder) => (
-                        <Marked
-                          text={folderName(folder())}
-                          marks={chat.place === "folder" ? chat.marks : []}
-                        />
-                      )}
+                    <Show when={chat.account !== null}>
+                      <AccountDot
+                        id={chat.account ?? 0}
+                        color={savedColor(props.profiles, chat.account ?? 0)}
+                      />
                     </Show>
-                    {chat.folderExists ? "" : " (gone)"}
-                  </span>
+                    <span>{accountName(chat.account)}</span>
+                    <span
+                      class="find-folder"
+                      classList={{ gone: !chat.folderExists }}
+                    >
+                      <Show when={chat.folder} fallback="No folder">
+                        {(folder) => (
+                          <Marked
+                            text={folderName(folder())}
+                            marks={chat.place === "folder" ? chat.marks : []}
+                          />
+                        )}
+                      </Show>
+                      {chat.folderExists ? "" : " (gone)"}
+                    </span>
+                  </Show>
                 </div>
                 <Show when={chat.place === "text" && chat.snippet}>
                   {(snippet) => (
@@ -432,29 +581,8 @@ export function FindChat(props: {
           </For>
         </ul>
         <p class="find-status" aria-live="polite">
-          <Show
-            when={searchesChats(query())}
-            fallback="Type two letters to search chats"
-          >
-            <Show
-              when={done() !== undefined}
-              fallback={
-                chats().length > 0
-                  ? `${String(chats().length)} chats so far…`
-                  : "Searching chats…"
-              }
-            >
-              {chats().length === 0
-                ? query().trim() === ""
-                  ? "No chats yet"
-                  : "No chats match"
-                : shownChats().length === 0
-                  ? "Every chat found is open above"
-                  : closeOnly()
-                    ? "No chat has every word"
-                    : `${String(shownChats().length)} of ${String(done())} chats`}
-            </Show>
-          </Show>
+          {status()}
+          <Show when={agyNote()}>{(note) => <span>{note()}</span>}</Show>
         </p>
         <Show when={error()}>
           {(message) => (

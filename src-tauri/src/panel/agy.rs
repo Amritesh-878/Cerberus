@@ -114,6 +114,11 @@ fn servers(table: &str) -> Option<Vec<Server>> {
 
 fn ask(args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
     let agy = Finder::from_env().agy().ok_or(AgyError::Missing)?;
+    ask_this(&agy, args, folder)
+}
+
+/// Asks the `agy` already found, for a caller that has checked what it can do.
+pub fn ask_this(agy: &Path, args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
     let mut command = crate::user_env::command(agy);
     command.args(args);
     if let Some(folder) = folder {

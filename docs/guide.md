@@ -674,7 +674,7 @@ from a transcript.
 
 `claude --resume` lists only the chats of the folder you are in, on the account you are on. The
 search box at the top of the sidebar (or Ctrl+Shift+F, Cmd+Shift+F on macOS) opens one list for
-your open tabs and every account's chats:
+your open tabs, every account's chats and, when Antigravity CLI is installed, its chats too:
 
 - **Open tabs** come first, best match first: each word you type must appear, letters in order
   (`cerpl` finds Cerberus Planner), in the tab's title, project, folder name or account. The matched
@@ -706,9 +706,24 @@ your open tabs and every account's chats:
   new one), and resumes the chat. If the folder is gone, it says so and offers **Choose a folder**,
   which copies the chat to the folder you pick (as Edit environment's move does) and resumes it there.
 
+**Antigravity chats are found by title only**, not by what was said in them, and the dialog says so.
+They sit among the others, matched and ordered the same way, with "Antigravity CLI" where a Claude chat has its
+account and folder. Paste a chat's id, alone or as `agy --conversation <id>`, to find that one.
+The newest 5,000 Antigravity chats are searched; an older one isn't found, by title or by id.
+
+- When you open the dialog, Cerberus runs `agy conversations list` once and reads each chat's id, title and
+  time. Claude's results don't wait for it. If it fails or takes more than 10 seconds, the dialog says
+  "Antigravity chats couldn't be listed." An `agy` too old to have the command isn't asked.
+- **Opening** one that is in a tab goes to that tab. Otherwise Cerberus asks which project to open it in, with the
+  one on screen first, because that list doesn't say which folder a chat belongs to. Antigravity goes on
+  working in the chat's own folder and can use the project's folder as well, though its header names only the
+  project's. If the chat's own folder is gone, the chat opens but its commands fail until the folder is back.
+
 The search reads each account's `projects` folder on a background thread, and results come in as
 they are found; each new keystroke stops the last search. Nothing it reads is written anywhere,
-logged or kept: it lives in memory while the dialog is open and is dropped when it closes.
+logged or kept: it lives in memory while the dialog is open and is dropped when it closes, Antigravity's titles
+included (a list `agy` is still printing is dropped once it ends, within 10 seconds). What you type in the box isn't
+saved either.
 `history.jsonl` is never read.
 
 ## Moving a chat to another account

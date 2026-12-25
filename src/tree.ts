@@ -99,6 +99,17 @@ export function renameProject(tree: Tree, id: ProjectId, name: string): Tree {
   };
 }
 
+/** The projects in the sidebar's order, but `id` first. */
+export function shownFirst(
+  projects: readonly Project[],
+  id: ProjectId | undefined,
+): Project[] {
+  return [
+    ...projects.filter((p) => p.id === id),
+    ...projects.filter((p) => p.id !== id),
+  ];
+}
+
 /** Forgets the project and its tabs; its folder is left alone. */
 export function removeProject(tree: Tree, id: ProjectId): Tree {
   return {

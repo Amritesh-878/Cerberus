@@ -3828,6 +3828,15 @@ button.card-row:focus-visible,
   font-size: 12px;
 }
 
+.find-ask {
+  background: #242424;
+}
+
+.find-ask select {
+  height: 30px;
+  margin-bottom: 8px;
+}
+
 .find-list {
   flex: 1;
   min-height: 0;
@@ -3909,6 +3918,10 @@ button.card-row:focus-visible,
 }
 
 .find-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  justify-content: space-between;
   margin: 6px 4px 0;
   font-size: 11px;
   color: var(--faint);
@@ -4164,6 +4177,7 @@ button.card-row:focus-visible,
 }
 
 .task-dialog select,
+.find-ask select,
 .task-prompt textarea {
   box-sizing: border-box;
   width: 100%;

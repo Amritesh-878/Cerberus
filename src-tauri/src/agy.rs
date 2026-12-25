@@ -64,6 +64,14 @@ fn settings_within(agy: &Path, waits: [Duration; 2]) -> Settings {
     }
 }
 
+/// Whether it has `conversations list`; one that did not answer counts as not.
+pub fn lists_chats(agy: &Path) -> bool {
+    help(agy, HELP_TIMEOUT).is_some_and(|help| {
+        help.lines()
+            .any(|line| line.split_whitespace().next() == Some("conversations"))
+    })
+}
+
 /// Its help text, asked for once per version of the file; `None` when it did not answer.
 fn help(agy: &Path, wait: Duration) -> Option<String> {
     let modified = agy.metadata().and_then(|m| m.modified()).ok()?;
@@ -184,8 +192,15 @@ mod tests {
         let (new, old) = (root.path().join("new/agy"), root.path().join("old/agy"));
         script(&new, "printf '  --conversation\\n  --settings\\n' >&2");
         script(&old, "printf '  --conversation\\n' >&2");
+        let lists = root.path().join("lists/agy");
+        script(
+            &lists,
+            "printf '  --conversation\\n  conversations   Manage\\n' >&2",
+        );
 
         assert_eq!(settings(&new), Settings::Taken);
+        assert!(!lists_chats(&new));
+        assert!(lists_chats(&lists));
         assert_eq!(settings(&old), Settings::TooOld);
     }
 

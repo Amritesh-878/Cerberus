@@ -20,7 +20,7 @@ import { openTask, withProjectTasks } from "./startTask";
 import { installed } from "./tab";
 import { menuAccount, TabMenu } from "./TabMenu";
 import { TaskDialog } from "./TaskDialog";
-import { planners, shownTitle } from "./tree";
+import { planners, shownFirst, shownTitle } from "./tree";
 import { UpdateCard } from "./UpdateCard";
 
 // The shown tab's account menu, kept open on the tab it opened for.
@@ -239,6 +239,10 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
         <FindChat
           profiles={props.profiles}
           onOpen={app().launch.openFound}
+          projects={shownFirst(
+            tabs().tree().projects,
+            app().launch.homeProject()?.id,
+          )}
           tabs={tabs()
             .tree()
             .tabs.map((tab) => ({

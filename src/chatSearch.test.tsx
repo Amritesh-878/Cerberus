@@ -41,6 +41,7 @@ const TREE: SavedTree = {
 
 const OPEN: FoundChat = {
   id: "11111111-1111-4111-8111-111111111111",
+  cli: "claude",
   account: 1,
   title: "The planner chat",
   folder: ALPHA,
@@ -56,6 +57,7 @@ const OPEN: FoundChat = {
 
 const ELSEWHERE: FoundChat = {
   id: "22222222-2222-4222-8222-222222222222",
+  cli: "claude",
   account: 0,
   title: "Fix the api tests",
   folder: String.raw`C:\code\alpha\api`,

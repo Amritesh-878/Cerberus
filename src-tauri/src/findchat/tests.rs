@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -61,6 +62,7 @@ fn search(
                 assert_eq!(search, number);
                 return chats;
             }
+            Batch::Antigravity { .. } => panic!("Claude's search says nothing of Antigravity"),
         }
     }
 }
@@ -410,7 +412,9 @@ fn a_new_search_stops_the_last_and_close_forgets_what_was_read() {
     // The first search ended early or finished first, and it never reports after the second began.
     while let Ok(batch) = rx.try_recv() {
         let number = match batch {
-            Batch::Found { search, .. } | Batch::Done { search, .. } => search,
+            Batch::Found { search, .. }
+            | Batch::Done { search, .. }
+            | Batch::Antigravity { search, .. } => search,
         };
         assert_eq!(number, first);
     }
@@ -549,6 +553,180 @@ fn a_stopped_search_adds_nothing_to_the_cache() {
     assert!(finder.cache().is_empty());
     finder.check(5, &file, stamp, &Query::new(""), Pass::Main, &|| false);
     assert_eq!(finder.cache().len(), 1);
+}
+
+static ASKED: AtomicUsize = AtomicUsize::new(0);
+static ANSWERS: AtomicBool = AtomicBool::new(false);
+
+fn wait_for(what: &str, happened: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !happened() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A finder whose stand-in `agy` answers with `list_agy`.
+fn with_agy(list_agy: fn() -> Listed) -> ChatFinder {
+    ChatFinder {
+        list_agy,
+        ..ChatFinder::default()
+    }
+}
+
+/// Runs one search of both kinds and returns what came until both have ended.
+fn both(
+    finder: &ChatFinder,
+    sources: Vec<Source>,
+    query: &str,
+    open: &[(&str, TabId)],
+) -> Vec<Batch> {
+    let (tx, rx) = mpsc::channel();
+    let also = tx.clone();
+    let number = finder.search(sources, query, HashMap::new(), move |b| {
+        let _ = tx.send(b);
+    });
+    let open = open
+        .iter()
+        .map(|(id, tab)| ((*id).to_owned(), *tab))
+        .collect();
+    finder.titles(number, query, open, move |b| {
+        let _ = also.send(b);
+    });
+    rx.iter().collect()
+}
+
+fn chats_in(batches: &[Batch]) -> Vec<Found> {
+    let mut chats: Vec<Found> = batches
+        .iter()
+        .filter_map(|b| match b {
+            Batch::Found { chats, .. } => Some(chats.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    chats.sort_by(Found::order);
+    chats
+}
+
+fn ended(batches: &[Batch]) -> Option<(usize, Titles)> {
+    batches.iter().find_map(|b| match b {
+        Batch::Antigravity {
+            searched, state, ..
+        } => Some((*searched, *state)),
+        _ => None,
+    })
+}
+
+#[test]
+fn antigravitys_chats_join_the_list_by_title_with_the_tab_that_has_them() {
+    let fx = corpus();
+    let finder = with_agy(|| agy::tests::listed(agy::tests::TABLE));
+    let sources = || vec![fx.work.clone(), fx.home.clone()];
+
+    let login = both(&finder, sources(), "login", &[(agy::tests::ONE, 9)]);
+    let id = both(
+        &finder,
+        sources(),
+        &format!("agy --conversation={}", agy::tests::TWO),
+        &[],
+    );
+
+    let chats = chats_in(&login);
+    let agys: Vec<_> = chats.iter().filter(|c| c.cli == Cli::Agy).collect();
+    assert_eq!(agys.len(), 1);
+    assert_eq!(
+        (agys[0].id.as_str(), agys[0].open_in),
+        (agy::tests::ONE, Some(9))
+    );
+    assert_eq!((agys[0].account, &agys[0].folder), (None, &None));
+    assert!(chats.iter().any(|c| c.cli == Cli::Claude));
+    assert_eq!(ended(&login), Some((3, Titles::Listed)));
+    let ids: Vec<_> = chats_in(&id).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, [agy::tests::TWO]);
+    assert_eq!(ended(&id), Some((1, Titles::Listed)));
+}
+
+#[test]
+fn a_failing_or_missing_agy_leaves_claudes_results_as_they_were() {
+    let fx = corpus();
+    let sources = || vec![fx.work.clone(), fx.home.clone()];
+    let mut alone = search(&ChatFinder::default(), sources(), "", HashMap::new());
+    alone.sort_by(Found::order);
+
+    let agys: [(fn() -> Listed, Titles); 2] = [
+        (|| Listed::Failed, Titles::Failed),
+        (|| Listed::Missing, Titles::Missing),
+    ];
+    for (agy, state) in agys {
+        let batches = both(&with_agy(agy), sources(), "", &[]);
+
+        assert_eq!(chats_in(&batches), alone);
+        assert_eq!(ended(&batches), Some((0, state)));
+    }
+}
+
+#[test]
+fn a_slow_agy_is_asked_once_an_opening_and_never_holds_claudes_results() {
+    let fx = corpus();
+    let finder = with_agy(|| {
+        ASKED.fetch_add(1, Ordering::SeqCst);
+        wait_for("the gate", || ANSWERS.load(Ordering::SeqCst));
+        agy::tests::listed(agy::tests::TABLE)
+    });
+    let (tx, rx) = mpsc::channel();
+    let first = finder.search(vec![fx.work.clone()], "", HashMap::new(), |_| {});
+    let old = tx.clone();
+    finder.titles(first, "", HashMap::new(), move |b| {
+        let _ = old.send(b);
+    });
+
+    wait_for("the first ask", || ASKED.load(Ordering::SeqCst) == 1);
+    // The next keystroke, while `agy` still runs.
+    let claudes = search(&finder, vec![fx.work.clone()], "login", HashMap::new());
+    let second = finder.current.load(Ordering::Acquire);
+    finder.titles(second, "login", HashMap::new(), move |b| {
+        let _ = tx.send(b);
+    });
+
+    assert!(!claudes.is_empty());
+    let answered = |f: &ChatFinder| f.listing().as_ref().is_some_and(|l| l.get().is_some());
+    assert!(!answered(&finder), "Claude's came while `agy` still ran");
+    ANSWERS.store(true, Ordering::SeqCst);
+    let batches: Vec<_> = rx.iter().collect();
+    assert_eq!(
+        chats_in(&batches).len(),
+        1,
+        "only the newest search answers"
+    );
+    assert_eq!(ended(&batches), Some((3, Titles::Listed)));
+    assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    finder.close();
+    assert!(finder.listing().is_none(), "the titles left memory");
+    both(&finder, vec![fx.work.clone()], "", &[]);
+    assert_eq!(ASKED.load(Ordering::SeqCst), 2, "a new opening asks again");
+}
+
+#[test]
+fn the_next_opening_never_finds_the_last_ones_answer() {
+    let fx = corpus();
+    let finder = with_agy(|| Listed::Failed);
+    both(&finder, vec![fx.work.clone()], "", &[]);
+    assert!(finder.listing().is_some());
+    let before = finder.current.load(Ordering::Acquire);
+    // Stops the close halfway, after its number has moved on.
+    let cache = finder.cache();
+    let closing = finder.clone();
+    let close = std::thread::spawn(move || closing.close());
+    wait_for("the close", || {
+        finder.current.load(Ordering::Acquire) > before
+    });
+
+    let left = finder.listing().is_some();
+    drop(cache);
+    close.join().unwrap();
+
+    assert!(!left);
 }
 
 /// Times the first list, a list from the cache, and a text search over a folder of fake accounts; prints them.

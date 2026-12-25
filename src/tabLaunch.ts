@@ -59,12 +59,13 @@ export function createTabLaunch(
   };
 
   // A found chat: its tab if it has one, else a new tab that resumes it in its folder on its account.
+  // An Antigravity chat has neither, so `folder` is the project the user picked for it.
   const openFound = async (chat: FoundChat, folder?: string) => {
     if (chat.openIn !== null && tabs.tabById(chat.openIn)) {
       select(chat.openIn);
       return;
     }
-    const claude = programList()?.find((p) => p.id === "claude");
+    const program = programList()?.find((p) => p.id === chat.cli);
     const account =
       chat.account === null
         ? null
@@ -75,9 +76,11 @@ export function createTabLaunch(
     }
     // It starts out in the chat's own folder, where the core finds its file; a chosen folder comes after the move.
     const own = chat.folder ?? folder;
-    const tab = claude && tabFor(claude, { account, cwd: own ?? null });
+    const tab = program && tabFor(program, { account, cwd: own ?? null });
     if (!tab || own === undefined)
-      throw new Error("Claude Code is not installed");
+      throw new Error(
+        `${chat.cli === "agy" ? "Antigravity CLI" : "Claude Code"} is not installed`,
+      );
     const [withProject, projectId] = projectFor(tree(), folder ?? own);
     const madeProject = !tree().projects.some((p) => p.id === projectId);
     const [added, id] = addTab(withProject, { projectId, parentId: null }, tab);
@@ -88,7 +91,11 @@ export function createTabLaunch(
       // The core resumes only a tab it has saved, so the save this change queued goes first.
       await tabs.saved();
       await resumeFound(id, chat.id);
-      if (folder !== undefined && folder !== chat.folder) {
+      if (
+        chat.cli === "claude" &&
+        folder !== undefined &&
+        folder !== chat.folder
+      ) {
         await tabMoveFolder(id, folder);
         setTree(setFolders(tree(), id, folder, []));
       }

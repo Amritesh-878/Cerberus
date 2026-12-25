@@ -1,5 +1,6 @@
 //! Find a chat: every account's transcripts searched in memory, newest first, one search at a time.
 
+mod agy;
 pub mod app;
 mod fuzzy;
 pub mod read;
@@ -16,8 +17,10 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use serde::Serialize;
 
 use crate::accounts::AccountId;
+use crate::findchat::agy::{Listed, Listing};
 use crate::findchat::read::{Meta, Query, field, holds_all, holds_any, meta_of, read};
 use crate::saved::TabId;
+use crate::sessions::Cli;
 
 /// Results go out in batches this big, or sooner when this long has passed.
 const BATCH: usize = 25;
@@ -35,6 +38,7 @@ pub struct Source {
 #[serde(rename_all = "camelCase")]
 pub struct Found {
     pub id: String,
+    pub cli: Cli,
     pub account: Option<AccountId>,
     pub title: String,
     pub folder: Option<String>,
@@ -151,8 +155,29 @@ fn by_name(meta: &Meta, query: &Query) -> Option<Matched> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Batch {
-    Found { search: u64, chats: Vec<Found> },
-    Done { search: u64, searched: usize },
+    Found {
+        search: u64,
+        chats: Vec<Found>,
+    },
+    Done {
+        search: u64,
+        searched: usize,
+    },
+    /// Antigravity's titles were looked through too, or could not be listed.
+    Antigravity {
+        search: u64,
+        searched: usize,
+        state: Titles,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Titles {
+    Listed,
+    Failed,
+    /// Antigravity CLI is not installed.
+    Missing,
 }
 
 impl Batch {
@@ -174,6 +199,9 @@ struct Stamp {
 pub struct ChatFinder {
     current: Arc<AtomicU64>,
     cache: Arc<Mutex<HashMap<PathBuf, (Stamp, Meta)>>>,
+    /// Antigravity's chats for this opening of the dialog.
+    listing: Arc<Mutex<Option<Arc<Listing>>>>,
+    list_agy: fn() -> Listed,
     wait: Duration,
 }
 
@@ -188,6 +216,8 @@ impl ChatFinder {
         Self {
             current: Arc::default(),
             cache: Arc::default(),
+            listing: Arc::default(),
+            list_agy: agy::list,
             wait,
         }
     }
@@ -231,8 +261,88 @@ impl ChatFinder {
 
     /// The dialog closed: the running search stops and nothing read stays in memory.
     pub fn close(&self) {
+        // Held from before the number moves on, so the next opening never finds this one's answer.
+        let mut listing = self.listing();
         self.current.fetch_add(1, Ordering::AcqRel);
+        *listing = None;
+        drop(listing);
         self.cache().clear();
+    }
+
+    fn listing(&self) -> MutexGuard<'_, Option<Arc<Listing>>> {
+        self.listing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds Antigravity's chats to search number `search` by title, on a thread of its own so Claude's results never wait.
+    pub fn titles(
+        &self,
+        search: u64,
+        text: &str,
+        open: HashMap<String, TabId>,
+        send: impl Fn(Batch) + Send + Sync + 'static,
+    ) {
+        let finder = self.clone();
+        let text = text.to_owned();
+        let send = Arc::new(send);
+        let sender = Arc::clone(&send);
+        let started =
+            thread::Builder::new().spawn(move || finder.run_titles(search, &text, &open, &*sender));
+        if started.is_err() {
+            send(Batch::Antigravity {
+                search,
+                searched: 0,
+                state: Titles::Failed,
+            });
+        }
+    }
+
+    fn run_titles(
+        &self,
+        search: u64,
+        text: &str,
+        open: &HashMap<String, TabId>,
+        send: &dyn Fn(Batch),
+    ) {
+        let cancelled = || self.current.load(Ordering::Acquire) != search;
+        let listing = {
+            let mut listing = self.listing();
+            // Under the lock `close` clears with, so a search it stopped never asks again.
+            if cancelled() {
+                return;
+            }
+            Arc::clone(listing.get_or_insert_default())
+        };
+        let listed = listing.get_or_init(self.list_agy);
+        if cancelled() {
+            return;
+        }
+        let (state, all) = match listed {
+            Listed::Chats(chats) => (Titles::Listed, chats.as_slice()),
+            Listed::Failed => (Titles::Failed, &[][..]),
+            Listed::Missing => (Titles::Missing, &[][..]),
+        };
+        let wanted = session_id_in(text);
+        let query = Query::new(if wanted.is_some() { "" } else { text });
+        let looked: Vec<_> = all
+            .iter()
+            .filter(|chat| wanted.as_deref().is_none_or(|id| chat.is(id)))
+            .collect();
+        let found: Vec<Found> = looked
+            .iter()
+            .filter_map(|chat| {
+                let mut found = chat.found(&query)?;
+                found.open_in = open.get(chat.id()).copied();
+                Some(found)
+            })
+            .collect();
+        if !found.is_empty() {
+            send(Batch::found(search, found));
+        }
+        send(Batch::Antigravity {
+            search,
+            searched: looked.len(),
+            state,
+        });
     }
 
     fn run(
@@ -287,6 +397,7 @@ impl ChatFinder {
                 });
                 batch.push(Found {
                     id: id.to_owned(),
+                    cli: Cli::Claude,
                     account: *account,
                     title: hit.meta.title.unwrap_or_else(|| "Untitled chat".to_owned()),
                     folder: hit.meta.folder,
