@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "cerberus"
-version = "1.1.6"
+version = "1.1.7"
 dependencies = [
  "dirs",
  "getrandom 0.4.3",
