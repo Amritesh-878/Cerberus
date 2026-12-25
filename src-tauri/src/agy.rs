@@ -192,9 +192,15 @@ mod tests {
         let (new, old) = (root.path().join("new/agy"), root.path().join("old/agy"));
         script(&new, "printf '  --conversation\\n  --settings\\n' >&2");
         script(&old, "printf '  --conversation\\n' >&2");
+        let lists = root.path().join("lists/agy");
+        script(
+            &lists,
+            "printf '  --conversation\\n  conversations   Manage\\n' >&2",
+        );
 
         assert_eq!(settings(&new), Settings::Taken);
         assert!(!lists_chats(&new));
+        assert!(lists_chats(&lists));
         assert_eq!(settings(&old), Settings::TooOld);
     }
 

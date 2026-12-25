@@ -10,6 +10,7 @@ use crate::panel::agy::{AgyError, ask};
 use crate::programs::Finder;
 use crate::sessions::{Cli, is_session_id};
 
+/// The newest this many; the rest are left out.
 const MOST_ROWS: usize = 5_000;
 /// What `agy` prints as the title of a chat that has none.
 const NO_TITLE: &str = "(untitled)";
@@ -40,10 +41,7 @@ pub fn list() -> Listed {
     if !lists_chats(&agy) {
         return Listed::Failed;
     }
-    match ask(
-        &["conversations", "list", "--limit", "0", "--sort", "age"],
-        None,
-    ) {
+    match ask(&["conversations", "list", "--limit", "0"], None) {
         Ok(table) => chats(&String::from_utf8_lossy(&table)).map_or(Listed::Failed, Listed::Chats),
         Err(AgyError::Missing) => Listed::Missing,
         Err(AgyError::NoFolder | AgyError::Failed) => Listed::Failed,
@@ -73,10 +71,7 @@ fn chats(table: &str) -> Option<Vec<AgyChat>> {
     };
     let mut rows = 0;
     let mut read = Vec::new();
-    for line in lines
-        .filter(|line| !line.trim().is_empty() && !line.starts_with("Showing "))
-        .take(MOST_ROWS)
-    {
+    for line in lines.filter(|line| !line.trim().is_empty() && !line.starts_with("Showing ")) {
         rows += 1;
         let cell = |from: usize, to: usize| -> String {
             line.chars().skip(from).take(to - from).collect()
@@ -97,6 +92,8 @@ fn chats(table: &str) -> Option<Vec<AgyChat>> {
             last,
         });
     }
+    read.sort_by_key(|chat| std::cmp::Reverse(chat.last));
+    read.truncate(MOST_ROWS);
     // Rows with none readable is a new layout, not an empty list.
     (rows == 0 || !read.is_empty()).then_some(read)
 }
@@ -243,6 +240,20 @@ Showing 3 of 3 conversations (use --limit 0 to show all).
         let odd = TABLE.replace(ONE, "--dangerously-skip-permissions --x  ");
 
         assert_eq!(chats(&odd).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_very_long_list_keeps_its_newest() {
+        let row = |id: usize, day: &str| {
+            format!("{id:08}-1111-4111-8111-111111111111  1.0 KB    {day} 10:00  idle    chat\n")
+        };
+        let header: String = TABLE.lines().take(3).map(|l| format!("{l}\n")).collect();
+        let old: String = (0..MOST_ROWS).map(|n| row(n, "2026-01-01")).collect();
+
+        let read = chats(&format!("{header}{old}{}", row(99_999, "2026-12-25"))).unwrap();
+
+        assert_eq!(read.len(), MOST_ROWS);
+        assert!(read[0].is("00099999-1111-4111-8111-111111111111"));
     }
 
     #[test]
