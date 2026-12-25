@@ -826,8 +826,8 @@ sidebar; click the title to fold the list (kept across restarts).
   else, the first `http://localhost:<port>` or `http://127.0.0.1:<port>`. Click it to open it in
   the browser, or **Copy** it. A restart finds it again.
 - **Show output** (or a click on the name) shows what it printed beside the tab on screen, read
-  only. With nothing to show, a stopped service says that it isn't running and offers **Start**. The last ~5,000 lines are kept in memory only: never written to disk or logs, and gone when
-  Cerberus closes.
+  only. With nothing to show, a stopped service says that it isn't running and offers **Start**.
+  The last ~5,000 lines are kept in memory only: never written to disk or logs, and gone when Cerberus closes.
 - **Restart if it stops**: after an exit you didn't ask for, it starts again in 1 s, then 2, 4, up
   to 30 s. Five exits within two minutes mark it **crashed**, with a **Restart** button, and it
   isn't tried again until you click.

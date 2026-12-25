@@ -509,10 +509,9 @@ mod tests {
         );
     }
 
-    /// What the tab was told over one logged case of `agy` 1.6.4, each state with its time in milliseconds.
-    fn replayed(case: &str) -> Vec<(TabState, u64)> {
+    /// What the tab was told over one logged case of `agy` 1.6.4, state by state.
+    fn states(case: &str) -> Vec<TabState> {
         let (fake, follower) = follow(Start::Fresh);
-        let mut told = Vec::new();
         for logged in include_str!("live/fixtures/agy-1.6.4-states.jsonl").lines() {
             let logged: serde_json::Value = serde_json::from_str(logged).unwrap();
             if logged["case"] != case {
@@ -521,13 +520,8 @@ mod tests {
             let at = logged["at"].as_u64().unwrap();
             let line = logged["line"].to_string();
             follower.hear(&read(line.as_bytes(), at).unwrap().0);
-            told.extend(fake.states.lock().unwrap().drain(..).map(|s| (s, at)));
         }
-        told
-    }
-
-    fn states(case: &str) -> Vec<TabState> {
-        replayed(case).into_iter().map(|(state, _)| state).collect()
+        std::mem::take(&mut *fake.states.lock().unwrap())
     }
 
     #[test]
