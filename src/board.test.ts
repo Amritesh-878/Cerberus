@@ -26,7 +26,10 @@ test("a turn that ends while you are on another tab is waiting on you", () => {
   const board = reported(EMPTY, 1, WORKING, 2);
   expect(markOf(board, 1)).toEqual({ kind: "working" });
 
-  expect(markOf(reported(board, 1, IDLE, 2), 1)).toEqual({ kind: "waiting" });
+  expect(markOf(reported(board, 1, IDLE, 2), 1)).toEqual({
+    kind: "waiting",
+    asking: false,
+  });
 });
 
 test("a turn that ends on the tab you are looking at waits for nobody", () => {
@@ -42,7 +45,10 @@ test("a question waits until it is answered, and alerts as it comes", () => {
   expect(alertFor(working, 1, ASKING, view)).toEqual({ kind: "asking" });
 
   const asking = reported(working, 1, ASKING, 2);
-  expect(markOf(opened(asking, 1), 1)).toEqual({ kind: "waiting" });
+  expect(markOf(opened(asking, 1), 1)).toEqual({
+    kind: "waiting",
+    asking: true,
+  });
   expect(alertFor(asking, 1, ASKING, view)).toBeUndefined();
   expect(alertFor(EMPTY, 1, ASKING, view)).toBeUndefined();
   const idle = reported(EMPTY, 1, IDLE, 2);
@@ -64,7 +70,7 @@ test("a tab that was only ever idle is not waiting", () => {
 
 test("waiting holds through repeated idle reports and ends with a new turn", () => {
   const waiting = reported(finishedOffScreen(EMPTY, 1), 1, IDLE, 2);
-  expect(markOf(waiting, 1)).toEqual({ kind: "waiting" });
+  expect(markOf(waiting, 1)).toEqual({ kind: "waiting", asking: false });
 
   expect(markOf(reported(waiting, 1, WORKING, 2), 1)).toEqual({
     kind: "working",

@@ -249,6 +249,9 @@ test("a question from an Antigravity tab marks it as waiting until it is answere
   emit(spawned, 0, { state: "working" }, { state: "asking" });
   await settle();
   expect(waits()).toBe(true);
+  const says = () =>
+    row(root, "gemini").querySelector(".mark")?.getAttribute("title");
+  expect(says()).toBe("Needs your answer");
 
   await open(root, "gemini");
   await open(root, "planner");
@@ -257,6 +260,10 @@ test("a question from an Antigravity tab marks it as waiting until it is answere
   emit(spawned, 0, { state: "working" });
   await settle();
   expect(waits()).toBe(false);
+
+  emit(spawned, 0, { state: "idle" });
+  await settle();
+  expect(says()).toBe("Finished its turn");
 });
 
 test("Antigravity's low limit shows a bar with Dismiss and no move", async () => {

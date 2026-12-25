@@ -939,6 +939,9 @@ section.dragging {
   min-height: 0;
   padding: 4px 0 0 8px;
 
+  /* Keeps xterm's scrollbar layer inside, or it covers half of the split's divider. */
+  isolation: isolate;
+
   /* xterm moves its hidden text area to the cursor, which can sit past the right edge. */
   overflow: hidden;
 }
@@ -3276,6 +3279,28 @@ button.card-row:focus-visible,
 .service-view.split-right {
   left: var(--split-share, 50%);
   border-left: 1px solid var(--line);
+}
+
+.service-empty {
+  position: absolute;
+  inset: 40px 12px 0;
+  display: grid;
+  gap: 12px;
+  place-content: center;
+  justify-items: center;
+  color: var(--dim);
+  text-align: center;
+}
+
+.service-empty p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.service-empty .secondary {
+  width: auto;
+  padding: 0 14px;
+  margin: 0;
 }
 
 .service-bar {

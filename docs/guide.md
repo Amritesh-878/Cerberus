@@ -196,8 +196,10 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
 - **Title.** A tab you haven't renamed shows the chat's title. It is never saved, so after a restart the
   tab has its default name until its chat is open again. A name you give stays.
 - **Marks and alerts** work as on a Claude tab: working, waiting on you, and an alert when a turn ends.
-  A tool call that needs your approval, or a question from `agy`, marks the tab as waiting until you
-  answer it, and alerts too. A plan ready to review counts as a finished turn.
+  A tool call that needs your approval, or a question from `agy` or one of its subagents, marks the tab as
+  waiting until you answer it, and alerts too. A plan ready to review counts as a finished turn. A turn that
+  ends while its subagents still run shows as working until they are done. One that ends while only a
+  background command runs shows as working for up to 30 seconds, so a server left running doesn't hide it.
 - **Context** shows how full the chat is, and is empty until a chat's first reply. **Compact** types `/compact`
   for you to send.
 - **Usage** shows Antigravity's own 5-hour and weekly Gemini limits, with their reset and when they were read,
@@ -213,7 +215,9 @@ Cerberus takes from it: the sign-in's email and plan are in the same input and a
   `--settings` run as typed, and the tab stays a shell.
 - **Extra folders** from **Edit environment** are passed as `--add-dir` at the next start.
 - **Your own `agy` status line is hidden** in these tabs, since one run has one status line. Cerberus shows
-  the model and how full the context is instead. Start `agy --settings <your file>` in a shell tab
+  the approval mode (Shift+Tab changes it), the model and how full the context is instead. `agy` names no mode
+  while it asks before each edit and command, nor in the first seconds after a start; the line then says
+  `shift+tab to change mode` in its place. Start `agy --settings <your file>` in a shell tab
   to keep yours, without the links above.
 - **One chat, two tabs.** Cerberus doesn't start a chat that another tab runs. It can't stop you from
   picking one with `/resume` inside `agy`; that tab then doesn't save the chat while the other one runs
@@ -646,7 +650,7 @@ Each Claude Code tab's row shows what its chat is doing:
 | Mark | Means |
 |---|---|
 | A small spinner | Working on a reply |
-| A white dot and a bold title | Stopped while you were on another tab, so it is waiting on you |
+| A white dot and a bold title | Stopped while you were on another tab, so it is waiting on you. On an Antigravity tab, point at the dot to see whether it finished its turn or needs your answer |
 | A clock and a time | The last turn hit a usage limit; the time is when it resets |
 | A dimmed title | The program exited |
 
@@ -654,6 +658,7 @@ Ctrl+Shift+A (Cmd+Shift+A on macOS) jumps to the next tab waiting on you.
 
 When a chat stops, hits a limit or ends while you aren't looking at it (its tab is hidden, or the
 window isn't focused), you get a desktop notification such as "planner · alpha: Waiting on you".
+An Antigravity tab says which it is: "Finished its turn" or "Needs your answer".
 Clicking it, while it is on screen, opens that tab. A notification names only the tab and its
 project, never chat text or an account. Turn alerts off in **Accounts > Desktop alerts**.
 
@@ -821,8 +826,8 @@ sidebar; click the title to fold the list (kept across restarts).
   else, the first `http://localhost:<port>` or `http://127.0.0.1:<port>`. Click it to open it in
   the browser, or **Copy** it. A restart finds it again.
 - **Show output** (or a click on the name) shows what it printed beside the tab on screen, read
-  only. The last ~5,000 lines are kept in memory only: never written to disk or logs, and gone when
-  Cerberus closes.
+  only. With nothing to show, a stopped service says that it isn't running and offers **Start**.
+  The last ~5,000 lines are kept in memory only: never written to disk or logs, and gone when Cerberus closes.
 - **Restart if it stops**: after an exit you didn't ask for, it starts again in 1 s, then 2, 4, up
   to 30 s. Five exits within two minutes mark it **crashed**, with a **Restart** button, and it
   isn't tried again until you click.

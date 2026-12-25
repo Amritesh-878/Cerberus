@@ -15,6 +15,7 @@ import {
   type Change,
   isQuiet,
   resetText,
+  waitingText,
 } from "./board";
 import type { TabId, Tree } from "./tree";
 
@@ -39,15 +40,19 @@ export function toastFor(
   const project = tree.projects.find((p) => p.id === found.projectId)?.name;
   return {
     title: project === undefined ? name : `${name} · ${project}`,
-    body: bodyOf(alert, locale),
+    body: bodyOf(alert, found.launch.program, locale),
   };
 }
 
-function bodyOf(alert: Alert, locale: string | undefined): string {
+function bodyOf(
+  alert: Alert,
+  program: string,
+  locale: string | undefined,
+): string {
   switch (alert.kind) {
     case "finished":
     case "asking":
-      return "Waiting on you";
+      return waitingText(program, alert.kind === "asking");
     case "limited":
       return alert.resetsAt === null
         ? "Out of usage"

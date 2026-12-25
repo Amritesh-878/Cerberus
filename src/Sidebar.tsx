@@ -20,7 +20,7 @@ import {
   savedColor,
   statusText,
 } from "./accounts";
-import { type Mark, resetText } from "./board";
+import { type Mark, resetText, waitingText } from "./board";
 import { continueTargets, limitShortcut } from "./carry";
 import {
   AccountDot,
@@ -583,7 +583,7 @@ function TabRow(props: {
               <span class="tab-text">
                 <span class="tab-title">{shownTitle(tab())}</span>
               </span>
-              <StateMark mark={props.mark} />
+              <StateMark mark={props.mark} program={tab().launch.program} />
               <Show when={props.account}>
                 {(account) => (
                   <span
@@ -681,7 +681,7 @@ function TabRow(props: {
   );
 }
 
-function StateMark(props: { mark: Mark | undefined }) {
+function StateMark(props: { mark: Mark | undefined; program: string }) {
   return (
     <Switch>
       <Match when={props.mark?.kind === "working"}>
@@ -692,13 +692,18 @@ function StateMark(props: { mark: Mark | undefined }) {
           title="Working"
         />
       </Match>
-      <Match when={props.mark?.kind === "waiting"}>
-        <span
-          class="mark waiting"
-          role="img"
-          aria-label="Waiting on you"
-          title="Waiting on you"
-        />
+      <Match when={props.mark?.kind === "waiting" && props.mark}>
+        {(mark) => {
+          const says = () => waitingText(props.program, mark().asking);
+          return (
+            <span
+              class="mark waiting"
+              role="img"
+              aria-label={says()}
+              title={says()}
+            />
+          );
+        }}
       </Match>
       <Match when={props.mark?.kind === "limited" && props.mark}>
         {(mark) => {

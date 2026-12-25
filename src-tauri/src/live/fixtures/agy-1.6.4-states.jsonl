@@ -1,0 +1,246 @@
+{"case":"subagent","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":1271,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":1571,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":2583,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":2885,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":3185,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":3805,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":4106,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":4822,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":5122,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":5830,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":6132,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":6845,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":7146,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":7857,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":8158,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":8902,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":9201,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":9881,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":10178,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":16795,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":16985,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":17296,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":17597,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":17899,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":21402,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":21703,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":22001,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":26579,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":26875,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":28882,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":31950,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":32251,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":32549,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto"}}
+{"case":"subagent","at":32849,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":37239,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":37536,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":38718,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":39014,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":39317,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":39618,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":40573,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":41453,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":45720,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":48162,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":55621,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":63106,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":63406,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":63705,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent","at":89895,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"command","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":1281,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":1581,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":6279,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":6575,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":8527,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":8831,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":9431,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":9726,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":10022,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":13293,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":13592,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":15809,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":16106,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":16405,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":18796,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":19082,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":19397,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":19586,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":20289,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":20576,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":22026,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":26782,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":27082,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":27341,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":27731,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":27949,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":28355,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":28648,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":29365,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":29808,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":30411,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}],"task_count":1}}
+{"case":"command","at":30721,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":34588,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":34885,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":35187,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":35484,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":79991,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":80283,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":84223,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":84523,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":88780,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":89085,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":93048,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":93337,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"command","at":125205,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"auto","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"allowed","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":303,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":1280,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":1584,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":6011,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":6199,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":6480,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":12832,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":13130,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":16180,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":19647,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":20451,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":20754,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":21052,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":21767,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":22061,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":22772,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":23072,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":23780,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":24080,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":24786,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":25081,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":25876,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":26094,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":30392,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":30692,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":31105,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":31407,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working"}}
+{"case":"allowed","at":31706,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle"}}
+{"case":"allowed","at":233200,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle"}}
+{"case":"subagent asks","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":1281,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":1578,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":7887,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":8186,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":8553,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":11466,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"subagent asks","at":11769,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":12068,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":12620,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":15538,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":15844,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":16136,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":16817,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":17118,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":17420,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":20524,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":20827,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","tool_confirmation_pending":true,"cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"waiting"}]}}
+{"case":"subagent asks","at":68252,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":68600,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":68905,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":73116,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":73643,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":73934,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":77465,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":77769,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":78287,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":78368,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":78662,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":78963,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":79270,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"subagent asks","at":79621,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"subagent asks","at":80265,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"subagent asks","at":148851,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"subagent asks","at":149154,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"subagent asks","at":153109,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"subagent asks","at":153404,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"subagent asks","at":194306,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"plan"}}
+{"case":"plan","at":1275,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"plan"}}
+{"case":"plan","at":1563,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":2403,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":9173,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":9467,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":10971,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":11340,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":11638,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"tool_use","cycle_mode":"plan"}}
+{"case":"plan","at":12402,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"tool_use","cycle_mode":"plan"}}
+{"case":"plan","at":52102,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":52397,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":52695,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":58576,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":58872,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":59175,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":66339,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":66634,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":67554,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":69027,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":70672,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":71149,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":71446,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":71745,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":78115,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":78418,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":78717,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan","at":79017,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"reviewing","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"reviewing","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":1286,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"reviewing","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":1588,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":10577,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":10871,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":12060,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":12786,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":13089,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":13388,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan"}}
+{"case":"plan and subagent","at":13744,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":14043,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":17118,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":18395,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":18592,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":19439,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":19727,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":20027,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":20323,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":20617,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":21995,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":26741,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":27051,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":29826,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"running"}]}}
+{"case":"plan and subagent","at":30745,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":38158,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":38458,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":38760,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":39063,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":39365,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":39659,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"plan and subagent","at":39962,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"plan","subagents":[{"name":"self","role":"A fake role","status":"completed"}]}}
+{"case":"accept-edits","at":0,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":1274,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"idle","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":1563,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":3424,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":5811,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":6112,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":6547,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":6852,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":7147,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":7452,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":11048,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":11353,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":13211,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":13511,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"tool_use","tool_confirmation_pending":true,"cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":13812,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"tool_use","tool_confirmation_pending":true,"cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":52124,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":52418,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":56883,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":57181,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":58793,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":59092,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"working","cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":59398,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"tool_use","tool_confirmation_pending":true,"cycle_mode":"accept-edits"}}
+{"case":"accept-edits","at":59693,"line":{"conversation_id":"11111111-1111-4111-8111-111111111111","agent_state":"tool_use","tool_confirmation_pending":true,"cycle_mode":"accept-edits"}}

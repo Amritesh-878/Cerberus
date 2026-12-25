@@ -28,6 +28,25 @@ test("an untouched title names the program, never the account", () => {
   });
 });
 
+test("only an Antigravity tab says whether its turn ended or it asks", () => {
+  const [tree, tab] = treeWith(true);
+  const agy = {
+    ...tree,
+    tabs: tree.tabs.map((t) => ({
+      ...t,
+      launch: { ...t.launch, program: "agy" },
+    })),
+  };
+  const body = (kind: "finished" | "asking") =>
+    toastFor({ kind }, agy, tab)?.body;
+
+  expect(body("finished")).toBe("Finished its turn");
+  expect(body("asking")).toBe("Needs your answer");
+  expect(toastFor({ kind: "finished" }, tree, tab)?.body).toBe(
+    "Waiting on you",
+  );
+});
+
 test("a default title from before an account was renamed still drops the account", () => {
   const [tree, tab] = treeWith(true);
   const stale = {

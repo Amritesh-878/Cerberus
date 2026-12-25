@@ -15,6 +15,8 @@ use crate::sessions::{Cli, TabState};
 
 // A resumed chat's id came with the first idle line in 1.6.3; this allows for one that loads slower.
 const NOT_FOUND_AFTER_MS: u64 = 2_000;
+/// How long a turn that ended with its command still running counts as working: a build wakes the chat again, a server never does.
+const COMMAND_HOLD_MS: u64 = 30_000;
 const TYPED_POLL: Duration = Duration::from_millis(500);
 /// The `claude` watcher looks twice a second, so its last word on one that just ended comes well within this.
 const CLAUDE_LAST_WORD: Duration = Duration::from_millis(1_200);
@@ -93,6 +95,12 @@ struct State {
     doing: Option<TabState>,
     /// The first idle line with no chat since a resume; `None` once that is settled.
     empty_since: Option<u64>,
+    /// The first idle line since a background command held the turn open.
+    held_since: Option<u64>,
+    /// Running commands that already outlasted the hold, so a server delays only the first turn's end.
+    outlasted: u32,
+    /// How many ran at the last line.
+    commands: u32,
     resuming: bool,
     stopped: bool,
 }
@@ -113,6 +121,27 @@ fn now_ms() -> u64 {
         .ok()
         .and_then(|d| u64::try_from(d.as_millis()).ok())
         .unwrap_or(0)
+}
+
+/// Counts by the lines' own times, since `agy` sends one about twice a second while a command runs.
+fn held_by_command(state: &mut State, report: &Report) -> bool {
+    let before = std::mem::replace(&mut state.commands, report.commands);
+    if report.commands < before && before > state.outlasted {
+        // Only a count is sent, so the one left may be the newer one, which has not had its own hold.
+        state.outlasted = 0;
+    }
+    state.outlasted = state.outlasted.min(report.commands);
+    if report.state != Some(AgentState::Idle) || report.commands <= state.outlasted {
+        state.held_since = None;
+        return false;
+    }
+    let since = *state.held_since.get_or_insert(report.at);
+    if report.at.saturating_sub(since) < COMMAND_HOLD_MS {
+        return true;
+    }
+    state.outlasted = report.commands;
+    state.held_since = None;
+    false
 }
 
 impl Follower {
@@ -147,7 +176,9 @@ impl Follower {
         if state.stopped {
             return false;
         }
+        let held = held_by_command(&mut state, report);
         let doing = match report.state {
+            Some(AgentState::Idle) if held => TabState::Working,
             Some(AgentState::Idle) => TabState::Idle,
             Some(AgentState::Working) => TabState::Working,
             Some(AgentState::Asking) => TabState::Asking,
@@ -483,6 +514,68 @@ mod tests {
                 TabState::Idle,
             ]
         );
+    }
+
+    /// What the tab was told over one logged case of `agy` 1.6.4, state by state.
+    fn states(case: &str) -> Vec<TabState> {
+        let (fake, follower) = follow(Start::Fresh);
+        for logged in include_str!("live/fixtures/agy-1.6.4-states.jsonl").lines() {
+            let logged: serde_json::Value = serde_json::from_str(logged).unwrap();
+            if logged["case"] != case {
+                continue;
+            }
+            let at = logged["at"].as_u64().unwrap();
+            let line = logged["line"].to_string();
+            follower.hear(&read(line.as_bytes(), at).unwrap().0);
+        }
+        std::mem::take(&mut *fake.states.lock().unwrap())
+    }
+
+    #[test]
+    fn a_chat_that_works_by_itself_never_reads_as_finished_or_asking() {
+        use TabState::{Asking, Idle, Working};
+
+        assert_eq!(states("subagent"), [Working], "it was still running");
+        assert_eq!(states("command"), [Idle, Working, Idle]);
+        assert_eq!(states("allowed"), [Working, Idle]);
+        assert_eq!(states("plan and subagent"), [Idle, Working, Idle]);
+        assert_eq!(states("plan"), [Idle, Working, Asking, Working, Idle]);
+        assert_eq!(states("accept-edits")[..3], [Idle, Working, Asking]);
+        assert_eq!(
+            states("subagent asks"),
+            [Idle, Working, Asking, Working, Idle]
+        );
+    }
+
+    #[test]
+    fn a_command_that_never_ends_holds_back_only_the_first_turns_end() {
+        let (fake, follower) = follow(Start::Fresh);
+        let said = |at, state, commands| {
+            follower.hear(&Report {
+                state: Some(state),
+                commands,
+                ..line(at, Some(FIRST), true)
+            });
+            std::mem::take(&mut *fake.states.lock().unwrap())
+        };
+
+        assert_eq!(said(0, AgentState::Working, 1), [TabState::Working]);
+        assert_eq!(said(1_000, AgentState::Idle, 1), []);
+        assert_eq!(said(30_900, AgentState::Idle, 1), []);
+        assert_eq!(said(31_000, AgentState::Idle, 1), [TabState::Idle]);
+        assert_eq!(said(40_000, AgentState::Working, 1), [TabState::Working]);
+        assert_eq!(said(41_000, AgentState::Idle, 1), [TabState::Idle]);
+
+        assert_eq!(said(50_000, AgentState::Working, 2), [TabState::Working]);
+        assert_eq!(said(51_000, AgentState::Idle, 2), [], "a second command");
+        assert_eq!(
+            said(52_000, AgentState::Idle, 1),
+            [],
+            "the one left may be the second"
+        );
+        assert_eq!(said(81_000, AgentState::Idle, 1), [TabState::Idle]);
+        assert_eq!(said(90_000, AgentState::Working, 1), [TabState::Working]);
+        assert_eq!(said(91_000, AgentState::Idle, 0), [TabState::Idle]);
     }
 
     #[test]

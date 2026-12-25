@@ -908,10 +908,7 @@ fn an_agys_status_lines_reach_its_tab_with_no_account_until_it_closes() {
 
     for input in agy::tests::REPLAY.lines() {
         let printed = agy_line(&env, input);
-        assert!(
-            printed.starts_with("Gemini") || printed.contains("context"),
-            "{printed}"
-        );
+        assert!(printed.contains("Gemini"), "{printed}");
     }
     let last = (0..6).map(|_| next()).max_by_key(|r| r.at).unwrap();
     assert!(last.chat.is_some());

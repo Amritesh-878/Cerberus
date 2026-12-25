@@ -11,6 +11,7 @@ use crate::live::settings::posix_quote;
 /// The helper's mode for Antigravity's status line.
 pub const MODE: &str = "agy";
 const MOST_TITLE: usize = 80;
+const MOST_MODE: usize = 24;
 
 /// What an `agy` is doing, from the words it uses; any other word says nothing new.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +34,9 @@ pub struct Report {
     pub chat: Option<String>,
     pub title: Option<String>,
     pub state: Option<AgentState>,
+    /// Commands still running in the background, which may be a build that wakes the chat or a server that never ends.
+    #[serde(default)]
+    pub commands: u32,
     pub model: Option<String>,
     /// Share of the context in use, 0 to 100; `None` while the chat has had no reply.
     pub context: Option<f64>,
@@ -51,6 +55,12 @@ struct Input {
     agent_state: Option<String>,
     #[serde(default)]
     tool_confirmation_pending: Value,
+    #[serde(default)]
+    subagents: Value,
+    #[serde(default)]
+    task_count: Value,
+    #[serde(default, deserialize_with = "text")]
+    cycle_mode: Option<String>,
     #[serde(default)]
     model: Value,
     #[serde(default)]
@@ -92,6 +102,8 @@ pub fn read(input: &[u8], at: u64) -> Option<(Report, String)> {
         return None;
     }
     let input: Input = serde_json::from_slice(input).ok()?;
+    let state = doing(&input);
+    let commands = input.task_count.as_u64().unwrap_or(0);
     let model = serde_json::from_value::<Model>(input.model)
         .ok()
         .and_then(|m| m.display_name);
@@ -99,24 +111,43 @@ pub fn read(input: &[u8], at: u64) -> Option<(Report, String)> {
         .ok()
         .filter(|c| !c.current_usage.is_null())
         .and_then(|c| c.used_percentage);
-    let asking = input.tool_confirmation_pending == Value::Bool(true);
     let report = Report {
         at,
         chat: input.conversation_id,
         title: input.conversation_title,
-        state: if asking {
-            Some(AgentState::Asking)
-        } else {
-            input.agent_state.as_deref().and_then(state_of)
-        },
+        state,
+        commands: u32::try_from(commands).unwrap_or(u32::MAX),
         model,
         context,
         five_hour: window(&input.quota, "gemini-5h"),
         weekly: window(&input.quota, "gemini-weekly"),
     }
     .checked();
-    let line = plain_line(&report);
+    let line = plain_line(&report, input.cycle_mode.as_deref());
     Some((report, line))
+}
+
+fn doing(input: &Input) -> Option<AgentState> {
+    // Beside any word, as a subagent can ask while its parent is idle.
+    if input.tool_confirmation_pending == Value::Bool(true) {
+        return Some(AgentState::Asking);
+    }
+    let state = input.agent_state.as_deref().and_then(state_of)?;
+    if state != AgentState::Idle {
+        return Some(state);
+    }
+    let any = |status: &str| {
+        let all = input.subagents.as_array();
+        all.is_some_and(|all| all.iter().any(|s| s["status"] == status))
+    };
+    // The parent's turn ends while its subagents work on, and their reports wake it again.
+    Some(if any("waiting") {
+        AgentState::Asking
+    } else if any("running") {
+        AgentState::Working
+    } else {
+        AgentState::Idle
+    })
 }
 
 fn state_of(word: &str) -> Option<AgentState> {
@@ -173,10 +204,15 @@ fn utc_seconds(time: &str) -> Option<u64> {
     Some(since_1970 * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
-/// Cerberus's settings take the place of the user's own status line, so this shows what most of them do.
-fn plain_line(report: &Report) -> String {
+/// Cerberus's line hides Antigravity's own footer, so it says what that would: whether commands run unasked comes first.
+fn plain_line(report: &Report, mode: Option<&str>) -> String {
+    // The mode that asks first sends none, and so does auto for its first seconds, so a missing one is never named.
+    let mode = Some(mode.and_then(|m| short_name(m, MOST_MODE)).map_or_else(
+        || "shift+tab to change mode".to_owned(),
+        |m| format!("{m} mode (shift+tab to cycle)"),
+    ));
     let used = report.context.map(|used| format!("{used:.0}% context"));
-    [report.model.clone(), used]
+    [mode, report.model.clone(), used]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -280,7 +316,14 @@ pub mod tests {
             resets_at: 4_102_444_800,
         });
         assert_eq!((read[4].0.five_hour, read[4].0.weekly), (limit, limit));
-        assert_eq!(read[4].1, "Gemini Neon (High) · 4% context");
+        assert_eq!(
+            read[1].1, "shift+tab to change mode · Gemini 4 Neon (High)",
+            "this chat was in auto mode, which is not known yet"
+        );
+        assert_eq!(
+            read[4].1,
+            "auto mode (shift+tab to cycle) · Gemini Neon (High) · 4% context"
+        );
         let sent = serde_json::to_string(&read.iter().map(|(r, _)| r).collect::<Vec<_>>()).unwrap();
         assert!(!sent.contains("FAKE-SECRET"), "{sent}");
     }
@@ -301,10 +344,54 @@ pub mod tests {
                 ..Report::default()
             }
         );
-        assert_eq!(line, "");
+        assert_eq!(line, "shift+tab to change mode");
         assert!(read(b"{}", 1).is_some());
         assert_eq!(read(b"not json", 1), None);
         assert_eq!(read(&vec![b' '; MOST_INPUT + 1], 1), None);
+    }
+
+    #[test]
+    fn the_line_shows_the_mode_first_and_an_unknown_one_as_it_is_but_clean_and_short() {
+        let line = |fields: &str| read(format!("{{{fields}}}").as_bytes(), 1).unwrap().1;
+
+        for mode in ["auto", "plan", "accept-edits"] {
+            assert_eq!(
+                line(&format!(r#""agent_state":"idle","cycle_mode":"{mode}""#)),
+                format!("{mode} mode (shift+tab to cycle)")
+            );
+        }
+        assert_eq!(
+            line(r#""agent_state":"idle","cycle_mode":"\u001b[31mnew-and-much-too-long-a-word""#),
+            "[31mnew-and-much-too-lon mode (shift+tab to cycle)"
+        );
+        assert_eq!(
+            line(r#""agent_state":"idle""#),
+            "shift+tab to change mode",
+            "never named, as auto mode's first lines have none either"
+        );
+    }
+
+    #[test]
+    fn an_idle_parent_works_while_a_subagent_does_and_asks_when_one_waits() {
+        let with = |word: &str, subs: &str| {
+            state(&format!(r#""agent_state":"{word}","subagents":{subs}"#))
+        };
+        let both = r#"[{"status":"completed"},{"status":"running"}]"#;
+
+        assert_eq!(with("idle", both), Some(AgentState::Working));
+        assert_eq!(with("reviewing", both), Some(AgentState::Working));
+        assert_eq!(
+            with("idle", r#"[{"status":"running"},{"status":"waiting"}]"#),
+            Some(AgentState::Asking)
+        );
+        for over in [
+            r#"[{"status":"completed"}]"#,
+            "[]",
+            "7",
+            r#"[1,{"status":2}]"#,
+        ] {
+            assert_eq!(with("idle", over), Some(AgentState::Idle), "{over}");
+        }
     }
 
     fn state(fields: &str) -> Option<AgentState> {
