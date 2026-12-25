@@ -10,7 +10,7 @@ use crate::blocking::blocking;
 use crate::findchat::{Batch, ChatFinder, Held, Source, holder};
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
-use crate::sessions::{Cli, transcript};
+use crate::sessions::{Cli, is_session_id, transcript};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindError {
@@ -21,6 +21,10 @@ pub enum FindError {
     // Names neither the chat nor its folder, so no transcript detail reaches an error.
     #[error("that chat is not in this tab's folder on its account")]
     NotThere,
+    #[error("that chat is already open in another tab")]
+    OpenElsewhere,
+    #[error("that is not a chat's id")]
+    BadId,
 }
 
 impl serde::Serialize for FindError {
@@ -83,15 +87,20 @@ pub async fn chat_find(
         let finder = app.state::<ChatFinder>();
         let accounts = app.state::<Accounts>();
         let sources = sources(&accounts)?;
-        Ok(finder.search(
+        let titles = results.clone();
+        // Each send fails only once the dialog is gone, and its close stops the search.
+        let search = finder.search(
             sources,
             &query,
             open_chats(&app, Cli::Claude),
             move |batch| {
-                // Fails only once the dialog is gone, and its close stops the search.
                 let _ = results.send(batch);
             },
-        ))
+        );
+        finder.titles(search, &query, open_chats(&app, Cli::Agy), move |batch| {
+            let _ = titles.send(batch);
+        });
+        Ok(search)
     })
     .await
 }
@@ -108,6 +117,17 @@ pub fn holder_of(app: &AppHandle, id: &str) -> Result<Option<Held>, AccountsErro
     Ok(holder(&sources, id, &open_chats(app, Cli::Claude)))
 }
 
+/// The list may be older than another tab's start on the same chat, so that is checked again.
+fn may_resume(id: &str, tab: TabId, open: &HashMap<String, TabId>) -> Result<(), FindError> {
+    if !is_session_id(id) {
+        return Err(FindError::BadId);
+    }
+    match open.get(&id.to_ascii_lowercase()) {
+        Some(other) if *other != tab => Err(FindError::OpenElsewhere),
+        _ => Ok(()),
+    }
+}
+
 /// Gives a new, not yet started tab a found chat to resume, once its transcript is where the tab will look.
 #[tauri::command]
 pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<(), FindError> {
@@ -115,6 +135,12 @@ pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<
         let accounts = app.state::<Accounts>();
         let saved = app.state::<Saved>();
         let saved_tab = saved.tab(tab).ok_or(FindError::NoTab)?;
+        if Cli::of_program(&saved_tab.program) == Some(Cli::Agy) {
+            // Cerberus has no file of an Antigravity chat to look at; one that is gone is told once `agy` runs.
+            may_resume(&session, tab, &open_chats(&app, Cli::Agy))?;
+            saved.set_session(tab, Cli::Agy, &session);
+            return Ok(());
+        }
         let home = accounts.chat_home(saved_tab.account)?;
         let cwd = saved_tab
             .cwd
@@ -129,6 +155,21 @@ pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_antigravity_chat_resumes_once_and_only_by_an_id() {
+        let open = HashMap::from([("aaaaaaaa-1".to_owned(), 7)]);
+
+        assert!(may_resume("aaaaaaaa-2", 9, &open).is_ok());
+        assert!(may_resume("aaaaaaaa-1", 7, &open).is_ok());
+        assert!(matches!(
+            may_resume("AAAAAAAA-1", 9, &open),
+            Err(FindError::OpenElsewhere)
+        ));
+        for odd in ["--help", "a b", "a&calc", ""] {
+            assert!(matches!(may_resume(odd, 9, &open), Err(FindError::BadId)));
+        }
+    }
 
     #[test]
     fn a_chat_belongs_to_the_tab_running_it_and_not_to_one_that_left_it() {

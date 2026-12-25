@@ -531,7 +531,7 @@ fn around(text: &str, before: usize) -> String {
     format!("{lead}{flat}{tail}")
 }
 
-fn one_line(text: &str) -> Option<String> {
+pub fn one_line(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let flat = line.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = flat.chars().take(MOST_TITLE).collect();

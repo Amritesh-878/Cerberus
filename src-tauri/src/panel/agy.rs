@@ -112,7 +112,7 @@ fn servers(table: &str) -> Option<Vec<Server>> {
     (rows.is_empty() || !read.is_empty()).then_some(read)
 }
 
-fn ask(args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
+pub fn ask(args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
     let agy = Finder::from_env().agy().ok_or(AgyError::Missing)?;
     let mut command = crate::user_env::command(agy);
     command.args(args);

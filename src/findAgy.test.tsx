@@ -1,0 +1,324 @@
+import { afterEach, expect, test } from "vitest";
+
+import { type FindBatch, type FoundChat, fromWallClock } from "./chatSearch";
+import {
+  activeTitle,
+  CHOICES,
+  cleanup,
+  click,
+  field,
+  press,
+  ptyCore,
+  renderApp,
+  SAVED,
+  sendOn,
+  settle,
+  sidebarTitles,
+} from "./harness";
+import type { ProgramChoice } from "./pty";
+import type { SavedTab, SavedTree } from "./saved";
+import { shownFirst } from "./tree";
+
+afterEach(cleanup);
+
+const AGY: ProgramChoice = {
+  id: "agy",
+  label: "Antigravity CLI",
+  program: String.raw`C:\agy\agy.exe`,
+  args: [],
+  imagePasteKey: null,
+  isShell: false,
+  installCommand: null,
+  installShell: null,
+  searched: null,
+};
+const ALPHA = String.raw`C:\code\alpha`;
+const BETA = String.raw`C:\code\beta`;
+
+function tab(id: number, projectId: number, title: string): SavedTab {
+  const program = title.startsWith("agy") ? "agy" : "claude";
+  return {
+    id,
+    projectId,
+    parentId: null,
+    title,
+    program,
+    cwd: projectId === 1 ? ALPHA : BETA,
+    account: program === "agy" ? null : 1,
+  };
+}
+
+const TREE: SavedTree = {
+  projects: [
+    { id: 1, name: "alpha", folder: ALPHA },
+    { id: 2, name: "beta", folder: BETA },
+  ],
+  tabs: [tab(3, 1, "planner"), tab(4, 2, "agy notes")],
+  nextId: 5,
+};
+
+const CLAUDES: FoundChat = {
+  id: "22222222-2222-4222-8222-222222222222",
+  cli: "claude",
+  account: 0,
+  title: "Fix the api tests",
+  folder: ALPHA,
+  folderExists: true,
+  last: new Date(2026, 10, 9, 10, 0).getTime(),
+  group: "text",
+  score: 0,
+  place: "text",
+  marks: [],
+  snippet: null,
+  openIn: null,
+};
+const AGYS: FoundChat = {
+  ...CLAUDES,
+  id: "aaaaaaaa-1111-4111-8111-111111111111",
+  cli: "agy",
+  account: null,
+  title: "Plan the garden",
+  folder: null,
+  folderExists: false,
+  // 12:30 on the user's clock, whatever zone the test runs in.
+  last: Date.UTC(2026, 10, 9, 12, 30),
+};
+
+async function dialog(
+  options: { tree?: SavedTree; resume?: () => unknown; active?: string } = {},
+) {
+  const pty = ptyCore();
+  const finds: unknown[] = [];
+  const resumed: unknown[] = [];
+  const moved: unknown[] = [];
+  const saves: unknown[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    list_programs: () => [...CHOICES, AGY],
+    tree_load: () => ({ tree: options.tree ?? TREE, notice: null }),
+    tree_save: (args: unknown) => {
+      saves.push(args);
+      return null;
+    },
+    chat_find: (args: unknown) => finds.push(args),
+    chat_find_close: () => null,
+    chat_resume: (args: unknown) => {
+      resumed.push(args);
+      return options.resume?.() ?? null;
+    },
+    tab_move_folder: (args: unknown) => {
+      moved.push(args);
+      return null;
+    },
+    "plugin:dialog|open": () => String.raw`D:\new\place`,
+  });
+  if (options.active !== undefined) {
+    click(root.querySelector(".sidebar") ?? root, options.active);
+    await settle();
+  }
+  press("F", { ctrlKey: true, shiftKey: true });
+  await settle();
+  const send = async (...batches: FindBatch[]) => {
+    sendOn(finds.at(-1), "results", ...batches);
+    await settle();
+  };
+  return { root, pty, finds, resumed, moved, saves, send };
+}
+
+function found(...chats: FoundChat[]): FindBatch {
+  return { kind: "found", search: 1, chats };
+}
+const DONE: FindBatch = { kind: "done", search: 1, searched: 4 };
+function antigravity(state: "listed" | "failed" | "missing"): FindBatch {
+  const searched = state === "listed" ? 3 : 0;
+  return { kind: "antigravity", search: 1, searched, state };
+}
+
+function rows(root: HTMLElement): (string | null)[] {
+  return [...root.querySelectorAll(".find-row:not(.find-tab) .find-title")].map(
+    (t) => t.textContent,
+  );
+}
+function text(root: HTMLElement, selector: string): string {
+  return root.querySelector(selector)?.textContent ?? "";
+}
+function options(root: HTMLElement): (string | null)[] {
+  return [...root.querySelectorAll(".find-ask option")].map(
+    (o) => o.textContent,
+  );
+}
+
+test("Antigravity's chats sit among Claude's by time, named for their program", async () => {
+  const { root, send } = await dialog();
+
+  await send(found(CLAUDES), DONE, found(AGYS), antigravity("listed"));
+
+  expect(rows(root)).toEqual(["Plan the garden", "Fix the api tests"]);
+  const row = root.querySelector(".find-row:not(.find-tab)");
+  expect(row?.querySelector(".find-meta")?.textContent).toBe("Antigravity CLI");
+  expect(row?.querySelector(".find-meta svg")).not.toBeNull();
+  expect(text(root, ".find-status")).toContain("2 of 7 chats");
+  expect(text(root, ".find-status")).toContain(
+    "Antigravity chats are found by title only.",
+  );
+});
+
+test("a slow or failing Antigravity never holds or empties Claude's list", async () => {
+  const { root, send } = await dialog();
+
+  await send(found(CLAUDES), DONE);
+  expect(rows(root)).toEqual(["Fix the api tests"]);
+  expect(text(root, ".find-status")).toBe("1 of 4 chats");
+
+  await send(antigravity("failed"));
+  expect(rows(root)).toEqual(["Fix the api tests"]);
+  expect(text(root, ".find-status")).toBe(
+    "1 of 4 chatsAntigravity chats couldn't be listed.",
+  );
+});
+
+test("an empty list waits for Antigravity before it says so, and a missing one is not named", async () => {
+  const { root, send } = await dialog();
+
+  await send(DONE);
+  expect(text(root, ".find-status")).toBe("Searching Antigravity chats…");
+
+  await send(antigravity("missing"));
+  expect(text(root, ".find-status")).toBe("No chats yet");
+});
+
+test("a chat with every word hides the other program's close matches", async () => {
+  const { root, send } = await dialog();
+
+  await send(found({ ...CLAUDES, group: "close", score: 100 }), DONE);
+  expect(text(root, ".find-status")).toBe("No chat has every word");
+  await send(found({ ...AGYS, group: "name" }), antigravity("listed"));
+
+  expect(rows(root)).toEqual(["Plan the garden"]);
+});
+
+test("opening one asks for the project, the shown one first, and resumes it there", async () => {
+  const { root, pty, resumed, moved, saves, send } = await dialog({
+    active: "agy notes",
+  });
+  await send(DONE, found(AGYS), antigravity("listed"));
+  press("ArrowDown");
+  press("ArrowDown");
+
+  press("Enter");
+  await settle();
+
+  expect(options(root)).toEqual(["beta", "alpha"]);
+  expect(text(root, ".find-ask")).toContain(
+    "Antigravity doesn't say which folder a chat belongs to",
+  );
+  expect(document.activeElement?.textContent).toBe("Open");
+  expect(resumed).toEqual([]);
+  press("ArrowDown");
+  await settle();
+  click(root.querySelector(".find-ask") ?? root, "Open");
+  await settle();
+  await settle();
+
+  expect(resumed).toEqual([{ tab: 5, session: AGYS.id }]);
+  expect(moved).toEqual([]);
+  const spawn = pty.spawned.at(-1);
+  expect(field(spawn, "account")).toBeNull();
+  expect(field(field(spawn, "request"), "program")).toBe(AGY.program);
+  expect(field(field(spawn, "request"), "cwd")).toBe(ALPHA);
+  expect(activeTitle(root)).toBe("Antigravity CLI");
+  expect(root.querySelector(".find-chat")).toBeNull();
+  expect(JSON.stringify(saves)).not.toContain("Plan the garden");
+  expect(JSON.stringify(saves)).not.toContain(AGYS.id);
+});
+
+test("another folder can be picked, which is all there is with no project", async () => {
+  const { root, pty, resumed, send } = await dialog({
+    tree: { projects: [], tabs: [], nextId: 1 },
+  });
+  await send(DONE, found(AGYS), antigravity("listed"));
+  press("Enter");
+  await settle();
+
+  expect(root.querySelector(".find-ask select")).toBeNull();
+  expect(document.activeElement?.textContent).toBe("Choose a folder…");
+  click(root.querySelector(".find-ask") ?? root, "Choose a folder…");
+  await settle();
+  await settle();
+
+  expect(resumed).toHaveLength(1);
+  expect(field(field(pty.spawned.at(-1), "request"), "cwd")).toBe(
+    String.raw`D:\new\place`,
+  );
+});
+
+test("a chat a tab already has shows as that tab and Enter goes to it", async () => {
+  const { root, resumed, send } = await dialog();
+  await send(DONE, found({ ...AGYS, openIn: 4 }), antigravity("listed"));
+
+  expect(rows(root)).toEqual([]);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+
+  expect(activeTitle(root)).toBe("agy notes");
+  expect(resumed).toEqual([]);
+});
+
+test("a chat another tab took meanwhile opens nothing and says why", async () => {
+  const { root, send } = await dialog({
+    resume: () => {
+      throw new Error("that chat is already open in another tab");
+    },
+  });
+  await send(DONE, found(AGYS), antigravity("listed"));
+  press("ArrowDown");
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  click(root.querySelector(".find-ask") ?? root, "Open");
+  await settle();
+  await settle();
+
+  expect(text(root, ".find-chat .error")).toContain("already open");
+  expect(sidebarTitles(root)).toEqual(["planner", "agy notes"]);
+});
+
+test("Escape leaves the question, then the dialog", async () => {
+  const { root, send } = await dialog();
+  await send(DONE, found(AGYS), antigravity("listed"));
+  press("ArrowDown");
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+
+  press("Escape");
+  await settle();
+  expect(root.querySelector(".find-ask")).toBeNull();
+  expect(document.activeElement?.tagName).toBe("INPUT");
+  press("Escape");
+  await settle();
+  expect(root.querySelector(".find-chat")).toBeNull();
+});
+
+test("a chat already picked stays picked when Antigravity's land above it", async () => {
+  const { root, send } = await dialog();
+  await send(found(CLAUDES), DONE);
+  press("ArrowDown");
+  press("ArrowDown");
+
+  await send(found(AGYS), antigravity("listed"));
+
+  expect(text(root, '.find-row[aria-selected="true"] .find-title')).toBe(
+    "Fix the api tests",
+  );
+});
+
+test("the helpers: a wall clock time and the shown project first", () => {
+  expect(fromWallClock(AGYS.last)).toBe(
+    new Date(2026, 10, 9, 12, 30).getTime(),
+  );
+  const projects = TREE.projects;
+  expect(shownFirst(projects, 2).map((p) => p.id)).toEqual([2, 1]);
+  expect(shownFirst(projects, undefined)).toEqual(projects);
+});
