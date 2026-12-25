@@ -381,7 +381,11 @@ export function createTabs(
     setRun,
     isEnded: (id) => ended().has(id),
     markEnded,
-    clear: (id) => setBoard((b) => cleared(b, id)),
+    clear: (id) => {
+      // The next chat in this shell has drawn no input box yet, whatever the last one said.
+      inputs.lastState.delete(id);
+      setBoard((b) => cleared(b, id));
+    },
     ended: chatEnded,
     setAlert,
   });

@@ -88,7 +88,7 @@ export function TabMenu(props: {
   onStartAgain?: () => void;
   /** Set for a coder tab under a planner: send its handoff, or choose the file first. */
   handoff?: { label: string; run: () => void };
-  /** Set for a Claude tab in a project, which can open a task's coder tab under its planner. */
+  /** Set for a Claude or Antigravity tab in a project, which can open a task's coder tab under its planner. */
   onStartTask?: () => void;
   /** Last in the menu, so a signed-out account can be signed in from there. */
   onAccounts?: () => void;

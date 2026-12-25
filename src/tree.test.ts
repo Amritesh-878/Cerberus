@@ -104,6 +104,20 @@ test("only a Claude Code tab at the top of the same project takes sub-tabs", () 
   expect(planners(tree, 1).map((t) => t.id)).toEqual([2]);
 });
 
+test("an Antigravity tab at the top of a project takes sub-tabs, and a Codex one doesn't", () => {
+  const top = { projectId: 1, parentId: null };
+  const [withAgy, agy] = addTab(sample(), top, launch("agy", null));
+  const [tree, codex] = addTab(withAgy, top, launch("codex", null));
+
+  expect(planners(tree, 1).map((t) => t.id)).toEqual([2, agy]);
+  const under = moveTab(tree, 5, agy);
+  expect(under.tabs.find((t) => t.id === 5)?.parentId).toBe(agy);
+  expect(moveTab(tree, 5, codex)).toBe(tree);
+  expect(
+    closeTab(under, agy).tabs.find((t) => t.id === 5)?.parentId,
+  ).toBeNull();
+});
+
 test("rename trims the title and ignores a blank one", () => {
   const renamed = renameTab(sample(), 3, "  Login form ");
 

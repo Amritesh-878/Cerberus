@@ -14,6 +14,11 @@ export function createChatInputs() {
     droppers,
     senders,
     lastState,
+    /** Types a line of its own, under whatever the input may already hold; a spare line break in an empty one is harmless. */
+    typeLine: (id: TabId, text: string) => {
+      const held = senders.get(id)?.empty() === false;
+      typers.get(id)?.(held ? `\n${text}` : text);
+    },
     /** Keeps the pane's typer; the cleanup leaves one a restarted pane set since. */
     bindTyper: (id: TabId, type: (text: string) => void) => {
       typers.set(id, type);

@@ -1,4 +1,4 @@
-import { isOtherCli, type Tab, type TabAccount } from "./tab";
+import { isOtherCli, runsChat, type Tab, type TabAccount } from "./tab";
 
 export type ProjectId = number;
 export type TabId = number;
@@ -131,12 +131,12 @@ export function setChatTitle(
   };
 }
 
-/** A tab that can hold sub-tabs: a Claude Code tab at the top of a project. */
+/** A tab that can hold sub-tabs: a Claude Code or Antigravity tab at the top of a project. */
 export function isPlanner(tab: TreeTab): boolean {
   return (
     tab.projectId !== null &&
     tab.parentId === null &&
-    tab.launch.program === "claude"
+    runsChat(tab.launch.program)
   );
 }
 

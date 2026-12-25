@@ -551,3 +551,10 @@ describe("the shortcuts sheet", () => {
     },
   );
 });
+
+test("Ctrl+C leaves Antigravity's input as it was, while Enter empties it", () => {
+  expect(holdsText(true, "\x03", "cli")).toBe(true);
+  expect(holdsText(false, "\x03", "cli")).toBe(false);
+  expect(holdsText(true, "\r", "cli")).toBe(false);
+  expect(holdsText(true, "\x03", "claude")).toBe(false);
+});

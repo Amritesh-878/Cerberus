@@ -52,12 +52,18 @@ const PASTE_END = "\x1b[201~";
 // What follows ESC in the terminal's own reports: focus in and out, cursor position, device attributes, SGR mouse.
 const TERMINAL_REPORT = /^\[(?:I|O|\d+;\d+R|[?>][\d;]*c|<\d+;\d+;\d+[Mm])$/;
 
-/** Whether a program's input line may hold text once `data` reaches it: only Enter and Ctrl+C surely empty it. */
-export function holdsText(before: boolean, data: string): boolean {
+/** Whether a program's input line may hold text once `data` reaches it: only Enter surely empties it, and Ctrl+C anywhere but in Antigravity and Codex. */
+export function holdsText(
+  before: boolean,
+  data: string,
+  kind: TabKind = "claude",
+): boolean {
   // A bracketed paste's line breaks are text, not Enter.
   if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
     return before || data.length > PASTE_START.length + PASTE_END.length;
   }
+  // `agy` keeps its input on the first Ctrl+C, which only asks for a second one to exit.
+  if (kind === "cli" && data.endsWith("\x03")) return before;
   // Only a plain Enter or Ctrl+C at the end empties it; Alt+Enter ("\x1b\r") is a newline in Claude Code.
   for (const ending of ["\r", "\x03"]) {
     if (data.endsWith(ending) && !data.endsWith(`\x1b${ending}`)) return false;

@@ -304,10 +304,11 @@ test("a remembered Antigravity CLI that is gone falls back to Claude Code, and i
 });
 
 test("an Antigravity coder starts the next task under its planner; one with no planner can't", async () => {
-  const alone = { ...CODER, id: 5, parentId: null, title: "alone" };
+  const shell = { ...PLANNER, id: 6, title: "shell", program: "powershell" };
+  const alone = { ...CODER, id: 5, parentId: 6, title: "alone" };
   const root = await renderApp(
     () => PANEL_OPEN,
-    agyCore({ tabs: [PLANNER, CODER, alone] }).core,
+    agyCore({ tabs: [PLANNER, CODER, shell, alone] }).core,
   );
   await open(root, "alone");
   expect(panel(root).textContent).not.toContain("Start a task…");
@@ -318,7 +319,8 @@ test("an Antigravity coder starts the next task under its planner; one with no p
     "planner",
     `  ${TITLE}`,
     `  ${TITLE}`,
-    "alone",
+    "shell",
+    "  alone",
   ]);
 });
 
@@ -369,4 +371,299 @@ test("an Antigravity coder opened by hand sends a handoff it chooses", async () 
 
   expect(env.writes).toEqual([{ id: 1, data: `\x1b[200~${LINE}\x1b[201~` }]);
   expect(env.offers).toEqual([]);
+});
+
+const AGY_PLANNER: SavedTab = { ...PLANNER, program: "agy", account: null };
+
+async function openMenu(root: HTMLElement, title: string): Promise<void> {
+  row(root, title).dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 40 }),
+  );
+  await settle();
+}
+
+test.each(["Claude Code", "Antigravity CLI"])(
+  "an Antigravity planner's menu starts a task on %s, under it",
+  async (who) => {
+    const env = agyCore({ tabs: [AGY_PLANNER] });
+    const root = await renderApp(() => PANEL_OPEN, env.core);
+    await openMenu(root, "planner");
+    click(root.querySelector(".tab-menu") ?? root, "Start a task…");
+    await settle();
+    await settle();
+    expect(root.querySelector(".tab-menu")).toBeNull();
+    // The planner has no account to pass on, so the dialog starts on the one new tabs use.
+    expect(pressed()).toEqual(["Claude Code", "work", "code"]);
+
+    await press(who);
+    await press("Open");
+    expect(sidebarTitles(root)).toEqual(["planner", `  ${TITLE}`]);
+    const onClaude = who === "Claude Code";
+    expect(env.saved()?.tabs.at(-1)).toMatchObject({
+      program: onClaude ? "claude" : "agy",
+      account: onClaude ? 1 : null,
+      parentId: 3,
+    });
+  },
+);
+
+test("an Antigravity planner's panel starts a task too, and a Claude tab's row menu is as before", async () => {
+  const claude = { ...PLANNER, id: 5, title: "claude planner" };
+  const root = await renderApp(
+    () => PANEL_OPEN,
+    agyCore({ tabs: [AGY_PLANNER, claude] }).core,
+  );
+  await startTask(root);
+  expect(headings()).toContain("Task file");
+  await press("Cancel");
+
+  await openMenu(root, "claude planner");
+  const menu = root.querySelector(".tab-menu");
+  expect(menu).not.toBeNull();
+  expect(menu?.textContent).not.toContain("Start a task…");
+});
+
+test.each([
+  { on: "Claude Code", account: 0, coder: { program: "claude", account: 0 } },
+  { on: "Claude Code", account: 1, coder: { program: "claude", account: 1 } },
+  { on: "Antigravity CLI", account: null, coder: {} },
+])(
+  "a $on coder's handoff (account $account) is typed into an Antigravity planner, unsent and with no popup",
+  async ({ coder }) => {
+    const env = agyCore({
+      tabs: [AGY_PLANNER, { ...CODER, ...coder }],
+      written: true,
+    });
+    const root = await renderApp(() => PANEL_OPEN, env.core);
+    await open(root, "planner");
+    emit(env.pty.spawned, 0, { state: "idle" });
+    await open(root, TITLE);
+    emit(env.pty.spawned, 1, { state: "working" }, { state: "idle" });
+    await settle();
+
+    click(root, "Handoff ready · Send to planner");
+    await settle();
+    await settle();
+    expect(env.writes).toEqual([{ id: 1, data: `\x1b[200~${LINE}\x1b[201~` }]);
+    expect(env.offers).toEqual([]);
+  },
+);
+
+test.each(["working", "asking"] as const)(
+  "an Antigravity planner that is %s gets the line only once its turn ends",
+  async (state) => {
+    const env = agyCore({ tabs: [AGY_PLANNER, CODER], written: true });
+    const root = await renderApp(() => PANEL_OPEN, env.core);
+    await open(root, "planner");
+    emit(env.pty.spawned, 0, { state: "idle" }, { state });
+    await open(root, TITLE);
+    click(root, "Handoff ready · Send to planner");
+    await settle();
+    await settle();
+    // Its subagents finish and wake it, which is still the same turn.
+    emit(env.pty.spawned, 0, { state: "working" });
+    await settle();
+    expect(env.writes).toEqual([]);
+
+    emit(env.pty.spawned, 0, { state: "idle" });
+    await settle();
+    expect(env.writes).toEqual([{ id: 1, data: `\x1b[200~${LINE}\x1b[201~` }]);
+    expect(env.offers).toEqual([]);
+  },
+);
+
+test("New tab places a tab under an Antigravity planner, and closing it moves that tab up", async () => {
+  const env = agyCore({ tabs: [AGY_PLANNER] });
+  const root = await renderApp(() => PANEL_OPEN, env.core);
+  root.querySelector<HTMLButtonElement>('[data-new-tab="1"]')?.click();
+  await settle();
+  click(root, "Under planner");
+  root.querySelector<HTMLButtonElement>('[aria-label="Claude Code"]')?.click();
+  await settle();
+  expect(sidebarTitles(root)).toEqual(["planner", "  Claude Code · work"]);
+  expect(env.saved()?.tabs.at(-1)?.parentId).toBe(3);
+
+  row(root, "planner")
+    .querySelector<HTMLButtonElement>('[aria-label^="Close"]')
+    ?.click();
+  await settle();
+  expect(sidebarTitles(root)).toEqual(["Claude Code · work"]);
+  expect(env.saved()?.tabs).toMatchObject([{ parentId: null }]);
+});
+
+test.each(["claude", "agy"])(
+  "a shell whose typed %s ends unsaved keeps the sub-tab it got meanwhile, saved too",
+  async (cli) => {
+    const shell = { ...PLANNER, title: "shell", program: "powershell" };
+    const env = agyCore({ tabs: [shell] });
+    const root = await renderApp(() => PANEL_OPEN, env.core);
+    await open(root, "shell");
+    emit(env.pty.spawned, 0, {
+      chat: "started",
+      cwd: CODE,
+      wrapped: true,
+      cli,
+    });
+    await settle();
+    await startTask(root, "shell");
+    await press("Open");
+    emit(env.pty.spawned, 0, { chat: "ended", saved: false });
+    await settle();
+
+    expect(sidebarTitles(root)).toEqual(["shell", `  ${TITLE}`]);
+    expect(env.saved()?.tabs).toMatchObject([
+      { id: 3, program: "powershell", parentId: null },
+      { program: "claude", parentId: 3 },
+    ]);
+  },
+);
+
+const OTHER = String.raw`C:\p\plans\completed\task-026.md`;
+const SECOND: SavedTab = {
+  ...CODER,
+  id: 5,
+  title: "second",
+  handoff: { taskId: "TASK-026", file: OTHER, since: 1, state: "working" },
+};
+
+const pasted = (text: string) => `\x1b[200~${text}\x1b[201~`;
+
+test.each([
+  { program: "claude", account: 1 },
+  { program: "agy", account: null },
+])(
+  "a second handoff starts on its own line in a $program planner's input, and never with Enter",
+  async (on) => {
+    const env = agyCore({
+      tabs: [{ ...PLANNER, ...on }, CODER, SECOND],
+      written: true,
+    });
+    const root = await renderApp(() => PANEL_OPEN, env.core);
+    await open(root, "planner");
+    emit(env.pty.spawned, 0, { state: "idle" });
+    for (const title of [TITLE, "second"]) {
+      await open(root, title);
+      click(root, "Handoff ready · Send to planner");
+      await settle();
+      await settle();
+    }
+
+    expect(env.writes.map((w) => w.data)).toEqual([
+      pasted(LINE),
+      pasted(`\nTASK-025 handoff is ready: ${OTHER}.`),
+    ]);
+    expect(env.writes.some((w) => w.data.includes("\r"))).toBe(false);
+  },
+);
+
+test("a waiting handoff goes under a draft left in the planner's input", async () => {
+  const env = agyCore({
+    tabs: [AGY_PLANNER, CODER, SECOND],
+    written: true,
+  });
+  const root = await renderApp(() => PANEL_OPEN, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await open(root, TITLE);
+  click(root, "Handoff ready · Send to planner");
+  await settle();
+  await settle();
+  emit(env.pty.spawned, 0, { state: "working" });
+  await open(root, "second");
+  click(root, "Handoff ready · Send to planner");
+  await settle();
+  await settle();
+  expect(env.writes).toHaveLength(1);
+
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(env.writes.at(-1)?.data).toBe(
+    pasted(`\nTASK-025 handoff is ready: ${OTHER}.`),
+  );
+});
+
+test.each(["claude", "agy"])(
+  "a planner back to being a shell after an unsaved %s is offered no handoff",
+  async (cli) => {
+    const shell = { ...PLANNER, title: "shell", program: "powershell" };
+    const env = agyCore({ tabs: [shell, CODER], written: true });
+    const root = await renderApp(() => PANEL_OPEN, env.core);
+    const started = { chat: "started", cwd: CODE, wrapped: true, cli };
+    await open(root, "shell");
+    emit(env.pty.spawned, 0, started, { state: "idle" });
+    await open(root, TITLE);
+    expect(root.querySelector(".handoff-ready")).not.toBeNull();
+
+    emit(env.pty.spawned, 0, { chat: "ended", saved: false });
+    await settle();
+    expect(root.querySelector(".handoff-ready")).toBeNull();
+    expect(root.querySelector(".handoff-line")?.textContent).toBe(
+      "TASK-025 · handoff ready",
+    );
+
+    // A new chat there has drawn nothing yet, so its line waits for its own first idle.
+    emit(env.pty.spawned, 0, started);
+    await settle();
+    click(root, "Handoff ready · Send to planner");
+    await settle();
+    await settle();
+    expect(env.writes).toEqual([]);
+    emit(env.pty.spawned, 0, { state: "idle" });
+    await settle();
+    expect(env.writes).toEqual([{ id: 1, data: pasted(LINE) }]);
+  },
+);
+
+test("a planner that becomes a shell while the line is made gets nothing, and the handoff stays ready", async () => {
+  const shell = { ...PLANNER, title: "shell", program: "powershell" };
+  const env = agyCore({ tabs: [shell, CODER], written: true });
+  let release: () => void = () => undefined;
+  const root = await renderApp(() => PANEL_OPEN, {
+    ...env.core,
+    handoff_message: () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve({ taskId: "TASK-025", text: LINE });
+        };
+      }),
+  });
+  await open(root, "shell");
+  emit(
+    env.pty.spawned,
+    0,
+    { chat: "started", cwd: CODE, wrapped: true, cli: "agy" },
+    { state: "idle" },
+  );
+  await open(root, TITLE);
+  click(root, "Handoff ready · Send to planner");
+  await settle();
+  emit(env.pty.spawned, 0, { chat: "ended", saved: false });
+  release();
+  await settle();
+  await settle();
+
+  expect(env.writes).toEqual([]);
+  expect(env.offers).toEqual([]);
+  expect(env.saved()?.tabs.find((t) => t.id === 4)?.handoff?.state).toBe(
+    "ready",
+  );
+  expect(document.querySelector("[role='alertdialog']")?.textContent).toContain(
+    "The planner tab has no chat to send it to",
+  );
+});
+
+test("a planner whose chat ended can still be resumed, so its handoff waits there", async () => {
+  const env = agyCore({ tabs: [AGY_PLANNER, CODER], written: true });
+  const root = await renderApp(() => PANEL_OPEN, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "idle" }, { exitCode: 0, ended: true });
+  await settle();
+  await open(root, TITLE);
+  click(root, "Handoff ready · Send to planner");
+  await settle();
+  await settle();
+  expect(env.writes).toEqual([]);
+  expect(env.saved()?.tabs.find((t) => t.id === 4)?.handoff?.state).toBe(
+    "sent",
+  );
 });
