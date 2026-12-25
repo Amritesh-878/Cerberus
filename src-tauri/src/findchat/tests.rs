@@ -673,6 +673,9 @@ fn a_slow_agy_is_asked_once_an_opening_and_never_holds_claudes_results() {
         let _ = old.send(b);
     });
 
+    while ASKED.load(Ordering::SeqCst) == 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     // The next keystroke, while `agy` still runs.
     let claudes = search(&finder, vec![fx.work.clone()], "login", HashMap::new());
     let second = finder.current.load(Ordering::Acquire);
