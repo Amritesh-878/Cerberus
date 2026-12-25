@@ -24,10 +24,26 @@ test("an untouched title names the program, never the account", () => {
 
   expect(toastFor({ kind: "finished" }, tree, tab)).toEqual({
     title: "Claude Code · alpha",
-    body: "Finished its turn",
+    body: "Waiting on you",
   });
-  expect(toastFor({ kind: "asking" }, tree, tab)?.body).toBe(
-    "Needs your answer",
+});
+
+test("only an Antigravity tab says whether its turn ended or it asks", () => {
+  const [tree, tab] = treeWith(true);
+  const agy = {
+    ...tree,
+    tabs: tree.tabs.map((t) => ({
+      ...t,
+      launch: { ...t.launch, program: "agy" },
+    })),
+  };
+  const body = (kind: "finished" | "asking") =>
+    toastFor({ kind }, agy, tab)?.body;
+
+  expect(body("finished")).toBe("Finished its turn");
+  expect(body("asking")).toBe("Needs your answer");
+  expect(toastFor({ kind: "finished" }, tree, tab)?.body).toBe(
+    "Waiting on you",
   );
 });
 

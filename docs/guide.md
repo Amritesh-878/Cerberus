@@ -650,15 +650,15 @@ Each Claude Code tab's row shows what its chat is doing:
 | Mark | Means |
 |---|---|
 | A small spinner | Working on a reply |
-| A white dot and a bold title | Waiting on you: it finished its turn while you were on another tab, or an Antigravity chat needs your answer. Point at the dot to see which |
+| A white dot and a bold title | Stopped while you were on another tab, so it is waiting on you. On an Antigravity tab, point at the dot to see whether it finished its turn or needs your answer |
 | A clock and a time | The last turn hit a usage limit; the time is when it resets |
 | A dimmed title | The program exited |
 
 Ctrl+Shift+A (Cmd+Shift+A on macOS) jumps to the next tab waiting on you.
 
 When a chat stops, hits a limit or ends while you aren't looking at it (its tab is hidden, or the
-window isn't focused), you get a desktop notification such as "planner · alpha: Finished its turn". An
-approval or a question in an Antigravity tab says "Needs your answer"; Claude Code doesn't tell Cerberus about its own.
+window isn't focused), you get a desktop notification such as "planner · alpha: Waiting on you".
+An Antigravity tab says which it is: "Finished its turn" or "Needs your answer".
 Clicking it, while it is on screen, opens that tab. A notification names only the tab and its
 project, never chat text or an account. Turn alerts off in **Accounts > Desktop alerts**.
 

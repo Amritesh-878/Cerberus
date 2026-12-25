@@ -115,6 +115,12 @@ export function markOf(board: Board, tab: TabId): Mark | undefined {
   return entry.waiting ? { kind: "waiting", asking: false } : undefined;
 }
 
+/** What a stopped chat waits for; only Antigravity tells a finished turn from a question, so any other says neither. */
+export function waitingText(program: string, asking: boolean): string {
+  if (asking) return "Needs your answer";
+  return program === "agy" ? "Finished its turn" : "Waiting on you";
+}
+
 /** The next tab after `from`, in sidebar order and wrapping, whose chat is waiting on you. */
 export function nextWaiting(
   board: Board,

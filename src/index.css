@@ -939,6 +939,9 @@ section.dragging {
   min-height: 0;
   padding: 4px 0 0 8px;
 
+  /* Keeps xterm's scrollbar layer inside, or it covers half of the split's divider. */
+  isolation: isolate;
+
   /* xterm moves its hidden text area to the cursor, which can sit past the right edge. */
   overflow: hidden;
 }

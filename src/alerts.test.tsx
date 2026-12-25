@@ -108,9 +108,12 @@ test("a finished turn in a hidden tab shows one notification, and clicking it op
   await settle();
 
   expect(desktop.sent).toEqual([
-    { title: "planner · alpha", body: "Finished its turn", extra: { tab: 3 } },
+    { title: "planner · alpha", body: "Waiting on you", extra: { tab: 3 } },
   ]);
   expect(activeTitle(root)).toBe("coder");
+  expect(root.querySelector(".mark.waiting")?.getAttribute("title")).toBe(
+    "Waiting on you",
+  );
 
   clickNotification(clicks, { id: 1, ...(desktop.sent[0] as object) });
   await settle();
