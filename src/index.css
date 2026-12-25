@@ -3278,6 +3278,28 @@ button.card-row:focus-visible,
   border-left: 1px solid var(--line);
 }
 
+.service-empty {
+  position: absolute;
+  inset: 40px 12px 0;
+  display: grid;
+  gap: 12px;
+  place-content: center;
+  justify-items: center;
+  color: var(--dim);
+  text-align: center;
+}
+
+.service-empty p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.service-empty button {
+  width: auto;
+  padding: 0 14px;
+  margin: 0;
+}
+
 .service-bar {
   display: flex;
   flex: none;

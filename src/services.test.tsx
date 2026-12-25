@@ -389,6 +389,42 @@ test("a click on a service shows its output, and Close stops watching", async ()
   expect(of("service_unwatch")).toEqual([{ watch: 7 }]);
 });
 
+test("a stopped service with nothing printed says so and offers Start, until text comes", async () => {
+  const { core, of } = servicesCore();
+  const outputs: { onmessage: (bytes: ArrayBuffer) => void }[] = [];
+  const root = await renderApp(() => SAVED, {
+    ...core,
+    service_watch: (args: unknown) => {
+      outputs.push(field(args, "output") as (typeof outputs)[number]);
+      return 7;
+    },
+  });
+  const show = async (name: string) => {
+    row(root, name).querySelector<HTMLButtonElement>(".service-name")?.click();
+    await settle();
+  };
+  const note = () => root.querySelector<HTMLElement>(".service-empty");
+  const print = async (text: string) => {
+    const bytes = new TextEncoder().encode(text);
+    outputs.at(-1)?.onmessage(bytes.buffer);
+    await new Promise((done) => setTimeout(done, 20));
+  };
+
+  await show("tunnel");
+  expect(note(), "running, so it may still print").toBeNull();
+
+  await show("docs");
+  expect(note()?.textContent).toContain("docs isn't running.");
+  click(note() ?? root, "Start");
+  await settle();
+  expect(of("service_start")).toEqual([{ id: 3 }]);
+
+  await print("\x1b[2J\x1b[H\r\n");
+  expect(note(), "a cleared screen is still blank").not.toBeNull();
+  await print("ready\r\n");
+  expect(note()).toBeNull();
+});
+
 test("opening Accounts closes a service's output, so the page shows", async () => {
   const { core } = servicesCore();
   const root = await renderApp(() => SAVED, core);

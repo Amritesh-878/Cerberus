@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { onCleanup, onMount } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 
 import { terminalFont } from "./font";
 import { PLATFORM } from "./keys";
@@ -12,9 +12,26 @@ import { throttle } from "./throttle";
 
 const FIT_INTERVAL_MS = 30;
 
+function hasText(term: Terminal): boolean {
+  const buffer = term.buffer.active;
+  for (let row = 0; row < buffer.length; row++) {
+    if (buffer.getLine(row)?.translateToString(true).trim()) return true;
+  }
+  return false;
+}
+
 /** A service's output, read only: what it printed so far, then as it comes. */
-export function ServiceOutput(props: { service: ServiceId }) {
+export function ServiceOutput(props: {
+  service: ServiceId;
+  name: string;
+  /** Running, or about to be. */
+  on: boolean;
+  /** Why its last start failed. */
+  problem: string | null;
+  onStart: () => void;
+}) {
   let host: HTMLDivElement | undefined;
+  const [blank, setBlank] = createSignal(true);
 
   onMount(() => {
     if (!host) return;
@@ -41,9 +58,15 @@ export function ServiceOutput(props: { service: ServiceId }) {
     }, FIT_INTERVAL_MS);
     const observer = new ResizeObserver(refit.call);
     observer.observe(element);
+    let printed = false;
     // Read once: a new service gets a new view, keyed by the caller.
     const stop = watchOutput(props.service, (bytes) => {
-      term.write(bytes);
+      // Read once drawn, since a shell's first bytes only set the screen up.
+      term.write(bytes, () => {
+        if (printed || !hasText(term)) return;
+        printed = true;
+        setBlank(false);
+      });
     });
     const copy = term.onSelectionChange(() => {
       const text = term.getSelection();
@@ -65,11 +88,27 @@ export function ServiceOutput(props: { service: ServiceId }) {
   });
 
   return (
-    <div
-      class="terminal service-terminal"
-      ref={(el) => {
-        host = el;
-      }}
-    />
+    <>
+      <div
+        class="terminal service-terminal"
+        ref={(el) => {
+          host = el;
+        }}
+      />
+      <Show when={blank() && !props.on}>
+        <div class="service-empty">
+          <p>{props.name} isn't running.</p>
+          <Show when={props.problem}>{(problem) => <p>{problem()}</p>}</Show>
+          <button
+            type="button"
+            onClick={() => {
+              props.onStart();
+            }}
+          >
+            Start
+          </button>
+        </div>
+      </Show>
+    </>
   );
 }

@@ -10,6 +10,7 @@ import { Home } from "./Home";
 import { ProgramIcon } from "./icons";
 import { RemovedNote } from "./RemovedNote";
 import { ServiceOutput } from "./ServiceOutput";
+import { act, isOn } from "./services";
 import { SplitEdge } from "./SidebarEdge";
 import { newTabLabel, setupGaps, stepFor } from "./steps";
 import { shellAccount, tabKind } from "./tab";
@@ -302,7 +303,18 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
                 Close
               </button>
             </div>
-            <ServiceOutput service={Number(key)} />
+            <ServiceOutput
+              service={Number(key)}
+              name={stage().viewed()?.name ?? ""}
+              on={isOn(stage().viewed()?.phase ?? "stopped")}
+              problem={stage().viewed()?.problem ?? null}
+              onStart={() => {
+                act("start", Number(key)).then(
+                  stage().services.set,
+                  stage().onServiceError,
+                );
+              }}
+            />
           </div>
         )}
       </Show>
