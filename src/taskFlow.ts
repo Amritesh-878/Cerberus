@@ -12,6 +12,7 @@ import {
 import type { LiveView } from "./live";
 import { sendWarning } from "./notify";
 import { plannerFor, type Prefills } from "./startTask";
+import { runsChat } from "./tab";
 import type { Tabs } from "./tabsState";
 import { setHandoff, type TabId } from "./tree";
 
@@ -32,14 +33,12 @@ export function createTaskFlow(deps: {
   });
   // The tab whose Start a task dialog is open.
   const [startingTask, setStartingTask] = createSignal<TabId>();
-  const canBeCoder = (program: string | undefined) =>
-    program === "claude" || program === "agy";
   // A planner, or a Claude or Antigravity tab under one, can start a task.
   const canStartTask = (id: TabId) => {
     const tab = tabById(id);
     return (
       tab !== undefined &&
-      canBeCoder(tab.launch.program) &&
+      runsChat(tab.launch.program) &&
       plannerFor(tree(), tab) !== undefined
     );
   };
@@ -114,15 +113,18 @@ export function createTaskFlow(deps: {
   // Typed in for the user to send; a planner that isn't ready, has stopped or is moving accounts gets it once its chat is idle.
   const typeForPlanner = (planner: TabId, text: string) => {
     const typer = inputs.typers.get(planner);
+    const last = inputs.lastState.get(planner);
+    // Text typed while `agy` waits for an answer would land on its question.
+    const ready =
+      tabById(planner)?.launch.program === "agy"
+        ? last === "idle"
+        : last !== undefined;
     // A stopped or moving pane keeps its typer and last state, though nothing there reads them.
-    const up =
-      inputs.lastState.has(planner) &&
-      tabs.isRunning(planner) &&
-      !deps.moving().has(planner);
+    const up = ready && tabs.isRunning(planner) && !deps.moving().has(planner);
     if (typer && up) typer(text);
     else prefills.set(planner, text);
   };
-  /** Tells the parent planner where the handoff is: typed in from its own account or Antigravity, the approval popup from another account. */
+  /** Tells the parent planner where the handoff is: typed in when either is on Antigravity or both share an account, else the approval popup. */
   const sendHandoff = (id: TabId, file: string) => {
     const tab = tabById(id);
     const parentId = tab?.parentId ?? null;
@@ -142,9 +144,10 @@ export function createTaskFlow(deps: {
         }
         tabs.select(id);
         tabs.split.open(id, target.id);
-        // An Antigravity coder has no account to link, so the popup could never deliver from it.
+        // An Antigravity chat has no account to link, so the popup could never deliver from or to it.
         if (
           coder.launch.program === "agy" ||
+          target.launch.program === "agy" ||
           coder.launch.account?.id === target.launch.account?.id
         ) {
           typeForPlanner(target.id, message.text);
@@ -207,7 +210,7 @@ export function createTaskFlow(deps: {
       const tab = tabById(id);
       const parentId = tab?.parentId ?? null;
       const parent = parentId === null ? undefined : tabById(parentId);
-      if (!tab || !canBeCoder(tab.launch.program) || !parent) return undefined;
+      if (!tab || !runsChat(tab.launch.program) || !parent) return undefined;
       const handoff = tab.handoff;
       if (handoff && handoff.state !== "working") {
         return {

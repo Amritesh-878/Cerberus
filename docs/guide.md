@@ -103,8 +103,8 @@ The account pill at the top right shows the shown tab's account and its sign-in.
 opens the same menu as right-clicking the tab: **Move to `<account>`…** for the other
 accounts, **Resume chat** for an ended chat, and **Accounts**, always last.
 
-- A **planner** is a Claude Code tab at the top of a project.
-- A **sub-tab** sits under a planner: a Claude Code coder or a shell. Closing a planner moves its
+- A **planner** is a Claude Code or Antigravity tab at the top of a project.
+- A **sub-tab** sits under a planner: a Claude Code or Antigravity coder, or any other tab. Closing a planner moves its
   sub-tabs up to the top of the project.
 - The **×** beside a project removes it from the sidebar, asking first when it has tabs open. The
   folder is never touched.
@@ -269,8 +269,8 @@ them only to show which CLI a tab runs, and is not affiliated with or endorsed b
 
 The planner writes a task file, a coder chat does the task: **Start a task…** opens that coder for
 you. It is in the right panel, under **Environment**, for a planner tab or a coder under one, and in the
-menu of a Claude tab's account pill. The planner is a Claude tab; the coder can be Claude Code or
-Antigravity CLI.
+menu of a Claude tab's account pill. An Antigravity tab has no pill, so there it is in the menu you get by
+right-clicking the tab. The planner and the coder can each be Claude Code or Antigravity CLI.
 
 - **Task file**: the `*.md` files in the project's task folder, newest first, each with its first
   heading. The folder is `tasks/` in the tab's folder or one of its added folders, until you pick
@@ -328,8 +328,9 @@ reads the file itself.
 
 - **Planner on the same account**: the line is typed into the planner's input, or once its chat is
   ready if it wasn't running. Edit it there and send it yourself.
-- **From an Antigravity coder**: typed into the planner the same way, whichever account the planner is on.
-- **Planner on another account**, from a Claude coder: the line waits in the approval popup of
+- **From or to an Antigravity tab**: typed into the planner the same way, whichever account the other tab is
+  on. An Antigravity planner that is working, or waiting on your answer, gets the line when its turn ends.
+- **Claude planner on another account**, from a Claude coder: the line waits in the approval popup of
   [Messages between accounts](#messages-between-accounts), where you can edit it, approve it or
   reject it. Those messages need to be on in Settings.
 

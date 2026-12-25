@@ -213,6 +213,47 @@ test("a tab dropped on a planner's lower half becomes its sub-tab, and back out 
   );
 });
 
+test("an Antigravity tab takes a dropped tab as its sub-tab, a Codex one doesn't, and Alt+Up moves among its sub-tabs", async () => {
+  const on = (program: string): SavedTree => ({
+    ...TREE,
+    tabs: TREE.tabs.map((t) =>
+      t.id === 3 ? { ...t, program, account: null } : t,
+    ),
+  });
+  const restore = restoring(on("agy"));
+  const root = await renderApp(() => SAVED, restore.core);
+  await drag(handleOf(root, "shell"), 100, 50, () => {
+    expect(row(root, "planner").classList.contains("drop-into")).toBe(true);
+  });
+  expect(sidebarTitles(root).slice(0, 3)).toEqual([
+    "planner",
+    "  coder",
+    "  shell",
+  ]);
+  key(handleOf(root, "shell"), "ArrowUp");
+  await settle();
+  expect(sidebarTitles(root).slice(0, 3)).toEqual([
+    "planner",
+    "  shell",
+    "  coder",
+  ]);
+  const saved = restore.saves.at(-1);
+  await cleanup();
+
+  const again = await renderApp(() => SAVED, restoring(saved).core);
+  expect(sidebarTitles(again).slice(0, 3)).toEqual([
+    "planner",
+    "  shell",
+    "  coder",
+  ]);
+  await cleanup();
+
+  const codex = await renderApp(() => SAVED, restoring(on("codex")).core);
+  await drag(handleOf(codex, "shell"), 100, 50, () => {
+    expect(row(codex, "planner").classList.contains("drop-into")).toBe(false);
+  });
+});
+
 test("a project dragged by its header moves with its tabs, unfolded, and the rail follows", async () => {
   const restore = restoring();
   const root = await renderApp(() => SAVED, restore.core);

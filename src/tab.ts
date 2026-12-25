@@ -48,6 +48,11 @@ export function tabKind(program: string, ended: boolean): TabKind {
   return program === "claude" ? "claude" : "shell";
 }
 
+/** Whether the program is a chat Cerberus follows, so it can plan or code a task. */
+export function runsChat(program: string): boolean {
+  return program === "claude" || program === "agy";
+}
+
 /** Whether the tab's program can be given folders beside its own, as `--add-dir`. */
 export function takesFolders(program: string): boolean {
   return program === "claude" || program === "agy";

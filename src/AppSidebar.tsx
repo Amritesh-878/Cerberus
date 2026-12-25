@@ -44,6 +44,11 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
           void app().limits.continueOn(id, account);
         }}
         handoffAction={app().tasks.handoffAction}
+        startTask={(id) =>
+          tabs().tabById(id)?.launch.program === "agy"
+            ? app().startTaskFrom(id)
+            : undefined
+        }
         onResume={tabs().resume}
         canStartAgain={tabs().programDown}
         onStartAgain={(id) => {

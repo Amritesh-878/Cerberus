@@ -38,7 +38,7 @@ const PLACEHOLDERS =
 /** Picks a task file, account and folder for a coder tab; nothing opens until Open. */
 export function TaskDialog(props: {
   project: Project;
-  /** The tab it was opened from, whose folders hold the task folder and whose account is the default. */
+  /** The tab it was opened from, whose folders hold the task folder. */
   tab: TreeTab;
   profiles: Profiles;
   /** Whether Antigravity CLI is installed, so a task can go to it. */

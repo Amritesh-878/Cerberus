@@ -23,6 +23,7 @@ import { followOpenRequests } from "./open";
 import { createSidebarState } from "./sidebarState";
 import { createStageState } from "./stageState";
 import { Prefills } from "./startTask";
+import { runsChat } from "./tab";
 import { createTabLaunch } from "./tabLaunch";
 import type { MenuPlace } from "./TabMenu";
 import { createTabs } from "./tabsState";
@@ -147,8 +148,9 @@ export function createAppModel() {
   const chatShown = () => {
     const tab = tabs.shownTab();
     const program = tab?.launch.program;
-    const chats = program === "claude" || program === "agy";
-    return tab !== undefined && chats && tabs.isRunning(tab.id)
+    return tab !== undefined &&
+      runsChat(program ?? "") &&
+      tabs.isRunning(tab.id)
       ? tab.id
       : undefined;
   };
