@@ -6,7 +6,7 @@ use crate::agy::lists_chats;
 use crate::findchat::fuzzy;
 use crate::findchat::read::{Query, epoch_ms, field, one_line};
 use crate::findchat::{Found, Group, IN_NAME, Place, letter_ranges};
-use crate::panel::agy::{AgyError, ask};
+use crate::panel::agy::ask_this;
 use crate::programs::Finder;
 use crate::sessions::{Cli, is_session_id};
 
@@ -41,11 +41,10 @@ pub fn list() -> Listed {
     if !lists_chats(&agy) {
         return Listed::Failed;
     }
-    match ask(&["conversations", "list", "--limit", "0"], None) {
-        Ok(table) => chats(&String::from_utf8_lossy(&table)).map_or(Listed::Failed, Listed::Chats),
-        Err(AgyError::Missing) => Listed::Missing,
-        Err(AgyError::NoFolder | AgyError::Failed) => Listed::Failed,
-    }
+    ask_this(&agy, &["conversations", "list", "--limit", "0"], None)
+        .ok()
+        .and_then(|table| chats(&String::from_utf8_lossy(&table)))
+        .map_or(Listed::Failed, Listed::Chats)
 }
 
 // Control characters, and ones that reorder or hide the text around them.

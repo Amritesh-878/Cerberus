@@ -709,6 +709,7 @@ your open tabs, every account's chats and, when Antigravity CLI is installed, it
 **Antigravity chats are found by title only**, not by what was said in them, and the dialog says so.
 They sit among the others, matched and ordered the same way, with "Antigravity CLI" where a Claude chat has its
 account and folder. Paste a chat's id, alone or as `agy --conversation <id>`, to find that one.
+The newest 5,000 Antigravity chats are searched; an older one isn't found, by title or by id.
 
 - When you open the dialog, Cerberus runs `agy conversations list` once and reads each chat's id, title and
   time. Claude's results don't wait for it. If it fails or takes more than 10 seconds, the dialog says
@@ -721,7 +722,8 @@ account and folder. Paste a chat's id, alone or as `agy --conversation <id>`, to
 The search reads each account's `projects` folder on a background thread, and results come in as
 they are found; each new keystroke stops the last search. Nothing it reads is written anywhere,
 logged or kept: it lives in memory while the dialog is open and is dropped when it closes, Antigravity's titles
-included. What you type in the box isn't saved either.
+included (a list `agy` is still printing is dropped once it ends, within 10 seconds). What you type in the box isn't
+saved either.
 `history.jsonl` is never read.
 
 ## Moving a chat to another account

@@ -261,9 +261,12 @@ impl ChatFinder {
 
     /// The dialog closed: the running search stops and nothing read stays in memory.
     pub fn close(&self) {
+        // Held from before the number moves on, so the next opening never finds this one's answer.
+        let mut listing = self.listing();
         self.current.fetch_add(1, Ordering::AcqRel);
+        *listing = None;
+        drop(listing);
         self.cache().clear();
-        *self.listing() = None;
     }
 
     fn listing(&self) -> MutexGuard<'_, Option<Arc<Listing>>> {

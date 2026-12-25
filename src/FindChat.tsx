@@ -152,16 +152,16 @@ export function FindChat(props: {
     shownChats().length > 0 &&
     shownChats().every((chat) => chat.group === "close");
   const rowCount = () => shownTabs().length + shownChats().length;
-  // Antigravity's chats can land above a row already picked, which then keeps the choice.
+  const rowKeys = () => [
+    ...shownTabs().map((hit) => `tab/${String(hit.tab.id)}`),
+    ...shownChats().map(chatKey),
+  ];
+  // Antigravity's chats can land above a row already picked, which then keeps the choice, or hide it.
   const add = (more: FoundChat[]) => {
-    const picked =
-      selected() > 0
-        ? shownChats()[selected() - shownTabs().length]
-        : undefined;
+    const picked = selected() > 0 ? rowKeys()[selected()] : undefined;
     setChats((list) => merged(list, more));
-    if (!picked) return;
-    const at = shownChats().findIndex((c) => chatKey(c) === chatKey(picked));
-    if (at >= 0) setSelected(shownTabs().length + at);
+    if (picked !== undefined)
+      setSelected(Math.max(0, rowKeys().indexOf(picked)));
   };
   const pick = (at: number) => {
     const tabs = shownTabs();

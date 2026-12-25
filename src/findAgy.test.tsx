@@ -314,6 +314,35 @@ test("a chat already picked stays picked when Antigravity's land above it", asyn
   );
 });
 
+test("the first row is picked at once when Antigravity's hide the picked one", async () => {
+  const { root, finds, send } = await dialog();
+  const box = root.querySelector<HTMLInputElement>(".find-chat input");
+  if (!box) throw new Error("no search box");
+  // No tab matches, so the list holds chats alone.
+  box.value = "garden zebra";
+  box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await settle();
+  expect(finds).toHaveLength(2);
+  const close = { ...CLAUDES, group: "close" as const, score: 100 };
+  const other = { ...close, id: "33333333-3333-4333-8333-333333333333" };
+  await send({ kind: "found", search: 2, chats: [close, other] });
+  press("ArrowDown");
+
+  await send({
+    kind: "found",
+    search: 2,
+    chats: [{ ...AGYS, group: "name" }],
+  });
+
+  expect(text(root, '.find-row[aria-selected="true"] .find-title')).toBe(
+    "Plan the garden",
+  );
+  press("Enter");
+  await settle();
+  expect(root.querySelector(".find-ask")).not.toBeNull();
+});
+
 test("the helpers: a wall clock time and the shown project first", () => {
   expect(fromWallClock(AGYS.last)).toBe(
     new Date(2026, 10, 9, 12, 30).getTime(),
