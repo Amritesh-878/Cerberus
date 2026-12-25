@@ -46,8 +46,9 @@ export function toastFor(
 function bodyOf(alert: Alert, locale: string | undefined): string {
   switch (alert.kind) {
     case "finished":
+      return "Finished its turn";
     case "asking":
-      return "Waiting on you";
+      return "Needs your answer";
     case "limited":
       return alert.resetsAt === null
         ? "Out of usage"

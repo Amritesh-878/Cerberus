@@ -19,7 +19,8 @@ export type Board = ReadonlyMap<TabId, Entry>;
 
 export type Mark =
   | { kind: "working" }
-  | { kind: "waiting" }
+  /** `asking` is a question or an approval; otherwise the turn is over. */
+  | { kind: "waiting"; asking: boolean }
   | { kind: "limited"; resetsAt: number | null }
   | { kind: "done" };
 
@@ -110,8 +111,8 @@ export function markOf(board: Board, tab: TabId): Mark | undefined {
   if (life.state === "limited") {
     return { kind: "limited", resetsAt: life.resetsAt };
   }
-  if (life.state === "asking") return { kind: "waiting" };
-  return entry.waiting ? { kind: "waiting" } : undefined;
+  if (life.state === "asking") return { kind: "waiting", asking: true };
+  return entry.waiting ? { kind: "waiting", asking: false } : undefined;
 }
 
 /** The next tab after `from`, in sidebar order and wrapping, whose chat is waiting on you. */

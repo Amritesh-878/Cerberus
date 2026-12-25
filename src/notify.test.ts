@@ -24,8 +24,11 @@ test("an untouched title names the program, never the account", () => {
 
   expect(toastFor({ kind: "finished" }, tree, tab)).toEqual({
     title: "Claude Code · alpha",
-    body: "Waiting on you",
+    body: "Finished its turn",
   });
+  expect(toastFor({ kind: "asking" }, tree, tab)?.body).toBe(
+    "Needs your answer",
+  );
 });
 
 test("a default title from before an account was renamed still drops the account", () => {

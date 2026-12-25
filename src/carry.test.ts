@@ -71,6 +71,8 @@ test("a limited row offers the first signed-in account", () => {
 });
 
 test("a row that is not limited offers no shortcut", () => {
-  expect(limitShortcut({ kind: "waiting" }, targets(true))).toBeUndefined();
+  expect(
+    limitShortcut({ kind: "waiting", asking: false }, targets(true)),
+  ).toBeUndefined();
   expect(limitShortcut(undefined, targets(true))).toBeUndefined();
 });

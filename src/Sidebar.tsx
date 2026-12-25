@@ -692,13 +692,19 @@ function StateMark(props: { mark: Mark | undefined }) {
           title="Working"
         />
       </Match>
-      <Match when={props.mark?.kind === "waiting"}>
-        <span
-          class="mark waiting"
-          role="img"
-          aria-label="Waiting on you"
-          title="Waiting on you"
-        />
+      <Match when={props.mark?.kind === "waiting" && props.mark}>
+        {(mark) => {
+          const says = () =>
+            mark().asking ? "Needs your answer" : "Finished its turn";
+          return (
+            <span
+              class="mark waiting"
+              role="img"
+              aria-label={says()}
+              title={says()}
+            />
+          );
+        }}
       </Match>
       <Match when={props.mark?.kind === "limited" && props.mark}>
         {(mark) => {
