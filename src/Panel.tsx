@@ -321,7 +321,6 @@ export function Panel(props: {
                         fallback={<PeopleIcon />}
                       >
                         <AccountTag
-                          name={accountName(tabAccount().id, tabAccount().name)}
                           id={tabAccount().id}
                           color={savedColor(props.profiles, tabAccount().id)}
                         />

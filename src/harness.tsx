@@ -191,6 +191,16 @@ export function click(root: ParentNode, text: string): void {
   button(root, text).click();
 }
 
+/** Opens Accounts from the gear at the foot of the sidebar. */
+export function openSettings(root: HTMLElement): void {
+  click(root, "Settings menu");
+  const item = [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+    (i) => i.textContent.startsWith("Settings"),
+  );
+  if (!item) throw new Error("no Settings item");
+  item.click();
+}
+
 /** A press from `from` released on `to`, as a mouse makes it: the click lands on what both share. */
 export function pressAndRelease(from: Element, to: Element): void {
   from.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));

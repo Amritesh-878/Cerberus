@@ -13,6 +13,7 @@ import {
   row,
   SAVED,
   settle,
+  openSettings,
 } from "./harness";
 import type { SavedTab, SavedTree } from "./saved";
 import { tabFor } from "./tab";
@@ -550,7 +551,7 @@ test("a hand chat's tab moves with its account's removal and keeps no bar", asyn
   await settle();
   expect(root.querySelector(".hand-bar")).not.toBeNull();
 
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   const work = [...root.querySelectorAll<HTMLElement>(".accounts li")].find(
     (li) => li.querySelector("strong")?.textContent === "work",

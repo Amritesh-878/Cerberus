@@ -133,7 +133,6 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
                 <div class="token-account">
                   <div class="token-account-head">
                     <AccountTag
-                      name={nameOf(account.account)}
                       id={account.account}
                       color={savedColor(props.profiles, account.account)}
                     />

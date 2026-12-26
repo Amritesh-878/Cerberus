@@ -27,11 +27,7 @@ function TabLine(props: { label: string; name: TabName }) {
           fallback={<span class="account-tag" />}
         >
           {(account) => (
-            <AccountTag
-              name={props.name.account}
-              id={account().id}
-              color={props.name.color}
-            />
+            <AccountTag id={account().id} color={props.name.color} />
           )}
         </Show>
         <span class="approval-account">{props.name.account}</span>{" "}

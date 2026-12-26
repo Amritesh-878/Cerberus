@@ -485,7 +485,6 @@ export function FindChat(props: {
                     {(name) => (
                       <>
                         <AccountTag
-                          name={name()}
                           id={hit.tab.accountId ?? 0}
                           color={savedColor(
                             props.profiles,
@@ -550,7 +549,6 @@ export function FindChat(props: {
                   >
                     <Show when={chat.account !== null}>
                       <AccountTag
-                        name={accountName(chat.account)}
                         id={chat.account ?? 0}
                         color={savedColor(props.profiles, chat.account ?? 0)}
                       />

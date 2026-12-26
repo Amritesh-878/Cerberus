@@ -281,8 +281,8 @@ test("the layout rules", () => {
 });
 
 function tags(root: HTMLElement): (string | null)[] {
-  return [...root.querySelectorAll(".tab-account")].map((tag) =>
-    tag.getAttribute("aria-label"),
+  return [...root.querySelectorAll(".tab-icon")].map((icon) =>
+    icon.getAttribute("aria-label"),
   );
 }
 
@@ -294,7 +294,7 @@ const MIXED: SavedTree = {
   ),
 };
 
-test("a tab's tag names its account, beside its title, and on a shell says when the account counts", async () => {
+test("a tab's own icon takes its account's colour and names it, quieter on a shell, with nothing added to the row", async () => {
   const root = await renderApp(() => SAVED, {
     ...sidebarCore().core,
     tree_load: () => ({ tree: MIXED, notice: null }),
@@ -304,19 +304,40 @@ test("a tab's tag names its account, beside its title, and on a shell says when 
     "Account: work",
     "Account: work, used by a claude typed here",
   ]);
-  // Away from the row's end, where the state shows.
+  const icons = [...root.querySelectorAll<HTMLElement>(".tab-icon")];
   expect(
-    root.querySelector(".tab-account")?.nextElementSibling?.className,
-  ).toBe("tab-text");
-  expect(root.querySelector(".tab-account")?.getAttribute("title")).toMatch(
-    /^Account: work\n/,
-  );
+    icons.map((icon) => ({
+      colour: icon.style.getPropertyValue("--account"),
+      tinted: icon.classList.contains("tinted"),
+      faint: icon.classList.contains("faint"),
+      program: icon.querySelector("svg")?.getAttribute("class"),
+      next: icon.nextElementSibling?.className,
+    })),
+  ).toEqual([
+    {
+      colour: "#4d94ff",
+      tinted: true,
+      faint: false,
+      program: "icon-claude",
+      next: "tab-text",
+    },
+    {
+      colour: "#4d94ff",
+      tinted: true,
+      faint: true,
+      program: "icon-shell",
+      next: "tab-text",
+    },
+  ]);
+  expect(root.querySelectorAll(".tab-row .account-tag")).toHaveLength(0);
+  expect(icons[0]?.getAttribute("title")).toMatch(/^Account: work\n/);
 });
 
-test("with one account set up, no tab shows a tag", async () => {
+test("with one account set up, every icon keeps its own colour and names no account", async () => {
   const one = { ...SAVED, accounts: SAVED.accounts.slice(1) };
   const root = await renderApp(() => one, sidebarCore(one).core);
 
   expect(root.querySelectorAll(".tab-row").length).toBe(2);
-  expect(tags(root)).toEqual([]);
+  expect(tags(root)).toEqual([null, null]);
+  expect(root.querySelectorAll(".tab-icon.tinted")).toHaveLength(0);
 });

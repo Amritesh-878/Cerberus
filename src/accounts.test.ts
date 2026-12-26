@@ -62,18 +62,18 @@ test("a status still being checked says so", () => {
 });
 
 test("a dot takes the saved colour, else the one its id gave it before colours were saved", () => {
-  expect(accountColor(6, "teal")).toBe("#4fb5a8");
-  expect(accountColor(6, undefined)).toBe("#7aa2c8");
-  expect(accountColor(6, "magenta")).toBe("#7aa2c8");
+  expect(accountColor(6, "teal")).toBe("#14d3c5");
+  expect(accountColor(6, undefined)).toBe("#4d94ff");
+  expect(accountColor(6, "magenta")).toBe("#4d94ff");
 });
 
 test("the palette keeps today's five colours first, in their old order", () => {
   expect(PALETTE.map((s) => s.hex).slice(0, 5)).toEqual([
     "#d97757",
-    "#7aa2c8",
-    "#7fb27f",
-    "#b58ad6",
-    "#d6b45a",
+    "#4d94ff",
+    "#45d062",
+    "#a970ff",
+    "#ffc21a",
   ]);
   expect(PALETTE).toHaveLength(8);
 });

@@ -17,6 +17,7 @@ import {
   settle,
   settled,
   sidebarTitles,
+  openSettings,
 } from "./harness";
 
 afterEach(cleanup);
@@ -172,7 +173,7 @@ test("the accounts screen says when typing claude in a shell tab won't have mess
       String.raw`cerberus-cli.exe or cerberus.com is not in C:\Cerberus`,
   });
 
-  click(root, "Accounts");
+  openSettings(root);
   await settled();
   await settled();
 
@@ -184,7 +185,7 @@ test("the accounts screen says when typing claude in a shell tab won't have mess
 test("the accounts screen says nothing about shell tabs when the wrapper is in place", async () => {
   const root = await renderApp(() => SAVED);
 
-  click(root, "Accounts");
+  openSettings(root);
   await settled();
   await settled();
 
@@ -201,7 +202,7 @@ test("the accounts screen sets where the folder picker opens", async () => {
     },
   });
 
-  click(root, "Accounts");
+  openSettings(root);
   await settled();
   expect(root.querySelector(".start-folder")?.textContent).toContain(
     "the last folder picked",
@@ -227,7 +228,7 @@ test("a default account saved after leaving the accounts screen reaches the new 
         };
       }),
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settled();
 
   const picker =
@@ -350,9 +351,10 @@ test("a coder sub-tab lists under its planner", async () => {
     "  Claude Code · work",
   ]);
   expect(
-    root.querySelector(".tab-row:not(.sub) [title^='Account: work']")
-      ?.innerHTML,
-  ).toContain('data-letter="W"');
+    root
+      .querySelector(".tab-row:not(.sub) [title^='Account: work']")
+      ?.querySelector(".badge .icon-claude"),
+  ).toBeInstanceOf(Element);
 });
 
 test("switching tabs keeps every terminal mounted", async () => {
@@ -500,7 +502,7 @@ function accountNames(root: HTMLElement): (string | null)[] {
 test("an import's late reply never undoes a rename saved after it", async () => {
   const fake = accountsCore(ONE_SAVED);
   const root = await renderApp(fake.profiles, fake.core);
-  click(root, "Accounts");
+  openSettings(root);
   await settled();
   fake.holdNextAdd();
 
@@ -521,7 +523,7 @@ test("an import's late reply never undoes a rename saved after it", async () => 
 test("an open rename keeps what was typed when an import lands", async () => {
   const fake = accountsCore(ONE_SAVED);
   const root = await renderApp(fake.profiles, fake.core);
-  click(root, "Accounts");
+  openSettings(root);
   await settled();
 
   click(root, "Rename");

@@ -1,7 +1,15 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test } from "vitest";
 
-import { cleanup, click, field, renderApp, SAVED, settle } from "./harness";
+import {
+  cleanup,
+  click,
+  field,
+  renderApp,
+  SAVED,
+  settle,
+  openSettings,
+} from "./harness";
 import {
   BLANK,
   devServerDraft,
@@ -436,7 +444,7 @@ test("opening Accounts closes a service's output, so the page shows", async () =
   await settle();
   expect(root.querySelector(".service-view")).not.toBeNull();
 
-  root.querySelector<HTMLButtonElement>('[aria-label="Accounts"]')?.click();
+  openSettings(root);
   await settle();
 
   expect(root.querySelector(".service-view")).toBeNull();

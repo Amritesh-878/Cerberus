@@ -249,13 +249,7 @@ function UsageRows(props: {
           {(account) => (
             <UsageLine
               name={account.name}
-              icon={
-                <AccountTag
-                  name={account.name}
-                  id={account.id}
-                  color={account.color}
-                />
-              }
+              icon={<AccountTag id={account.id} color={account.color} />}
               fiveHour={segmentsOf(props.pool, account.id).fiveHour}
               weekly={segmentsOf(props.pool, account.id).weekly}
               nowS={props.nowS}

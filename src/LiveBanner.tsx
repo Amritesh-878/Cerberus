@@ -64,7 +64,6 @@ export function LiveBanner(props: {
       {(warning) => (
         <div class="tab-alert live-warning" role="status">
           <AccountTag
-            name={nameOf(warning.account)}
             id={warning.account}
             color={savedColor(props.profiles, warning.account)}
           />

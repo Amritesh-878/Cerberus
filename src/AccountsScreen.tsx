@@ -193,22 +193,37 @@ export function DefaultAccountPicker(props: {
   );
 }
 
+// The select's value for no saved program.
+const ASK = "";
+
 function NewTabProgramSetting(props: {
   profiles: Profiles;
   programs: ProgramChoice[];
   onProfiles: (profiles: Profiles) => void;
 }) {
   const shown = () => defaultEntry(props.profiles, props.programs);
+  // Kept apart from asking when nothing can stand in for it, or asking could not be picked.
+  const unavailable = () => {
+    const saved = props.profiles.newTabProgram;
+    return saved === null || shown() ? [] : [saved];
+  };
   return (
     <>
       <SavedSelect
         label="New tabs open"
-        options={newTabEntries(props.profiles, props.programs).map((e) => ({
-          value: e.id,
-          name: e.label,
-        }))}
-        selected={shown()?.id}
-        save={setNewTabProgram}
+        options={[
+          { value: ASK, name: "Ask every time" },
+          ...newTabEntries(props.profiles, props.programs).map((e) => ({
+            value: e.id,
+            name: e.label,
+          })),
+          ...unavailable().map((id) => ({
+            value: id,
+            name: "Your saved program (not found)",
+          })),
+        ]}
+        selected={shown()?.id ?? unavailable()[0] ?? ASK}
+        save={(value) => setNewTabProgram(value === ASK ? null : value)}
         onProfiles={props.onProfiles}
       />
       <Show when={missingDefault(props.profiles, props.programs)}>

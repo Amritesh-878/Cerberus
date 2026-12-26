@@ -14,6 +14,7 @@ import {
   renderApp,
   SAVED,
   settle,
+  openSettings,
 } from "./harness";
 import type { SavedTree } from "./saved";
 
@@ -339,7 +340,7 @@ test("two quick clicks on the alerts box are saved in order", async () => {
         });
       }),
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   const box = root.querySelector<HTMLInputElement>(".alerts-setting input");
   if (!box) throw new Error("no alerts box");
@@ -379,7 +380,7 @@ test("alerts saves stay in click order after Accounts is closed and reopened", a
       }),
   });
   const box = async () => {
-    click(root, "Accounts");
+    openSettings(root);
     await settle();
     const found = root.querySelector<HTMLInputElement>(".alerts-setting input");
     if (!found) throw new Error("no alerts box");
@@ -415,7 +416,7 @@ test("a choice still saving shows on a reopened Accounts, and its failure shows 
       }),
   });
   const box = async () => {
-    click(root, "Accounts");
+    openSettings(root);
     await settle();
     const found = root.querySelector<HTMLInputElement>(".alerts-setting input");
     if (!found) throw new Error("no alerts box");
@@ -448,7 +449,7 @@ test("the accounts screen turns alerts off and keeps the box in step on a failed
       return saved;
     },
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   const box = root.querySelector<HTMLInputElement>(".alerts-setting input");
   if (!box) throw new Error("no alerts box");

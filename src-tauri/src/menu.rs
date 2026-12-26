@@ -19,12 +19,26 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             // Fails only once the window is gone, and then there is no sheet to show.
             let _ = app.emit("show-shortcuts", ());
         }
+        for (item, shows) in [(UPDATES, "check-updates"), (SETTINGS, "show-settings")] {
+            if event.id() == item {
+                use tauri::Emitter;
+                // The menu works while the window is in the Dock, where nobody would see the page.
+                crate::open::launch::focus(app);
+                let _ = app.emit(shows, ());
+            }
+        }
     })
 }
 
 /// The menu item's id; its Cmd+/ is the same chord the webview answers to elsewhere.
 #[cfg(target_os = "macos")]
 const SHORTCUTS: &str = "shortcuts";
+
+#[cfg(target_os = "macos")]
+const UPDATES: &str = "check-updates";
+
+#[cfg(target_os = "macos")]
+const SETTINGS: &str = "settings";
 
 /// Cerberus's own item, since the system's ends the app with no chance to ask.
 #[cfg(target_os = "macos")]
@@ -40,12 +54,17 @@ fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu:
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
     let name = app.package_info().name.clone();
     let quit = MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, Some("Cmd+Q"))?;
+    let updates = MenuItem::with_id(app, UPDATES, "Check for Updates…", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("Cmd+,"))?;
     let app_items = Submenu::with_items(
         app,
         name,
         true,
         &[
             &Item::about(app, None, None)?,
+            &updates,
+            &Item::separator(app)?,
+            &settings,
             &Item::separator(app)?,
             &Item::hide(app, None)?,
             &Item::hide_others(app, None)?,

@@ -14,12 +14,12 @@ export function Home(props: {
   gaps: readonly Gap[];
   treeError: string | undefined;
   treeNotice: string | undefined;
-  onNewTab: () => void;
+  onNewTab: (button: DOMRect | undefined) => void;
   onPickTab: (anchor: DOMRect) => void;
   onNewProject: () => void;
   onSetup: (gap: Gap) => void;
 }) {
-  // The box opens under the whole button, not under its arrow.
+  // The box opens under the whole button, whichever half was pressed.
   let split: HTMLDivElement | undefined;
   return (
     <main class="home">
@@ -88,7 +88,7 @@ export function Home(props: {
                 class="primary"
                 title={`In ${project()}`}
                 onClick={() => {
-                  props.onNewTab();
+                  props.onNewTab(split?.getBoundingClientRect());
                 }}
               >
                 {props.newTabLabel}

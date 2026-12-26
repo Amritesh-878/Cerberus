@@ -170,6 +170,22 @@ export function createAppModel() {
     return true;
   };
 
+  // Accounts would close or cover a dialog or its question, a tab's own sign-in popup included, so these do nothing under one; `showPage` itself never leaves setup.
+  const onAccounts = (show: () => void) => () => {
+    if (setup.profiles() === undefined) return;
+    if (layerOpen() || document.querySelector('[aria-modal="true"]')) return;
+    sidebar.setDrawer(false);
+    show();
+  };
+  /** For the gear's menu, the macOS menu and the keys alike. */
+  const settingsActions = {
+    settings: onAccounts(() => {
+      setup.showPage("accounts");
+    }),
+    checkUpdates: onAccounts(updates.checkFromMenu),
+    shortcuts: () => setSheet((open) => !open),
+  };
+
   followOpenRequests({
     tree: tabs.tree,
     shown,
@@ -195,7 +211,9 @@ export function createAppModel() {
     event.stopPropagation();
     const inSetup = setup.inSetup();
     if (shortcut === "shortcuts") {
-      setSheet((open) => !open);
+      settingsActions.shortcuts();
+    } else if (shortcut === "settings") {
+      settingsActions.settings();
     } else if (shortcut === "panel") {
       if (!inSetup) setup.panel.toggle();
     } else if (shortcut === "findChat") {
@@ -231,7 +249,9 @@ export function createAppModel() {
       if (id !== undefined && !layerOpen()) inputs.focusers.get(id)?.();
     });
     // The macOS Help menu item sends this, since its Cmd+/ never reaches the page.
-    const fromMenu = listen("show-shortcuts", () => setSheet((open) => !open));
+    const fromMenu = listen("show-shortcuts", settingsActions.shortcuts);
+    const settings = listen("show-settings", settingsActions.settings);
+    const checkUpdates = listen("check-updates", settingsActions.checkUpdates);
     // `claude --resume` in a shell tab named a chat another tab has open, or another account holds.
     const elsewhere = listen<Elsewhere>("chat-elsewhere", (event) => {
       const found = event.payload;
@@ -263,7 +283,7 @@ export function createAppModel() {
     onCleanup(() => {
       window.removeEventListener("keydown", onShortcut, true);
       unfollow();
-      for (const listening of [fromMenu, elsewhere]) {
+      for (const listening of [fromMenu, settings, checkUpdates, elsewhere]) {
         void listening.then((stop) => {
           stop();
         });
@@ -294,6 +314,7 @@ export function createAppModel() {
     sheet,
     setSheet,
     setSidebarMenu,
+    settingsActions,
     finding,
     setFinding,
     editing,

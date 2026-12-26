@@ -427,13 +427,11 @@ test("a restored tab the core runs as the shell is shown as ended", async () => 
   );
 });
 
-test("the start page offers a new Claude Code tab in the last project, and New project beside it", async () => {
+test("the start page offers a new tab in the last project, and New project beside it", async () => {
   const restore = restoring();
   const root = await renderApp(() => SAVED, restore.core);
 
-  expect(root.querySelector(".home .primary")?.textContent).toBe(
-    "New Claude Code tab",
-  );
+  expect(root.querySelector(".home .primary")?.textContent).toBe("New tab");
   expect(root.querySelector(".home .secondary")?.textContent).toBe(
     "New project",
   );

@@ -183,11 +183,7 @@ export function TabMenu(props: {
                 {(account) => (
                   <>
                     <div class="menu-account">
-                      <AccountTag
-                        name={account().name}
-                        id={account().id}
-                        color={account().color}
-                      />
+                      <AccountTag id={account().id} color={account().color} />
                       <span class="menu-text">{account().name}</span>
                       <span class="menu-key">{account().status}</span>
                     </div>
@@ -239,7 +235,6 @@ export function TabMenu(props: {
                     }}
                   >
                     <AccountTag
-                      name={target.account.name}
                       id={target.account.id}
                       color={target.account.color}
                     />

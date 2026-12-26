@@ -12,6 +12,7 @@ import {
   row,
   SAVED,
   settle,
+  openSettings,
 } from "./harness";
 import { CLAUDE_COPY, type TabKind } from "./keys";
 import type { SavedTree } from "./saved";
@@ -207,7 +208,7 @@ describe("typing with the focus outside the terminal", () => {
 
   test("nothing happens on a page with no terminal", async () => {
     const { root } = await app();
-    click(root, "Accounts");
+    openSettings(root);
     await settle();
     unfocus();
     type("a");

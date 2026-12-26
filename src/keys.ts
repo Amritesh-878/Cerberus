@@ -97,6 +97,7 @@ export type Shortcut =
   | "panel"
   | "findChat"
   | "sidebar"
+  | "settings"
   | "shortcuts";
 
 type Chords = readonly (readonly [Shortcut, string])[];
@@ -116,6 +117,8 @@ const OTHER_CHORDS: Chords = [
   ["findChat", "Ctrl+Shift+F"],
   // Ctrl+E is the end of the line in Claude Code's input, so the sidebar takes it only with Shift.
   ["sidebar", "Ctrl+Shift+E"],
+  // Terminals have no code for Ctrl+comma, so neither Claude Code nor a shell reads it.
+  ["settings", "Ctrl+,"],
   // Ctrl+/ stays with the terminal, where editors and shells use it.
   ["shortcuts", "Ctrl+Shift+/"],
 ];
@@ -133,6 +136,7 @@ const MAC_CHORDS: Chords = [
   ["panel", "Cmd+Shift+B"],
   ["findChat", "Cmd+Shift+F"],
   ["sidebar", "Cmd+Shift+E"],
+  ["settings", "Cmd+,"],
   ["shortcuts", "Cmd+/"],
 ];
 
@@ -283,6 +287,7 @@ const SHEET_ROWS: readonly (readonly [Shortcut, string])[] = [
   ["panel", "Right panel"],
   ["findChat", "Search tabs and chats"],
   ["sidebar", "Sidebar"],
+  ["settings", "Settings"],
   ["shortcuts", "This list"],
 ];
 

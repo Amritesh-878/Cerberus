@@ -61,7 +61,9 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
           tabs().setTree(renameTab(tabs().tree(), id, title))
         }
         newTabLabel={newTabLabel(props.profiles, app().setup.programList())}
-        onNewTab={app().launch.openDefault}
+        onNewTab={(projectId) => {
+          app().launch.openDefault(projectId);
+        }}
         onPickTab={(projectId, anchor) => {
           layout().setDrawer(false);
           tabs().setOpening({ projectId, anchor, side: "beside" });
@@ -82,6 +84,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
           app().setup.showPage("accounts");
           layout().setDrawer(false);
         }}
+        settingsActions={app().settingsActions}
         onMenuOpen={app().setSidebarMenu}
         crosses={(from, to) =>
           crossesOrganization(tabs().logins(), from, to.id)
