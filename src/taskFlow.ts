@@ -113,11 +113,11 @@ export function createTaskFlow(deps: {
   // Typed in for the user to send; a planner that isn't ready, has stopped or is moving accounts gets it once its chat is idle.
   const typeForPlanner = (planner: TabId, text: string) => {
     const last = inputs.lastState.get(planner);
-    // Text typed while `agy` waits for an answer would land on its question.
+    // Text typed while the chat waits for an answer would land on its question.
     const ready =
       tabById(planner)?.launch.program === "agy"
         ? last === "idle"
-        : last !== undefined;
+        : last !== undefined && last !== "asking";
     // A stopped or moving pane keeps its typer and last state, though nothing there reads them.
     const up = ready && tabs.isRunning(planner) && !deps.moving().has(planner);
     if (inputs.typers.has(planner) && up) inputs.typeLine(planner, text);

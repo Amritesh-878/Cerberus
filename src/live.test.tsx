@@ -7,6 +7,7 @@ import {
   button,
   cleanup,
   click,
+  emit,
   field,
   open,
   ptyCore,
@@ -81,6 +82,7 @@ function liveCore(profiles: Profiles = OPEN_PANEL) {
       return answer;
     };
   return {
+    spawned: pty.spawned,
     writes,
     calls,
     profiles: () => profiles,
@@ -729,6 +731,13 @@ test("the tasks card lists running then finished tasks by description, and a cli
   expect(opened[2]).toBe("Build the appshell · done1m 02s");
   expect(tasks.textContent).toContain("Showing the last 1");
 
+  emit(live.spawned, 0, { state: "asking" });
+  click(tasks, "Build the appshell · done1m 02s");
+  await settle();
+  expect(live.writes).toEqual([]);
+  expect(root.textContent).toContain("Answer the chat's question first.");
+
+  emit(live.spawned, 0, { state: "idle" });
   click(tasks, "Build the appshell · done1m 02s");
   await settle();
   expect(live.writes).toEqual(["\x1b[200~/tasks\x1b[201~"]);

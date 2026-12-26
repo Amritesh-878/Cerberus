@@ -209,6 +209,24 @@ test("on the same account the line is typed into the planner, never sent, and th
   expect(root.querySelector(".handoff-ready")).toBeNull();
 });
 
+test("a planner that waits for an answer gets the line once its turn ends", async () => {
+  const env = handoffCore({ written: [true] });
+  const root = await renderApp(() => SAVED, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "working" }, { state: "asking" });
+  await open(root, "TASK-026 · Handoff back");
+  await settle();
+
+  click(root, "Handoff ready · Send to planner");
+  await settle();
+  await settle();
+  expect(env.writes).toEqual([]);
+
+  emit(env.pty.spawned, 0, { state: "working" }, { state: "idle" });
+  await settle();
+  expect(env.writes).toEqual([{ id: 1, data: PASTED }]);
+});
+
 test("a planner that has not started yet gets the line once its chat is idle", async () => {
   const env = handoffCore({ written: [true] });
   const root = await renderApp(() => SAVED, env.core);

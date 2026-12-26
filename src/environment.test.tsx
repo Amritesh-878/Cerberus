@@ -390,34 +390,37 @@ test("an idle chat with background tasks asks before it moves", async () => {
   expect(env.calls.some((c) => c.cmd === "tab_move_folder")).toBe(false);
 });
 
-test("a working chat asks before it moves, and Back leaves it running", async () => {
-  const env = envCore([BETA, BETA]);
-  const root = await renderApp(() => PROFILES, env.core);
-  await open(root, "planner");
-  emit(env.pty.spawned, 0, { state: "working" });
-  await settle();
-  click(root, "Edit environment");
-  await settle();
+test.each(["working", "asking"])(
+  "a chat that is %s asks before it moves, and Back leaves it running",
+  async (state) => {
+    const env = envCore([BETA, BETA]);
+    const root = await renderApp(() => PROFILES, env.core);
+    await open(root, "planner");
+    emit(env.pty.spawned, 0, { state });
+    await settle();
+    click(root, "Edit environment");
+    await settle();
 
-  click(dialog(), "Change…");
-  await settle();
-  click(dialog(), "Save");
-  await settle();
+    click(dialog(), "Change…");
+    await settle();
+    click(dialog(), "Save");
+    await settle();
 
-  expect(dialog().textContent).toContain("The chat is working");
-  click(dialog(), "Back");
-  await settle();
-  expect(env.calls.map((c) => c.cmd)).not.toContain("tab_move_folder");
-  expect(env.pty.killed).toEqual([]);
+    expect(dialog().textContent).toContain("The chat hasn't finished its turn");
+    click(dialog(), "Back");
+    await settle();
+    expect(env.calls.map((c) => c.cmd)).not.toContain("tab_move_folder");
+    expect(env.pty.killed).toEqual([]);
 
-  click(dialog(), "Save");
-  await settle();
-  click(dialog(), "Restart");
-  await settle();
-  await settle();
-  expect(env.calls.map((c) => c.cmd)).toContain("tab_move_folder");
-  expect(field(field(env.pty.spawned.at(-1), "request"), "cwd")).toBe(BETA);
-});
+    click(dialog(), "Save");
+    await settle();
+    click(dialog(), "Restart");
+    await settle();
+    await settle();
+    expect(env.calls.map((c) => c.cmd)).toContain("tab_move_folder");
+    expect(field(field(env.pty.spawned.at(-1), "request"), "cwd")).toBe(BETA);
+  },
+);
 
 test("a shell tab just restarts in the new folder and types nothing", async () => {
   const env = envCore([BETA]);

@@ -1,7 +1,7 @@
 import { createSignal, Show } from "solid-js";
 
-/** Says a chat started by hand can't send messages, and offers to reopen it as a Claude tab, asking first while it works. */
-export function HandNote(props: { working: boolean; onReopen: () => void }) {
+/** Says a chat started by hand can't send messages, and offers to reopen it as a Claude tab, asking first in the middle of a turn. */
+export function HandNote(props: { midTurn: boolean; onReopen: () => void }) {
   const [asking, setAsking] = createSignal(false);
   return (
     <div class="hand-bar" role="status">
@@ -13,7 +13,7 @@ export function HandNote(props: { working: boolean; onReopen: () => void }) {
             <button
               type="button"
               onClick={() => {
-                if (props.working) setAsking(true);
+                if (props.midTurn) setAsking(true);
                 else props.onReopen();
               }}
             >
@@ -22,7 +22,7 @@ export function HandNote(props: { working: boolean; onReopen: () => void }) {
           </>
         }
       >
-        <span>Claude is working. Stop it and reopen?</span>
+        <span>Claude hasn't finished its turn. Stop it and reopen?</span>
         <span class="hand-actions">
           <button
             type="button"

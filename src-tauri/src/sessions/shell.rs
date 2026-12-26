@@ -52,6 +52,8 @@ pub trait Report: Send + 'static {
     /// The chat the shell's `claude` runs now, saved or not; `None` once it has ended.
     fn running(&mut self, id: Option<&str>);
     fn session(&mut self, id: &str);
+    /// Whether the chat's last turn left a background command running.
+    fn command(&mut self, runs: bool);
     fn state(&mut self, state: TabState);
     /// Whether Cerberus still has the shell open; a chat that ends because Cerberus closed the shell never counts as ended.
     fn open(&self) -> bool;
@@ -193,6 +195,9 @@ pub fn watch_shell(
                 let look = follower.step();
                 if let Some(id) = look.running {
                     report.running(Some(&id));
+                }
+                if let Some(runs) = look.command {
+                    report.command(runs);
                 }
                 if let Some(state) = look.state {
                     report.state(state);

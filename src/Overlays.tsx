@@ -3,7 +3,7 @@ import { Show, untrack } from "solid-js";
 import { accountState, crossesOrganization, type Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { Approvals } from "./Approvals";
-import { markOf } from "./board";
+import { isMidTurn } from "./board";
 import { continueTargets } from "./carry";
 import { CloseAsk } from "./CloseAsk";
 import { EnvironmentDialog } from "./EnvironmentDialog";
@@ -207,7 +207,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             chatRunning={
               tab().launch.program === "claude" && tabs().isRunning(tab().id)
             }
-            busy={markOf(tabs().board(), tab().id)?.kind === "working"}
+            midTurn={isMidTurn(tabs().board(), tab().id)}
             tasks={app()
               .live()
               .tabs.some((t) => t.tab === tab().id && t.tasks.length > 0)}

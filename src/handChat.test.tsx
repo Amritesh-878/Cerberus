@@ -338,33 +338,38 @@ test("Reopen as Claude tab stops the shell, waits for the core, then starts the 
   expect(shows(root, "shell", "claude")).toBe(true);
 });
 
-test("a working chat asks before it is stopped to reopen", async () => {
-  const app = core();
-  const root = await renderApp(() => SAVED, app.core);
-  await open(root, "shell");
-  emit(
-    app.pty.spawned,
-    0,
-    { chat: "started", cwd: null, wrapped: false, cli: "claude" },
-    { state: "working" },
-  );
-  await settle();
-  const bar = () => root.querySelector(".hand-bar") ?? root;
+test.each(["working", "asking"])(
+  "a chat that is %s asks before it is stopped to reopen",
+  async (state) => {
+    const app = core();
+    const root = await renderApp(() => SAVED, app.core);
+    await open(root, "shell");
+    emit(
+      app.pty.spawned,
+      0,
+      { chat: "started", cwd: null, wrapped: false, cli: "claude" },
+      { state },
+    );
+    await settle();
+    const bar = () => root.querySelector(".hand-bar") ?? root;
 
-  click(bar(), "Reopen as Claude tab");
-  await settle();
-  expect(bar().textContent).toContain("Claude is working. Stop it and reopen?");
-  click(bar(), "Cancel");
-  await settle();
-  expect(app.pty.killed).toEqual([]);
-  click(bar(), "Reopen as Claude tab");
-  await settle();
-  click(bar(), "Stop and reopen");
-  await settle();
+    click(bar(), "Reopen as Claude tab");
+    await settle();
+    expect(bar().textContent).toContain(
+      "Claude hasn't finished its turn. Stop it and reopen?",
+    );
+    click(bar(), "Cancel");
+    await settle();
+    expect(app.pty.killed).toEqual([]);
+    click(bar(), "Reopen as Claude tab");
+    await settle();
+    click(bar(), "Stop and reopen");
+    await settle();
 
-  expect(app.pty.killed).toEqual([1]);
-  expect(app.reopened).toEqual([2]);
-});
+    expect(app.pty.killed).toEqual([1]);
+    expect(app.reopened).toEqual([2]);
+  },
+);
 
 test("a reopen the core refuses says why and still starts the tab", async () => {
   const app = core();
