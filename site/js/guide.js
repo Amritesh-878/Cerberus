@@ -73,7 +73,7 @@
     }
   });
 
-  const parts = [...menu.querySelectorAll(".parts a")].map((link) => ({
+  const parts = [...document.querySelectorAll("#parts a")].map((link) => ({
     link,
     heading: document.getElementById(link.hash.slice(1)),
   }));

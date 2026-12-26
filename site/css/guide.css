@@ -5,12 +5,19 @@
 .bar nav a.here {
   color: var(--text);
 }
+/* The menu starts under the logo and the last column ends under the button. */
 .manual {
   display: grid;
-  grid-template-columns: 250px minmax(0, 680px);
-  justify-content: center;
-  gap: 0 clamp(40px, 7vw, 110px);
+  grid-template-columns: 240px minmax(0, 880px) 220px;
+  justify-content: space-between;
+  gap: 0 clamp(32px, 4vw, 72px);
+  max-width: 1720px;
+  margin: 0 auto;
   padding: 0 var(--edge);
+}
+.contents,
+.parts {
+  scrollbar-width: thin;
 }
 .contents {
   position: sticky;
@@ -41,6 +48,7 @@
   margin: 24px 0 6px;
   font-weight: 620;
 }
+.parts a,
 .contents a {
   display: block;
   padding: 5px 0;
@@ -48,6 +56,8 @@
   text-decoration: none;
   line-height: 1.4;
 }
+.parts a:hover,
+.parts a[aria-current],
 .contents a:hover,
 .contents a[aria-current] {
   color: var(--text);
@@ -56,15 +66,29 @@
   box-shadow: -14px 0 0 -11px var(--accent);
   color: #ec9a7d;
 }
-.contents .parts {
-  margin: 2px 0 8px;
+.parts {
+  position: sticky;
+  top: var(--bar-h);
+  align-self: start;
+  max-height: calc(100vh - var(--bar-h));
+  overflow: auto;
+  padding: 44px 0 36px;
+  font-size: 15px;
+}
+.parts b {
+  font-weight: 620;
+}
+.parts ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.parts li a {
   padding-left: 14px;
   border-left: 1px solid var(--line-strong);
-  font-size: 14px;
 }
-.contents .parts a[aria-current] {
-  box-shadow: none;
-  color: var(--text);
+.parts a[aria-current] {
+  border-color: var(--accent);
 }
 .none {
   color: var(--dim);
@@ -186,6 +210,13 @@
   list-style: none;
   border-top: 1px solid var(--line);
 }
+@media (min-width: 1100px) {
+  #guide .index ul {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 40px;
+  }
+}
 #guide .index li {
   margin: 0;
   padding: 14px 0;
@@ -231,6 +262,15 @@
   font-weight: 400;
 }
 
+@media (max-width: 1240px) {
+  .manual {
+    grid-template-columns: 230px minmax(0, 880px);
+    justify-content: start;
+  }
+  .parts {
+    display: none;
+  }
+}
 @media (max-width: 900px) {
   .manual {
     display: block;
@@ -257,9 +297,6 @@
   }
   .contents a {
     padding-block: 9px;
-  }
-  .contents .parts {
-    display: none;
   }
   #guide {
     padding-top: 26px;

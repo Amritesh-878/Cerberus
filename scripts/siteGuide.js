@@ -125,15 +125,21 @@ function menu(pages, current) {
     html += `<li><b>${escape(group)}</b><ul>`;
     for (const p of pages.filter((one) => one.group === group)) {
       const here = p.name === current;
-      const parts = p.sections
-        .filter((s) => s.depth === 2)
-        .map((s) => `<li><a href="#${s.id}">${s.html}</a></li>`)
-        .join("");
-      html += `<li><a href="${p.name}.html"${here ? ' aria-current="page"' : ""}>${escape(p.title)}</a>${here && parts !== "" ? `<ul class="parts">${parts}</ul>` : ""}</li>`;
+      html += `<li><a href="${p.name}.html"${here ? ' aria-current="page"' : ""}>${escape(p.title)}</a></li>`;
     }
     html += "</ul></li>";
   }
   return html;
+}
+
+/** @param {Section[]} sections */
+function onThisPage(sections) {
+  const parts = sections.filter((s) => s.depth === 2);
+  if (parts.length < 2) return "";
+  const links = parts
+    .map((s) => `<li><a href="#${s.id}">${s.html}</a></li>`)
+    .join("");
+  return `<nav class="parts" id="parts" aria-label="On this page"><b>On this page</b><ul>${links}</ul></nav>`;
 }
 
 /**
@@ -155,6 +161,7 @@ export function buildGuide(root) {
       .replaceAll("{{lead}}", () => escape(page.lead))
       .replace("{{menu}}", () => menu(pages, page.name))
       .replace("{{body}}", () => body)
+      .replace("{{parts}}", () => onThisPage(page.sections))
       .replace("{{next}}", () => next);
 
   /** @type {Map<string, string>} */
