@@ -354,7 +354,7 @@ test("a coder sub-tab lists under its planner", async () => {
     root
       .querySelector(".tab-row:not(.sub) [title^='Account: work']")
       ?.querySelector(".badge .icon-claude"),
-  ).not.toBeNull();
+  ).toBeInstanceOf(Element);
 });
 
 test("switching tabs keeps every terminal mounted", async () => {

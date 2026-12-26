@@ -51,13 +51,17 @@ function savedTab(id: number, projectId: number, title: string) {
   };
 }
 
-async function start(profiles: Partial<Profiles> = {}, programs = [AGY]) {
+async function start(
+  profiles: Partial<Profiles> = {},
+  programs = [AGY],
+  usual = CHOICES,
+) {
   const pty = ptyCore();
   let now: Profiles = { ...SAVED, newTabProgram: "claude", ...profiles };
   const chosen: unknown[] = [];
   const root = await renderApp(() => now, {
     ...pty.core,
-    list_programs: () => [...CHOICES, ...programs],
+    list_programs: () => [...usual, ...programs],
     tree_load: () => ({
       tree: {
         projects: PROJECTS,
@@ -320,6 +324,25 @@ test("New tabs open lists what is installed and changes what one click opens", a
 
   expect(chosen).toEqual(["agy", null]);
   expect(button(root, "New tab in alpha")).toBeDefined();
+});
+
+test("a saved program shows as not found while no program can be listed, and asking can still be picked", async () => {
+  const { root, chosen } = await start({ newTabProgram: "agy" }, [], []);
+  openSettings(root);
+  await settle();
+  const select = setting(root);
+  expect(select.selectedOptions[0]?.text).toBe(
+    "Your saved program (not found)",
+  );
+
+  select.value = "";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+
+  expect(chosen).toEqual([null]);
+  expect([...setting(root).options].map((o) => o.text)).toEqual([
+    "Ask every time",
+  ]);
 });
 
 test("a default that is not installed is named and leaves the setting alone", async () => {

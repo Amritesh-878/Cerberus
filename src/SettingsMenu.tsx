@@ -76,7 +76,10 @@ function Menu(props: {
           top: `${String(place().top)}px`,
         }}
         onKeyDown={(event) => {
-          if (moveFocus(event.currentTarget, event.key)) event.preventDefault();
+          // The focus goes back to the gear first, so Tab moves on from there.
+          if (event.key === "Tab") props.onClose();
+          else if (moveFocus(event.currentTarget, event.key))
+            event.preventDefault();
         }}
       >
         <For each={items()}>

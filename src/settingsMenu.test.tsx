@@ -248,6 +248,13 @@ test("the gear's menu works by keyboard and gives the focus back", async () => {
   expect(items(root)).toHaveLength(0);
   expect(document.activeElement).toBe(gear);
 
+  gear.click();
+  await settle();
+  key("Tab");
+  await settle();
+  expect(items(root)).toHaveLength(0);
+  expect(document.activeElement).toBe(gear);
+
   await pick(root, "Keyboard shortcuts");
   expect(root.querySelector(".sheet")?.textContent).toContain("Ctrl+,");
 });

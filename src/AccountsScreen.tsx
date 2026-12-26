@@ -202,6 +202,11 @@ function NewTabProgramSetting(props: {
   onProfiles: (profiles: Profiles) => void;
 }) {
   const shown = () => defaultEntry(props.profiles, props.programs);
+  // Kept apart from asking when nothing can stand in for it, or asking could not be picked.
+  const unavailable = () => {
+    const saved = props.profiles.newTabProgram;
+    return saved === null || shown() ? [] : [saved];
+  };
   return (
     <>
       <SavedSelect
@@ -212,8 +217,12 @@ function NewTabProgramSetting(props: {
             value: e.id,
             name: e.label,
           })),
+          ...unavailable().map((id) => ({
+            value: id,
+            name: "Your saved program (not found)",
+          })),
         ]}
-        selected={shown()?.id ?? ASK}
+        selected={shown()?.id ?? unavailable()[0] ?? ASK}
         save={(value) => setNewTabProgram(value === ASK ? null : value)}
         onProfiles={props.onProfiles}
       />
