@@ -439,6 +439,10 @@ Ctrl+Shift+/ (Cmd+/ or **Help > Keyboard Shortcuts** on macOS) shows every short
 answers to, from anywhere, setup included. Escape, a click outside or the same keys close it.
 Ctrl+/ alone stays with the terminal. The start page lists the main ones.
 
+You can type without clicking the terminal first. When no text box, menu or dialog has the keyboard, a
+letter, number or sign goes to the shown tab, or to the side of a split you used last. Enter, the arrows
+and Tab stay where they are, and so does Space on a focused button.
+
 ## The right panel
 
 The panel button at the right of the top bar, or Ctrl+Shift+B (Cmd+Shift+B on macOS), shows the
@@ -934,8 +938,23 @@ sets for its own shells (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and the like, wi
 `NO_COLOR`) are removed, so a tab runs the same however Cerberus was started. Settings such as
 `CLAUDE_CODE_USE_BEDROCK`, and a `NO_COLOR` of your own, stay.
 
-Selecting text copies it. Ctrl+V pastes text (Cmd+V on macOS). In Claude Code, Alt+V or Ctrl+V
-pastes an image (Cmd+V or Ctrl+V on macOS, Ctrl+V on Linux).
+Selecting text copies it; on macOS Cmd+C copies it again. Ctrl+V pastes text (Cmd+V on macOS). In
+Claude Code, Alt+V or Ctrl+V pastes an image (Cmd+V or Ctrl+V on macOS, Ctrl+V on Linux).
+
+**Copying in full-screen Claude Code** (`/tui fullscreen`). Claude Code takes the mouse there and draws its
+own selection. Drag over the text: it is copied when you let go. With **Copy on select** off in `/config`,
+select the text and press Cmd+C on macOS, or Ctrl+C elsewhere. Cmd+C never stops Claude
+and types nothing when nothing is selected; Ctrl+C with nothing selected does stop Claude. In Antigravity
+CLI, Codex CLI and a shell's full-screen programs, Cmd+C copies only a selection the terminal made.
+
+**Links.** Right-click an `http` or `https` link in a tab's terminal for **Copy link** and **Open link**, on macOS with
+Ctrl+click too. The menu shows the address, which for a link behind other text is where it really
+goes. A link a program broke over two lines by itself is read only as far as the first line. A
+right-click anywhere else does what it did before.
+
+**Scrolling full-screen Claude Code.** Claude Code decides how far each turn of the wheel goes. Run
+`/scroll-speed` in the chat to change it. On macOS Cerberus sends it one step for each line the wheel or
+trackpad travels, at most three at a time.
 
 ## Suggestions in shell tabs
 
@@ -970,7 +989,7 @@ start on macOS.
   Option+B, Option+F and Option+arrows move by word in a shell.
 - In a terminal, Cmd+Left and Cmd+Right go to the start and end of the line, Cmd+Backspace
   deletes to the start, Option+Backspace deletes a word, Cmd+K clears the screen and scrollback,
-  and Cmd+A selects all, with the bytes Ghostty sends. They are sent only when you press them.
+  Cmd+C copies the selection and Cmd+A selects all, with the bytes Ghostty sends. They are sent only when you press them.
 - The terminal font is SF Mono, falling back to Menlo, in regular and bold alike.
 - If `xattr` isn't an option: open Cerberus once, close the warning, then choose **Open Anyway**
   in **System Settings > Privacy & Security**. (Right-click > Open stopped working in macOS 15.)

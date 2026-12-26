@@ -49,7 +49,7 @@ export function continueLabel(ended: boolean, account: string): string {
 }
 
 /** Up, Down, Home and End walk the enabled items, wrapping at the ends as a native menu does. */
-function moveFocus(menu: HTMLElement, key: string): boolean {
+export function moveFocus(menu: HTMLElement, key: string): boolean {
   const items = [...menu.querySelectorAll<HTMLElement>(ITEMS)];
   if (items.length === 0) return false;
   const at = items.findIndex((item) => item === document.activeElement);

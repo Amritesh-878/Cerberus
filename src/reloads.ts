@@ -16,7 +16,7 @@ const NOT_TEXT = new Set([
 const EDITABLE_CONTENT = new Set(["", "true", "plaintext-only"]);
 
 // Text boxes keep their own menu (cut, copy, paste); xterm's input is one of them.
-function isEditable(target: EventTarget | null): boolean {
+export function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   const field = target.closest("input, textarea, [contenteditable]");
   if (field instanceof HTMLInputElement) return !NOT_TEXT.has(field.type);

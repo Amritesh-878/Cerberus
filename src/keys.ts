@@ -184,7 +184,10 @@ export function shortcutFor(
 
 /** What a key pressed in the terminal does in place of xterm's own encoding. */
 export type TerminalAction =
-  { kind: "send"; bytes: string } | { kind: "clear" } | { kind: "selectAll" };
+  | { kind: "send"; bytes: string }
+  | { kind: "clear" }
+  | { kind: "selectAll" }
+  | { kind: "copy" };
 
 // Terminal.app's natural text editing, with the bytes Ghostty sends by default on macOS.
 const MAC_TERMINAL_KEYS: readonly (readonly [
@@ -198,9 +201,13 @@ const MAC_TERMINAL_KEYS: readonly (readonly [
   ["Option+ArrowLeft", { kind: "send", bytes: "\x1bb" }, "Word back"],
   ["Option+ArrowRight", { kind: "send", bytes: "\x1bf" }, "Word forward"],
   ["Option+Backspace", { kind: "send", bytes: "\x1b\x7f" }, "Delete word back"],
+  ["Cmd+C", { kind: "copy" }, "Copy the selection"],
   ["Cmd+K", { kind: "clear" }, "Clear the screen"],
   ["Cmd+A", { kind: "selectAll" }, "Select all"],
 ];
+
+/** Cmd+C as terminals with the kitty keyboard protocol send it: Claude Code copies its own selection on it, and never reads it as Ctrl+C or text. */
+export const CLAUDE_COPY = "\x1b[99;9u";
 
 /** `cli`: Antigravity CLI or Codex CLI. */
 export type TabKind = "claude" | "cli" | "shell";

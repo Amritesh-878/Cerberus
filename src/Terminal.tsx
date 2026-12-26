@@ -18,6 +18,7 @@ import type { LiveState } from "./board";
 import { terminalFont } from "./font";
 import {
   asPaste,
+  CLAUDE_COPY,
   holdsText,
   PLATFORM,
   pasteInput,
@@ -35,11 +36,13 @@ import {
   type SpawnSpec,
 } from "./pty";
 import { START_FAIL_MS } from "./chatFile";
+import { attachLinks, type PickedLink } from "./links";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { promptedFolder } from "./trustPrompt";
+import { openLink } from "./updates";
 import { attachWheel } from "./wheel";
 
 const FIT_INTERVAL_MS = 30;
@@ -107,10 +110,24 @@ export function createRenderer(term: Terminal): {
   return { show, hide };
 }
 
-function run(term: Terminal, action: TerminalAction): void {
+/** `send` goes straight to the program, so a copy never counts as typing. */
+export function runAction(
+  term: Terminal,
+  action: TerminalAction,
+  kind: TabKind,
+  send: (keys: string) => void,
+): void {
   if (action.kind === "send") term.input(action.bytes);
   else if (action.kind === "clear") term.clear();
-  else term.selectAll();
+  else if (action.kind === "selectAll") term.selectAll();
+  else if (term.hasSelection()) copySelection(term);
+  // Full-screen Claude Code draws its own selection, which xterm knows nothing of; nothing else is known to take this key safely.
+  else if (
+    kind === "claude" &&
+    term.modes.mouseTrackingMode !== "none" &&
+    term.buffer.active.type === "alternate"
+  )
+    send(CLAUDE_COPY);
 }
 
 function copySelection(term: Terminal): void {
@@ -165,6 +182,10 @@ export function TerminalView(props: {
   onTyper?: (type: (text: string) => void) => () => void;
   /** Hands over a function that types dropped files' paths, quoted for the program, without Enter. */
   onDropper?: (drop: (paths: readonly string[]) => void) => () => void;
+  /** Hands over a function that gives this pane the keyboard. */
+  onFocuser?: (focus: () => void) => () => void;
+  /** A web link in the pane was right-clicked. */
+  onLink?: (link: PickedLink) => void;
   /** Hands over the one way to send a local command with Enter (only `/add-dir`), and whether the input is empty. */
   onSender?: (sender: Sender) => () => void;
   /** The chat's extra folders, which Claude Code may ask to trust. */
@@ -212,16 +233,28 @@ export function TerminalView(props: {
         event.type === "keydown" ? terminalAction(event, kind) : undefined;
       if (!action) return terminalHandlesKey(event);
       event.preventDefault();
-      run(term, action);
+      runAction(term, action, kind, sendKeys);
       return false;
     });
-    attachWheel(
+    const sendKeys = (keys: string) => {
+      session?.write(keys);
+    };
+    attachWheel(term, () => kind, sendKeys);
+    const detachLinks = attachLinks(
       term,
-      () => kind,
-      (keys) => {
-        session?.write(keys);
+      element,
+      (link) => {
+        untrack(() => props.onLink)?.(link);
+      },
+      (url) => {
+        openLink(url).catch((error: unknown) => {
+          console.error("link not opened:", error);
+        });
       },
     );
+    const unfocus = props.onFocuser?.(() => {
+      term.focus();
+    });
 
     // Read once: a pane keeps its tab for its whole life.
     const tab = props.tab;
@@ -509,6 +542,8 @@ export function TerminalView(props: {
       untype?.();
       undrop?.();
       unsend?.();
+      unfocus?.();
+      detachLinks();
       clearTimeout(noticeTimer);
       observer.disconnect();
       refit.cancel();

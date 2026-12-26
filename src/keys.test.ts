@@ -55,7 +55,6 @@ describe("terminalHandlesKey", () => {
 
   test.each([
     ["Cmd+V, the menu's paste", chord("v", { metaKey: true })],
-    ["Cmd+C, the menu's copy", chord("c", { metaKey: true })],
     ["Cmd+T, a Cerberus key", chord("t", { metaKey: true })],
   ])("keeps %s from the program on macOS", (_name, key) => {
     expect(terminalHandlesKey(key, "mac")).toBe(false);
@@ -250,7 +249,6 @@ describe("shortcutFor on macOS", () => {
     ["Ctrl+T, Claude Code's task list", chord("t", { ctrlKey: true })],
     ["Ctrl+W, delete a word", chord("w", { ctrlKey: true })],
     ["Ctrl+Shift+T", chord("T", { ctrlKey: true, shiftKey: true })],
-    ["Cmd+C, the menu's copy", chord("c", { metaKey: true })],
     ["Cmd+Option+T", chord("t", { metaKey: true, altKey: true })],
   ])("leaves %s alone", (_name, key) => {
     expect(shortcutFor(key, "mac")).toBeUndefined();
@@ -310,6 +308,17 @@ describe("terminalAction on macOS", () => {
     });
   });
 
+  test("Cmd+C copies on a Mac only, and Ctrl+C is never taken for it", () => {
+    const cmdC = chord("c", { metaKey: true });
+    for (const kind of ["claude", "cli", "shell"] as const) {
+      expect(terminalAction(cmdC, kind, "mac")).toEqual({ kind: "copy" });
+      expect(terminalAction(cmdC, kind, "other")).toBeUndefined();
+      expect(
+        terminalAction(chord("c", { ctrlKey: true }), kind, "mac"),
+      ).toBeUndefined();
+    }
+  });
+
   test("Cmd+K clears the screen and scrollback, Cmd+A selects all", () => {
     expect(
       terminalAction(chord("k", { metaKey: true }), "shell", "mac"),
@@ -338,7 +347,6 @@ describe("terminalAction on macOS", () => {
       "Cmd+Shift+A, next waiting",
       chord("a", { metaKey: true, shiftKey: true }),
     ],
-    ["Cmd+C, the menu's copy", chord("c", { metaKey: true })],
     ["Cmd+V, the menu's paste", chord("v", { metaKey: true })],
     ["Ctrl+C", chord("c", { ctrlKey: true })],
     ["Ctrl+T, Claude Code's task list", chord("t", { ctrlKey: true })],

@@ -160,6 +160,29 @@ test.each([
   },
 );
 
+test("in a split, typing outside the terminals goes to the side used last", async () => {
+  const root = await renderApp(() => SAVED, core().core);
+  await open(root, "planner");
+  layOut(root);
+  await dragTo(root, "shell", 800, 300);
+  const inputs = [...root.querySelectorAll(".xterm-helper-textarea")];
+  const typed = () => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "a", bubbles: true }),
+    );
+    return inputs.indexOf(document.activeElement ?? document.body);
+  };
+
+  expect(typed()).toBe(0);
+  root
+    .querySelectorAll(".tab-view")[1]
+    ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  await settle();
+  expect(typed()).toBe(1);
+});
+
 test("a tab dropped outside the chat opens no split", async () => {
   const root = await renderApp(() => SAVED, core().core);
   await open(root, "planner");
