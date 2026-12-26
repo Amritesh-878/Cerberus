@@ -591,8 +591,9 @@ const demo = (() => {
   function crash() {
     pop = null;
     tell("Well.");
-    // The page breaks as it was, so the window says it closed only after its pieces are taken.
+    // The page breaks and comes back as it was, so the window says that it closed only then.
     rubble.fall(() => {
+      setTimeout(draw, still.matches ? 0 : 200);
       setTimeout(() => {
         dead = "Starting Cerberus…";
         sleep();
@@ -606,7 +607,6 @@ const demo = (() => {
       }, 2100);
     });
     dead = "Cerberus closed unexpectedly.";
-    draw();
   }
 
   /* ---------- drawing ---------- */
@@ -1194,6 +1194,7 @@ const demo = (() => {
     pop = null;
     s.split = null;
     waiting = false;
+    if (name === "crash") rubble.warmUp();
     root.dataset.spot = name;
     view = { limit: "panel", task: "panel", message: "chat" }[name] ?? "tabs";
     if (["limit", "message", "task"].includes(name)) planner();
@@ -1221,6 +1222,7 @@ const demo = (() => {
     if (services[0].state === "crashed") return "restart the dev server";
     if (!s.active) return "open the planner";
     const left = Object.keys(FIRST).find((name) => !done.has(name));
+    if (left === "crash") rubble.warmUp();
     return left ? FIRST[left] : null;
   }
 
