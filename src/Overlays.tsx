@@ -355,7 +355,8 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             })()}
             place={(id) => tabs().tabName(id).place}
             onShown={() => {
-              if (asked.what.kind === "window") app().closing.windowAsked();
+              const { what } = asked;
+              if (what.kind === "window") app().closing.windowAsked(what.check);
             }}
             onEnd={app().closing.end}
             onKeep={app().closing.keep}

@@ -46,24 +46,50 @@ const GEMINI: TabWork = { ...IDLE, tab: 4, chat: "asking" };
 const SERVER: TabWork = { ...IDLE, tab: 5, command: true };
 
 /** The app over a core where `work` runs; `calls` lists what the window was told. */
-async function app(work: () => TabWork[]) {
+async function app(work: () => TabWork[] | Promise<TabWork[]>) {
   const pty = ptyCore();
   const calls: string[] = [];
+  let started = 0;
   const root = await renderApp(() => SAVED, {
     ...pty.core,
     tree_load: () => ({ tree: TREE, ended: [], notice: null }),
-    tabs_work: (args) => {
+    close_check: async (args) => {
       const asked = field(args, "tabs") as number[];
-      return work().filter((w) => asked.includes(w.tab));
+      const check = ++started;
+      const found = await work();
+      return { check, work: found.filter((w) => asked.includes(w.tab)) };
     },
-    window_close_shown: () => {
-      calls.push("shown");
+    close_kept: () => started,
+    window_close_shown: (args) => {
+      calls.push(`shown ${String(field(args, "check"))}`);
     },
-    window_close_now: () => {
-      calls.push("close");
+    window_close_now: (args) => {
+      calls.push(`close ${String(field(args, "check"))}`);
     },
   });
-  return { root, killed: pty.killed, calls };
+  return {
+    root,
+    killed: pty.killed,
+    calls,
+    /** The window's own check, which the core starts and answers later. */
+    windowCheck: () => {
+      const check = ++started;
+      return (work: TabWork[] | null) =>
+        emitEvent("window-close", { check, work });
+    },
+  };
+}
+
+/** A look at what runs that ends only when the test says so. */
+function held() {
+  const looks: ((work: TabWork[]) => void)[] = [];
+  return {
+    looks,
+    work: () =>
+      new Promise<TabWork[]>((resolve) => {
+        looks.push(resolve);
+      }),
+  };
 }
 
 function question(): HTMLElement | null {
@@ -188,36 +214,127 @@ test("a project with nothing running keeps its own question, and work begun mean
 });
 
 test("closing the window asks once for every tab, and only a yes closes it", async () => {
-  const { root, calls } = await app(() => []);
+  const { root, calls, windowCheck } = await app(() => []);
 
-  await emitEvent("window-close", [PLANNER, GEMINI]);
+  await windowCheck()([PLANNER, GEMINI]);
   await settle();
   const text = question()?.textContent;
   expect(text).toContain("Close Cerberus?");
   expect(text).toContain("alpha / planner:");
   expect(text).toContain("alpha / gemini:");
-  expect(calls).toEqual(["shown"]);
+  expect(calls).toEqual(["shown 1"]);
 
   click(root, "Keep open");
   await settle();
-  expect(calls).toEqual(["shown"]);
+  expect(calls).toEqual(["shown 1"]);
 
-  await emitEvent("window-close", [PLANNER]);
+  await windowCheck()([PLANNER]);
   await settle();
   click(root, "End and close");
   await settle();
-  expect(calls).toEqual(["shown", "shown", "close"]);
+  expect(calls).toEqual(["shown 1", "shown 2", "close 2"]);
 });
 
-test("a core that can't say what runs is asked about, not taken for idle", async () => {
-  const { root } = await app(() => {
-    throw new Error("no answer");
-  });
+test("a window check that ends after Keep open neither asks nor closes", async () => {
+  for (const found of [[PLANNER], []]) {
+    const { root, calls, windowCheck } = await app(() => []);
+    await windowCheck()([PLANNER]);
+    await settle();
+    const answer = windowCheck();
 
+    click(root, "Keep open");
+    await answer(found);
+    await settle();
+
+    expect(question()).toBeNull();
+    expect(calls).toEqual(["shown 1"]);
+    await cleanup();
+  }
+});
+
+test("a window check that finds nothing under its open question closes it", async () => {
+  const { calls, windowCheck } = await app(() => []);
+  await windowCheck()([PLANNER]);
+  await settle();
+
+  await windowCheck()([]);
+  await settle();
+
+  expect(calls).toEqual(["shown 1", "close 2"]);
+});
+
+test("a tab check that ends after Keep open neither asks nor closes the tab", async () => {
+  for (const found of [[PLANNER], []]) {
+    const { looks, work } = held();
+    const { root, killed, windowCheck } = await app(work);
+    await open(root, "planner");
+    await closeRow(root, "planner");
+    await windowCheck()([GEMINI]);
+    await settle();
+    expect(question()?.textContent).toContain("Close Cerberus?");
+
+    click(root, "Keep open");
+    looks[0]?.(found);
+    await settle();
+
+    expect(question()).toBeNull();
+    expect(sidebarTitles(root)).toEqual(ALL);
+    expect(killed).toEqual([]);
+    await cleanup();
+  }
+});
+
+test("a tab check that ends under a newer window question leaves it up", async () => {
+  const { looks, work } = held();
+  const { root, windowCheck } = await app(work);
+  await closeRow(root, "planner");
+  await windowCheck()([GEMINI]);
+  await settle();
+
+  looks[0]?.([]);
+  await settle();
+
+  expect(question()?.textContent).toContain("Close Cerberus?");
+  expect(sidebarTitles(root)).toEqual(ALL);
+});
+
+test("a window check older than the tab question on screen does not replace it", async () => {
+  const { root, calls, windowCheck } = await app(() => [PLANNER]);
+  const answer = windowCheck();
   await closeRow(root, "planner");
 
+  await answer([GEMINI]);
+  await settle();
+
+  expect(question()?.textContent).toContain("Close alpha / planner?");
+  expect(calls).toEqual([]);
+});
+
+test("after Keep open a tab closes again on the next press", async () => {
+  const { looks, work } = held();
+  const { root, windowCheck } = await app(work);
+  await closeRow(root, "planner");
+  await closeRow(root, "planner");
+  expect(looks, "one check for two presses").toHaveLength(1);
+  await windowCheck()([GEMINI]);
+  await settle();
+  click(root, "Keep open");
+  await settle();
+
+  await closeRow(root, "planner");
+  looks[1]?.([]);
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["gemini", "server", "other"]);
+});
+
+test("a window whose tabs could not be read is asked about", async () => {
+  const { windowCheck } = await app(() => []);
+
+  await windowCheck()(null);
+  await settle();
+
   expect(question()?.textContent).toContain("couldn't check what is running");
-  expect(sidebarTitles(root)).toEqual(ALL);
 });
 
 test("each thing under way is said, and what can't be seen is not called idle", () => {

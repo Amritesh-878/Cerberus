@@ -288,6 +288,8 @@ pub fn run() {
             services::app::service_watch,
             services::app::service_unwatch,
             work::tabs_work,
+            quit::close_check,
+            quit::close_kept,
             quit::window_close_shown,
             quit::window_close_now,
             update::update_about,
