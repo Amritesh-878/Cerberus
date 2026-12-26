@@ -1,156 +1,74 @@
 # Cerberus
 
-A desktop terminal for running Claude Code under several of your accounts side by side. Chats on
-different accounts can message each other, but each message waits for your approval, and every chat
-comes back after a restart or a crash. It runs on Windows, with macOS and Linux previews, and can also
-open Antigravity CLI and Codex CLI tabs when they are installed.
+Cerberus is a desktop terminal for running Claude Code on several of your own accounts, side by side.
+Chats can move between accounts, write to each other once you approve, and come back after a restart
+or a crash.
 
-![Cerberus with three projects, a planner and its coder tab side by side, and the right panel](docs/images/cerberus.png)
+**[Website](https://cerberus.amritesh.net)** · **[Guide](https://cerberus.amritesh.net/guide/)** ·
+**[Download](https://github.com/Amritesh-878/Cerberus/releases/latest)**
 
-## Highlights
+![Cerberus with a planner and its coder tab side by side, projects on the left, and the right panel with usage and changes](docs/images/cerberus.png)
 
-- **Several accounts at once**, each tab on the one you pick; when one runs low, **Move to** another in one click, never automatically.
-- **Messages between accounts**: a chat can message a chat on another account once you approve it.
-- **Find a chat** across every account and folder, by title, folder or what was said.
-- **Live cards**: context, each account's usage, the files a chat wrote, and a file pane with a diff.
-- **Services** keep tunnels and dev servers running without a tab.
-- **Planner and coder tabs**: plan in Claude Code or Antigravity CLI, and **Start a task** opens a coder tab on either, in a new worktree if you like, and its handoff goes back to the planner.
+It's free and runs on Windows, with macOS and Linux previews.
 
-## What Cerberus reads
+## What it does
 
-- Cerberus has no server and no telemetry. Its only network use is your own `gh`, run for the PR list ([right panel](docs/guide/panel.md#changes-and-pull-requests)), and **Check for updates** in Accounts, which asks this repo's GitHub releases when you press it, and on start only if you said yes to that ([updates](docs/guide/updates.md)).
-- From Claude Code's status line and hooks it keeps only named fields, such as context, usage and written file paths ([live cards](docs/guide/privacy.md#turn-off-the-live-cards)).
-- Transcripts are read in memory only: a limit's reset time ([board](docs/guide/alerts.md)) and Find a chat while it is open ([search](docs/guide/search.md)).
-- `history.jsonl` and `.credentials.json` are never read ([file pane](docs/guide/privacy.md#what-it-never-reads)).
-- From the `.claude.json` of each account folder, and of each `~/.claude*` folder it finds, it reads only skill counts, the login's account and organization ids, and its email and plan; the email and plan are shown on Accounts and never sent anywhere. Nothing is run in a found folder until you add it ([accounts](docs/guide/accounts.md)).
-- Your settings files are only read, except that **Keep them** in Accounts sets how long an account's chats are kept ([live cards](docs/guide/privacy.md#turn-off-the-live-cards)).
-- Moving a chat copies its transcript, and its subagent chats, to the other account's folder and changes nothing else; the copy never reads them ([move](docs/guide/limits.md#move-a-chat-to-another-account)).
+- **Several accounts at once.** Each tab runs on the account you pick. When one hits its limit, you
+  can [move the chat](docs/guide/limits.md#move-a-chat-to-another-account) to another of yours.
+- **Messages between accounts.** A chat can [write to a chat](docs/guide/messages.md) on another
+  account. You read every message before it's sent.
+- **Plan in one chat, build in another.** [Start a task](docs/guide/tasks.md) opens a coder tab, in
+  its own git worktree if you like, and brings its handoff back to the planner.
+- **Find a chat** by [what was said in it](docs/guide/search.md), across every account and folder.
+  Antigravity chats are found by title.
+- **See what's going on.** The sidebar shows which chats [need you](docs/guide/alerts.md), and the
+  [right panel](docs/guide/panel.md) shows usage, written files, changes and pull requests.
+- **Services** keep [dev servers and tunnels](docs/guide/services.md) running without a tab.
+- **[Antigravity CLI and Codex CLI](docs/guide/other-programs.md)** open in tabs too.
+
+Cerberus types, and you press Enter. Only a message between accounts goes out without it, once you
+approve it. Cerberus never switches accounts by itself, and it isn't a way to share
+or pool subscriptions.
 
 ## Install
 
-**Windows:** download `Cerberus_<version>_x64-setup.exe` from
-[Releases](https://github.com/Amritesh-878/Cerberus/releases) and run it. It installs for your
-user (no admin), adds a Desktop shortcut, and puts `cerberus` on your `PATH`. The installer isn't
-code-signed yet, so SmartScreen may warn: choose **More info**, then **Run anyway**.
+You need Claude Code, Antigravity CLI or Codex CLI. If you don't have one, the first start shows you
+how to install it.
 
-**macOS (Apple silicon, preview):** download `Cerberus_<version>_aarch64.dmg` and drag Cerberus to
-Applications. It isn't signed by Apple, so clear the block once:
+**Windows:** run the file ending in `x64-setup.exe` from the
+[latest release](https://github.com/Amritesh-878/Cerberus/releases/latest). It doesn't need admin
+rights. The installer isn't code-signed yet, so SmartScreen may warn you: choose **More info**, then
+**Run anyway**.
+
+**macOS (Apple silicon, preview):** open the file ending in `aarch64.dmg` and drag Cerberus to
+Applications. Apple hasn't signed it, so run this once:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Cerberus.app
 ```
 
-To use `cerberus` in a terminal, click **Install `cerberus` command** in **Accounts**, or link it
-yourself next to `claude`:
+**Linux (x86_64, preview):** use the AppImage or the .deb. Both need glibc 2.39 or newer, which Ubuntu
+has had since 24.04, and the AppImage needs FUSE. On Arch, use the AppImage.
 
 ```sh
-mkdir -p ~/.local/bin
-ln -sf /Applications/Cerberus.app/Contents/MacOS/cerberus-cli ~/.local/bin/cerberus
-```
-
-**Linux (x86_64, preview):** download the AppImage or the .deb from Releases. Both are built on
-Ubuntu 24.04, so they need its glibc (2.39) or newer. The AppImage:
-
-```sh
-chmod +x Cerberus_<version>_amd64.AppImage
-./Cerberus_<version>_amd64.AppImage
-```
-
-It uses the static AppImage runtime, so it needs FUSE but not `libfuse2`. Where FUSE is off (some
-containers and sandboxes), run it with `--appimage-extract-and-run`.
-
-The .deb (Ubuntu 24.04 and later, Debian 13) installs `cerberus` with its helpers in `/usr/bin` and
-adds it to the app menu:
-
-```sh
+chmod +x Cerberus_<version>_amd64.AppImage && ./Cerberus_<version>_amd64.AppImage
 sudo apt install ./Cerberus_<version>_amd64.deb
 ```
 
-On Arch, use the AppImage.
+Each release lists the SHA-256 of its files. If something doesn't work, look at
+[when something goes wrong](docs/guide/problems.md).
 
-To use `cerberus` in a terminal from the .deb, click **Install `cerberus`
-command** in **Accounts**. It links `~/.local/bin/cerberus`, which must come before `/usr/bin` on
-your `PATH` (Ubuntu's `~/.profile` puts it first), since `/usr/bin/cerberus` is the app itself.
-Cerberus says so if it doesn't, and `cerberus-cli` always works. From the AppImage, the same button
-writes `~/.local/bin/cerberus` as a short script that runs the AppImage; if you move the AppImage,
-the command says where it was, and you click the button again from the new place.
+## What it reads
 
-You also need [Claude Code](https://code.claude.com/docs/en/setup), Antigravity CLI or Codex CLI; the
-first launch shows how to install each. Each release lists its files'
-SHA-256 so you can check a download.
+Cerberus has no server, no telemetry and no account of its own.
 
-## Everything else
+- **Never read:** `.credentials.json`, which has your login tokens, and `history.jsonl`, which has the
+  prompts you've typed.
+- **Read on your computer only:** your chats, to search them and count tokens. It never keeps their
+  text.
+- **Network:** update checks on GitHub when you ask or said yes, and your own `gh` for pull requests.
 
-- **Projects and tabs.** A project is a folder. Under it sit Claude Code and shell tabs, with
-  coder tabs under a planner. Rename with a double-click or F2, search by title.
-- **Chats survive restarts and crashes.** The sidebar comes back as it was, and opening a saved
-  Claude Code tab resumes its chat. Nothing starts until you open a tab.
-- **Accounts.** Each account keeps its own sign-in and chats. A first-run walkthrough finds the
-  accounts you already use.
-- **A board of every chat.** Each row shows whether its chat is working, waiting on you, or out
-  until a usage reset. A desktop notification tells you when a chat in another tab needs you.
-- **A shell when a chat ends.** After `/exit` the tab becomes a shell in the same folder.
-  **Resume chat** in its menu brings the chat back. Type `claude` in a shell tab and the tab follows
-  that chat as a Claude Code tab until it exits.
-- **Two tabs side by side.** Drag a tab from the sidebar onto the right half of the chat; drag the
-  line between them to resize.
-- **A right panel** for the tab on screen: its account, folders and branch, each repo's changes
-  and PRs (with **Create PR** and **Open in VS Code**), its worktrees with stale ones removed on
-  request, **Edit environment** for the tab's name, folders and variables, and the skills and MCP
-  servers its `claude` loads.
-- **New tabs in one click** open the program you use most; the arrow beside the button picks another
-  program, account or project.
-- **Antigravity CLI and Codex CLI tabs** run those programs when they are installed. An Antigravity tab
-  resumes its own chat and shows its title, marks, context and limits, and the search box finds
-  Antigravity chats by title. Cerberus never signs in to either or reads their config
-  or history.
-
-More on each, and how it works: [`docs/guide.md`](docs/guide.md).
-
-## Keys
-
-| Action | Windows and Linux | macOS |
-|---|---|---|
-| Next or previous tab | Ctrl+Tab, Ctrl+Shift+Tab | Cmd+Shift+] / [ (or Ctrl+Tab) |
-| New tab, on your default program | Ctrl+Shift+T | Cmd+T |
-| New tab options | Ctrl+Shift+N | Cmd+Shift+N |
-| Close tab | Ctrl+Shift+W | Cmd+W |
-| Next chat waiting on you | Ctrl+Shift+A | Cmd+Shift+A |
-| Right panel | Ctrl+Shift+B | Cmd+Shift+B |
-| Search tabs and chats | Ctrl+Shift+F | Cmd+Shift+F |
-| Collapse or expand the sidebar | Ctrl+Shift+E | Cmd+Shift+E |
-| Keyboard shortcuts | Ctrl+Shift+/ | Cmd+/ |
-| Rename | F2 | F2 |
-| New line in a Claude Code message | Shift+Enter | Shift+Enter |
-
-Change any of them but the last two under **Keyboard shortcuts** in the gear's menu.
-
-They leave Claude Code's own keys alone (Ctrl+T, Ctrl+B, Ctrl+E, Ctrl+C, Ctrl+V, Alt+V, Shift+Tab).
-Paste an image into Claude Code with Alt+V on Windows, Ctrl+V on Linux, or Cmd+V on macOS. In a
-shell tab, Shift+Enter is Enter.
-
-In a terminal on macOS, the editing keys of Terminal.app:
-
-| Action | macOS |
-|---|---|
-| Start or end of line | Cmd+Left / Cmd+Right |
-| Delete to start of line | Cmd+Backspace |
-| Word back or forward | Option+Left / Option+Right |
-| Delete a word | Option+Backspace |
-| Clear the screen and scrollback | Cmd+K |
-| Select all | Cmd+A |
-
-## Open a tab from the command line
-
-```sh
-cerberus open alpha/planner   # project alpha, tab planner
-cerberus open alpha           # project alpha: the tab last shown since launch, else its first
-cerberus open                 # lists the projects and their tab counts
-```
-
-It starts Cerberus if needed, or brings the window forward, and shows that tab. A name matches in
-any case, and a project also by its folder's name. With no match it suggests close names and exits
-with 1.
+[What Cerberus reads and stores](docs/guide/privacy.md) has the full list.
 
 ## Build from source
 
@@ -180,7 +98,8 @@ upstream warnings are listed, with a reason each, in `src-tauri/.cargo/audit.tom
 |---|---|
 | `src/` | Solid + TypeScript webview and its Vitest tests |
 | `src-tauri/` | Rust core (PTYs, sessions, accounts, saving) and the Tauri config |
-| `docs/guide.md`, `docs/guide/` | The guide, also on the website |
+| `docs/guide.md`, `docs/guide/` | The guide |
+| `site/` | The website, which shows the guide too |
 | `bench/` | The process sampler and the Warp baseline |
 | `AGENTS.md`, `coding_standards.md` | Rules for agent sessions and for code, commits and PRs |
 

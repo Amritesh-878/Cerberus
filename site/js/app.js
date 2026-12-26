@@ -584,19 +584,22 @@ const demo = (() => {
   function crash() {
     pop = null;
     tell("Well.");
+    // The page breaks as it was, so the window says it closed only after its pieces are taken.
+    rubble.fall(() => {
+      setTimeout(() => {
+        dead = "Starting Cerberus…";
+        sleep();
+        draw();
+      }, 1100);
+      setTimeout(() => {
+        dead = "";
+        view = "tabs";
+        tell("Everything is back, and nothing has started.");
+        draw();
+      }, 2100);
+    });
     dead = "Cerberus closed unexpectedly.";
     draw();
-    setTimeout(() => {
-      dead = "Starting Cerberus…";
-      sleep();
-      draw();
-    }, 1100);
-    setTimeout(() => {
-      dead = "";
-      view = "tabs";
-      tell("Everything is back, and nothing has started.");
-      draw();
-    }, 2100);
   }
 
   /* ---------- drawing ---------- */

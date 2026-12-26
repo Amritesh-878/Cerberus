@@ -1901,6 +1901,69 @@ mark {
     opacity: 1;
   }
 }
+/* ---------- the crash ---------- */
+
+.crumbled body > :not(.rubble) {
+  visibility: hidden;
+}
+.rubble {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  background: var(--page);
+}
+.rubble canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.rubble-ask {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 40px);
+  translate: -50%;
+  text-align: center;
+}
+.rubble-ask .line {
+  margin: 6px 0 22px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 20px;
+}
+.rubble-ask p {
+  color: var(--dim);
+}
+.rubble-ask .btn {
+  min-width: 140px;
+}
+
+/* Small phones: Guide, GitHub and Download all stay in the bar. */
+@media (max-width: 430px) {
+  .brand {
+    gap: 8px;
+    font-size: 16px;
+  }
+  .brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .bar nav {
+    gap: 14px;
+    font-size: 14px;
+  }
+  .bar .btn {
+    padding: 6px 10px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 340px) {
+  .brand span {
+    font-size: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
