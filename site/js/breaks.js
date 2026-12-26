@@ -34,8 +34,9 @@ const breaks = (() => {
         const speed = rand(0.5, 1) * Math.min(1700, 500 + width * 0.9);
         p.wait = 0.05 + far / 9000;
         p.vx = (dx / far) * speed;
-        // Never so high that it is still coming down when the rest lies still.
-        p.vy = Math.max(-height * 1.5, (dy / far) * speed - rand(100, 500));
+        // Never so high that it is still coming down when the rest lies still, nor all equally high.
+        const most = -height * rand(0.8, 1.5);
+        p.vy = Math.max(most, (dy / far) * speed - rand(100, 500));
         p.va = rand(-9, 9);
       }
     },
@@ -110,7 +111,7 @@ const breaks = (() => {
 
   /** The three heads bite pieces out of the page, and then it all comes down, they too. */
   const heads = {
-    drop: 1.85,
+    drop: 1.65,
     begin(scene) {
       const { list, width, height } = scene;
       this.scene = scene;
@@ -128,7 +129,7 @@ const breaks = (() => {
         const home = face
           ? { x: face.homeX, y: face.homeY }
           : { x: width * (0.3 + 0.2 * i), y: height + big };
-        const rows = [0.24, 0.5, 0.74].sort(() => Math.random() - 0.5);
+        const rows = [0.24, 0.5, 0.74].sort(() => Math.random() - 0.5).slice(1);
         const near = [0.17, 0.5, 0.83][i];
         const stops = rows.map((row) => ({
           x: width * (near + rand(-0.1, 0.1)),
@@ -151,18 +152,18 @@ const breaks = (() => {
       if (ledge >= 0) scene.remove((p) => p.head >= 0);
       for (const p of list) p.wait = Infinity;
     },
-    /** When the bite with this number falls: left, middle, right, three times over. */
-    biteAt: (n) => 0.45 + n * 0.15,
+    /** When the bite with this number falls: left, middle, right, and once more. */
+    biteAt: (n) => 0.6 + n * 0.15,
     pose(time) {
       if (this.dropped) return;
       this.actors.forEach((actor, i) => {
         const [home, rise] = actor.path;
-        const up = ease(share(time, 0, 0.3));
+        const up = ease(share(time, 0, 0.22));
         actor.x = home.x;
         actor.y = home.y + (rise.y - home.y) * up;
-        for (let bite = 0; bite < 3; bite++) {
+        for (let bite = 0; bite < 2; bite++) {
           const end = this.biteAt(bite * 3 + i);
-          const go = ease(share(time, end - 0.31, end - 0.03));
+          const go = ease(share(time, end - 0.36, end - 0.03));
           const to = actor.path[bite + 2];
           actor.x += (to.x - actor.x) * go;
           actor.y += (to.y - actor.y) * go;
@@ -170,14 +171,18 @@ const breaks = (() => {
           const nod = share(time, end - 0.06, end + 0.1);
           actor.y += Math.sin(nod * Math.PI) * actor.big * 0.13;
         }
+        // It grows on its first way, or the three would cover each other over the window.
         const from = 72 / actor.big;
-        actor.size = from + (1 - from) * ease(share(time, 0.08, 0.45));
+        const first = this.biteAt(i);
+        const grown = ease(share(time, first - 0.36, first - 0.05));
+        actor.out = grown > 0;
+        actor.size = from + (1 - from) * grown;
       });
-      while (this.next < 9 && time >= this.biteAt(this.next)) {
+      while (this.next < 6 && time >= this.biteAt(this.next)) {
         const n = this.next++;
         this.bite(this.actors[n % 3].path[2 + Math.floor(n / 3)], time);
       }
-      if (time > 1.75) this.fall(time);
+      if (time > 1.55) this.fall(time);
     },
     bite(at, time) {
       const { list, make } = this.scene;
@@ -261,7 +266,7 @@ const breaks = (() => {
         pen.setTransform(scale, 0, 0, scale, 0, 0);
         pen.save();
         // Behind the window until it has come up over its edge.
-        if (actor.y + h / 2 > actor.foot && this.next === 0) {
+        if (actor.y + h / 2 > actor.foot && !actor.out) {
           pen.beginPath();
           pen.rect(0, 0, this.scene.width, actor.foot);
           pen.clip();
