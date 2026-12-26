@@ -137,6 +137,8 @@ const demo = (() => {
   let opener = {};
   let view = "chat";
   let dead = "";
+  // True while the page lies in pieces: what they fly back to must not change meanwhile.
+  let broken = false;
   let focus = "";
   let waiting = false;
   // True while the prompt under the window runs a step: it keeps the focus it has.
@@ -592,7 +594,9 @@ const demo = (() => {
     pop = null;
     tell("Well.");
     // The page breaks and comes back as it was, so the window says that it closed only then.
+    broken = true;
     rubble.fall(() => {
+      broken = false;
       setTimeout(draw, still.matches ? 0 : 200);
       setTimeout(() => {
         dead = "Starting Cerberus…";
@@ -1088,6 +1092,7 @@ const demo = (() => {
 
   /** Draws everything again, keeping the focus, the caret, the scroll and the moving bars. */
   function draw() {
+    if (broken) return;
     if (outside) focus = "";
     const had = root.contains(document.activeElement)
       ? document.activeElement
