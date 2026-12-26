@@ -261,23 +261,29 @@ export function ServiceForm(props: {
           Runs hidden and stops when Cerberus closes. The command is saved with
           Cerberus's settings.
         </p>
-        <Show when={error()}>
-          {(message) => (
-            <p class="error" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-        <Show when={discarding()}>
-          <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
-        </Show>
-        <div class="env-actions">
-          <button type="button" class="secondary" onClick={close}>
-            Cancel
-          </button>
-          <button type="button" disabled={saving() || !loaded()} onClick={save}>
-            Save
-          </button>
+        <div class="service-foot">
+          <Show when={error()}>
+            {(message) => (
+              <p class="error" role="alert">
+                {message()}
+              </p>
+            )}
+          </Show>
+          <Show when={discarding()}>
+            <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
+          </Show>
+          <div class="env-actions">
+            <button type="button" class="secondary" onClick={close}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={saving() || !loaded()}
+              onClick={save}
+            >
+              Save
+            </button>
+          </div>
         </div>
       </div>
     </div>

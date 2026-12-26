@@ -1,3 +1,5 @@
+import { dropCursor, guardPress, holdCursor } from "./pressGuard";
+
 /** Where a dragged tab or project is, for whatever it can land on. */
 export interface TabDragEvents {
   move: (x: number, y: number) => void;
@@ -40,6 +42,7 @@ export function tabDrag() {
     if (row.hasPointerCapture(pointer)) row.releasePointerCapture(pointer);
     start = undefined;
     held = undefined;
+    dropCursor();
     unwatch();
   };
   // Ends a drag whose release never came, so the chat area's drop overlay goes with it.
@@ -77,6 +80,7 @@ export function tabDrag() {
       if (event.pointerType === "touch") return;
       if (event.button !== 0 || start !== undefined) return;
       start = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+      guardPress();
       // Captured at once, so a quick flick that leaves the row in one frame still drags.
       event.currentTarget.setPointerCapture(event.pointerId);
     },
@@ -93,6 +97,7 @@ export function tabDrag() {
           DRAG_START_PX;
         if (!far || !events) return;
         held = { row: event.currentTarget, events };
+        holdCursor("grabbing");
         watch();
       }
       events?.move(event.clientX, event.clientY);

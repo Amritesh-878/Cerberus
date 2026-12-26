@@ -3,18 +3,22 @@ import { createSignal, type JSX, onCleanup, Show, untrack } from "solid-js";
 import type { PanelCard } from "./accounts";
 import { ChevronIcon } from "./icons";
 import type { PanelState } from "./panelPrefs";
+import { dropCursor, guardPress, holdCursor } from "./pressGuard";
 
 // Past this many pixels a press on a card's header moves the card, not toggles it.
 const CARD_DRAG_PX = 6;
 
-/** The card being dragged by its header, and the card it would land in front of (`null` for the end). */
-const [cardDrag, setCardDrag] = createSignal<{
-  card: PanelCard;
+/** Where a dragged card would land: in front of `before`, or at the end, after the `last` card on screen. */
+interface CardSpot {
   before: PanelCard | null;
-}>();
+  last: PanelCard | undefined;
+}
 
-/** The card whose upper half is below `y`, among the panel's cards on screen; none means the end. */
-function cardBefore(head: HTMLElement, y: number): PanelCard | null {
+/** The card being dragged by its header, and its spot. */
+const [cardDrag, setCardDrag] = createSignal<CardSpot & { card: PanelCard }>();
+
+/** In front of the card whose upper half is below `y`, among the panel's cards on screen; none means the end. */
+function spotAt(head: HTMLElement, y: number): CardSpot {
   const cards = [
     ...(head
       .closest(".panel-cards")
@@ -26,7 +30,18 @@ function cardBefore(head: HTMLElement, y: number): PanelCard | null {
     const box = card.getBoundingClientRect();
     return y < box.top + box.height / 2;
   });
-  return (found?.dataset.card as PanelCard | undefined) ?? null;
+  return {
+    before: (found?.dataset.card as PanelCard | undefined) ?? null,
+    last: cards.at(-1)?.dataset.card as PanelCard | undefined,
+  };
+}
+
+/** The line a card shows while another is dragged: above it, or below the last one for the end. */
+function dropMark(id: PanelCard): "before" | "after" | undefined {
+  const drag = cardDrag();
+  if (drag === undefined || drag.card === id) return undefined;
+  if (drag.before === id) return "before";
+  return drag.before === null && drag.last === id ? "after" : undefined;
 }
 
 const FOLLOWED = ["pointermove", "pointerup", "pointercancel"] as const;
@@ -39,7 +54,10 @@ function headerDrag(id: PanelCard, state: PanelState) {
     for (const type of FOLLOWED) window.removeEventListener(type, follow, true);
     start = undefined;
     // Every card stops on unmount; only the card being dragged may drop the drag.
-    if (untrack(cardDrag)?.card === id) setCardDrag(undefined);
+    if (untrack(cardDrag)?.card === id) {
+      setCardDrag(undefined);
+      dropCursor();
+    }
   };
   // Followed on the window, never by pointer capture: WebView2 sends the click after a captured press to the header, not the title.
   function follow(event: PointerEvent) {
@@ -67,8 +85,9 @@ function headerDrag(id: PanelCard, state: PanelState) {
       return;
     }
     if (!moved && Math.abs(event.clientY - start.y) < CARD_DRAG_PX) return;
+    if (!moved) holdCursor("grabbing");
     moved = true;
-    setCardDrag({ card: id, before: cardBefore(start.head, event.clientY) });
+    setCardDrag({ card: id, ...spotAt(start.head, event.clientY) });
   }
   onCleanup(stop);
   return {
@@ -84,6 +103,7 @@ function headerDrag(id: PanelCard, state: PanelState) {
         head: event.currentTarget,
       };
       moved = false;
+      guardPress();
       for (const type of FOLLOWED) window.addEventListener(type, follow, true);
     },
     /** True once after a drag, for the click on the title that ends it. */
@@ -110,6 +130,8 @@ export function Card(props: {
   /** The whole card fits its title row, so it never folds; `note` shows under it when there is something to say. */
   fixed?: boolean;
   note?: string;
+  /** The body stays while the card is folded, for a card that keeps some of its rows in view. */
+  keepsRows?: boolean;
   state: PanelState;
   children?: JSX.Element;
 }) {
@@ -128,10 +150,8 @@ export function Card(props: {
         folded: !open(),
         fixed: props.fixed === true,
         dragging: cardDrag()?.card === props.id,
-        "drop-before":
-          cardDrag() !== undefined &&
-          cardDrag()?.before === props.id &&
-          cardDrag()?.card !== props.id,
+        "drop-before": dropMark(props.id) === "before",
+        "drop-after": dropMark(props.id) === "after",
       }}
     >
       <h2
@@ -173,7 +193,7 @@ export function Card(props: {
           </div>
         )}
       </Show>
-      <Show when={open() && props.fixed !== true}>
+      <Show when={(open() || props.keepsRows) && props.fixed !== true}>
         <div class="card-body">
           <Show when={props.subtitle}>
             <p class="card-subtitle">{props.subtitle}</p>

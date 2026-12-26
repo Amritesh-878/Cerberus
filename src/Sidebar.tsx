@@ -340,6 +340,7 @@ export function Sidebar(props: {
                     <TabRow
                       row={row}
                       account={accountOf(row.tab)}
+                      dot={props.profiles.accounts.length > 1}
                       color={
                         row.tab.launch.account
                           ? savedColor(
@@ -495,6 +496,8 @@ export function Sidebar(props: {
 function TabRow(props: {
   row: Row;
   account: TabAccount | null;
+  /** Whether the account's dot shows; with one account set up it would tell nothing. */
+  dot: boolean;
   /** The account's saved colour, so a choice in Accounts reaches tabs already open. */
   color: string | undefined;
   status: (id: AccountId) => string;
@@ -597,11 +600,13 @@ function TabRow(props: {
                 <span class="tab-title">{shownTitle(tab())}</span>
               </span>
               <StateMark mark={props.mark} program={tab().launch.program} />
-              <Show when={props.account}>
+              <Show when={props.dot && props.account}>
                 {(account) => (
                   <span
                     class="tab-account"
-                    title={`${account().name} · ${props.status(account().id)}`}
+                    role="img"
+                    aria-label={accountLabel(account().name, program())}
+                    title={`${accountLabel(account().name, program())}\n${props.status(account().id)}`}
                   >
                     <AccountDot id={account().id} color={props.color} />
                   </span>
@@ -692,6 +697,13 @@ function TabRow(props: {
       </Show>
     </>
   );
+}
+
+/** What the account's dot says; a shell runs no chat, so it says when the account counts. */
+function accountLabel(name: string, program: string): string {
+  return program === "claude"
+    ? `Account: ${name}`
+    : `Account: ${name}, used by a claude typed here`;
 }
 
 function StateMark(props: { mark: Mark | undefined; program: string }) {

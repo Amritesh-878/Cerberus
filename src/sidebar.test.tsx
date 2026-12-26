@@ -279,3 +279,40 @@ test("the layout rules", () => {
   expect(initials("🦊fox")).toBe("🦊F");
   expect(initials("  ")).toBe("?");
 });
+
+function dots(root: HTMLElement): (string | null)[] {
+  return [...root.querySelectorAll(".tab-account")].map((dot) =>
+    dot.getAttribute("aria-label"),
+  );
+}
+
+/** A Claude tab and a shell tab, both on the account named work. */
+const MIXED: SavedTree = {
+  ...TREE,
+  tabs: TREE.tabs.map((t) =>
+    t.id === 4 ? { ...t, title: "shell", program: "powershell" } : t,
+  ),
+};
+
+test("a tab's dot names its account, and on a shell says when the account counts", async () => {
+  const root = await renderApp(() => SAVED, {
+    ...sidebarCore().core,
+    tree_load: () => ({ tree: MIXED, notice: null }),
+  });
+
+  expect(dots(root)).toEqual([
+    "Account: work",
+    "Account: work, used by a claude typed here",
+  ]);
+  expect(root.querySelector(".tab-account")?.getAttribute("title")).toMatch(
+    /^Account: work\n/,
+  );
+});
+
+test("with one account set up, no tab shows a dot", async () => {
+  const one = { ...SAVED, accounts: SAVED.accounts.slice(1) };
+  const root = await renderApp(() => one, sidebarCore(one).core);
+
+  expect(root.querySelectorAll(".tab-row").length).toBe(2);
+  expect(dots(root)).toEqual([]);
+});

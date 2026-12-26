@@ -44,6 +44,24 @@ button {
   height: 100%;
 }
 
+/* From the press to the release, so a drag never selects the text it passes; !important, since some text asks to be selectable. */
+:root.pressed,
+:root.pressed * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* One pointer shape for a whole drag, whatever it passes over. */
+:root.grabbing,
+:root.grabbing * {
+  cursor: grabbing !important;
+}
+
+:root.resizing,
+:root.resizing * {
+  cursor: col-resize !important;
+}
+
 .sidebar-edge {
   position: absolute;
   top: 0;
@@ -507,20 +525,24 @@ button {
   border-top-width: 1px;
 }
 
-/* Where a dragged tab or project would land: a line between rows, or an outline on the row or header it goes under. */
-.tab-row.drop-before,
-section.drop-before {
-  box-shadow: 0 -2px 0 var(--accent);
+/* Where a dragged tab or project would land: a straight line between rows, or a faint outline on the row or header it goes under. */
+.tab-row:is(.drop-before, .drop-after),
+.tree section:is(.drop-before, .drop-after) {
+  background-image: linear-gradient(var(--dim), var(--dim));
+  background-repeat: no-repeat;
+  background-position: 8px 0;
+  background-size: calc(100% - 16px) 2px;
 }
 
 .tab-row.drop-after,
-section.drop-after {
-  box-shadow: 0 2px 0 var(--accent);
+.tree section.drop-after {
+  background-position: 8px 100%;
 }
 
 .tab-row.drop-into,
 .project.drop-into {
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background-color: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--faint);
 }
 
 .tab-row.dragging,
@@ -2115,9 +2137,23 @@ pre {
   opacity: 0.55;
 }
 
-/* Where a dragged card would land: a line along the top of the card it goes in front of. */
-.card.drop-before {
-  box-shadow: 0 -3px 0 var(--accent);
+/* Where a dragged card would land: a straight line in the gap beside a card, which its rounded corners don't bend. */
+.card:is(.drop-before, .drop-after)::before {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 2px;
+  content: "";
+  background: var(--dim);
+  border-radius: 1px;
+}
+
+.card.drop-before::before {
+  top: -6px;
+}
+
+.card.drop-after::before {
+  bottom: -6px;
 }
 
 .panel-error,
@@ -2156,6 +2192,7 @@ pre {
 }
 
 .card {
+  position: relative;
   flex: none;
   padding: 10px 12px;
   background: #1b1b1b;
@@ -2336,6 +2373,40 @@ button.card-row:hover {
   border-radius: 4px;
 }
 
+.skill-main.types .row-icon {
+  color: var(--text);
+}
+
+.skills-more {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  align-self: stretch;
+  min-height: 26px;
+  padding: 0 8px;
+  margin: 0 -6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.skills-more:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.skills-more svg {
+  transition: transform 150ms ease;
+}
+
+.skills-more[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
 .card-subtitle {
   margin: 0 0 4px;
   font-size: 12px;
@@ -2378,6 +2449,7 @@ button.card-row:hover {
 }
 
 .card-title:focus-visible,
+.skills-more:focus-visible,
 button.card-row:focus-visible,
 .row-button:focus-visible,
 .skill-main:focus-visible,
@@ -2639,8 +2711,8 @@ button.card-row:focus-visible,
   font-size: 13px;
   color: var(--dim);
   pointer-events: none;
-  background: rgb(217 119 87 / 6%);
-  border: 1px dashed var(--line);
+  background: rgb(255 255 255 / 2%);
+  border: 1px solid var(--line);
   border-radius: 8px;
 }
 
@@ -2650,8 +2722,8 @@ button.card-row:focus-visible,
 
 .split-drop.over {
   color: var(--text);
-  background: rgb(217 119 87 / 16%);
-  border-color: var(--accent);
+  background: rgb(255 255 255 / 7%);
+  border-color: var(--faint);
 }
 
 @media (width <= 720px) {
@@ -2981,16 +3053,20 @@ button.card-row:focus-visible,
   position: relative;
 }
 
-/* A written repo's name, branch and mark keep the full width; its counts and buttons go under them when short of room. */
-.repo-row.written {
+/* A repo's name keeps a readable width; its buttons, then its counts, go under it when short of room. */
+.repo-row {
   flex-wrap: wrap;
 }
 
-.repo-row.written .row-text {
-  min-width: 150px;
+.repo-row .row-text {
+  flex-basis: 90px;
 }
 
-.repo-row.written .row-meta {
+.repo-row.written .row-text {
+  flex-basis: 150px;
+}
+
+.repo-row .row-meta {
   margin-left: auto;
 }
 
@@ -3372,6 +3448,32 @@ button.card-row:focus-visible,
   background: #111;
   border: 1px solid var(--line);
   border-radius: 6px;
+}
+
+/* The folder has no box of its own, so it needs the space the other fields bring. */
+.service-form .env-row {
+  margin-top: 10px;
+}
+
+/* Stays at the form's lower edge, so a short window never hides Save. */
+.service-foot {
+  position: sticky;
+  bottom: -20px;
+  padding: 14px 20px 20px;
+  margin: 0 -20px -20px;
+  background: #202020;
+}
+
+.service-foot .env-actions {
+  margin-top: 0;
+}
+
+.service-foot .discard-ask {
+  margin: 0 0 12px;
+}
+
+.service-foot .error {
+  margin: 0 0 12px;
 }
 
 .service-check {

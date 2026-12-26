@@ -349,7 +349,8 @@ test("a coder sub-tab lists under its planner", async () => {
     "  Claude Code · work",
   ]);
   expect(
-    root.querySelector(".tab-row:not(.sub) [title^='work']")?.innerHTML,
+    root.querySelector(".tab-row:not(.sub) [title^='Account: work']")
+      ?.innerHTML,
   ).toContain('class="dot"');
 });
 
