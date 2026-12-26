@@ -57,8 +57,9 @@ login resumes; **Move to** the account that still has that login avoids it.
 
 **Accounts** (the person button at the bottom of the sidebar) adds, renames or removes accounts,
 and sets **New tabs use** (the account New tab and Start a task pick unless you choose another
-there), **New tabs open** (the program a new tab opens in one click), the shell the **Shell** button opens, where **New project** opens its folder picker, and
-whether alerts and shell suggestions are on.
+there), **New tabs open** (the program a new tab opens in one click), the shell the **Shell** button
+opens, where **New project** opens its folder picker, and whether alerts and shell suggestions are
+on.
 
 - **Colours.** Each account has a tag: the first letter of its name in its colour. Click the tag here to
   pick the colour from eight. Every tag for that account
@@ -175,8 +176,8 @@ instead of beside it, with a close button in its own bar.
 
 ### Antigravity CLI and Codex CLI tabs
 
-The new tab box lists **Antigravity CLI** (`agy`) and **Codex CLI** (`codex`) when
-they are installed, and neither when it isn't. `codex` is found on your `PATH`. `agy` is found in its
+The new tab box lists **Antigravity CLI** (`agy`) and **Codex CLI** (`codex`) when they are
+installed, and neither when it isn't. `codex` is found on your `PATH`. `agy` is found in its
 installer's folder (`%LOCALAPPDATA%\agy\bin` on Windows, `~/.local/bin` on macOS and Linux), even
 when Cerberus started before the install, or on your `PATH` from a folder whose name has
 `antigravity` or `agy` in it; an unrelated program named `agy` elsewhere is not offered. To install:
