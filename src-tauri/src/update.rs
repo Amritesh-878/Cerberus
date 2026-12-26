@@ -122,7 +122,7 @@ impl Running {
             && self
                 .work
                 .iter()
-                .all(|w| agreed.work.iter().any(|a| a.tab == w.tab))
+                .all(|w| agreed.work.iter().any(|a| w.within(a)))
     }
 }
 
@@ -633,6 +633,22 @@ mod tests {
 
         assert!(with(&[7]).within(&with(&[7, 8])));
         assert!(!with(&[7, 8]).within(&with(&[7])));
+    }
+
+    #[test]
+    fn a_restart_asks_again_for_a_new_command_in_a_tab_already_agreed_to() {
+        let with = |commands: &[u32]| Running {
+            work: vec![work::running(7, commands)],
+            ..running(&[1], &[])
+        };
+
+        assert!(with(&[70]).within(&with(&[70])));
+        assert!(with(&[70]).within(&with(&[70, 71])), "one ended");
+        assert!(
+            !with(&[72]).within(&with(&[70])),
+            "ended, and another began"
+        );
+        assert!(!with(&[70, 71]).within(&with(&[70])));
     }
 
     #[test]

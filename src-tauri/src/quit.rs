@@ -1,32 +1,144 @@
 //! Closing the window ends every tab, so it asks first when that would end work.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
-use crate::work;
+use crate::blocking::blocking;
+use crate::saved::TabId;
+use crate::work::{self, Work};
 
 /// The page's event with what a close would end.
 const ASK: &str = "window-close";
 /// A page that shows no question for this long is stuck, and the next close goes through.
 const ANSWER_LIMIT: Duration = Duration::from_secs(3);
 
-/// When the window was first asked to close with no question shown since.
-#[derive(Default)]
-pub struct Quit(Mutex<Option<Instant>>);
+/// Every look at what a close would end has a number, in the order they start.
+type CheckId = u64;
 
-impl Quit {
-    /// Whether this close may go through without asking.
-    fn asked(&self, now: Instant) -> bool {
-        let mut first = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let first = *first.get_or_insert(now);
-        now.duration_since(first) >= ANSWER_LIMIT
+/// What one check found; `work` is `None` when it could not be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Checked {
+    check: CheckId,
+    work: Option<Vec<Work>>,
+}
+
+#[derive(Default)]
+struct Checks {
+    started: CheckId,
+    /// The newest check with a question; one that started before it has no more say.
+    asked: CheckId,
+    /// The newest check when the user last chose Keep open; none up to it may ask or close.
+    kept: CheckId,
+    /// The window's own check and when it started, until its question is on screen.
+    window: Option<(CheckId, Instant)>,
+}
+
+impl Checks {
+    fn start(&mut self) -> CheckId {
+        self.started += 1;
+        self.started
     }
 
-    fn shown(&self) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    fn is_stale(&self, check: CheckId) -> bool {
+        check <= self.kept || check < self.asked
+    }
+
+    fn ask(&mut self, check: CheckId) {
+        self.asked = check;
+        // An older window check can't ask any more, so it must not count as a stuck page either.
+        self.window = self.window.filter(|&(window, _)| window >= check);
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Request {
+    /// The page is stuck, so this close goes through.
+    Through,
+    /// The last request is still being looked into.
+    Wait,
+    Look(CheckId),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// Keep open or a newer question came first.
+    Drop,
+    Close,
+    /// The page shows the question, or closes if nothing runs and Keep open wasn't chosen meanwhile.
+    Page(Checked),
+}
+
+/// Which checks may still ask or close anything.
+#[derive(Default)]
+pub struct Quit(Mutex<Checks>);
+
+impl Quit {
+    fn checks(&self) -> MutexGuard<'_, Checks> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn request(&self, now: Instant) -> Request {
+        let mut checks = self.checks();
+        match checks.window {
+            Some((_, since)) if now.duration_since(since) >= ANSWER_LIMIT => Request::Through,
+            Some(_) => Request::Wait,
+            None => {
+                let check = checks.start();
+                checks.window = Some((check, now));
+                Request::Look(check)
+            }
+        }
+    }
+
+    fn window_check(&self, check: CheckId, look: impl FnOnce() -> Option<Vec<Work>>) -> Verdict {
+        let work = look();
+        let mut checks = self.checks();
+        if checks.is_stale(check) {
+            return Verdict::Drop;
+        }
+        if work.as_ref().is_none_or(|work| !work.is_empty()) {
+            checks.ask(check);
+        } else if checks.asked <= checks.kept {
+            return Verdict::Close;
+        }
+        Verdict::Page(Checked { check, work })
+    }
+
+    /// `None` when Keep open or a newer question came first.
+    fn tabs_check(&self, check: CheckId, look: impl FnOnce() -> Vec<Work>) -> Option<Checked> {
+        let work = look();
+        let mut checks = self.checks();
+        if checks.is_stale(check) {
+            return None;
+        }
+        if !work.is_empty() {
+            checks.ask(check);
+        }
+        Some(Checked {
+            check,
+            work: Some(work),
+        })
+    }
+
+    fn shown(&self, check: CheckId) {
+        let mut checks = self.checks();
+        checks.window = checks.window.filter(|&(window, _)| window != check);
+    }
+
+    fn keep(&self) -> CheckId {
+        let mut checks = self.checks();
+        checks.kept = checks.started;
+        checks.window = None;
+        checks.kept
+    }
+
+    /// Whether Keep open has not been chosen since `check` started.
+    fn may_end(&self, check: CheckId) -> bool {
+        check > self.checks().kept
     }
 }
 
@@ -35,21 +147,36 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let app = window.app_handle();
-    if app.state::<Quit>().asked(Instant::now()) {
-        return;
-    }
+    let check = match app.state::<Quit>().request(Instant::now()) {
+        Request::Through => return,
+        Request::Wait => {
+            api.prevent_close();
+            return;
+        }
+        Request::Look(check) => check,
+    };
     api.prevent_close();
-    let asking = app.clone();
+    let looking = app.clone();
     // Off the main thread, since looking for running commands walks processes.
-    if thread::Builder::new().spawn(move || ask(&asking)).is_err() {
-        end(app);
+    let started = thread::Builder::new().spawn(move || {
+        close_or_ask(&looking, check, || Some(work::under_way(&looking, None)));
+    });
+    if started.is_err() {
+        close_or_ask(app, check, || None);
     }
 }
 
-fn ask(app: &AppHandle) {
-    let under_way = work::under_way(app, None);
-    if under_way.is_empty() || app.emit(ASK, under_way).is_err() {
-        end(app);
+fn close_or_ask(app: &AppHandle, check: CheckId, look: impl FnOnce() -> Option<Vec<Work>>) {
+    let quit = app.state::<Quit>();
+    let checked = match quit.window_check(check, look) {
+        Verdict::Drop => return,
+        Verdict::Close => return end(app),
+        Verdict::Page(checked) => checked,
+    };
+    if app.emit(ASK, checked).is_err() {
+        if quit.may_end(check) {
+            end(app);
+        }
         return;
     }
     // A close from the taskbar can reach a minimized window, whose question nobody would see.
@@ -68,34 +195,199 @@ fn end(app: &AppHandle) {
     }
 }
 
-/// The question is on screen, so a second close asks again rather than going through.
+/// What closing `tabs` would end, or `None` when Keep open or a newer question came first.
 #[tauri::command]
-pub fn window_close_shown(quit: tauri::State<'_, Quit>) {
-    quit.shown();
+pub async fn close_check(app: AppHandle, tabs: Vec<TabId>) -> Option<Checked> {
+    let check = app.state::<Quit>().checks().start();
+    blocking(move || {
+        app.state::<Quit>()
+            .tabs_check(check, || work::under_way(&app, Some(&tabs)))
+    })
+    .await
 }
 
-/// The user chose to end what runs and close.
+/// The user chose Keep open: no check up to the returned one may ask or close anything.
 #[tauri::command]
-pub fn window_close_now(app: AppHandle) {
-    end(&app);
+pub fn close_kept(quit: tauri::State<'_, Quit>) -> CheckId {
+    quit.keep()
+}
+
+/// The question is on screen, so a second close asks again rather than going through.
+#[tauri::command]
+pub fn window_close_shown(quit: tauri::State<'_, Quit>, check: CheckId) {
+    quit.shown(check);
+}
+
+/// The user chose to end what `check` found and close, or it found nothing.
+#[tauri::command]
+pub fn window_close_now(app: AppHandle, check: CheckId) {
+    if app.state::<Quit>().may_end(check) {
+        end(&app);
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
+
+    /// Runs `meanwhile` once the check has started looking and before it is told what runs.
+    fn window_check_around(quit: &Quit, found: Vec<Work>, meanwhile: impl FnOnce()) -> Verdict {
+        let Request::Look(check) = quit.request(Instant::now()) else {
+            panic!("a first close is looked into");
+        };
+        let (looking, started) = mpsc::channel();
+        let (release, gate) = mpsc::channel();
+        // The gate goes in, so a failure in `meanwhile` drops it and frees the check rather than hanging.
+        thread::scope(move |scope| {
+            let verdict = scope.spawn(move || {
+                quit.window_check(check, move || {
+                    looking.send(()).unwrap();
+                    gate.recv().unwrap();
+                    Some(found)
+                })
+            });
+            started.recv().unwrap();
+            meanwhile();
+            release.send(()).unwrap();
+            verdict.join().unwrap()
+        })
+    }
+
+    fn asked(quit: &Quit) -> CheckId {
+        match window_check_around(quit, vec![work::working(1)], || ()) {
+            Verdict::Page(checked) => checked.check,
+            other => panic!("no question: {other:?}"),
+        }
+    }
 
     #[test]
     fn a_close_goes_through_only_when_no_question_came_up_in_time() {
         let quit = Quit::default();
         let start = Instant::now();
-        assert!(!quit.asked(start));
-        assert!(
-            !quit.asked(start + Duration::from_millis(200)),
-            "a double click is one close"
-        );
-        assert!(quit.asked(start + ANSWER_LIMIT), "the page is stuck");
+        let Request::Look(first) = quit.request(start) else {
+            panic!("a first close is looked into");
+        };
+        assert_eq!(quit.request(start + ANSWER_LIMIT), Request::Through);
 
-        quit.shown();
-        assert!(!quit.asked(start + ANSWER_LIMIT));
+        quit.shown(first);
+        assert_eq!(
+            quit.request(start + ANSWER_LIMIT),
+            Request::Look(first + 1),
+            "a question on screen is asked again"
+        );
+        quit.shown(first);
+        assert_eq!(
+            quit.request(start + ANSWER_LIMIT * 2),
+            Request::Through,
+            "an old question says nothing about the new one"
+        );
+    }
+
+    #[test]
+    fn a_second_close_starts_no_second_check_while_one_runs() {
+        let quit = Quit::default();
+
+        let verdict = window_check_around(&quit, vec![work::working(1)], || {
+            assert_eq!(quit.request(Instant::now()), Request::Wait);
+        });
+
+        assert!(matches!(verdict, Verdict::Page(_)));
+    }
+
+    #[test]
+    fn a_window_with_nothing_running_closes_at_once() {
+        let quit = Quit::default();
+        assert_eq!(
+            window_check_around(&quit, Vec::new(), || ()),
+            Verdict::Close
+        );
+    }
+
+    #[test]
+    fn a_check_that_ends_after_keep_open_neither_asks_nor_closes() {
+        for found in [vec![work::working(1)], Vec::new()] {
+            let quit = Quit::default();
+            asked(&quit);
+            quit.shown(1);
+
+            let verdict = window_check_around(&quit, found, || {
+                quit.keep();
+            });
+
+            assert_eq!(verdict, Verdict::Drop);
+        }
+    }
+
+    #[test]
+    fn a_close_after_keep_open_is_looked_into_again() {
+        let quit = Quit::default();
+        let first = asked(&quit);
+        assert_eq!(quit.keep(), first);
+        assert!(!quit.may_end(first), "a late yes to a kept question");
+
+        let second = asked(&quit);
+        assert!(quit.may_end(second));
+    }
+
+    #[test]
+    fn with_a_question_up_an_empty_check_is_left_to_the_page() {
+        let quit = Quit::default();
+        let first = asked(&quit);
+        quit.shown(first);
+
+        let verdict = window_check_around(&quit, Vec::new(), || ());
+
+        assert_eq!(
+            verdict,
+            Verdict::Page(Checked {
+                check: first + 1,
+                work: Some(Vec::new()),
+            }),
+            "Keep open may be on its way"
+        );
+    }
+
+    #[test]
+    fn a_check_that_ends_after_a_newer_question_is_dropped() {
+        let quit = Quit::default();
+        let verdict = window_check_around(&quit, Vec::new(), || {
+            let tab = quit.checks().start();
+            assert!(quit.tabs_check(tab, || vec![work::working(1)]).is_some());
+        });
+        assert_eq!(verdict, Verdict::Drop);
+        assert!(
+            matches!(quit.request(Instant::now()), Request::Look(_)),
+            "the window can be closed again"
+        );
+
+        let quit = Quit::default();
+        let tab = quit.checks().start();
+        asked(&quit);
+        assert_eq!(quit.tabs_check(tab, Vec::new), None);
+    }
+
+    #[test]
+    fn a_tabs_check_that_ends_after_keep_open_is_dropped() {
+        let quit = Quit::default();
+        let tab = quit.checks().start();
+        let checked = quit.tabs_check(tab, || {
+            quit.keep();
+            Vec::new()
+        });
+        assert_eq!(checked, None);
+    }
+
+    #[test]
+    fn a_check_that_could_not_look_asks() {
+        let quit = Quit::default();
+        let Request::Look(check) = quit.request(Instant::now()) else {
+            panic!("a first close is looked into");
+        };
+        assert_eq!(
+            quit.window_check(check, || None),
+            Verdict::Page(Checked { check, work: None })
+        );
     }
 }

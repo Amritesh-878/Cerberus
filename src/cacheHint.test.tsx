@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BIG_CONTEXT, CACHE_IDLE_MS, cacheHint } from "./cacheHint";
 import {
   click,
+  button,
   cleanup,
   emit,
   field,
@@ -127,6 +128,23 @@ test("after an hour idle a big chat says so, and Type /compact types it without 
   await settle();
   expect(writes).toEqual(["\x1b[200~/compact\x1b[201~"]);
   expect(hint(root)).toBeUndefined();
+});
+
+test("a press on Type /compact that reaches a chat with an open question types nothing", async () => {
+  const { root, writes, pty } = await idleChat(412_000);
+  await vi.advanceTimersByTimeAsync(HOUR + 60_000);
+  const compact = button(root, "Type /compact");
+
+  emit(pty.spawned, 0, { state: "asking" });
+  await settle();
+  // The hint goes with the question, so the late press is put back by hand.
+  document.body.append(compact);
+  compact.click();
+  await settle();
+  compact.remove();
+
+  expect(writes).toEqual([]);
+  expect(root.textContent).toContain("Answer the chat's question first.");
 });
 
 test("the hint goes once he types, and a turn starts the clock over", async () => {

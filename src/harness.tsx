@@ -124,6 +124,10 @@ export async function renderApp(
           return true;
         case "tabs_work":
           return [];
+        case "close_check":
+          return { check: 1, work: [] };
+        case "close_kept":
+          return 0;
         case "services_view":
           return { folded: false, services: [] };
         case "live_view":

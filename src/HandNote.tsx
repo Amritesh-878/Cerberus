@@ -1,8 +1,25 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 
-/** Says a chat started by hand can't send messages, and offers to reopen it as a Claude tab, asking first in the middle of a turn. */
-export function HandNote(props: { midTurn: boolean; onReopen: () => void }) {
-  const [asking, setAsking] = createSignal(false);
+import { endsNow } from "./closing";
+import type { TabId } from "./tree";
+
+/** Says a chat started by hand can't send messages, and offers to reopen it as a Claude tab, asking first when that would end work. */
+export function HandNote(props: { tab: TabId; onReopen: () => void }) {
+  const [asking, setAsking] = createSignal<string>();
+  const [looking, setLooking] = createSignal(false);
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
+  const reopen = () => {
+    setLooking(true);
+    void endsNow(props.tab).then((ending) => {
+      if (gone) return;
+      setLooking(false);
+      if (ending === undefined) props.onReopen();
+      else setAsking(ending);
+    });
+  };
   return (
     <div class="hand-bar" role="status">
       <Show
@@ -10,36 +27,36 @@ export function HandNote(props: { midTurn: boolean; onReopen: () => void }) {
         fallback={
           <>
             <span>Started by hand: messages need a Claude tab.</span>
-            <button
-              type="button"
-              onClick={() => {
-                if (props.midTurn) setAsking(true);
-                else props.onReopen();
-              }}
-            >
+            <button type="button" disabled={looking()} onClick={reopen}>
               Reopen as Claude tab
             </button>
           </>
         }
       >
-        <span>Claude hasn't finished its turn. Stop it and reopen?</span>
-        <span class="hand-actions">
-          <button
-            type="button"
-            onClick={() => {
-              props.onReopen();
-            }}
-          >
-            Stop and reopen
-          </button>
-          <button
-            type="button"
-            class="secondary"
-            onClick={() => setAsking(false)}
-          >
-            Cancel
-          </button>
-        </span>
+        {(ending) => (
+          <>
+            <span>{ending()} Stop it and reopen?</span>
+            <span class="hand-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  props.onReopen();
+                }}
+              >
+                Stop and reopen
+              </button>
+              <button
+                type="button"
+                class="secondary"
+                onClick={() => {
+                  setAsking(undefined);
+                }}
+              >
+                Cancel
+              </button>
+            </span>
+          </>
+        )}
       </Show>
     </div>
   );

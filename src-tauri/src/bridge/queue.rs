@@ -61,6 +61,10 @@ impl<T> Queue<T> {
         id
     }
 
+    pub fn target(&self, id: u64) -> Option<TabId> {
+        self.items.iter().find(|p| p.id == id).map(|p| p.to)
+    }
+
     pub fn take(&mut self, id: u64) -> Option<Pending<T>> {
         let at = self.items.iter().position(|p| p.id == id)?;
         self.items.remove(at)

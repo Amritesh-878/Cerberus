@@ -34,8 +34,10 @@ export function CloseAsk(props: {
         // A dialog already open below this one keeps its place.
         event.stopImmediatePropagation();
         props.onKeep();
-      } else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
-        event.preventDefault();
+      } else if (event.key === "Tab" && sheet) {
+        // That dialog keeps Tab inside itself, which would pull it out of here.
+        event.stopImmediatePropagation();
+        if (keepInside(sheet, event)) event.preventDefault();
       }
     };
     window.addEventListener("keydown", onKey, true);

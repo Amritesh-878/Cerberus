@@ -1,6 +1,8 @@
+import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test } from "vitest";
 
 import type { Profiles } from "./accounts";
+import type { TabWork } from "./closing";
 import { addDirCommand, planFolders } from "./environment";
 import {
   button,
@@ -16,7 +18,6 @@ import {
   SAVED,
   settle,
 } from "./harness";
-import { EMPTY_VIEW } from "./live";
 import type { SavedTree } from "./saved";
 
 afterEach(cleanup);
@@ -355,29 +356,21 @@ test("a new main folder restarts the tab there after the core carries the chat",
   expect(lastSave(env.saves, 3)?.cwd).toBe(BETA);
 });
 
-test("an idle chat with background tasks asks before it moves", async () => {
+const IDLE_WORK: TabWork = {
+  tab: 3,
+  chat: null,
+  tasks: 0,
+  command: false,
+  unchecked: false,
+  unseen: false,
+  marks: [],
+};
+
+test("a server the core sees asks before the chat moves, with live cards off too", async () => {
   const env = envCore([BETA]);
-  const task = { id: "a", kind: "shell", label: "shell", description: null };
   const root = await renderApp(() => PROFILES, {
     ...env.core,
-    live_view: () => ({
-      ...EMPTY_VIEW,
-      tabs: [
-        {
-          tab: 3,
-          account: 1,
-          context: null,
-          contextTokens: null,
-          cacheExpiresAt: null,
-          model: null,
-          keptTheirs: false,
-          outputs: [],
-          tasks: [{ ...task, since: 1, ended: null }],
-          done: [],
-          finished: 0,
-        },
-      ],
-    }),
+    tabs_work: () => [{ ...IDLE_WORK, tasks: 1, unseen: true }],
   });
   await editEnvironment(root, "planner");
 
@@ -386,27 +379,48 @@ test("an idle chat with background tasks asks before it moves", async () => {
   click(dialog(), "Save");
   await settle();
 
-  expect(dialog().textContent).toContain("background tasks running");
+  expect(dialog().textContent).toContain("1 background task is still running.");
   expect(env.calls.some((c) => c.cmd === "tab_move_folder")).toBe(false);
 });
 
-test.each(["working", "asking"])(
+test("a tab the core can't read asks before it moves", async () => {
+  const env = envCore([BETA]);
+  const root = await renderApp(() => PROFILES, {
+    ...env.core,
+    tabs_work: () => {
+      throw new Error("no answer");
+    },
+  });
+  await editEnvironment(root, "planner");
+
+  click(dialog(), "Change…");
+  await settle();
+  click(dialog(), "Save");
+  await settle();
+
+  expect(dialog().textContent).toContain("couldn't check what is running");
+  expect(env.calls.some((c) => c.cmd === "tab_move_folder")).toBe(false);
+});
+
+test.each([
+  ["working", "The chat is still working."],
+  ["asking", "The chat is waiting for your answer."],
+] as const)(
   "a chat that is %s asks before it moves, and Back leaves it running",
-  async (state) => {
-    const env = envCore([BETA, BETA]);
-    const root = await renderApp(() => PROFILES, env.core);
-    await open(root, "planner");
-    emit(env.pty.spawned, 0, { state });
-    await settle();
-    click(root, "Edit environment");
-    await settle();
+  async (chat, says) => {
+    const env = envCore([BETA]);
+    const root = await renderApp(() => PROFILES, {
+      ...env.core,
+      tabs_work: () => [{ ...IDLE_WORK, chat }],
+    });
+    await editEnvironment(root, "planner");
 
     click(dialog(), "Change…");
     await settle();
     click(dialog(), "Save");
     await settle();
 
-    expect(dialog().textContent).toContain("The chat hasn't finished its turn");
+    expect(dialog().textContent).toContain(says);
     click(dialog(), "Back");
     await settle();
     expect(env.calls.map((c) => c.cmd)).not.toContain("tab_move_folder");
@@ -605,4 +619,36 @@ test("a 17th extra folder is refused where it is added, with the limit, and othe
     title: "renamed",
     dirs: full,
   });
+});
+
+test("Tab stays inside the close question with Edit environment open below it", async () => {
+  const root = await renderApp(() => PROFILES, envCore([]).core);
+  await editEnvironment(root, "planner");
+  const work = [
+    {
+      tab: 2,
+      chat: "working",
+      tasks: 0,
+      command: false,
+      unchecked: false,
+      unseen: false,
+      marks: [],
+    },
+  ];
+  await emitEvent("window-close", { check: 1, work });
+  await settle();
+  const end = button(root, "End and close");
+  end.focus();
+
+  end.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+
+  expect(dialog()).toBeTruthy();
+  // The test page moves no focus by itself, so any move here is the dialog pulling it out.
+  expect(document.activeElement).toBe(end);
 });

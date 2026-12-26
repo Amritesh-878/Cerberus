@@ -163,6 +163,13 @@ export function createAppModel() {
       : undefined;
   };
 
+  /** Says so when the chat waits for an answer, since typed text would land on the open question and could answer it. */
+  const heldByQuestion = (id: TabId): boolean => {
+    if (inputs.lastState.get(id) !== "asking") return false;
+    setAlert(id, "Answer the chat's question first.");
+    return true;
+  };
+
   followOpenRequests({
     tree: tabs.tree,
     shown,
@@ -320,15 +327,11 @@ export function createAppModel() {
     // Typed into the chat's input for the user to send; a shell tab or an ended chat gets nothing.
     typeIntoChat: (text: string) => {
       const id = chatShown();
-      if (id === undefined) return;
-      // It would land on the open question and could answer it.
-      if (inputs.lastState.get(id) === "asking") {
-        setAlert(id, "Answer the chat's question first.");
-        return;
-      }
+      if (id === undefined || heldByQuestion(id)) return;
       inputs.typers.get(id)?.(text);
     },
     typeCompact: (id: TabId) => {
+      if (heldByQuestion(id)) return;
       const type = inputs.typers.get(id);
       if (!type || inputs.senders.get(id)?.empty() === false) {
         setAlert(id, "Clear the chat's input first, then Type /compact.");

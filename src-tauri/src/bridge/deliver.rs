@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::bridge::check::{Sighting, prefill};
 use crate::bridge::wire::{Order, Written};
-use crate::bridge::{Core, link, lock};
+use crate::bridge::{ANSWER_FIRST, Core, link, lock};
 use crate::pty::SessionId;
 use crate::saved::TabId;
 
@@ -180,6 +180,9 @@ pub fn prefill_into(
             .pty
             .ok_or("the target tab is closed")?
     };
+    if core.hooks.asks(to) {
+        return Err(ANSWER_FIRST.to_owned());
+    }
     type_into(pty, prefill(body).as_bytes())
         .map_err(|e| format!("could not type into the target tab: {e}"))
 }

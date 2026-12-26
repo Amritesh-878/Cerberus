@@ -200,7 +200,17 @@ test("the two steps have their own names, and the second takes the keyboard and 
         { id: 0, name: "api" },
         { id: 1, name: "tunnel" },
       ],
-      work: [{ tab: 4, chat: null, tasks: 2, command: false, unseen: false }],
+      work: [
+        {
+          tab: 4,
+          chat: null,
+          tasks: 2,
+          command: false,
+          unchecked: false,
+          unseen: false,
+          marks: ["task a", "task b"],
+        },
+      ],
     }),
   });
   click(root, "Check for updates");

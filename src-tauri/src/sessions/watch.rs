@@ -72,6 +72,7 @@ impl Tracker {
         self.running.clone()
     }
 
+    /// The state when it changed, and `Asking` again for each new prompt, so every prompt alerts.
     /// `limit` reads the transcript, so it runs only when a turn ends or a shown limit may be over.
     fn observe(
         &mut self,
@@ -90,6 +91,7 @@ impl Tracker {
         let held = self
             .hold
             .held(turn_over, commands, now.saturating_mul(1000));
+        let mut next_prompt = false;
         let state = match file.status {
             Status::Shell if held => Some(TabState::Working),
             Status::Busy => Some(TabState::Working),
@@ -111,16 +113,13 @@ impl Tracker {
             }
             Status::Waiting { since } => {
                 let last = std::mem::replace(&mut self.asked, since);
-                // The answer between two prompts can fall between two looks; it is told now and the new prompt next.
-                if self.state == Some(TabState::Asking) && since != last {
-                    Some(TabState::Working)
-                } else {
-                    Some(TabState::Asking)
-                }
+                // The answer between two prompts can fall between two looks, so only the time tells them apart.
+                next_prompt = since != last;
+                Some(TabState::Asking)
             }
             Status::Unknown => self.state,
         };
-        if state == self.state {
+        if state == self.state && !next_prompt {
             return None;
         }
         self.state = state;
@@ -429,8 +428,8 @@ mod tests {
     /// Each state of the session file in 22 short chats on 2.1.358 and a fake API, as the file held it.
     const STATES: &str = include_str!("fixtures/states-2.1.358.jsonl");
 
-    /// What the tab is told in the logged `case`, looking every half second from `first_look` on.
-    fn told(case: &str, first_look: u64) -> Vec<TabState> {
+    /// What the tab is told in the logged `case`, looking every `gap` ms from `first_look` on.
+    fn told(case: &str, first_look: u64, gap: usize) -> Vec<TabState> {
         let files: Vec<(u64, SessionFile)> = STATES
             .lines()
             .filter_map(|line| {
@@ -442,10 +441,14 @@ mod tests {
         let (start, end) = (files[0].0, files[files.len() - 1].0 + 32_000);
         let mut tracker = Tracker::default();
         (start + first_look..end)
-            .step_by(500)
+            .step_by(gap)
             .filter_map(|now| {
                 let (_, file) = files.iter().rev().find(|(at, _)| *at <= now)?;
-                tracker.observe(file, now / 1000, no_limit)
+                let told = tracker.observe(file, now / 1000, no_limit);
+                if matches!(file.status, Status::Waiting { .. }) {
+                    assert_ne!(told, Some(TabState::Working), "{case}: a prompt is open");
+                }
+                told
             })
             .collect()
     }
@@ -478,11 +481,24 @@ mod tests {
         ];
         for (case, prompts) in cases {
             for first_look in (0..500).step_by(20) {
-                let told = told(case, first_look);
+                let told = told(case, first_look, 500);
 
                 let asked = told.iter().filter(|s| **s == TabState::Asking).count();
                 assert_eq!(asked, prompts, "{case} from {first_look} ms: {told:?}");
                 assert_eq!(told.last(), Some(&TabState::Idle), "{case}: {told:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_logged_prompt_whose_answer_fell_between_two_looks_is_told_from_the_next() {
+        // Each logged prompt stays open for over 2 s, and the work between the two takes less than 1 s.
+        for case in ["two in a row", "two at once"] {
+            for first_look in (0..2000).step_by(20) {
+                let told = told(case, first_look, 2000);
+
+                let asked = told.iter().filter(|s| **s == TabState::Asking).count();
+                assert_eq!(asked, 2, "{case} from {first_look} ms: {told:?}");
             }
         }
     }
@@ -549,8 +565,7 @@ mod tests {
 
         assert_eq!(look(1), Some(TabState::Asking));
         assert_eq!(look(1), None);
-        assert_eq!(look(2), Some(TabState::Working), "the first was answered");
-        assert_eq!(look(2), Some(TabState::Asking));
+        assert_eq!(look(2), Some(TabState::Asking), "the next prompt");
         assert_eq!(look(2), None);
     }
 

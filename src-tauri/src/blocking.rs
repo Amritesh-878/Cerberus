@@ -47,10 +47,11 @@ mod tests {
     }
 
     /// Commands that only touch memory, so they may run inline on a worker; any other plain `fn` command would block one.
-    const INLINE: [&str; 12] = [
+    const INLINE: [&str; 13] = [
         "bridge_discard",
         "bridge_snapshot",
         "chat_find_close",
+        "close_kept",
         "open_take",
         "pty_ack",
         "service_unwatch",

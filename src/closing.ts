@@ -13,14 +13,24 @@ export interface TabWork {
   tasks: number;
   /** A shell tab runs a command. */
   command: boolean;
+  /** The system didn't say whether the shell runs one. */
+  unchecked: boolean;
   /** The chat doesn't report its background tasks, so there may be some. */
   unseen: boolean;
+  /** For the core alone, which tells by them what began since. */
+  marks: string[];
+}
+
+/** One look at what a close would end; `work` is null when the core could not say. */
+interface Checked {
+  check: number;
+  work: TabWork[] | null;
 }
 
 export type ClosingWhat =
   | { kind: "tab"; id: TabId }
   | { kind: "project"; id: ProjectId }
-  | { kind: "window" };
+  | { kind: "window"; check: number };
 
 interface Question {
   what: ClosingWhat;
@@ -29,8 +39,25 @@ interface Question {
   end: () => void;
 }
 
+/** What each of `tabs` with something under way would lose if it ended now. */
 function tabsWork(tabs: readonly TabId[]): Promise<TabWork[]> {
   return invoke<TabWork[]>("tabs_work", { tabs });
+}
+
+/** What ending the tab now would end, in words; `undefined` when nothing runs. */
+export function endsNow(tab: TabId): Promise<string | undefined> {
+  return tabsWork([tab]).then(
+    ([work]) => work && workText(work),
+    (error: unknown) => {
+      console.error("could not read what the tab runs:", error);
+      return "Cerberus couldn't check what is running.";
+    },
+  );
+}
+
+/** Null when Keep open or a newer question came before the answer. */
+function closeCheck(tabs: readonly TabId[]): Promise<Checked | null> {
+  return invoke<Checked | null>("close_check", { tabs });
 }
 
 function tasksText(tasks: number): string {
@@ -47,6 +74,8 @@ export function workText(work: TabWork): string {
     parts.push("The chat is waiting for your answer.");
   if (work.tasks > 0) parts.push(tasksText(work.tasks));
   if (work.command) parts.push("A command is still running.");
+  if (work.unchecked)
+    parts.push("Cerberus couldn't check whether a command is running.");
   if (work.unseen)
     parts.push("Cerberus can't see whether it has background tasks.");
   return parts.join(" ");
@@ -75,6 +104,11 @@ export function workSummary(work: readonly TabWork[]): string | undefined {
       "command in a shell tab",
       "commands in shell tabs",
     ),
+    ...count(
+      work.filter((w) => w.unchecked).length,
+      "shell tab Cerberus couldn't check",
+      "shell tabs Cerberus couldn't check",
+    ),
   ];
   return parts.length === 0 ? undefined : parts.join(", ");
 }
@@ -82,8 +116,30 @@ export function workSummary(work: readonly TabWork[]): string | undefined {
 /** Every way to close a tab, a project or the window: at once when nothing runs, else after one question. */
 export function createClosing(tabs: Tabs) {
   const [question, setQuestion] = createSignal<Question>();
-  // A second press while the core looks is the same close.
-  let looking = false;
+  // The tab check whose answer still counts; a second press meanwhile is the same close.
+  let looking: symbol | undefined;
+  // The core numbers every check: none up to `kept`, or older than `asked`, has any more say.
+  let kept = 0;
+  let asked = 0;
+  let toldCore: Promise<void> = Promise.resolve();
+
+  const show = (now: Question, check: number) => {
+    asked = check;
+    looking = undefined;
+    setQuestion(now);
+  };
+
+  /** Runs `act` unless Keep open or a newer question came after the check started. */
+  const ifCurrent = async (check: number, act: () => void): Promise<void> => {
+    // Only the core knows which checks had started when Keep open was chosen.
+    let heard;
+    do {
+      heard = toldCore;
+      await heard;
+    } while (heard !== toldCore);
+    if (check > kept && check >= asked) act();
+  };
+
   const ask = (
     what: ClosingWhat,
     ids: readonly TabId[],
@@ -91,33 +147,47 @@ export function createClosing(tabs: Tabs) {
     idle: () => void = end,
   ) => {
     if (looking) return;
-    looking = true;
-    tabsWork(ids)
+    const mine = Symbol("check");
+    looking = mine;
+    closeCheck(ids)
       .then(
-        (work) => {
-          if (work.length === 0) idle();
-          else setQuestion({ what, work, end });
+        async (checked) => {
+          if (!checked) return;
+          await ifCurrent(checked.check, () => {
+            if (looking !== mine) return;
+            if (checked.work?.length === 0) idle();
+            else {
+              show(
+                { what, work: checked.work ?? undefined, end },
+                checked.check,
+              );
+            }
+          });
         },
         (error: unknown) => {
           console.error("could not read what the tabs run:", error);
-          setQuestion({ what, work: undefined, end });
+          if (looking === mine) setQuestion({ what, work: undefined, end });
         },
       )
       .finally(() => {
-        looking = false;
+        if (looking === mine) looking = undefined;
       });
   };
 
   onMount(() => {
-    const listening = listen<TabWork[]>("window-close", ({ payload }) => {
-      setQuestion({
-        what: { kind: "window" },
-        work: payload,
-        end: () => {
-          invoke("window_close_now").catch((error: unknown) => {
-            console.error("could not close the window:", error);
-          });
-        },
+    const listening = listen<Checked>("window-close", ({ payload }) => {
+      const { check, work } = payload;
+      const end = () => {
+        invoke("window_close_now", { check }).catch((error: unknown) => {
+          console.error("could not close the window:", error);
+        });
+      };
+      void ifCurrent(check, () => {
+        if (work?.length === 0) end();
+        else {
+          const what = { kind: "window", check } as const;
+          show({ what, work: work ?? undefined, end }, check);
+        }
       });
     });
     onCleanup(() => {
@@ -140,6 +210,17 @@ export function createClosing(tabs: Tabs) {
     },
     keep: () => {
       setQuestion(undefined);
+      looking = undefined;
+      toldCore = toldCore
+        .then(() => invoke<number>("close_kept"))
+        .then(
+          (check) => {
+            kept = check;
+          },
+          (error: unknown) => {
+            console.error("could not say the tabs are kept:", error);
+          },
+        );
     },
     end: () => {
       const now = question();
@@ -147,8 +228,8 @@ export function createClosing(tabs: Tabs) {
       now?.end();
     },
     /** The window's question is on screen; without this the next close goes through, as the page may be stuck. */
-    windowAsked: () => {
-      invoke("window_close_shown").catch((error: unknown) => {
+    windowAsked: (check: number) => {
+      invoke("window_close_shown", { check }).catch((error: unknown) => {
         console.error("could not say the question is shown:", error);
       });
     },

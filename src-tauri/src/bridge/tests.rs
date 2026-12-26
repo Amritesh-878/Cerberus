@@ -38,6 +38,8 @@ const ARRIVAL: &[u8] = b"\x1b[1m\xe2\x80\xba Message\x1b[1Cfrom @a-p-t1: hi";
 struct Peeks {
     replies: Arc<Mutex<HashMap<TabId, String>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
+    /// Tabs whose chat waits for an answer.
+    asking: Arc<Mutex<Vec<TabId>>>,
 }
 
 struct TestHooks(Mutex<Sender<Snapshot>>, Peeks);
@@ -57,6 +59,10 @@ impl Hooks for TestHooks {
 
     fn last_reply(&self, tab: TabId) -> Option<String> {
         lock(&self.1.replies).get(&tab).cloned()
+    }
+
+    fn asks(&self, tab: TabId) -> bool {
+        lock(&self.1.asking).contains(&tab)
     }
 
     fn read_by(&self, tab: TabId, reader: TabId) {
@@ -921,6 +927,48 @@ fn typing_it_in_instead_needs_the_chat_too() {
 }
 
 #[test]
+fn typing_it_in_instead_waits_until_the_chats_question_is_answered() {
+    let world = World::new("2.1.317");
+    let core = world.bridge.0.as_ref().unwrap();
+    core.state().unseen.insert(77, (2, "1 or 2?".to_owned()));
+    lock(&world.peeks.asking).push(2);
+
+    let held = world
+        .bridge
+        .type_in(77, |_, _| panic!("typed into the question"));
+
+    assert_eq!(
+        held.unwrap_err().to_string(),
+        "Answer the chat's question first."
+    );
+    lock(&world.peeks.asking).clear();
+    world.bridge.type_in(77, |_, _| Ok(())).unwrap();
+}
+
+#[test]
+fn an_approved_message_that_would_be_typed_waits_while_the_chat_asks() {
+    let mut world = World::new("2.1.316");
+    world.helper(1).send_to_tab("2", "1 or 2?");
+    let id = world.waiting();
+    let approve = || Decision::Approve {
+        text: "1 or 2?".to_owned(),
+    };
+    lock(&world.peeks.asking).push(2);
+
+    let held = world
+        .bridge
+        .decide(id, approve(), |_, _| panic!("typed into the question"));
+
+    assert!(matches!(held, Err(super::BridgeError::Asking)));
+    lock(&world.peeks.asking).clear();
+    assert_eq!(
+        world.bridge.decide(id, approve(), |_, _| Ok(())).unwrap(),
+        Decided::Prefilled { from: 1, to: 2 },
+        "the message was still waiting"
+    );
+}
+
+#[test]
 fn a_tab_is_linked_from_its_start_until_its_program_ends() {
     let (tx, _snapshots) = mpsc::channel();
     let bridge = Bridge::start(TestHooks(Mutex::new(tx), Peeks::default())).unwrap();
@@ -1418,6 +1466,10 @@ impl Hooks for HeldHooks {
 
     fn last_reply(&self, _: TabId) -> Option<String> {
         None
+    }
+
+    fn asks(&self, _: TabId) -> bool {
+        false
     }
 
     fn read_by(&self, _: TabId, _: TabId) {}

@@ -99,7 +99,7 @@ pub fn stop_since(pid: u32, _since_ms: u64) {
 /// Every process below `root`, which started at `since_ms`, children first, from Windows' process list.
 #[cfg(windows)]
 pub fn descendants(root: u32, since_ms: u64) -> Vec<u32> {
-    below_in(&listed(), root, since_ms)
+    below_in(&listed().unwrap_or_default(), root, since_ms)
 }
 
 #[cfg(windows)]
@@ -114,11 +114,15 @@ fn below_in(listed: &[Listed], root: u32, since_ms: u64) -> Vec<u32> {
     )
 }
 
-/// Whether the shell `root`, started at `since_ms`, has a program below it.
+/// The programs the shell `root`, started at `since_ms`, runs itself; `None` when Windows' process list can't be read.
 #[cfg(windows)]
-pub fn runs_below(root: u32, since_ms: u64) -> bool {
-    let listed = listed();
-    has_command(&listed, root, &below_in(&listed, root, since_ms))
+pub fn commands_below(root: u32, since_ms: u64) -> Option<Vec<u32>> {
+    let listed = listed()?;
+    Some(commands_in(
+        &listed,
+        root,
+        &below_in(&listed, root, since_ms),
+    ))
 }
 
 #[cfg(windows)]
@@ -131,7 +135,7 @@ struct Listed {
 
 /// Git Bash's `bash.exe` only starts the real one, so that one below it is the shell itself.
 #[cfg(windows)]
-fn has_command(listed: &[Listed], root: u32, below: &[u32]) -> bool {
+fn commands_in(listed: &[Listed], root: u32, below: &[u32]) -> Vec<u32> {
     let find = |pid: u32| listed.iter().find(|p| p.pid == pid);
     let real_bash = |pid: &u32| {
         find(*pid).is_some_and(|p| p.parent == root && p.name == "bash.exe")
@@ -139,18 +143,24 @@ fn has_command(listed: &[Listed], root: u32, below: &[u32]) -> bool {
     };
     // The console's own host can be listed below the first program that uses it.
     let host = |pid: &u32| find(*pid).is_some_and(|p| p.name == "conhost.exe");
-    let own = below.iter().position(real_bash);
+    let own = below.iter().copied().find(real_bash);
+    let by_shell = |pid: &u32| {
+        find(*pid).is_some_and(|p| p.parent == root || own.is_some_and(|own| p.parent == own))
+    };
     below
         .iter()
-        .enumerate()
-        .any(|(at, pid)| Some(at) != own && !host(pid))
+        .copied()
+        .filter(|pid| Some(*pid) != own && !host(pid) && by_shell(pid))
+        .collect()
 }
 
 #[cfg(windows)]
-fn listed() -> Vec<Listed> {
+fn listed() -> Option<Vec<Listed>> {
     use std::mem::{size_of, zeroed};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
@@ -161,7 +171,7 @@ fn listed() -> Vec<Listed> {
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
-            return Vec::new();
+            return None;
         }
         let mut entry: PROCESSENTRY32W = zeroed();
         entry.dwSize = u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0);
@@ -176,9 +186,10 @@ fn listed() -> Vec<Listed> {
             });
             more = Process32NextW(snapshot, &raw mut entry) != 0;
         }
+        let whole = GetLastError() == ERROR_NO_MORE_FILES;
         CloseHandle(snapshot);
+        whole.then_some(listed)
     }
-    listed
 }
 
 /// macOS moves an orphan to launchd, so a parent id is never stale and no start time is needed.
@@ -455,6 +466,7 @@ mod tests {
             (30, 20, "bash.exe"),
             (40, 1, "cmd.exe"),
             (50, 40, "node.exe"),
+            (60, 50, "esbuild.exe"),
         ]
         .map(|(pid, parent, name)| Listed {
             pid,
@@ -463,10 +475,14 @@ mod tests {
         })
         .into();
 
-        assert!(!has_command(&listed, 10, &[20, 21]));
-        assert!(has_command(&listed, 10, &[20, 21, 30]), "a script");
-        assert!(has_command(&listed, 40, &[50]));
-        assert!(!has_command(&listed, 40, &[]));
+        assert!(commands_in(&listed, 10, &[20, 21]).is_empty());
+        assert_eq!(commands_in(&listed, 10, &[20, 21, 30]), [30], "a script");
+        assert_eq!(
+            commands_in(&listed, 40, &[50, 60]),
+            [50],
+            "what a command starts is part of it"
+        );
+        assert!(commands_in(&listed, 40, &[]).is_empty());
     }
 
     #[test]
