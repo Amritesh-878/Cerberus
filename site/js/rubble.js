@@ -3,6 +3,9 @@ const rubble = (() => {
   const GRAVITY = 2700;
   /** How much of the screen the boxes fill once they lie in the pile. */
   const PILE = 0.2;
+  /** Seconds of falling after which the pile stays as it is, and the most a slow device may take to get there. */
+  const SETTLED = 4.5;
+  const LIMIT = 7.5;
   const rand = (low, high) => low + Math.random() * (high - low);
   const ratio = () => Math.min(2, devicePixelRatio || 1);
   let running = false;
@@ -372,13 +375,27 @@ const rubble = (() => {
       return awake > 0;
     }
 
+    function keep(wanted) {
+      const left = pieces.filter(wanted);
+      pieces.length = 0;
+      pieces.push(...left);
+    }
+
     return {
-      /** Moves the world by `dt` seconds in small steps; true while anything moves. */
-      step(dt, time, age) {
-        const parts = Math.max(1, Math.ceil(dt / 0.009));
+      /** Moves the world by `dt` seconds in steps of at most `size`; true while anything moves. */
+      step(dt, time, age, size) {
+        const parts = Math.max(1, Math.ceil(dt / size));
         let moving = false;
         for (let i = 0; i < parts; i++) moving = step(dt / parts, time, age);
         return moving;
+      },
+      /** Takes out every second piece. */
+      thin() {
+        keep((_, i) => i % 2 === 0);
+      },
+      /** Takes out what hasn't landed, so nothing hangs in the air once it all stops. */
+      clearAir() {
+        keep((p) => p.solid);
       },
       /** Blows out what lies near a point: over the top of the pile and down to either side. */
       kick(x, y) {
@@ -449,24 +466,46 @@ const rubble = (() => {
     document.documentElement.classList.add("crumbled");
 
     const world = worldOf(pieces, width, height);
-    let building = 0;
-    /** Seconds after the break at which the rubble was last kicked. */
-    let kicked = 0;
-    let begun = performance.now();
-    let then = begun;
+    let building = false;
+    // Seconds the visitor has watched, and seconds the pieces have moved, which are fewer on a slow device.
+    let clock = 0;
+    let time = 0;
+    /** When the rubble was last kicked, on each of the two. */
+    let kicked = { clock: 0, time: 0 };
+    /** How many times it fell behind: first it takes longer steps, then it drops pieces. */
+    let late = 0;
+    let lateAt = 0;
+    let then = performance.now();
     let frame = requestAnimationFrame(step);
 
-    function step(now) {
-      const dt = Math.min(0.032, (now - then) / 1000);
-      then = now;
-      const time = (now - begun) / 1000;
-      let moving = false;
+    function fallOn(passed) {
+      const dt = Math.min(late ? 0.12 : 0.032, passed);
+      time += dt;
+      const age = time - kicked.time;
+      const watched = clock - kicked.clock;
       // Nobody waits for the last pebble.
-      if (!building)
-        moving = time < 4.5 + kicked && world.step(dt, time, time - kicked);
+      const moving =
+        age < SETTLED &&
+        watched < LIMIT &&
+        world.step(dt, time, age, late ? 0.017 : 0.009);
+      if (!moving) world.clearAir();
+      else if (age < watched * 0.65 - 0.1 && clock - lateAt > 0.3 && late < 5) {
+        if (late++) world.thin();
+        lateAt = clock;
+      }
+      return moving;
+    }
+
+    function step(now) {
+      // Capped, since a tab in the background gets no frames and nothing fell meanwhile.
+      const passed = Math.min(0.5, (now - then) / 1000);
+      then = now;
+      clock += passed;
+      let moving = false;
+      if (!building) moving = fallOn(passed);
       else
         for (const p of pieces) {
-          const t = Math.max(0, Math.min(1, (time - p.wait) / 0.75));
+          const t = Math.max(0, Math.min(1, (clock - p.wait) / 0.75));
           const k = 1 - (1 - t) ** 3;
           p.x = p.from.x + (p.home.x - p.from.x) * k;
           p.y = p.from.y + (p.home.y - p.from.y) * k;
@@ -480,7 +519,7 @@ const rubble = (() => {
       pen.translate(rand(-shake, shake), rand(-shake, shake));
       for (const p of pieces) draw(pen, p);
       if (building && !moving) return finish();
-      if (!moving || time > 2.4) offer();
+      if (!moving || time > 2.4 || clock > 3.5) offer();
       frame = moving ? requestAnimationFrame(step) : 0;
     }
 
@@ -493,9 +532,10 @@ const rubble = (() => {
     function rebuild() {
       if (building) return;
       emit("enter");
-      building = 1;
+      building = true;
       ask.hidden = true;
-      begun = then = performance.now();
+      clock = 0;
+      then = performance.now();
       for (const p of pieces) {
         p.from = { x: p.x, y: p.y, a: p.a % (Math.PI * 2), size: p.size };
         p.wait = ((height - p.home.y) / height) * 0.35 + Math.random() * 0.12;
@@ -519,7 +559,7 @@ const rubble = (() => {
       // The focus stays on the button, so Enter still works.
       e.preventDefault();
       if (building) return;
-      kicked = (performance.now() - begun) / 1000;
+      kicked = { clock, time };
       world.kick(e.clientX, e.clientY);
       then = performance.now();
       if (!frame) frame = requestAnimationFrame(step);
