@@ -24,6 +24,8 @@ The preview is for x86_64, and needs glibc 2.39 or newer. Ubuntu has had that si
 - **AppImage:** make it executable and run it. It needs FUSE, or [one extra option](problems.md#the-appimage-doesnt-start). It updates itself.
 - **.deb:** install it with `apt`. For a new version, you [download the next one](updates.md#if-you-installed-the-deb).
 
+Put the version you downloaded, like `1.2.0`, in place of `<version>`:
+
 ```sh
 chmod +x Cerberus_<version>_amd64.AppImage && ./Cerberus_<version>_amd64.AppImage
 sudo apt install ./Cerberus_<version>_amd64.deb

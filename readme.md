@@ -50,6 +50,7 @@ xattr -dr com.apple.quarantine /Applications/Cerberus.app
 
 **Linux (x86_64, preview):** use the AppImage or the .deb. Both need glibc 2.39 or newer, which Ubuntu
 has had since 24.04, and the AppImage needs FUSE. On Arch, use the AppImage.
+Put the version you downloaded in place of `<version>`:
 
 ```sh
 chmod +x Cerberus_<version>_amd64.AppImage && ./Cerberus_<version>_amd64.AppImage
