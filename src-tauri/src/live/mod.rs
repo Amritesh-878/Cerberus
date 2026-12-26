@@ -451,6 +451,17 @@ impl Live {
         self.core.as_ref().map(|c| c.view()).unwrap_or_default()
     }
 
+    /// How many background tasks the tab's Claude chat runs; `None` when it reports none of them, running or not.
+    pub fn tasks(&self, tab: TabId) -> Option<u32> {
+        let state = self.core.as_ref()?.state();
+        state.tabs.get(&tab).filter(|t| t.account.is_some())?;
+        let running = state
+            .work
+            .get(&tab)
+            .map_or(0, |(_, work)| work.running().len());
+        Some(u32::try_from(running).unwrap_or(u32::MAX))
+    }
+
     /// The tab's last finished reply, for another tab's `read_tab`.
     pub fn last_reply(&self, tab: TabId) -> Option<String> {
         self.core

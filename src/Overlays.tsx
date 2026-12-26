@@ -5,6 +5,7 @@ import type { AppModel } from "./appModel";
 import { Approvals } from "./Approvals";
 import { markOf } from "./board";
 import { continueTargets } from "./carry";
+import { CloseAsk } from "./CloseAsk";
 import { EnvironmentDialog } from "./EnvironmentDialog";
 import { FindChat } from "./FindChat";
 import { LimitLayer } from "./LimitLayer";
@@ -173,6 +174,9 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
               tab().launch.program === "claude" && tabs().isRunning(tab().id)
             }
             busy={markOf(tabs().board(), tab().id)?.kind === "working"}
+            tasks={app()
+              .live()
+              .tabs.some((t) => t.tab === tab().id && t.tasks.length > 0)}
             onSave={(change) => app().saveEnvironment(tab().id, change)}
             onClose={() => {
               app().setEditing(undefined);
@@ -336,6 +340,27 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
               />
             )}
           </Show>
+        )}
+      </Show>
+      <Show when={app().closing.question()} keyed>
+        {(asked) => (
+          <CloseAsk
+            asked={asked}
+            project={(() => {
+              const { what } = asked;
+              return what.kind === "project"
+                ? tabs()
+                    .tree()
+                    .projects.find((p) => p.id === what.id)?.name
+                : undefined;
+            })()}
+            place={(id) => tabs().tabName(id).place}
+            onShown={() => {
+              if (asked.what.kind === "window") app().closing.windowAsked();
+            }}
+            onEnd={app().closing.end}
+            onKeep={app().closing.keep}
+          />
         )}
       </Show>
     </>

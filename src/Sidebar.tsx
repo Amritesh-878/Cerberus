@@ -90,7 +90,8 @@ export function Sidebar(props: {
   onRename: (id: TabId, title: string) => void;
   onNewTab: (projectId: ProjectId, anchor: DOMRect) => void;
   onRenameProject: (id: ProjectId, name: string) => void;
-  onRemoveProject: (id: ProjectId) => void;
+  /** Asks first when that would end work; else `idle` runs in place of the removal, when given. */
+  onRemoveProject: (id: ProjectId, idle?: () => void) => void;
   onNewProject: () => void;
   onAccounts: () => void;
   /** A move from one account to the other crosses organizations, so Claude rereads the chat. */
@@ -753,7 +754,7 @@ function ProjectHeader(props: {
   onToggle: () => void;
   onNewTab: (id: ProjectId, anchor: DOMRect) => void;
   onRename: (id: ProjectId, name: string) => void;
-  onRemove: (id: ProjectId) => void;
+  onRemove: (id: ProjectId, idle?: () => void) => void;
 }) {
   const [renaming, setRenaming] = createSignal(false);
   const [confirming, setConfirming] = createSignal(false);
@@ -862,8 +863,9 @@ function ProjectHeader(props: {
                 aria-label={`Remove ${project().name}`}
                 title="Remove project (the folder stays)"
                 onClick={() => {
-                  if (props.tabCount > 0) setConfirming(true);
-                  else props.onRemove(project().id);
+                  const { id } = project();
+                  if (props.tabCount === 0) props.onRemove(id);
+                  else props.onRemove(id, () => setConfirming(true));
                 }}
               >
                 <CloseIcon />

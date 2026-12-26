@@ -1,0 +1,274 @@
+//! What each tab still has under way, so nothing that ends a tab ends it unasked.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+use crate::blocking::blocking;
+use crate::live::Live;
+use crate::pty::{PtyManager, Runs};
+use crate::saved::TabId;
+use crate::sessions::TabState;
+
+/// A chat in the middle of something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Busy {
+    Working,
+    Asking,
+}
+
+/// What ending one tab would end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+    pub tab: TabId,
+    chat: Option<Busy>,
+    /// The chat's background commands and subagents still running.
+    tasks: u32,
+    /// A shell tab runs a command.
+    command: bool,
+    /// The chat doesn't report its background tasks, so there may be some.
+    unseen: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Now {
+    state: Option<TabState>,
+    /// Background commands, as Antigravity counts them; `None` until it has said.
+    commands: Option<u32>,
+    /// A chat typed in the shell runs, and whether its background tasks are reported.
+    typed: Option<bool>,
+}
+
+/// What one start of a tab's program last said it was doing.
+#[derive(Clone, Default)]
+pub struct Doing(Arc<Mutex<Now>>);
+
+impl Doing {
+    fn now(&self) -> MutexGuard<'_, Now> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn state(&self, state: TabState) {
+        self.now().state = Some(state);
+    }
+
+    pub fn commands(&self, running: u32) {
+        self.now().commands = Some(running);
+    }
+
+    pub fn chat_started(&self, reports: bool) {
+        *self.now() = Now {
+            typed: Some(reports),
+            ..Now::default()
+        };
+    }
+
+    pub fn chat_ended(&self) {
+        *self.now() = Now::default();
+    }
+}
+
+/// The newest start of each tab.
+#[derive(Default)]
+pub struct Doings(Mutex<HashMap<TabId, Doing>>);
+
+impl Doings {
+    fn all(&self) -> MutexGuard<'_, HashMap<TabId, Doing>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A late word from the tab's last program then goes to that start's own record, not this one's.
+    pub fn started(&self, tab: TabId) -> Doing {
+        let doing = Doing::default();
+        self.all().insert(tab, doing.clone());
+        doing
+    }
+
+    fn of(&self, tab: TabId) -> Now {
+        self.all()
+            .get(&tab)
+            .map(|doing| *doing.now())
+            .unwrap_or_default()
+    }
+}
+
+/// `tasks` is what the live cards know, `None` for a tab without them; `command` is asked only of a shell with no chat in it.
+fn work_of(
+    tab: TabId,
+    runs: Runs,
+    now: Now,
+    tasks: Option<u32>,
+    command: impl FnOnce() -> bool,
+) -> Option<Work> {
+    let shell = runs == Runs::Shell;
+    let chat = match now.state {
+        Some(TabState::Working) => Some(Busy::Working),
+        Some(TabState::Asking) => Some(Busy::Asking),
+        Some(TabState::Idle | TabState::Limited { .. }) | None => None,
+    };
+    let command = shell && now.typed.is_none() && command();
+    let seen = now.commands.is_some() || (tasks.is_some() && now.typed != Some(false));
+    let work = Work {
+        tab,
+        chat,
+        tasks: now.commands.unwrap_or(0).saturating_add(tasks.unwrap_or(0)),
+        command,
+        unseen: !seen && (!shell || now.typed.is_some()),
+    };
+    (work.chat.is_some() || work.tasks > 0 || work.command).then_some(work)
+}
+
+/// Each of `tabs`, or of all with `None`, that has something under way; walks processes, so never on the main thread.
+pub fn under_way(app: &AppHandle, tabs: Option<&[TabId]>) -> Vec<Work> {
+    let manager = app.state::<PtyManager>();
+    let live = app.state::<Live>();
+    let doings = app.state::<Doings>();
+    let mut all: Vec<Work> = manager
+        .tabs()
+        .into_iter()
+        .filter(|(tab, ..)| tabs.is_none_or(|tabs| tabs.contains(tab)))
+        .filter_map(|(tab, id, runs)| {
+            work_of(tab, runs, doings.of(tab), live.tasks(tab), || {
+                manager.runs_command(id)
+            })
+        })
+        .collect();
+    all.sort_by_key(|work| work.tab);
+    all
+}
+
+#[tauri::command]
+pub async fn tabs_work(app: AppHandle, tabs: Vec<TabId>) -> Vec<Work> {
+    blocking(move || under_way(&app, Some(&tabs))).await
+}
+
+#[cfg(test)]
+pub fn working(tab: TabId) -> Work {
+    Work {
+        tab,
+        chat: Some(Busy::Working),
+        tasks: 0,
+        command: false,
+        unseen: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(state: TabState) -> Now {
+        Now {
+            state: Some(state),
+            ..Now::default()
+        }
+    }
+
+    fn never() -> bool {
+        panic!("only a shell with no chat is asked for a command")
+    }
+
+    #[test]
+    fn a_claude_chat_has_work_while_it_works_or_a_background_task_runs() {
+        let claude = |now, tasks| work_of(3, Runs::Program, now, tasks, never);
+
+        assert_eq!(claude(said(TabState::Working), Some(0)), Some(working(3)));
+        assert_eq!(
+            claude(said(TabState::Idle), Some(2)),
+            Some(Work {
+                chat: None,
+                tasks: 2,
+                ..working(3)
+            })
+        );
+        let limited = TabState::Limited { resets_at: None };
+        assert_eq!(claude(said(limited), Some(1)).map(|w| w.tasks), Some(1));
+        assert_eq!(claude(said(TabState::Idle), Some(0)), None);
+        assert_eq!(claude(Now::default(), None), None);
+    }
+
+    #[test]
+    fn a_chat_whose_tasks_are_not_reported_says_so() {
+        let work = work_of(3, Runs::Program, said(TabState::Working), None, never);
+
+        assert_eq!(
+            work,
+            Some(Work {
+                unseen: true,
+                ..working(3)
+            })
+        );
+    }
+
+    #[test]
+    fn an_antigravity_chat_has_work_while_it_asks_or_its_commands_run() {
+        let agy = |state, commands| {
+            let now = Now {
+                commands: Some(commands),
+                ..said(state)
+            };
+            work_of(4, Runs::Program, now, Some(0), never)
+        };
+
+        assert_eq!(
+            agy(TabState::Asking, 0).and_then(|w| w.chat),
+            Some(Busy::Asking)
+        );
+        assert_eq!(agy(TabState::Idle, 2).map(|w| w.tasks), Some(2));
+        assert_eq!(agy(TabState::Idle, 0), None);
+    }
+
+    #[test]
+    fn a_shell_has_work_while_a_command_runs_in_it() {
+        let shell = |busy| work_of(5, Runs::Shell, Now::default(), Some(0), move || busy);
+
+        assert_eq!(
+            shell(true),
+            Some(Work {
+                chat: None,
+                command: true,
+                ..working(5)
+            })
+        );
+        assert_eq!(shell(false), None);
+    }
+
+    #[test]
+    fn a_chat_typed_in_a_shell_counts_as_a_chat_and_not_as_a_command() {
+        let doings = Doings::default();
+        let doing = doings.started(5);
+        doing.chat_started(true);
+        doing.state(TabState::Idle);
+        assert_eq!(
+            work_of(5, Runs::Shell, doings.of(5), Some(0), never),
+            None,
+            "an idle chat is no work"
+        );
+
+        doing.state(TabState::Working);
+        assert_eq!(
+            work_of(5, Runs::Shell, doings.of(5), Some(0), never),
+            Some(working(5))
+        );
+
+        doing.chat_ended();
+        assert_eq!(
+            work_of(5, Runs::Shell, doings.of(5), Some(0), || false),
+            None
+        );
+    }
+
+    #[test]
+    fn a_late_word_from_the_last_program_says_nothing_about_the_new_one() {
+        let doings = Doings::default();
+        let before = doings.started(6);
+        doings.started(6);
+
+        before.state(TabState::Working);
+
+        assert!(doings.of(6).state.is_none());
+    }
+}

@@ -55,7 +55,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
           tabs().startAgain(id);
         }}
         onSelect={tabs().select}
-        onClose={tabs().close}
+        onClose={app().closing.tab}
         onRename={(id, title) =>
           tabs().setTree(renameTab(tabs().tree(), id, title))
         }
@@ -66,7 +66,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         onRenameProject={(id, name) =>
           tabs().setTree(renameProject(tabs().tree(), id, name))
         }
-        onRemoveProject={tabs().forgetProject}
+        onRemoveProject={app().closing.project}
         onNewProject={app().launch.newProject}
         onDragTab={stage().dragTab}
         onPlaceTab={(id, spot) =>

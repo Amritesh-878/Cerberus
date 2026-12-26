@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type { Profiles } from "./accounts";
+import type { TabWork } from "./closing";
 
 export interface About {
   version: string;
@@ -15,6 +16,7 @@ export type Checked =
 export interface Running {
   tabs: number[];
   services: { id: number; name: string }[];
+  work: TabWork[];
 }
 
 /** The running version, read from the app itself: no network. */

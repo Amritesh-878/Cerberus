@@ -54,6 +54,8 @@ export function EnvironmentDialog(props: {
   chatRunning: boolean;
   /** The chat is working, so moving it asks first. */
   busy: boolean;
+  /** The chat has background tasks running, which moving it ends. */
+  tasks: boolean;
   onSave: (change: EnvironmentChange) => Promise<void>;
   onClose: () => void;
 }) {
@@ -153,7 +155,7 @@ export function EnvironmentDialog(props: {
   const save = () => {
     // A variable typed but not yet added is saved too, rather than dropped without a word.
     addVar();
-    if (plan().restart && props.busy && !confirming()) {
+    if (plan().restart && (props.busy || props.tasks) && !confirming()) {
       setConfirming(true);
       return;
     }
@@ -357,7 +359,10 @@ export function EnvironmentDialog(props: {
             }
           >
             <span class="env-confirm" role="alert">
-              The chat is working. Restart it in the new folder?
+              {props.busy
+                ? "The chat is working."
+                : "The chat has background tasks running, which end."}{" "}
+              Restart it in the new folder?
             </span>
             <button
               type="button"
