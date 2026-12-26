@@ -98,7 +98,7 @@ test("names carry a Claude icon in the account's colour, and with one account se
     const tags = root.querySelectorAll<HTMLElement>(".account-tag");
     marks.push(tags.length);
     const pill = root.querySelector<HTMLElement>(".account-pill .account-tag");
-    if (pill) expect(pill.style.getPropertyValue("--account")).toBe("#7aa2c8");
+    if (pill) expect(pill.style.getPropertyValue("--account")).toBe("#4d94ff");
     for (const tag of tags) {
       expect(tag.querySelector(".icon-claude")).not.toBeNull();
       expect(tag.textContent).toBe("");

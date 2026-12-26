@@ -315,14 +315,14 @@ test("a tab's own icon takes its account's colour and names it, quieter on a she
     })),
   ).toEqual([
     {
-      colour: "#7aa2c8",
+      colour: "#4d94ff",
       tinted: true,
       faint: false,
       program: "icon-claude",
       next: "tab-text",
     },
     {
-      colour: "#7aa2c8",
+      colour: "#4d94ff",
       tinted: true,
       faint: true,
       program: "icon-shell",

@@ -832,7 +832,7 @@ test("a colour picked on an account row is saved and every tag of that account f
     row(root, "Claude Code · work")
       .querySelector<HTMLElement>(".tab-icon")
       ?.style.getPropertyValue("--account"),
-  ).toBe("#4fb5a8");
+  ).toBe("#14d3c5");
 });
 
 test("a confirm from the account pill moves the tab it was opened for, even after switching tabs", async () => {
