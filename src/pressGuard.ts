@@ -5,23 +5,24 @@ const PRESSED = "pressed";
 const GRABBING = "grabbing";
 const RESIZING = "resizing";
 
-let watching = false;
+// The pointer that is down; another finger or pen ends nothing.
+let owner: number | undefined;
 
 function release(): void {
   document.documentElement.classList.remove(PRESSED, GRABBING, RESIZING);
   for (const type of ENDS) window.removeEventListener(type, check, true);
-  watching = false;
+  owner = undefined;
 }
 
 function check(event: PointerEvent): void {
+  if (event.pointerId !== owner) return;
   if (event.type !== "pointermove" || event.buttons === 0) release();
 }
 
 /** Call on the press that may start a drag: nothing on the page can be selected until the button is up. */
-export function guardPress(): void {
+export function guardPress(pointer: number): void {
   document.documentElement.classList.add(PRESSED);
-  if (watching) return;
-  watching = true;
+  owner = pointer;
   for (const type of ENDS) window.addEventListener(type, check, true);
 }
 

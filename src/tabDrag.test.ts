@@ -207,6 +207,17 @@ test("nothing can be selected from the press to the release, and the hand grabs 
   expect(held()).toBe("");
 });
 
+test("another finger's tap ends nothing", () => {
+  const { button } = rowButton();
+  tabDrag().onPointerDown(press(button, 10));
+
+  window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7 }));
+  expect(held()).toBe("pressed");
+
+  seen("pointerup", 0);
+  expect(held()).toBe("");
+});
+
 test("a drag cancelled by a key drops the hand at once, and text is selectable after the release", () => {
   const { button } = rowButton();
   const { seen: calls, events } = recorder();

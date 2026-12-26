@@ -64,7 +64,7 @@ export function ResizeEdge(props: {
         event.preventDefault();
         if (dragging !== undefined) return;
         dragging = event.pointerId;
-        guardPress();
+        guardPress(event.pointerId);
         holdCursor("resizing");
         // Captured, so the drag keeps going over the terminal's canvas.
         event.currentTarget.setPointerCapture(event.pointerId);

@@ -103,7 +103,7 @@ function headerDrag(id: PanelCard, state: PanelState) {
         head: event.currentTarget,
       };
       moved = false;
-      guardPress();
+      guardPress(event.pointerId);
       for (const type of FOLLOWED) window.addEventListener(type, follow, true);
     },
     /** True once after a drag, for the click on the title that ends it. */

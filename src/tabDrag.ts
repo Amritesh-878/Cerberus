@@ -80,7 +80,7 @@ export function tabDrag() {
       if (event.pointerType === "touch") return;
       if (event.button !== 0 || start !== undefined) return;
       start = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
-      guardPress();
+      guardPress(event.pointerId);
       // Captured at once, so a quick flick that leaves the row in one frame still drags.
       event.currentTarget.setPointerCapture(event.pointerId);
     },
