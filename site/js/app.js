@@ -590,9 +590,9 @@ const demo = (() => {
     draw();
   }
 
-  function crash() {
+  function crash(line = "Well.") {
     pop = null;
-    tell("Well.");
+    tell(line);
     // The page breaks and comes back as it was, so the window says that it closed only then.
     broken = true;
     rubble.fall(() => {
@@ -1186,11 +1186,12 @@ const demo = (() => {
     crash,
   };
   function begin(name, words) {
-    if (dead) return;
+    if (dead) return false;
     done.add(name);
     delete root.dataset.spot;
     emit("feature", name);
     ACTIONS[name](words);
+    return true;
   }
 
   /** Points at the part of the window a feature lives in, before it runs. */
