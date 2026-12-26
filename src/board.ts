@@ -3,7 +3,7 @@ import type { TabId } from "./tree";
 export type LiveState =
   | { state: "working" }
   | { state: "idle" }
-  /** A tool call or question waits for the user's answer; only Antigravity says so. */
+  /** A tool call, a question or a plan waits for the user's answer. */
   | { state: "asking" }
   | { state: "limited"; resetsAt: number | null };
 
@@ -115,10 +115,15 @@ export function markOf(board: Board, tab: TabId): Mark | undefined {
   return entry.waiting ? { kind: "waiting", asking: false } : undefined;
 }
 
-/** What a stopped chat waits for; only Antigravity tells a finished turn from a question, so any other says neither. */
-export function waitingText(program: string, asking: boolean): string {
-  if (asking) return "Needs your answer";
-  return program === "agy" ? "Finished its turn" : "Waiting on you";
+/** What a stopped chat waits for. */
+export function waitingText(asking: boolean): string {
+  return asking ? "Needs your answer" : "Finished its turn";
+}
+
+/** Ending the chat now would cut its turn short: it works, or waits for an answer to go on. */
+export function isMidTurn(board: Board, tab: TabId): boolean {
+  const state = board.get(tab)?.life.state;
+  return state === "working" || state === "asking";
 }
 
 /** The next tab after `from`, in sidebar order and wrapping, whose chat is waiting on you. */

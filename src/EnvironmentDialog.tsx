@@ -52,8 +52,8 @@ export function EnvironmentDialog(props: {
   tab: TreeTab;
   /** A Claude Code chat runs in the tab, so an added folder is typed in as `/add-dir`. */
   chatRunning: boolean;
-  /** The chat is working, so moving it asks first. */
-  busy: boolean;
+  /** The chat is in the middle of a turn, so moving it asks first. */
+  midTurn: boolean;
   /** The chat has background tasks running, which moving it ends. */
   tasks: boolean;
   onSave: (change: EnvironmentChange) => Promise<void>;
@@ -155,7 +155,7 @@ export function EnvironmentDialog(props: {
   const save = () => {
     // A variable typed but not yet added is saved too, rather than dropped without a word.
     addVar();
-    if (plan().restart && (props.busy || props.tasks) && !confirming()) {
+    if (plan().restart && (props.midTurn || props.tasks) && !confirming()) {
       setConfirming(true);
       return;
     }
@@ -359,8 +359,8 @@ export function EnvironmentDialog(props: {
             }
           >
             <span class="env-confirm" role="alert">
-              {props.busy
-                ? "The chat is working."
+              {props.midTurn
+                ? "The chat hasn't finished its turn."
                 : "The chat has background tasks running, which end."}{" "}
               Restart it in the new folder?
             </span>

@@ -1,4 +1,5 @@
 pub mod carry;
+pub mod hold;
 mod limit;
 pub mod procs;
 pub mod shell;
@@ -21,6 +22,12 @@ pub const SLUG_MAX: usize = 200;
 pub enum Status {
     Busy,
     Idle,
+    /// The turn is over and a background command still runs.
+    Shell,
+    /// A prompt is open for the user since then, in milliseconds since 1970.
+    Waiting {
+        since: Option<u64>,
+    },
     Unknown,
 }
 
@@ -42,9 +49,19 @@ struct RawSessionFile {
     session_id: Option<String>,
     cwd: Option<String>,
     status: Option<String>,
+    status_updated_at: Option<f64>,
+    waiting_for: Option<String>,
     started_at: Option<f64>,
     kind: Option<String>,
     entrypoint: Option<String>,
+}
+
+// A menu the user opened, such as `/model`; any other reason is Claude asking.
+const OWN_DIALOG: &str = "dialog open";
+
+fn millis(ms: Option<f64>) -> Option<u64> {
+    ms.filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .map(|ms| ms as u64)
 }
 
 /// `None` for a file that is not a session object; a field that is missing or odd reads as unknown.
@@ -55,13 +72,14 @@ pub fn parse_session_file(bytes: &[u8]) -> Option<SessionFile> {
         cwd: raw.cwd,
         status: match raw.status.as_deref() {
             Some("busy") => Status::Busy,
+            Some("shell") => Status::Shell,
             Some("idle") => Status::Idle,
+            Some("waiting") if raw.waiting_for.as_deref() != Some(OWN_DIALOG) => Status::Waiting {
+                since: millis(raw.status_updated_at),
+            },
             _ => Status::Unknown,
         },
-        started_at: raw
-            .started_at
-            .filter(|ms| ms.is_finite() && *ms >= 0.0)
-            .map(|ms| ms as u64),
+        started_at: millis(raw.started_at),
         // `claude -p` registers as kind "interactive" with entrypoint "sdk-cli" (2.1.319), so both are read.
         interactive: raw.kind.as_deref().is_none_or(|kind| kind == "interactive")
             && raw
@@ -372,6 +390,30 @@ mod tests {
         let file = br#"{"sessionId":"abc-123","status":"idle"}"#;
 
         assert_eq!(parse_session_file(file).unwrap().status, Status::Idle);
+    }
+
+    #[test]
+    fn a_prompt_reads_as_waiting_and_the_users_own_menu_as_unknown() {
+        let status = |file: &[u8]| parse_session_file(file).unwrap().status;
+
+        for asks in ["permission prompt", "input needed", "a reason to come"] {
+            let file =
+                format!(r#"{{"status":"waiting","waitingFor":"{asks}","statusUpdatedAt":7}}"#);
+            assert_eq!(
+                status(file.as_bytes()),
+                Status::Waiting { since: Some(7) },
+                "{asks}"
+            );
+        }
+        assert_eq!(
+            status(br#"{"status":"waiting"}"#),
+            Status::Waiting { since: None }
+        );
+        assert_eq!(
+            status(br#"{"status":"waiting","waitingFor":"dialog open"}"#),
+            Status::Unknown
+        );
+        assert_eq!(status(br#"{"status":"shell"}"#), Status::Shell);
     }
 
     #[test]

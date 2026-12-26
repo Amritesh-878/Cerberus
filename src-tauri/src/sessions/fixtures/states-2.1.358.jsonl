@@ -1,0 +1,105 @@
+{"case": "approval allowed", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "approval allowed", "status": "busy", "statusUpdatedAt": 1800000001379}
+{"case": "approval allowed", "status": "waiting", "statusUpdatedAt": 1800000001481, "waitingFor": "permission prompt"}
+{"case": "approval allowed", "status": "busy", "statusUpdatedAt": 1800000009075}
+{"case": "approval allowed", "status": "idle", "statusUpdatedAt": 1800000009589}
+{"case": "approval denied", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "approval denied", "status": "busy", "statusUpdatedAt": 1800000002447}
+{"case": "approval denied", "status": "waiting", "statusUpdatedAt": 1800000002512, "waitingFor": "permission prompt"}
+{"case": "approval denied", "status": "idle", "statusUpdatedAt": 1800000005124}
+{"case": "approval stopped with Esc", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "approval stopped with Esc", "status": "busy", "statusUpdatedAt": 1800000001418}
+{"case": "approval stopped with Esc", "status": "waiting", "statusUpdatedAt": 1800000001515, "waitingFor": "permission prompt"}
+{"case": "approval stopped with Esc", "status": "idle", "statusUpdatedAt": 1800000004158}
+{"case": "two in a row", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "two in a row", "status": "busy", "statusUpdatedAt": 1800000001419}
+{"case": "two in a row", "status": "waiting", "statusUpdatedAt": 1800000001532, "waitingFor": "permission prompt"}
+{"case": "two in a row", "status": "busy", "statusUpdatedAt": 1800000004112}
+{"case": "two in a row", "status": "waiting", "statusUpdatedAt": 1800000004839, "waitingFor": "permission prompt"}
+{"case": "two in a row", "status": "busy", "statusUpdatedAt": 1800000007088}
+{"case": "two in a row", "status": "idle", "statusUpdatedAt": 1800000007233}
+{"case": "two at once", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "two at once", "status": "busy", "statusUpdatedAt": 1800000002420}
+{"case": "two at once", "status": "waiting", "statusUpdatedAt": 1800000002525, "waitingFor": "permission prompt"}
+{"case": "two at once", "status": "busy", "statusUpdatedAt": 1800000006102}
+{"case": "two at once", "status": "waiting", "statusUpdatedAt": 1800000006648, "waitingFor": "permission prompt"}
+{"case": "two at once", "status": "busy", "statusUpdatedAt": 1800000009100}
+{"case": "two at once", "status": "idle", "statusUpdatedAt": 1800000009247}
+{"case": "question stopped with Esc", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "question stopped with Esc", "status": "busy", "statusUpdatedAt": 1800000002393}
+{"case": "question stopped with Esc", "status": "waiting", "statusUpdatedAt": 1800000002444, "waitingFor": "input needed"}
+{"case": "question stopped with Esc", "status": "idle", "statusUpdatedAt": 1800000005148}
+{"case": "question answered, fullscreen", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "question answered, fullscreen", "status": "busy", "statusUpdatedAt": 1800000002352}
+{"case": "question answered, fullscreen", "status": "waiting", "statusUpdatedAt": 1800000002383, "waitingFor": "input needed"}
+{"case": "question answered, fullscreen", "status": "busy", "statusUpdatedAt": 1800000005020}
+{"case": "question answered, fullscreen", "status": "idle", "statusUpdatedAt": 1800000005098}
+{"case": "plan approved", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "plan approved", "status": "busy", "statusUpdatedAt": 1800000002432}
+{"case": "plan approved", "status": "waiting", "statusUpdatedAt": 1800000002642, "waitingFor": "permission prompt"}
+{"case": "plan approved", "status": "idle", "statusUpdatedAt": 1800000010162}
+{"case": "plan stopped with Esc, fullscreen", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "plan stopped with Esc, fullscreen", "status": "busy", "statusUpdatedAt": 1800000002401}
+{"case": "plan stopped with Esc, fullscreen", "status": "waiting", "statusUpdatedAt": 1800000002578, "waitingFor": "permission prompt"}
+{"case": "plan stopped with Esc, fullscreen", "status": "idle", "statusUpdatedAt": 1800000005137}
+{"case": "subagent's approval", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "subagent's approval", "status": "busy", "statusUpdatedAt": 1800000001471}
+{"case": "subagent's approval", "status": "waiting", "statusUpdatedAt": 1800000001644, "waitingFor": "permission prompt"}
+{"case": "subagent's approval", "status": "busy", "statusUpdatedAt": 1800000004132}
+{"case": "subagent's approval", "status": "idle", "statusUpdatedAt": 1800000004924}
+{"case": "subagent's approval", "status": "idle", "statusUpdatedAt": 1800000004986}
+{"case": "background subagent's approval denied", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "background subagent's approval denied", "status": "busy", "statusUpdatedAt": 1800000002395}
+{"case": "background subagent's approval denied", "status": "waiting", "statusUpdatedAt": 1800000002590, "waitingFor": "permission prompt"}
+{"case": "background subagent's approval denied", "status": "busy", "statusUpdatedAt": 1800000005141}
+{"case": "background subagent's approval denied", "status": "busy", "statusUpdatedAt": 1800000005197}
+{"case": "background subagent's approval denied", "status": "idle", "statusUpdatedAt": 1800000005257}
+{"case": "MCP question", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "MCP question", "status": "busy", "statusUpdatedAt": 1800000002420}
+{"case": "MCP question", "status": "waiting", "statusUpdatedAt": 1800000002512, "waitingFor": "input needed"}
+{"case": "MCP question", "status": "busy", "statusUpdatedAt": 1800000010144}
+{"case": "MCP question", "status": "idle", "statusUpdatedAt": 1800000010191}
+{"case": "approval allowed, fullscreen", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "approval allowed, fullscreen", "status": "busy", "statusUpdatedAt": 1800000002371}
+{"case": "approval allowed, fullscreen", "status": "waiting", "statusUpdatedAt": 1800000002497, "waitingFor": "permission prompt"}
+{"case": "approval allowed, fullscreen", "status": "busy", "statusUpdatedAt": 1800000010050}
+{"case": "approval allowed, fullscreen", "status": "idle", "statusUpdatedAt": 1800000010510}
+{"case": "background command approved", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "background command approved", "status": "busy", "statusUpdatedAt": 1800000001432}
+{"case": "background command approved", "status": "waiting", "statusUpdatedAt": 1800000001550, "waitingFor": "permission prompt"}
+{"case": "background command approved", "status": "busy", "statusUpdatedAt": 1800000004116}
+{"case": "background command approved", "status": "shell", "statusUpdatedAt": 1800000004698}
+{"case": "background command approved", "status": "busy", "statusUpdatedAt": 1800000009833}
+{"case": "background command approved", "status": "idle", "statusUpdatedAt": 1800000009860}
+{"case": "background command, no prompt", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "background command, no prompt", "status": "busy", "statusUpdatedAt": 1800000002445}
+{"case": "background command, no prompt", "status": "shell", "statusUpdatedAt": 1800000002999}
+{"case": "background command, no prompt", "status": "idle", "statusUpdatedAt": 1800000011117}
+{"case": "background subagent, no prompt", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "background subagent, no prompt", "status": "busy", "statusUpdatedAt": 1800000002432}
+{"case": "background subagent, no prompt", "status": "idle", "statusUpdatedAt": 1800000011264}
+{"case": "background command beside work", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "background command beside work", "status": "busy", "statusUpdatedAt": 1800000002522}
+{"case": "background command beside work", "status": "shell", "statusUpdatedAt": 1800000013996}
+{"case": "background command beside work", "status": "busy", "statusUpdatedAt": 1800000023907}
+{"case": "background command beside work", "status": "idle", "statusUpdatedAt": 1800000026946}
+{"case": "approval beside a background command", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "approval beside a background command", "status": "busy", "statusUpdatedAt": 1800000002394}
+{"case": "approval beside a background command", "status": "waiting", "statusUpdatedAt": 1800000003568, "waitingFor": "permission prompt"}
+{"case": "approval beside a background command", "status": "busy", "statusUpdatedAt": 1800000005619}
+{"case": "approval beside a background command", "status": "shell", "statusUpdatedAt": 1800000005958}
+{"case": "approval beside a background command, stopped with Esc", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "approval beside a background command, stopped with Esc", "status": "busy", "statusUpdatedAt": 1800000002400}
+{"case": "approval beside a background command, stopped with Esc", "status": "waiting", "statusUpdatedAt": 1800000003511, "waitingFor": "permission prompt"}
+{"case": "approval beside a background command, stopped with Esc", "status": "shell", "statusUpdatedAt": 1800000005712}
+{"case": "subagent beside a background command", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "subagent beside a background command", "status": "busy", "statusUpdatedAt": 1800000002407}
+{"case": "subagent beside a background command", "status": "shell", "statusUpdatedAt": 1800000012125}
+{"case": "server left running, then another turn", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "server left running, then another turn", "status": "busy", "statusUpdatedAt": 1800000002414}
+{"case": "server left running, then another turn", "status": "shell", "statusUpdatedAt": 1800000003696}
+{"case": "server left running, then another turn", "status": "busy", "statusUpdatedAt": 1800000035983}
+{"case": "server left running, then another turn", "status": "shell", "statusUpdatedAt": 1800000040179}
+{"case": "the user's own /model menu", "status": "idle", "statusUpdatedAt": 1800000000000}
+{"case": "the user's own /model menu", "status": "waiting", "statusUpdatedAt": 1800000002399, "waitingFor": "dialog open"}
+{"case": "the user's own /model menu", "status": "idle", "statusUpdatedAt": 1800000004439}

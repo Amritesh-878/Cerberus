@@ -51,6 +51,8 @@ struct Now {
     turns: u32,
     /// Background commands, as Antigravity counts them; `None` until it has said.
     commands: Option<u32>,
+    /// Claude's last turn left a background command running, whether live cards are on or not.
+    left_command: bool,
     /// A chat typed in the shell runs, and whether its background tasks are reported.
     typed: Option<bool>,
 }
@@ -74,6 +76,10 @@ impl Doing {
 
     pub fn commands(&self, running: u32) {
         self.now().commands = Some(running);
+    }
+
+    pub fn left_command(&self, runs: bool) {
+        self.now().left_command = runs;
     }
 
     pub fn chat_started(&self, reports: bool) {
@@ -145,11 +151,14 @@ fn work_of(
     let commands = commands.unwrap_or_default();
     let seen = now.commands.is_some() || (tasks.is_some() && now.typed != Some(false));
     let tasks = tasks.unwrap_or_default();
+    // The cards list that command too, so it counts only when they show nothing.
+    let left = now.left_command && tasks.is_empty();
     let counted = now.commands.unwrap_or(0);
 
     let mut marks: Vec<String> = tasks.iter().map(|id| format!("task {id}")).collect();
-    // Antigravity gives a count and no ids.
+    // Antigravity gives a count and no ids, and Claude's session file neither.
     marks.extend((1..=counted).map(|n| format!("background command {n}")));
+    marks.extend(left.then(|| format!("left by turn {}", now.turns)));
     marks.extend(commands.iter().map(|pid| format!("command {pid}")));
     marks.extend(chat.map(|_| format!("turn {}", now.turns)));
     marks.extend(unchecked.then(|| "unchecked".to_owned()));
@@ -157,7 +166,9 @@ fn work_of(
     let work = Work {
         tab,
         chat,
-        tasks: counted.saturating_add(u32::try_from(tasks.len()).unwrap_or(u32::MAX)),
+        tasks: counted
+            .saturating_add(u32::from(left))
+            .saturating_add(u32::try_from(tasks.len()).unwrap_or(u32::MAX)),
         command: !commands.is_empty(),
         unchecked,
         unseen: !seen && (!shell || now.typed.is_some()),
@@ -263,6 +274,30 @@ mod tests {
                 ..working(3)
             })
         );
+    }
+
+    #[test]
+    fn a_command_a_claude_chat_left_running_counts_once() {
+        let left = Now {
+            left_command: true,
+            ..said(TabState::Idle)
+        };
+        let claude = |tasks| work_of(3, Runs::Program, left, tasks, never);
+
+        assert_eq!(
+            claude(ids(&["a"])).map(|w| (w.tasks, w.unseen)),
+            Some((1, false))
+        );
+        assert_eq!(claude(ids(&["a", "b", "c"])).map(|w| w.tasks), Some(3));
+        let cards_off = claude(None).map(|w| (w.tasks, w.unseen));
+        assert_eq!(cards_off, Some((1, true)));
+    }
+
+    #[test]
+    fn a_claude_chat_that_asks_has_work() {
+        let work = work_of(3, Runs::Program, said(TabState::Asking), ids(&[]), never);
+
+        assert_eq!(work.and_then(|w| w.chat), Some(Busy::Asking));
     }
 
     #[test]

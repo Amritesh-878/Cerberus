@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::sessions::hold::CommandHold;
 use crate::sessions::limit::{Limit, limit_in};
 use crate::sessions::procs::descendants;
 use crate::sessions::{SessionFile, Status, parse_session_file, transcript};
@@ -20,7 +21,7 @@ const SLOW_SEARCH: Duration = Duration::from_secs(2);
 pub enum TabState {
     Working,
     Idle,
-    /// A tool call or question waits for the user's answer; only Antigravity's status line says so.
+    /// A tool call, a question or a plan waits for the user's answer.
     Asking,
     #[serde(rename_all = "camelCase")]
     Limited {
@@ -37,10 +38,22 @@ struct Tracker {
     /// Whether the chat running now has been handed out to save; a chat returned to is handed out again.
     told: bool,
     state: Option<TabState>,
+    /// When the prompt last seen opened, so the next one is told from it.
+    asked: Option<u64>,
+    hold: CommandHold,
+    /// Whether the last turn left a background command running.
+    command: bool,
     /// The chat the tab was started to resume, until its session file names it.
     resumed: Option<String>,
     /// The chat last reported as the one running.
     running: Option<String>,
+}
+
+impl TabState {
+    /// The turn is not over: the chat works, or waits for an answer to go on.
+    pub fn mid_turn(self) -> bool {
+        matches!(self, Self::Working | Self::Asking)
+    }
 }
 
 impl Tracker {
@@ -71,9 +84,16 @@ impl Tracker {
             self.session.clone_from(&file.session_id);
             self.told = false;
         }
+        let turn_over = matches!(file.status, Status::Idle | Status::Shell);
+        // Only the end of a turn says whether a command runs, and never how many.
+        let commands = turn_over.then_some(u32::from(file.status == Status::Shell));
+        let held = self
+            .hold
+            .held(turn_over, commands, now.saturating_mul(1000));
         let state = match file.status {
+            Status::Shell if held => Some(TabState::Working),
             Status::Busy => Some(TabState::Working),
-            Status::Idle => {
+            Status::Idle | Status::Shell => {
                 let limit_over = matches!(
                     self.state,
                     Some(TabState::Limited { resets_at: Some(at) }) if at <= now
@@ -89,6 +109,15 @@ impl Tracker {
                     self.state
                 }
             }
+            Status::Waiting { since } => {
+                let last = std::mem::replace(&mut self.asked, since);
+                // The answer between two prompts can fall between two looks; it is told now and the new prompt next.
+                if self.state == Some(TabState::Asking) && since != last {
+                    Some(TabState::Working)
+                } else {
+                    Some(TabState::Asking)
+                }
+            }
             Status::Unknown => self.state,
         };
         if state == self.state {
@@ -96,6 +125,16 @@ impl Tracker {
         }
         self.state = state;
         state
+    }
+
+    /// Whether the turn left a background command running, once per change; a turn under way doesn't say.
+    fn command(&mut self, status: Status) -> Option<bool> {
+        let runs = match status {
+            Status::Shell => true,
+            Status::Idle => false,
+            Status::Busy | Status::Waiting { .. } | Status::Unknown => return None,
+        };
+        (std::mem::replace(&mut self.command, runs) != runs).then_some(runs)
     }
 
     /// The chat to save, once: Claude Code writes its transcript on the first message, and an empty chat cannot be resumed.
@@ -238,6 +277,8 @@ impl Finder {
 /// What one poll found new.
 #[derive(Default)]
 pub(super) struct Look {
+    /// Whether the turn left a background command running.
+    pub command: Option<bool>,
     pub state: Option<TabState>,
     /// The chat the process now runs, saved or not.
     pub running: Option<String>,
@@ -287,6 +328,7 @@ impl Follower {
                 .flatten()
         });
         Look {
+            command: self.tracker.command(session.status),
             state,
             running: self
                 .tracker
@@ -324,6 +366,7 @@ pub fn watch(
     stop: Receiver<()>,
     mut on_running: impl FnMut(&str) + Send + 'static,
     mut on_session: impl FnMut(&str) + Send + 'static,
+    mut on_command: impl FnMut(bool) + Send + 'static,
     mut on_state: impl FnMut(TabState) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new().spawn(move || {
@@ -332,6 +375,9 @@ pub fn watch(
             let look = follower.step();
             if let Some(id) = look.running {
                 on_running(&id);
+            }
+            if let Some(runs) = look.command {
+                on_command(runs);
             }
             if let Some(state) = look.state {
                 on_state(state);
@@ -378,6 +424,134 @@ mod tests {
 
     fn no_limit(_: &str) -> Option<Limit> {
         None
+    }
+
+    /// Each state of the session file in 22 short chats on 2.1.358 and a fake API, as the file held it.
+    const STATES: &str = include_str!("fixtures/states-2.1.358.jsonl");
+
+    /// What the tab is told in the logged `case`, looking every half second from `first_look` on.
+    fn told(case: &str, first_look: u64) -> Vec<TabState> {
+        let files: Vec<(u64, SessionFile)> = STATES
+            .lines()
+            .filter_map(|line| {
+                let logged: serde_json::Value = serde_json::from_str(line).unwrap();
+                let at = logged["statusUpdatedAt"].as_u64().unwrap();
+                (logged["case"] == case).then(|| (at, parse_session_file(line.as_bytes()).unwrap()))
+            })
+            .collect();
+        let (start, end) = (files[0].0, files[files.len() - 1].0 + 32_000);
+        let mut tracker = Tracker::default();
+        (start + first_look..end)
+            .step_by(500)
+            .filter_map(|now| {
+                let (_, file) = files.iter().rev().find(|(at, _)| *at <= now)?;
+                tracker.observe(file, now / 1000, no_limit)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_logged_prompt_asks_once_and_the_turns_end_is_idle() {
+        let cases = [
+            ("approval allowed", 1),
+            ("approval denied", 1),
+            ("approval stopped with Esc", 1),
+            ("approval allowed, fullscreen", 1),
+            ("two in a row", 2),
+            ("two at once", 2),
+            ("question answered, fullscreen", 1),
+            ("question stopped with Esc", 1),
+            ("plan approved", 1),
+            ("plan stopped with Esc, fullscreen", 1),
+            ("MCP question", 1),
+            ("subagent's approval", 1),
+            ("background subagent's approval denied", 1),
+            ("background command approved", 1),
+            ("background command, no prompt", 0),
+            ("background command beside work", 0),
+            ("approval beside a background command", 1),
+            ("approval beside a background command, stopped with Esc", 1),
+            ("subagent beside a background command", 0),
+            ("server left running, then another turn", 0),
+            ("background subagent, no prompt", 0),
+            ("the user's own /model menu", 0),
+        ];
+        for (case, prompts) in cases {
+            for first_look in (0..500).step_by(20) {
+                let told = told(case, first_look);
+
+                let asked = told.iter().filter(|s| **s == TabState::Asking).count();
+                assert_eq!(asked, prompts, "{case} from {first_look} ms: {told:?}");
+                assert_eq!(told.last(), Some(&TabState::Idle), "{case}: {told:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_server_left_running_delays_only_the_first_turns_end() {
+        let mut tracker = Tracker::default();
+        let mut look = |status, now| tracker.observe(&file(FIRST, status), NOW + now, no_limit);
+
+        assert_eq!(look(Status::Busy, 0), Some(TabState::Working));
+        assert_eq!(look(Status::Shell, 1), None);
+        assert_eq!(look(Status::Shell, 30), None);
+        assert_eq!(look(Status::Shell, 31), Some(TabState::Idle));
+        assert_eq!(look(Status::Busy, 40), Some(TabState::Working));
+        assert_eq!(look(Status::Shell, 41), Some(TabState::Idle));
+        assert_eq!(look(Status::Idle, 50), None);
+        assert_eq!(look(Status::Busy, 60), Some(TabState::Working));
+        assert_eq!(look(Status::Shell, 61), None, "a new command after it");
+    }
+
+    #[test]
+    fn an_answered_prompt_is_not_shown_again_while_a_command_runs() {
+        let mut tracker = Tracker::default();
+        let asks = file(FIRST, Status::Waiting { since: Some(1) });
+        tracker.observe(&asks, NOW, no_limit);
+
+        let changed = tracker.observe(&file(FIRST, Status::Shell), NOW + 1, no_limit);
+
+        assert_eq!(changed, Some(TabState::Working));
+    }
+
+    #[test]
+    fn a_chat_that_asks_is_still_in_its_turn() {
+        assert!(TabState::Working.mid_turn() && TabState::Asking.mid_turn());
+        assert!(!TabState::Idle.mid_turn());
+    }
+
+    #[test]
+    fn a_command_left_running_is_told_until_a_turn_ends_without_one() {
+        let mut tracker = Tracker::default();
+
+        assert_eq!(tracker.command(Status::Idle), None);
+        assert_eq!(tracker.command(Status::Shell), Some(true));
+        assert_eq!(tracker.command(Status::Shell), None);
+        assert_eq!(tracker.command(Status::Busy), None);
+        assert_eq!(tracker.command(Status::Idle), Some(false));
+    }
+
+    #[test]
+    fn a_status_from_another_version_changes_nothing() {
+        let mut tracker = Tracker::default();
+        tracker.observe(&file(FIRST, Status::Busy), NOW, no_limit);
+
+        let changed = tracker.observe(&file(FIRST, Status::Unknown), NOW + 60, no_limit);
+
+        assert_eq!(changed, None);
+    }
+
+    #[test]
+    fn a_prompt_right_after_an_answered_one_is_told_as_a_new_one() {
+        let waiting = |since| file(FIRST, Status::Waiting { since: Some(since) });
+        let mut tracker = Tracker::default();
+        let mut look = |since| tracker.observe(&waiting(since), NOW, no_limit);
+
+        assert_eq!(look(1), Some(TabState::Asking));
+        assert_eq!(look(1), None);
+        assert_eq!(look(2), Some(TabState::Working), "the first was answered");
+        assert_eq!(look(2), Some(TabState::Asking));
+        assert_eq!(look(2), None);
     }
 
     #[test]
@@ -669,6 +843,7 @@ mod tests {
             stopped,
             |_| {},
             move |id| sessions.lock().unwrap().push(format!("session {id}")),
+            |_| {},
             move |state| {
                 let json = serde_json::to_string(&state).unwrap();
                 states.lock().unwrap().push(format!("state {json}"));
@@ -765,6 +940,7 @@ mod tests {
             stopped,
             |_| {},
             move |id| sessions.lock().unwrap().push(id.to_owned()),
+            |_| {},
             move |_| states.lock().unwrap().push("state".to_owned()),
         )
         .unwrap();

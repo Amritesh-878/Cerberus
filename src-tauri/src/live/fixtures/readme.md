@@ -33,3 +33,10 @@ scrubbed the same way: starting, idle with no chat, the first message, titled, i
 new chat `/clear` opens. Ids, title, paths, email, plan and quota are fakes. To record a new one,
 start `agy --settings <file>` in a scratch folder with a `statusLine` command that appends its stdin
 to a file, and never commit the raw recording: every line holds the account's email.
+
+## Session file states
+
+`../../sessions/fixtures/states-<version>.jsonl` holds only `status`, `statusUpdatedAt` and `waitingFor` of
+`<config dir>/sessions/<pid>.json`, each time one changed, in short chats on the fake API: every kind of
+prompt, answered, denied and stopped with Esc, and background work. Times are shifted to a fake start. To
+record a new one, poll that file while a scripted `claude` runs in a scratch home.
