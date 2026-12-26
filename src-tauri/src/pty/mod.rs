@@ -111,6 +111,13 @@ pub struct Owner {
     pub claude: bool,
     /// The chat a start resumes, which no other tab may be running.
     pub chat: Option<ChatId>,
+    pub runs: Runs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    Shell,
+    Program,
 }
 
 /// The chat a tab's program runs, so no other tab starts it.
@@ -497,6 +504,28 @@ impl PtyManager {
             .collect()
     }
 
+    /// Each tab whose program runs and is not being closed.
+    pub fn tabs(&self) -> Vec<(TabId, SessionId, Runs)> {
+        lock(&self.sessions)
+            .iter()
+            .filter(|(_, session)| {
+                !session.ended.is_set() && !session.closing.load(Ordering::SeqCst)
+            })
+            .filter_map(|(id, session)| {
+                let owner = session.owner.as_ref()?;
+                Some((owner.tab, *id, owner.runs))
+            })
+            .collect()
+    }
+
+    /// Whether the shell runs a command now, rather than waiting for one to be typed.
+    pub fn runs_command(&self, id: SessionId) -> bool {
+        let Ok(session) = self.session(id) else {
+            return false;
+        };
+        session.pid.is_some_and(|pid| in_command(&session, pid))
+    }
+
     /// The programs running now, to close later without touching any started after this call.
     pub fn open_now(&self) -> Open {
         Open(lock(&self.sessions).values().cloned().collect())
@@ -541,6 +570,22 @@ impl PtyManager {
             .cloned()
             .ok_or(PtyError::NoSession(id))
     }
+}
+
+/// A shell hands the terminal to each command it waits for; one put in the background with `&` is not seen.
+#[cfg(unix)]
+fn in_command(session: &Session, shell: u32) -> bool {
+    lock(&session.master)
+        .as_ref()
+        .and_then(|master| master.process_group_leader())
+        .and_then(|group| u32::try_from(group).ok())
+        .is_some_and(|group| group != shell)
+}
+
+/// Windows has no foreground group, but a shell at its prompt has no programs below it.
+#[cfg(windows)]
+fn in_command(session: &Session, shell: u32) -> bool {
+    crate::sessions::procs::runs_below(shell, session.started_ms)
 }
 
 /// The callbacks a session's threads call.
@@ -1024,6 +1069,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             tab,
             claude,
             chat: None,
+            runs: Runs::Shell,
         });
         start_as(manager, SHELL.0, SHELL.1, owner, Vec::new())
     }
@@ -1044,6 +1090,66 @@ for %%a in (%*) do echo ARG=[%%~a]
         assert_eq!(manager.running(), [id]);
         manager.kill(id);
         assert!(manager.running().is_empty());
+    }
+
+    #[cfg(windows)]
+    const WAIT_COMMAND: &[u8] = b"ping -n 4 127.0.0.1 >nul\r";
+    #[cfg(unix)]
+    const WAIT_COMMAND: &[u8] = b"sleep 3\r";
+
+    fn soon(mut check: impl FnMut() -> bool) -> bool {
+        let limit = Instant::now() + TIMEOUT;
+        while Instant::now() < limit {
+            if check() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+
+    #[test]
+    fn a_shell_at_its_prompt_runs_no_command_until_one_is_typed() {
+        let manager = PtyManager::default();
+        let (id, rx) = tab_shell(&manager, 9, false);
+        manager.write(id, STILL.0).unwrap();
+        collect(&manager, id, &rx, |t| t.contains(STILL.1));
+        assert_eq!(manager.tabs(), [(9, id, Runs::Shell)]);
+        assert!(soon(|| !manager.runs_command(id)), "an idle shell");
+
+        manager.write(id, WAIT_COMMAND).unwrap();
+        assert!(soon(|| manager.runs_command(id)), "a waiting command");
+
+        assert!(soon(|| !manager.runs_command(id)), "once it has ended");
+        manager.kill(id);
+        assert!(manager.tabs().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_and_git_bash_at_their_prompts_run_no_command() {
+        let shells = crate::programs::Finder::from_env().choices();
+        for shell in shells.into_iter().filter(|c| c.is_shell) {
+            let Some(program) = shell.program else {
+                continue;
+            };
+            let manager = PtyManager::default();
+            let args: Vec<&str> = shell.args.iter().map(String::as_str).collect();
+            let owner = Some(Owner {
+                tab: 9,
+                claude: false,
+                chat: None,
+                runs: Runs::Shell,
+            });
+            let (id, rx) = start_as(&manager, &program, &args, owner, Vec::new());
+            manager.write(id, b"echo rea''dy\r").unwrap();
+            collect(&manager, id, &rx, |t| t.contains("ready"));
+
+            assert!(soon(|| !manager.runs_command(id)), "{program} at rest");
+            manager.write(id, b"ping -n 60 127.0.0.1\r").unwrap();
+            assert!(soon(|| manager.runs_command(id)), "{program} busy");
+            manager.kill(id);
+        }
     }
 
     #[test]
@@ -1100,6 +1206,7 @@ for %%a in (%*) do echo ARG=[%%~a]
                 tab,
                 claude: true,
                 chat: Some(claude_chat(chat)),
+                runs: Runs::Program,
             }),
         };
         manager.spawn(&request, |_| {}, |_| {}, || {})
@@ -1464,6 +1571,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             tab: 8,
             claude: true,
             chat: None,
+            runs: Runs::Program,
         });
         let started = Instant::now();
         let (id, rx) = start_as(&manager, exe.to_str().unwrap(), &args, owner, env);

@@ -458,9 +458,12 @@ fn a_chat_started_in_a_shell_ends_its_tasks_while_the_shell_runs_on() {
         .unwrap();
     hook(&env_of(&shell), crate::live::hooks::tests::FAKE_STOP);
     next_view_where(&fx.views, |v| v.tabs[0].tasks.len() == 2);
+    assert_eq!(fx.live.tasks(7), Some(2));
+    assert_eq!(fx.live.tasks(8), None, "a tab that reports nothing");
 
     fx.live.chat_ended(7);
     let view = next_view_where(&fx.views, |v| v.tabs[0].tasks.is_empty());
+    assert_eq!(fx.live.tasks(7), Some(0));
 
     let tab = &view.tabs[0];
     assert_eq!(tab.done.len(), 2);

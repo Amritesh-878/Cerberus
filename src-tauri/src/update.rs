@@ -18,6 +18,7 @@ use crate::cli_link;
 use crate::pty::{PtyManager, SessionId};
 use crate::services::store::ServiceId;
 use crate::services::{Services, View};
+use crate::work::{self, Work};
 
 /// `latest.json` is a few KB, so a longer wait means the connection is dead.
 const CHECK_LIMIT: Duration = Duration::from_secs(30);
@@ -82,10 +83,12 @@ pub struct Running {
     /// One per program start, so a tab started again counts as new.
     tabs: Vec<SessionId>,
     services: Vec<RunningService>,
+    /// What the tabs have under way, such as background tasks.
+    work: Vec<Work>,
 }
 
 impl Running {
-    fn new(tabs: Vec<SessionId>, services: View) -> Self {
+    fn new(tabs: Vec<SessionId>, services: View, work: Vec<Work>) -> Self {
         Self {
             tabs,
             services: services
@@ -97,6 +100,7 @@ impl Running {
                     name: s.name,
                 })
                 .collect(),
+            work,
         }
     }
 
@@ -104,6 +108,7 @@ impl Running {
         Self::new(
             app.state::<PtyManager>().running(),
             app.state::<Services>().view(),
+            work::under_way(app, None),
         )
     }
 
@@ -114,6 +119,10 @@ impl Running {
                 .services
                 .iter()
                 .all(|s| agreed.services.iter().any(|a| a.id == s.id))
+            && self
+                .work
+                .iter()
+                .all(|w| agreed.work.iter().any(|a| a.tab == w.tab))
     }
 }
 
@@ -598,6 +607,7 @@ mod tests {
                 folded: false,
                 services: services.collect(),
             },
+            Vec::new(),
         )
     }
 
@@ -612,6 +622,17 @@ mod tests {
             !running(&[], &[(1, Phase::Starting)]).within(&agreed),
             "a new service"
         );
+    }
+
+    #[test]
+    fn a_restart_asks_again_for_a_tab_that_began_work_since() {
+        let with = |tabs: &[u32]| Running {
+            work: tabs.iter().map(|&tab| work::working(tab)).collect(),
+            ..running(&[1, 2], &[])
+        };
+
+        assert!(with(&[7]).within(&with(&[7, 8])));
+        assert!(!with(&[7, 8]).within(&with(&[7])));
     }
 
     #[test]

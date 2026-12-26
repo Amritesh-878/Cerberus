@@ -99,6 +99,55 @@ pub fn stop_since(pid: u32, _since_ms: u64) {
 /// Every process below `root`, which started at `since_ms`, children first, from Windows' process list.
 #[cfg(windows)]
 pub fn descendants(root: u32, since_ms: u64) -> Vec<u32> {
+    below_in(&listed(), root, since_ms)
+}
+
+#[cfg(windows)]
+fn below_in(listed: &[Listed], root: u32, since_ms: u64) -> Vec<u32> {
+    let pairs: Vec<(u32, u32)> = listed.iter().map(|p| (p.pid, p.parent)).collect();
+    // The tab's start is read just before its program is created, and creation times can lag that clock by a tick.
+    below(
+        &pairs,
+        root,
+        since_ms.saturating_sub(BORN_SLACK_MS),
+        born_ms,
+    )
+}
+
+/// Whether the shell `root`, started at `since_ms`, has a program below it.
+#[cfg(windows)]
+pub fn runs_below(root: u32, since_ms: u64) -> bool {
+    let listed = listed();
+    has_command(&listed, root, &below_in(&listed, root, since_ms))
+}
+
+#[cfg(windows)]
+struct Listed {
+    pid: u32,
+    parent: u32,
+    /// The program's file name, in lower case.
+    name: String,
+}
+
+/// Git Bash's `bash.exe` only starts the real one, so that one below it is the shell itself.
+#[cfg(windows)]
+fn has_command(listed: &[Listed], root: u32, below: &[u32]) -> bool {
+    let find = |pid: u32| listed.iter().find(|p| p.pid == pid);
+    let real_bash = |pid: &u32| {
+        find(*pid).is_some_and(|p| p.parent == root && p.name == "bash.exe")
+            && find(root).is_some_and(|p| p.name == "bash.exe")
+    };
+    // The console's own host can be listed below the first program that uses it.
+    let host = |pid: &u32| find(*pid).is_some_and(|p| p.name == "conhost.exe");
+    let own = below.iter().position(real_bash);
+    below
+        .iter()
+        .enumerate()
+        .any(|(at, pid)| Some(at) != own && !host(pid))
+}
+
+#[cfg(windows)]
+fn listed() -> Vec<Listed> {
     use std::mem::{size_of, zeroed};
 
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -107,7 +156,7 @@ pub fn descendants(root: u32, since_ms: u64) -> Vec<u32> {
         TH32CS_SNAPPROCESS,
     };
 
-    let mut pairs = Vec::new();
+    let mut listed = Vec::new();
     // SAFETY: a snapshot handle this function owns, walked with a struct whose size field is set as documented.
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -118,18 +167,18 @@ pub fn descendants(root: u32, since_ms: u64) -> Vec<u32> {
         entry.dwSize = u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0);
         let mut more = Process32FirstW(snapshot, &raw mut entry) != 0;
         while more {
-            pairs.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            let name = entry.szExeFile;
+            let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            listed.push(Listed {
+                pid: entry.th32ProcessID,
+                parent: entry.th32ParentProcessID,
+                name: String::from_utf16_lossy(&name[..end]).to_lowercase(),
+            });
             more = Process32NextW(snapshot, &raw mut entry) != 0;
         }
         CloseHandle(snapshot);
     }
-    // The tab's start is read just before its program is created, and creation times can lag that clock by a tick.
-    below(
-        &pairs,
-        root,
-        since_ms.saturating_sub(BORN_SLACK_MS),
-        born_ms,
-    )
+    listed
 }
 
 /// macOS moves an orphan to launchd, so a parent id is never stale and no start time is needed.
@@ -394,6 +443,30 @@ mod tests {
 
         assert_eq!(below(&pairs, 10, 0, |_| Some(0)), [20, 21, 30]);
         assert_eq!(below(&pairs, 30, 0, |_| Some(0)), Vec::<u32>::new());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shells_own_second_bash_and_console_host_are_no_command() {
+        let listed: Vec<Listed> = [
+            (10, 1, "bash.exe"),
+            (20, 10, "bash.exe"),
+            (21, 10, "conhost.exe"),
+            (30, 20, "bash.exe"),
+            (40, 1, "cmd.exe"),
+            (50, 40, "node.exe"),
+        ]
+        .map(|(pid, parent, name)| Listed {
+            pid,
+            parent,
+            name: name.to_owned(),
+        })
+        .into();
+
+        assert!(!has_command(&listed, 10, &[20, 21]));
+        assert!(has_command(&listed, 10, &[20, 21, 30]), "a script");
+        assert!(has_command(&listed, 40, &[50]));
+        assert!(!has_command(&listed, 40, &[]));
     }
 
     #[test]
