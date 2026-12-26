@@ -13,25 +13,27 @@ export const STEP_TITLES: Record<Step, string> = {
 };
 
 export const STEP_HEADINGS: Record<Step, string> = {
-  install: "Install Claude Code",
+  install: "Install the programs you use",
   accounts: "Add your accounts",
   defaults: "Pick the account for new tabs",
 };
 
 export const STEP_LEADS: Record<Step, string> = {
-  install: "Every Claude Code tab runs the official claude program.",
-  accounts: "Each account has its own sign-in, settings and chats.",
+  install:
+    "Tabs run these official programs. One is enough; the rest can come later.",
+  accounts:
+    "Accounts are for Claude Code. Each has its own sign-in, settings and chats.",
   defaults: "New tabs start on this account. You can pick another per tab.",
 };
 
-/** The AI CLI tabs run when Claude Code is missing; accounts are for Claude Code alone, so setup then skips them. */
-export function otherCliOnly(
-  programs: readonly ProgramChoice[] | undefined,
-): ProgramChoice | undefined {
-  if (!programs || installed(programs, "claude")) return undefined;
-  return OTHER_CLIS.map((id) => installed(programs, id)).find(
-    (choice) => choice !== undefined,
-  );
+/** The AI CLIs installed besides Claude Code; each signs in by itself, so setup needs no account for them. */
+export function otherClis(programs: readonly ProgramChoice[]): ProgramChoice[] {
+  return OTHER_CLIS.flatMap((id) => installed(programs, id) ?? []);
+}
+
+/** Whether tabs run only another AI CLI; accounts are for Claude Code alone, so setup then skips them. */
+function otherCliOnly(programs: readonly ProgramChoice[]): boolean {
+  return !installed(programs, "claude") && otherClis(programs).length > 0;
 }
 
 export function stepsFor(programs: readonly ProgramChoice[]): readonly Step[] {
@@ -58,15 +60,19 @@ export function finishBlocker(
   profiles: Profiles,
   programs: readonly ProgramChoice[] = [],
 ): string | undefined {
-  if (otherCliOnly(programs)) return undefined;
-  return profiles.accounts.length === 0 ? "Add an account first." : undefined;
+  if (otherClis(programs).length > 0 || profiles.accounts.length > 0)
+    return undefined;
+  // An empty list is still loading or failed, which does not say what is installed.
+  return programs.length > 0 && !installed(programs, "claude")
+    ? "Install a program first."
+    : "Add an account first.";
 }
 
 /** What setup still lacks, so a skipped walkthrough can say so on the start page. */
-export type Gap = "claude" | "account";
+export type Gap = "program" | "account";
 
 export const GAP_TEXT: Record<Gap, string> = {
-  claude: "Claude Code isn't installed, so tabs can only run a shell.",
+  program: "No AI program is installed, so tabs can only run a shell.",
   account: "No account yet. Claude Code tabs use its default sign-in.",
 };
 
@@ -75,15 +81,15 @@ export function setupGaps(
   profiles: Profiles,
   programs: readonly ProgramChoice[] | undefined,
 ): Gap[] {
-  if (otherCliOnly(programs)) return [];
+  if (otherClis(programs ?? []).length > 0) return [];
   const gaps: Gap[] = [];
-  if (programs && !installed(programs, "claude")) gaps.push("claude");
+  if (programs && !installed(programs, "claude")) gaps.push("program");
   if (profiles.accounts.length === 0) gaps.push("account");
   return gaps;
 }
 
 export function stepFor(gap: Gap): Step {
-  return gap === "claude" ? "install" : "accounts";
+  return gap === "program" ? "install" : "accounts";
 }
 
 /** A step is done once what it sets up exists; the last step is a choice, so it never shows done. */
@@ -92,7 +98,11 @@ export function stepDone(
   profiles: Profiles,
   programs: readonly ProgramChoice[],
 ): boolean {
-  if (step === "install") return installed(programs, "claude") !== undefined;
+  if (step === "install")
+    return (
+      installed(programs, "claude") !== undefined ||
+      otherClis(programs).length > 0
+    );
   if (step === "accounts") return profiles.accounts.length > 0;
   return false;
 }

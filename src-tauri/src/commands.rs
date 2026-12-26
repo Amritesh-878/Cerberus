@@ -22,7 +22,9 @@ use crate::handover::{
     take_chat,
 };
 use crate::live::{HearAgy, Live};
-use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
+use crate::programs::{
+    AGY_UPDATE, Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of,
+};
 use crate::pty::{Exit, Owner, PtyError, PtyManager, Runs, SessionId, SpawnRequest};
 use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError};
 use crate::sessions::procs::Probes;
@@ -90,6 +92,16 @@ impl Serialize for SpawnError {
 #[tauri::command]
 pub async fn list_programs() -> Vec<ProgramChoice> {
     blocking(move || Finder::from_env().choices()).await
+}
+
+/// The command that updates an installed `agy` too old for Cerberus to follow its chats; `None` for any other.
+#[tauri::command]
+pub async fn agy_update() -> Option<&'static str> {
+    blocking(|| {
+        let agy = Finder::from_env().agy()?;
+        (crate::agy::settings(&agy) == Settings::TooOld).then_some(AGY_UPDATE)
+    })
+    .await
 }
 
 /// Output arrives on `events` as raw bytes, then `{ state }`, `{ exitCode, ended }` or `{ lost }` as the program goes.

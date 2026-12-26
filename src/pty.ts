@@ -104,6 +104,11 @@ export function listPrograms(): Promise<ProgramChoice[]> {
   return invoke<ProgramChoice[]>("list_programs");
 }
 
+/** The command that updates an installed Antigravity CLI too old for Cerberus to follow its chats; `null` for any other. */
+export function agyUpdate(): Promise<string | null> {
+  return invoke<string | null>("agy_update");
+}
+
 const ACK_BATCH_BYTES = 64 * 1024;
 
 /** A program in a pseudo-terminal; calls run in order, and those made before it starts wait. */

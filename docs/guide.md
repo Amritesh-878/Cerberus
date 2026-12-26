@@ -6,9 +6,11 @@ How each part of Cerberus works, in more detail than the [README](../readme.md).
 
 The first launch opens a short walkthrough:
 
-1. **Install.** Checks that `claude` is installed. If not, it shows Anthropic's install command and
-   can open it in a shell tab (PowerShell on Windows, your login shell on macOS), typed but not
-   run: press Enter to install.
+1. **Install.** Lists Claude Code, Antigravity CLI and Codex CLI, each installed (with its path) or
+   not. One is enough. A missing one opens to its maker's install command, which **Open in
+   PowerShell** (your own shell on macOS and Linux) types in a shell tab but doesn't run: press Enter
+   to install, then **Check again**. An Antigravity CLI too old for Cerberus to follow its chats says
+   so and shows its update command.
 2. **Accounts.** Each account keeps its own sign-in, settings and chats, in its own folder.
    **Found on this computer** lists `~/.claude` (the default) and any `~/.claude-<name>` folder
    Claude Code has used, each with the email of the login it holds (or "not signed in"), read from
@@ -24,13 +26,16 @@ The first launch opens a short walkthrough:
    **Done** closes the tab, and **Keep the tab open** (or Escape) leaves it. It shows once per
    sign-in tab. Claude Code's own welcome screens after the sign-in can be skipped. A sign-in tab
    closed before its login appears asks nothing, and the account stays signed out.
+
+   Accounts are only for Claude Code. Antigravity CLI and Codex CLI sign in by themselves, each in
+   its own tab, so with only those installed setup is the Install step alone.
 3. **New tabs use.** The one account new tabs and Start a task start on.
 
-Setup ends with **Finish**, once there is an account, or with **Skip setup** at its top right.
-Nothing else leaves it: the sidebar shows only setup's own tabs (such as the installer),
+Setup ends with **Finish**, or with **Skip setup** at its top right. Finish needs an account, or
+Antigravity CLI or Codex CLI installed. Nothing else leaves setup: the sidebar shows only setup's own tabs (such as the installer),
 the app's shortcuts do nothing, and a `cerberus open` request waits until setup ends. Closing the
 app part way through reopens setup at the same step. After a skip, the start page says what is
-missing (Claude Code, or an account) and **Finish setup** reopens it there.
+missing (a program, or an account) and **Finish setup** reopens it there.
 
 ### Accounts and chats
 
@@ -198,7 +203,9 @@ instead of beside it, with a close button in its own bar.
 ### Antigravity CLI and Codex CLI tabs
 
 The new tab box lists **Antigravity CLI** (`agy`) and **Codex CLI** (`codex`) when they are
-installed, and neither when it isn't. `codex` is found on your `PATH`. `agy` is found in its
+installed. For a missing one it has a line, such as **Install Codex CLI**, that opens to the install
+command and where Cerberus looked. `codex` is found on your `PATH`, or in its installer's folder
+(`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` on Windows, `~/.local/bin` on macOS and Linux). `agy` is found in its
 installer's folder (`%LOCALAPPDATA%\agy\bin` on Windows, `~/.local/bin` on macOS and Linux), even
 when Cerberus started before the install, or on your `PATH` from a folder whose name has
 `antigravity` or `agy` in it; an unrelated program named `agy` elsewhere is not offered. To install:
@@ -206,8 +213,13 @@ when Cerberus started before the install, or on your `PATH` from a folder whose 
 ```sh
 irm https://antigravity.google/cli/install.ps1 | iex           # Antigravity CLI, Windows PowerShell
 curl -fsSL https://antigravity.google/cli/install.sh | bash    # Antigravity CLI, macOS and Linux
-npm install -g @openai/codex                                   # Codex CLI
+powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"    # Codex CLI, Windows
+curl -fsSL https://chatgpt.com/codex/install.sh | sh           # Codex CLI, macOS and Linux
 ```
+
+These are the commands on [Antigravity's](https://antigravity.google/docs/getting-started) and
+[Codex's](https://github.com/openai/codex#installing-and-running-codex-cli) own pages. A Codex CLI
+installed with npm or Homebrew works too.
 
 Google replaced Gemini CLI with Antigravity CLI for unpaid and Google One users on 2026-06-18. If
 your Gemini Code Assist plan still includes Gemini CLI, run `gemini` in a shell tab.
@@ -938,7 +950,7 @@ as `~/.local/bin/cerberus`; it refuses from an AppImage. In a dev build the comm
 | Program | What runs |
 |---|---|
 | Claude Code | `claude` from `PATH` |
-| Antigravity CLI, Codex CLI | `agy` from its install folder or `PATH`, `codex` from `PATH`, listed only when found |
+| Antigravity CLI, Codex CLI | `agy` and `codex` from `PATH` or their install folders, listed only when found |
 | PowerShell (Windows) | `pwsh` from `PATH`, else Windows PowerShell |
 | Git Bash (Windows) | `bin\bash.exe` under Git's install folder |
 | Shells (macOS) | Your login shell first, then `/bin/zsh`, `/bin/bash` and Homebrew's `fish`, then each other installed shell in `/etc/shells`, each with `-l` |

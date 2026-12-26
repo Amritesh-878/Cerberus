@@ -1275,16 +1275,33 @@ kbd {
   color: var(--faint);
 }
 
+/* A path or an install command is one long word, so it breaks anywhere rather than widen the menu. */
 .popover .menu-note-line {
   margin: 6px 8px 2px;
   font-size: 12px;
   color: var(--dim);
+  overflow-wrap: anywhere;
 }
 
-/* An install command is one long word, so it breaks anywhere rather than widen the menu. */
 .popover .menu-command {
-  overflow-wrap: anywhere;
   user-select: text;
+}
+
+.popover .menu-install summary {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--dim);
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.popover .menu-install summary:hover {
+  color: var(--text);
+}
+
+.popover .menu-install summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* A tracking link can run to hundreds of characters. */
@@ -1612,20 +1629,111 @@ kbd {
   margin-top: 24px;
 }
 
-.step-ok {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.step-ok svg {
-  color: #7fb27f;
-}
-
 .walkthrough .step-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.install-list {
+  padding: 0;
+  margin: 0 0 16px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.install-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.install-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 14px;
+}
+
+.walkthrough button.install-head {
+  height: auto;
+  padding: 8px 14px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+.walkthrough button.install-head:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.install-head svg {
+  flex: none;
+}
+
+.install-name {
+  flex: none;
+  font-weight: 600;
+}
+
+.install-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.install-state {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.install-state.ok svg {
+  color: #7fb27f;
+}
+
+.install-state.old {
+  color: var(--warn);
+}
+
+.install-head[aria-expanded="true"] .install-state svg {
+  transform: rotate(180deg);
+}
+
+.install-body {
+  padding: 4px 14px 6px;
+  overflow-wrap: anywhere;
+}
+
+/* A command longer than the card wraps, so all of it can be read before it is run. */
+.install-body pre {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+}
+
+/* A narrow row has no room for the path beside the name, so it goes below in full. */
+@media (width <= 720px) {
+  .install-head {
+    flex-wrap: wrap;
+  }
+
+  .install-path {
+    flex-basis: 100%;
+    order: 1;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .accounts {
