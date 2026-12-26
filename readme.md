@@ -19,13 +19,15 @@ It's free and runs on Windows, with macOS and Linux previews.
   account. You read every message before it's sent.
 - **Plan in one chat, build in another.** [Start a task](docs/guide/tasks.md) opens a coder tab, in
   its own git worktree if you like, and brings its handoff back to the planner.
-- **Find any chat** by [what was said in it](docs/guide/search.md), across every account and folder.
+- **Find a chat** by [what was said in it](docs/guide/search.md), across every account and folder.
+  Antigravity chats are found by title.
 - **See what's going on.** The sidebar shows which chats [need you](docs/guide/alerts.md), and the
   [right panel](docs/guide/panel.md) shows usage, written files, changes and pull requests.
 - **Services** keep [dev servers and tunnels](docs/guide/services.md) running without a tab.
 - **[Antigravity CLI and Codex CLI](docs/guide/other-programs.md)** open in tabs too.
 
-Cerberus types, and you press Enter. It never switches accounts by itself, and it isn't a way to share
+Cerberus types, and you press Enter. Only a message between accounts goes out without it, once you
+approve it. Cerberus never switches accounts by itself, and it isn't a way to share
 or pool subscriptions.
 
 ## Install
