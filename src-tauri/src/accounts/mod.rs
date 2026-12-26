@@ -48,6 +48,9 @@ const PANEL_FOLDED_AT_FIRST: [&str; 2] = ["connectors", "tokens"];
 const MAX_FAVOURITES: usize = 200;
 const MAX_SKILL_NAME: usize = 200;
 
+/// Saved as the new tab program for the Shell button, whose own setting picks which shell it opens.
+const SHELL_ENTRY: &str = "shell";
+
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
@@ -82,6 +85,8 @@ pub enum AccountsError {
     LastAccount(String),
     #[error("not a shell Cerberus knows: {0}")]
     UnknownShell(String),
+    #[error("not a program Cerberus knows: {0}")]
+    UnknownProgram(String),
     #[error("not a colour Cerberus knows: {0}")]
     UnknownColor(String),
     #[error(transparent)]
@@ -189,6 +194,9 @@ pub struct Profiles {
     pub default_account: Option<AccountId>,
     /// The program id the Shell button opens; `None` opens the first shell installed.
     pub shell: Option<String>,
+    /// What a new tab opens in one click: a program id or `SHELL_ENTRY`; `None` opens the first installed.
+    #[serde(default)]
+    pub new_tab_program: Option<String>,
     pub start_folder: Option<PathBuf>,
     /// In pixels; `None` keeps the app's default.
     #[serde(default)]
@@ -248,6 +256,7 @@ impl Default for Profiles {
             accounts: Vec::new(),
             default_account: None,
             shell: None,
+            new_tab_program: None,
             start_folder: None,
             sidebar_width: None,
             panel: PanelPrefs::default(),
@@ -725,6 +734,22 @@ impl Accounts {
         }
         self.update(|p| {
             p.shell = Some(shell);
+            Ok(())
+        })
+    }
+
+    /// Need not be installed, so the choice stays for when the program is back.
+    pub fn set_new_tab_program(&self, program: String) -> Result<Profiles, AccountsError> {
+        let known = program == SHELL_ENTRY
+            || Finder::from_env()
+                .choices()
+                .iter()
+                .any(|c| c.id == program && !c.is_shell);
+        if !known {
+            return Err(AccountsError::UnknownProgram(program));
+        }
+        self.update(|p| {
+            p.new_tab_program = Some(program);
             Ok(())
         })
     }
@@ -1565,6 +1590,25 @@ mod tests {
         let installed = if cfg!(windows) { "git-bash" } else { "bash" };
         let saved = accounts.set_shell(installed.to_owned()).unwrap();
         assert_eq!(saved.shell.as_deref(), Some(installed));
+    }
+
+    #[test]
+    fn only_a_known_program_is_saved_for_new_tabs_installed_or_not() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        assert_eq!(accounts.load().unwrap().new_tab_program, None);
+
+        for refused in ["notepad", "git-bash", "bash"] {
+            assert!(matches!(
+                accounts.set_new_tab_program(refused.to_owned()),
+                Err(AccountsError::UnknownProgram(_))
+            ));
+        }
+        for known in ["claude", "agy", "codex", SHELL_ENTRY] {
+            accounts.set_new_tab_program(known.to_owned()).unwrap();
+            let saved = accounts.load().unwrap();
+            assert_eq!(saved.new_tab_program.as_deref(), Some(known));
+        }
     }
 
     #[test]
