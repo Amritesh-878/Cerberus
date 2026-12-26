@@ -1296,6 +1296,15 @@ kbd {
   user-select: text;
 }
 
+/* A tracking link can run to hundreds of characters. */
+.popover .link-address {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
 .popover .menu-note-line.error {
   color: #f07070;
 }

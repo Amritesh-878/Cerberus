@@ -16,6 +16,7 @@ import {
   type EnvironmentChange,
 } from "./environment";
 import { shortcutFor } from "./keys";
+import type { PickedLink } from "./links";
 import { createLimitMoves } from "./limitMoves";
 import { createLoginWatch } from "./loginWatch";
 import { createMessaging } from "./messaging";
@@ -29,6 +30,7 @@ import type { MenuPlace } from "./TabMenu";
 import { createTabs } from "./tabsState";
 import { createTaskFlow } from "./taskFlow";
 import { stepTab, tabOrder, type TabId } from "./tree";
+import { followTyping } from "./typingFocus";
 import { createUpdates } from "./updateState";
 
 /** Every part of the window's state, made in the order they depend on each other. */
@@ -96,6 +98,8 @@ export function createAppModel() {
     tab: TabId;
     chosen?: Account;
   }>();
+  // The link right-clicked in a terminal, and the tab that gets the keyboard back.
+  const [linkMenu, setLinkMenu] = createSignal<PickedLink & { tab: TabId }>();
   const [sheet, setSheet] = createSignal(false);
   // The sidebar's own row menu, a layer like the tab menu above.
   const [sidebarMenu, setSidebarMenu] = createSignal(false);
@@ -141,6 +145,7 @@ export function createAppModel() {
   const layerOpen = () =>
     otherDialog() ||
     pillMenu() !== undefined ||
+    linkMenu() !== undefined ||
     sidebarMenu() ||
     tabs.opening() !== undefined ||
     limits.limitShown() !== undefined ||
@@ -210,6 +215,11 @@ export function createAppModel() {
   onMount(() => {
     // Capture phase, so a shortcut never reaches the terminal as input.
     window.addEventListener("keydown", onShortcut, true);
+    // After the shortcuts, which stop a key they answer.
+    const unfollow = followTyping(window, () => {
+      const id = shown();
+      if (id !== undefined && !layerOpen()) inputs.focusers.get(id)?.();
+    });
     // The macOS Help menu item sends this, since its Cmd+/ never reaches the page.
     const fromMenu = listen("show-shortcuts", () => setSheet((open) => !open));
     // `claude --resume` in a shell tab named a chat another tab has open, or another account holds.
@@ -242,6 +252,7 @@ export function createAppModel() {
     });
     onCleanup(() => {
       window.removeEventListener("keydown", onShortcut, true);
+      unfollow();
       for (const listening of [fromMenu, elsewhere]) {
         void listening.then((stop) => {
           stop();
@@ -267,6 +278,8 @@ export function createAppModel() {
     cacheHints,
     pillMenu,
     setPillMenu,
+    linkMenu,
+    setLinkMenu,
     sheet,
     setSheet,
     setSidebarMenu,
