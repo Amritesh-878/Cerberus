@@ -6,15 +6,19 @@ const heads = (() => {
     "Middle would like it known that it was working.",
     "Right does the weekends. It isn't the weekend.",
   ];
-  /** The icon's chevron and cursor, which make a face if you let them. */
+  /** Two eyes, and nothing else. */
   function face() {
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 34 22");
     svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(NS, "path");
-    path.setAttribute("d", "M4 4l9 7-9 7M20 18h9");
-    svg.append(path);
+    for (const x of [4, 23]) {
+      const eye = document.createElementNS(NS, "rect");
+      const size = { x, y: 4, width: 7, height: 14, rx: 3.5 };
+      for (const [name, value] of Object.entries(size))
+        eye.setAttribute(name, value);
+      svg.append(eye);
+    }
     return svg;
   }
 
@@ -32,8 +36,6 @@ const heads = (() => {
       const far = Math.hypot(dx, dy) || 1;
       const near = Math.min(1, far / 160);
       const set = (name, value) => head.el.style.setProperty(name, value);
-      // Straight above or below, a head keeps the side it already faces.
-      if (Math.abs(dx) > 24) set("--side", dx < 0 ? -1 : 1);
       set("--x", `${(dx / far) * near * 13}px`);
       set("--y", `${(dy / far) * near * 6}px`);
     }
