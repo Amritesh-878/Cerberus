@@ -49,7 +49,9 @@ test("a question waits until it is answered, and alerts as it comes", () => {
     kind: "waiting",
     asking: true,
   });
-  expect(alertFor(asking, 1, ASKING, view)).toBeUndefined();
+  expect(alertFor(asking, 1, ASKING, view), "the next question").toEqual({
+    kind: "asking",
+  });
   expect(alertFor(EMPTY, 1, ASKING, view)).toBeUndefined();
   const idle = reported(EMPTY, 1, IDLE, 2);
   expect(alertFor(idle, 1, ASKING, view)).toEqual({ kind: "asking" });

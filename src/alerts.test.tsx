@@ -160,6 +160,27 @@ test("a Claude tab that asks while hidden says so once, keeps its mark when open
   expect(desktop.sent).toHaveLength(1);
 });
 
+test("a second question right after the first alerts too", async () => {
+  const ASKING = { state: "asking" };
+  const { pty, render } = app();
+  const root = await render();
+  await open(root, "planner");
+  await open(root, "coder");
+
+  emit(pty.spawned, 0, WORKING, ASKING);
+  await settle();
+  emit(pty.spawned, 0, ASKING);
+  await settle();
+
+  expect(desktop.sent.map((sent) => field(sent, "body"))).toEqual([
+    "Needs your answer",
+    "Needs your answer",
+  ]);
+  expect(root.querySelector(".mark")?.getAttribute("title")).toBe(
+    "Needs your answer",
+  );
+});
+
 test("on macOS a notification has the button its click is reported with", async () => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
