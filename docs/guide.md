@@ -421,8 +421,8 @@ account has is reported as such. Cerberus finds the chat by its file name only a
 
 A `claude` started another way (by full path, or from a shell that puts its own folder first)
 has no message helper. The bar above the tab says "Started by hand: messages need a Claude tab."
-with **Reopen as Claude tab**, which closes the shell and that `claude` (asking first while it is
-working) and starts the same chat again as a Claude Code tab.
+with **Reopen as Claude tab**, which closes the shell and that `claude` (asking first when that ends
+work, as closing does) and starts the same chat again as a Claude Code tab.
 
 A reload of the window would end every tab's program, so an installed Cerberus blocks it: the
 window's own right-click menu (text boxes and the app's menus keep theirs), F5, Ctrl+R and
@@ -606,8 +606,8 @@ The gear on the Environment card edits the tab on screen. Nothing changes until 
   question shows, a line over the tab says so, with **Open a tab there**; Cerberus never answers it.
 - **A new main folder** restarts the tab there. A Claude Code chat is copied to the new folder's
   project on the same account and resumes with `claude --resume`, so it keeps its history; the old
-  folder keeps its copy. If the chat is working or has background tasks running, the dialog asks first. A shell tab just restarts
-  in the new folder.
+  folder keeps its copy. A shell tab just restarts
+  in the new folder. If the restart would end work, the dialog says what and asks first, as closing the tab does.
 - **Environment variables** are set for the tab's program each time it starts, under the ones
   Cerberus manages: `CLAUDE_CONFIG_DIR`, `TERM`, `COLORTERM`, `ZDOTDIR`, the variables Claude Code
   sets for its own shells, and any name starting with `CERBERUS_` or `CLAUDE_CODE_MESSAGING_` are
@@ -843,7 +843,8 @@ tab message a Claude Code tab on another of your accounts, and every message wai
   session, not as your words. When that isn't possible, Cerberus types the message into the
   target's input box instead, never pressing Enter: you press Enter there to send it, and the popup
   says so. If the target is a shell tab whose `claude` has exited, the message fails with "the target
-  chat has ended" and nothing is typed. If the inbox took the message but the tab hasn't shown it within 5 seconds (a long turn,
+  chat has ended" and nothing is typed. Nothing is typed into a chat that waits for your answer either, since the
+  text could pick one: answer its question first, then approve or type it in. If the inbox took the message but the tab hasn't shown it within 5 seconds (a long turn,
   say), the popup says it may still arrive and offers **Type it in instead**. Nothing is typed
   unless you click it, but the inbox copy can still show after you do: check the target chat
   before pressing Enter, or the message arrives twice.
