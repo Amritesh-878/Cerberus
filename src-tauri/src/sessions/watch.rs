@@ -515,6 +515,12 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_that_asks_is_still_in_its_turn() {
+        assert!(TabState::Working.mid_turn() && TabState::Asking.mid_turn());
+        assert!(!TabState::Idle.mid_turn());
+    }
+
+    #[test]
     fn a_command_left_running_is_told_until_a_turn_ends_without_one() {
         let mut tracker = Tracker::default();
 

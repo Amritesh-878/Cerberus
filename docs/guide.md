@@ -126,9 +126,10 @@ accounts, **Resume chat** for an ended chat, and **Accounts**, always last.
 and says what would end, such as "2 background tasks are still running". **Keep open**, Escape or a click
 outside leaves everything as it was; **End and close** ends it. With nothing running a tab closes at once. It asks for:
 
-- a chat that is working or, on an Antigravity tab, waiting for your answer;
+- a chat that is working or waiting for your answer;
 - a chat's background commands and subagents. For Claude Code these come from the live cards, so with **Live cards**
-  off, or for a `claude` the cards can't follow, an idle chat closes without a question. A question about a chat that is working
+  off, or for a `claude` the cards can't follow, Cerberus sees only that a finished turn left a background
+  command running, not subagents. A question about a chat that is working
   then says Cerberus can't see its background tasks;
 - a command running in a shell tab. On macOS and Linux one put in the background with `&` isn't seen.
 
@@ -353,7 +354,7 @@ none, the line ends after the file. Cerberus never reads the handoff into the me
 reads the file itself.
 
 - **Planner on the same account**: the line is typed into the planner's input, or once its chat is
-  ready if it wasn't running. Edit it there and send it yourself.
+  ready if it wasn't running or waits for your answer. Edit it there and send it yourself.
 - **From or to an Antigravity tab**: typed into the planner the same way, whichever account the other tab is
   on. An Antigravity planner that is working, or waiting on your answer, gets the line when its turn ends.
 - **Claude planner on another account**, from a Claude coder: the line waits in the approval popup of

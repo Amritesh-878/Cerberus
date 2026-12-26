@@ -307,7 +307,13 @@ export function createAppModel() {
     // Typed into the chat's input for the user to send; a shell tab or an ended chat gets nothing.
     typeIntoChat: (text: string) => {
       const id = chatShown();
-      if (id !== undefined) inputs.typers.get(id)?.(text);
+      if (id === undefined) return;
+      // It would land on the open question and could answer it.
+      if (inputs.lastState.get(id) === "asking") {
+        setAlert(id, "Answer the chat's question first.");
+        return;
+      }
+      inputs.typers.get(id)?.(text);
     },
     typeCompact: (id: TabId) => {
       const type = inputs.typers.get(id);
