@@ -422,6 +422,17 @@ const rubble = (() => {
     let then = 0;
     let frame = 0;
 
+    /** Runs one frame's work. If it fails, the page comes back at once, since it would stay locked otherwise. */
+    const next = (work) =>
+      requestAnimationFrame((now) => {
+        try {
+          work(now);
+        } catch (error) {
+          console.error("the crash stopped:", error);
+          finish();
+        }
+      });
+
     function resize(one, to) {
       one.width = width * to;
       one.height = height * to;
@@ -441,7 +452,7 @@ const rubble = (() => {
       while (!done && performance.now() - from < SLICE)
         done = Boolean(taking.next().done);
       spent += performance.now() - from;
-      frame = requestAnimationFrame(done ? open : take);
+      frame = next(done ? open : take);
     }
 
     /** The first picture is the page itself, so nobody sees the change. */
@@ -569,7 +580,7 @@ const rubble = (() => {
       }
       const quiet = time > 2.2 && world.flying < 0.02 && clear();
       if (!moving || quiet || clock > kind.drop + 3.5) offer();
-      frame = moving ? requestAnimationFrame(step) : 0;
+      frame = moving ? next(step) : 0;
     }
 
     /** Moves what has come to rest to the lower canvas, a few frames' worth at a time, and takes off it what wakes. */
@@ -670,7 +681,7 @@ const rubble = (() => {
         p.fromSize = p.size;
         p.wait = ((height - p.homeY) / height) * 0.35 + Math.random() * 0.12;
       }
-      if (!frame) frame = requestAnimationFrame(step);
+      if (!frame) frame = next(step);
     }
 
     function finish() {
@@ -696,7 +707,7 @@ const rubble = (() => {
       hit = { clock, time };
       world.kick(e.clientX, e.clientY);
       then = performance.now();
-      if (!frame) frame = requestAnimationFrame(step);
+      if (!frame) frame = next(step);
     });
     /** The page is gone, so it gets no keys; the browser keeps its own shortcuts. */
     function onKey(e) {
@@ -718,7 +729,7 @@ const rubble = (() => {
     addEventListener("resize", finish);
 
     // The key goes down first.
-    frame = requestAnimationFrame(take);
+    frame = next(take);
   }
 
   let warm = false;

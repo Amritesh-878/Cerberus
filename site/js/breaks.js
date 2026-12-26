@@ -386,7 +386,7 @@ const breaks = (() => {
     const [name] = left;
     deck = { left: left.slice(1), last: name };
     store.set(KEY, deck);
-    return { drop: 0, bounce: 0, ...ALL[name], name };
+    return { drop: 0, bounce: 0, ...ALL[name] };
   }
 
   return { next, GRAVITY };

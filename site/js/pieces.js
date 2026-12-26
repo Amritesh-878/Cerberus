@@ -525,6 +525,8 @@ const pieces = (() => {
       if (box.width < 3 || box.height < 3) return;
       const at = snapped(box);
       if (el instanceof HTMLImageElement) {
+        // A picture that didn't load can't be drawn.
+        if (!el.naturalWidth) return;
         const picture = (pen) => pen.drawImage(el, 0, 0, at.width, at.height);
         if (inside(at, view))
           addPicture(at, NONE, at.width, at.height, picture, extra);

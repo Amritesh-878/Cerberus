@@ -187,9 +187,15 @@ const deck = (() => {
   const WIPED = "Removed '/'. That was load-bearing.";
   let wiping = 0;
   function wipe() {
-    wiping = demo.begin("crash", WIPED) ? 0 : setTimeout(wipe, 900);
-    if (!wiping) emit("found", "blue");
+    if (!demo.begin("crash", WIPED)) wiping = setTimeout(wipe, 900);
   }
+  // Any crash that starts while the command waits has done its job, so it never crashes the page twice.
+  on("feature", (name) => {
+    if (name !== "crash" || !wiping) return;
+    clearTimeout(wiping);
+    wiping = 0;
+    emit("found", "blue");
+  });
 
   const run = (name) => (words) => {
     demo.begin(name, words);
