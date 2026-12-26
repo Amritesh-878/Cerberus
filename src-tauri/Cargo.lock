@@ -431,6 +431,7 @@ dependencies = [
  "memchr",
  "portable-pty",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

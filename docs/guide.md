@@ -1061,11 +1061,16 @@ offers **Review**, which opens it in About, **Later**, and **Don't show again**,
 off. **Check when Cerberus starts** in About turns it on or off at any time. Nothing downloads or
 installs until you go through the two steps below.
 
+**What's new in this version**, under the version in About, opens the release notes of the version you
+run. They are part of the app, so nothing is asked of the network. After an update, the first start
+says once that Cerberus was updated, in a card in the top right corner: **What's new** opens those
+notes and **Close** puts the card away.
+
 A check reads `latest.json` from the newest published release of
 [Amritesh-878/Cerberus](https://github.com/Amritesh-878/Cerberus/releases), and carries no account,
 tab or usage data. Drafts and prereleases are never offered.
 
-When there is a newer version, it shows with its release notes, and updating takes two steps.
+When there is a newer version, it shows with its own release notes, under its number, and updating takes two steps.
 **Update to** the version says what a restart ends: your tabs come back and resume their chats, but
 text you haven't sent is lost, anything running in a shell tab ends, and running services stop.
 It counts what is running now, such as "1 chat still working, 2 background tasks".

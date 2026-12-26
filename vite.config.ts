@@ -3,11 +3,19 @@ import process from "node:process";
 import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
+import { appVersion, notesFor } from "./scripts/releaseNotes.js";
+
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(({ mode }) => ({
   // Solid's HMR runtime cannot resolve under Vitest.
   plugins: [solid({ hot: mode !== "test" })],
+  // The running version's notes alone, so About shows them with no network.
+  define: {
+    __RELEASE_NOTES__: JSON.stringify(
+      notesFor(import.meta.dirname, appVersion(import.meta.dirname)),
+    ),
+  },
   // Keeps Rust compiler errors on screen during `tauri dev`.
   clearScreen: false,
   server: {

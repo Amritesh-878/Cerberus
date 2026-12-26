@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 
 const STEPS = [
+  ["node", ["scripts/releaseNotes.js"], "."],
   ["pnpm", ["run", "lint"], "."],
   ["pnpm", ["run", "typecheck"], "."],
   ["pnpm", ["test"], "."],

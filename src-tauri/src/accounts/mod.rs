@@ -232,6 +232,9 @@ pub struct Profiles {
     /// When a check on start last ran, answered or not, in Unix seconds.
     #[serde(default)]
     pub updates_checked: Option<u64>,
+    /// The version that ran last, so the first start after an update can say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_version: Option<String>,
     /// Where setup is, until it is finished or skipped; a file from before the setting has finished it.
     #[serde(default)]
     pub setup: Option<SetupStep>,
@@ -278,6 +281,7 @@ impl Default for Profiles {
             warn_at: DEFAULT_WARN_AT,
             check_updates: None,
             updates_checked: None,
+            last_version: None,
             setup: Some(SetupStep::Install),
             retired: Vec::new(),
             usage: Vec::new(),
@@ -664,10 +668,18 @@ impl Accounts {
         })
     }
 
-    /// `None` ends setup, by finishing or skipping it.
-    pub fn set_setup(&self, step: Option<SetupStep>) -> Result<Profiles, AccountsError> {
+    /// `None` ends setup, by finishing or skipping it, and `version` is the one running.
+    pub fn set_setup(
+        &self,
+        step: Option<SetupStep>,
+        version: &str,
+    ) -> Result<Profiles, AccountsError> {
         self.update(|p| {
             p.setup = step;
+            if step.is_none() {
+                // Kept with the end of setup, or a first install would then look like an update from an older version.
+                p.last_version.get_or_insert_with(|| version.to_owned());
+            }
             Ok(())
         })
     }

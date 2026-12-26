@@ -13,7 +13,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Before the installers, so a release with no written notes stops within a minute.
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check this version has release notes
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: node scripts/releaseNotes.js "$TAG"
+
   build:
+    needs: notes
     strategy:
       fail-fast: false
       matrix:
@@ -246,65 +260,26 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: installer-*
           merge-multiple: true
           path: installer
 
-      # Installed copies read latest.json from the newest published release; a prerelease never becomes that.
+      # A prerelease gets none, so installed copies are never offered it.
       - name: Write latest.json
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          sigs=(installer/*.sig)
-          if [ ${#sigs[@]} -eq 0 ]; then
-            echo "::warning::No update signatures, so no latest.json: installed copies are not offered this release."
-            exit 0
-          fi
-          case "$GITHUB_REF_NAME" in
-            *-*)
-              echo "::notice::$GITHUB_REF_NAME is a prerelease, so it gets no latest.json."
-              exit 0
-              ;;
-          esac
-          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          entry() {
-            local files=(installer/$1)
-            if [ ${#files[@]} -ne 1 ] || [ ! -f "${files[0]}.sig" ]; then
-              echo "::error::Expected one $1 and its .sig, found ${#files[@]}" >&2
-              return 1
-            fi
-            jq -n --arg url "$base/$(basename "${files[0]}")" --rawfile sig "${files[0]}.sig" \
-              '{url: $url, signature: ($sig | gsub("\\s"; ""))}'
-          }
-          windows=$(entry '*-setup.exe')
-          mac=$(entry '*.app.tar.gz')
-          linux=$(entry '*.AppImage')
-          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body)
-          jq -n --arg version "${GITHUB_REF_NAME#v}" --arg notes "$notes" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --argjson windows "$windows" --argjson mac "$mac" --argjson linux "$linux" \
-            '{version: $version, notes: $notes, pub_date: $date,
-              platforms: {"windows-x86_64": $windows, "darwin-aarch64": $mac, "linux-x86_64": $linux}}' \
-            > installer/latest.json
-          cat installer/latest.json
+        run: node scripts/latestJson.js "$GITHUB_REF_NAME"
 
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
-          NOTES: >-
-            macOS (Apple silicon): the app is not signed by Apple. After copying Cerberus to
-            Applications, run `xattr -dr com.apple.quarantine /Applications/Cerberus.app` once,
-            or open it, close the warning and choose Open Anyway in System Settings > Privacy &
-            Security. Linux (x86_64, preview): run the AppImage after `chmod +x`, or install the
-            .deb with `sudo apt install ./Cerberus_<version>_amd64.deb`. On Arch, the AUR package
-            `cerberus-bin` installs this release's .deb. From the AppImage, Accounts > Install
-            `cerberus` command writes `~/.local/bin/cerberus`, which runs the AppImage; install it
-            again if you move the AppImage.
         # A prerelease is marked so, so publishing it never moves the latest release, where installed copies look.
         run: |
           prerelease=()
           case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${prerelease[@]}" \
-            --title "Cerberus $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes installer/*
+            --title "Cerberus $GITHUB_REF_NAME" --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md" installer/*

@@ -47,6 +47,8 @@ export function createAppModel() {
     show: () => {
       setup.showPage("accounts");
     },
+    clear: () =>
+      !setup.inSetup() && !otherDialog() && limits.limitShown() === undefined,
     changed: setup.changed,
   });
   const keys = createShortcutKeys(setup);
