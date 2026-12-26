@@ -8,8 +8,8 @@ import {
   type Profiles,
   savedColor,
 } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import type { Target } from "./carry";
-import { AccountDot } from "./icons";
 import { placeBox } from "./place";
 
 export interface MenuPlace {
@@ -183,7 +183,11 @@ export function TabMenu(props: {
                 {(account) => (
                   <>
                     <div class="menu-account">
-                      <AccountDot id={account().id} color={account().color} />
+                      <AccountTag
+                        name={account().name}
+                        id={account().id}
+                        color={account().color}
+                      />
                       <span class="menu-text">{account().name}</span>
                       <span class="menu-key">{account().status}</span>
                     </div>
@@ -234,7 +238,8 @@ export function TabMenu(props: {
                       pick(target.account);
                     }}
                   >
-                    <AccountDot
+                    <AccountTag
+                      name={target.account.name}
                       id={target.account.id}
                       color={target.account.color}
                     />

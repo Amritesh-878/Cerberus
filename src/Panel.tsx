@@ -11,9 +11,9 @@ import {
 
 import { AgyConnectorsCard, AgySkillsCard, AgyUsageCard } from "./AgyCards";
 import { type AccountId, type Profiles, savedColor } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { Card, Note, Row } from "./Cards";
 import {
-  AccountDot,
   BranchIcon,
   ChevronIcon,
   CloseIcon,
@@ -22,6 +22,7 @@ import {
   FolderIcon,
   GearIcon,
   MoreIcon,
+  PeopleIcon,
   PlugIcon,
   PlusIcon,
   SkillIcon,
@@ -201,6 +202,30 @@ export function Panel(props: {
   };
   const starred = () => (skills() ?? []).filter(isStarred);
   const unstarred = () => (skills() ?? []).filter((s) => !isStarred(s));
+  let aside: HTMLElement | undefined;
+  // The star last toggled while it had the focus; its row is redrawn in the other group, and again if the save fails.
+  let toggled: { account: AccountId; name: string } | undefined;
+  createEffect(
+    on(
+      createMemo(() => JSON.stringify(starred().map((s) => s.name))),
+      () => {
+        // Only a focus the redraw dropped comes back, never one the user moved.
+        if (document.activeElement !== document.body) return;
+        if (toggled === undefined || toggled.account !== account()?.id) return;
+        const card = aside?.querySelector('[data-card="skills"]');
+        const label = favouriteLabel(toggled.name);
+        const star = [
+          ...(card?.querySelectorAll<HTMLElement>(".star") ?? []),
+        ].find((s) => s.getAttribute("aria-label") === label);
+        const next =
+          star ??
+          card?.querySelector<HTMLElement>(".skills-more") ??
+          card?.querySelector<HTMLElement>(".card-title");
+        next?.focus();
+      },
+      { defer: true },
+    ),
+  );
   const shiftHeld = createShiftHeld();
   const skillRow = (skill: Skill) => (
     <SkillRow
@@ -210,6 +235,11 @@ export function Panel(props: {
       state={props.state}
       canType={props.canType}
       shiftHeld={shiftHeld()}
+      onToggled={(name, focused) => {
+        const id = account()?.id;
+        toggled =
+          focused && id !== undefined ? { account: id, name } : undefined;
+      }}
       onType={props.onType}
     />
   );
@@ -217,6 +247,9 @@ export function Panel(props: {
   return (
     <aside
       class="panel"
+      ref={(el) => {
+        aside = el;
+      }}
       aria-label="Tab details"
       style={{ "--panel-width": `${String(props.state.width())}px` }}
     >
@@ -274,7 +307,7 @@ export function Panel(props: {
               when={account()}
               fallback={
                 <Show when={!otherCli()}>
-                  <Row icon={<span class="dot none" />} text="No account" />
+                  <Row icon={<PeopleIcon />} text="No account" />
                 </Show>
               }
             >
@@ -283,10 +316,16 @@ export function Panel(props: {
                 return (
                   <Row
                     icon={
-                      <AccountDot
-                        id={tabAccount().id}
-                        color={savedColor(props.profiles, tabAccount().id)}
-                      />
+                      <Show
+                        when={props.profiles.accounts.length > 1}
+                        fallback={<PeopleIcon />}
+                      >
+                        <AccountTag
+                          name={accountName(tabAccount().id, tabAccount().name)}
+                          id={tabAccount().id}
+                          color={savedColor(props.profiles, tabAccount().id)}
+                        />
+                      </Show>
                     }
                     text={accountName(tabAccount().id, tabAccount().name)}
                     detail={
@@ -553,13 +592,8 @@ function skillTitle(skill: Skill, canType: boolean): string {
   return lines.filter((line) => line !== null).join("\n");
 }
 
-/** A star redraws its row in the other group, so the keyboard follows it there, or goes to the fold that hid it. */
-function refocusStar(card: Element, label: string | null): void {
-  queueMicrotask(() => {
-    const stars = [...card.querySelectorAll<HTMLElement>(".star")];
-    const moved = stars.find((s) => s.getAttribute("aria-label") === label);
-    (moved ?? card.querySelector<HTMLElement>(".skills-more"))?.focus();
-  });
+function favouriteLabel(name: string): string {
+  return `Favourite ${name}`;
 }
 
 function SkillRow(props: {
@@ -569,6 +603,8 @@ function SkillRow(props: {
   state: PanelState;
   canType: boolean;
   shiftHeld: boolean;
+  /** Before a star changes; whether the star had the focus. */
+  onToggled: (name: string, focused: boolean) => void;
   onType: (text: string) => void;
 }) {
   const [pointed, setPointed] = createSignal(false);
@@ -633,17 +669,16 @@ function SkillRow(props: {
         <button
           type="button"
           class="star"
-          aria-label={`Favourite ${props.skill.name}`}
+          aria-label={favouriteLabel(props.skill.name)}
           aria-pressed={props.starred}
           title={props.starred ? "Unpin from the top" : "Pin to the top"}
           onClick={(event) => {
             if (props.account === undefined) return;
-            const star = event.currentTarget;
-            const card = star.closest(".card");
-            const focused = document.activeElement === star;
+            props.onToggled(
+              props.skill.name,
+              document.activeElement === event.currentTarget,
+            );
             props.state.toggleFavourite(props.account, props.skill.name);
-            if (focused && card)
-              refocusStar(card, star.getAttribute("aria-label"));
           }}
         >
           <StarIcon />

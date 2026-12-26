@@ -21,6 +21,7 @@ import {
   suggestConfigDir,
   swatchOf,
 } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { ColorPicker } from "./ColorPicker";
 import {
   FoundFolders,
@@ -28,7 +29,6 @@ import {
   offerFor,
   SameLoginOffer,
 } from "./FoundFolders";
-import { AccountDot } from "./icons";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import { installed, type Tab, tabFor } from "./tab";
@@ -205,7 +205,7 @@ export function AccountsStep(props: {
             <li>
               <button
                 type="button"
-                class="dot-button"
+                class="tag-button"
                 aria-label={`Colour: ${swatchOf(account.id, account.color).label}. Change ${account.name}'s colour`}
                 aria-expanded={picking() === account.id}
                 title="Change colour"
@@ -215,7 +215,12 @@ export function AccountsStep(props: {
                   );
                 }}
               >
-                <AccountDot id={account.id} color={account.color} />
+                <AccountTag
+                  always
+                  name={account.name}
+                  id={account.id}
+                  color={account.color}
+                />
               </button>
               <Show
                 when={editing() === account.id}

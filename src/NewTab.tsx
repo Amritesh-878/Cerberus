@@ -18,7 +18,8 @@ import {
   type Profiles,
   statusText,
 } from "./accounts";
-import { AccountDot, ClaudeIcon, ProgramIcon, ShellIcon } from "./icons";
+import { AccountTag } from "./AccountTag";
+import { ClaudeIcon, ProgramIcon, ShellIcon } from "./icons";
 import { type Anchor, placeBox, type Side } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
@@ -150,7 +151,11 @@ export function NewTab(props: {
                   title={statusText(props.statuses.get(account.id))}
                   onClick={() => setAccountId(account.id)}
                 >
-                  <AccountDot id={account.id} color={account.color} />
+                  <AccountTag
+                    name={account.name}
+                    id={account.id}
+                    color={account.color}
+                  />
                   {account.name}
                 </button>
               )}

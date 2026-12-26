@@ -2,8 +2,9 @@ import { shownTitle } from "./tree";
 import { For, Show } from "solid-js";
 
 import { type Profiles, savedColor, statusText } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import type { AppModel } from "./appModel";
-import { AccountDot, MenuIcon, PanelIcon } from "./icons";
+import { MenuIcon, PanelIcon } from "./icons";
 import { noteText } from "./messaging";
 
 /** The bar over the stage: where the shown tab sits, what failed to save, its account and the panel button. */
@@ -11,6 +12,11 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
   const app = () => props.app;
   const tabs = () => props.app.tabs;
   const layout = () => props.app.sidebar;
+  const accountName = () => {
+    const launched = tabs().shownTab()?.launch.account;
+    const saved = props.profiles.accounts.find((a) => a.id === launched?.id);
+    return saved?.name ?? launched?.name ?? "";
+  };
   // Each saved setting that failed, with the words its badge shows.
   const saveErrors = () => [
     { error: tabs().saveError(), label: "Tabs not saved" },
@@ -137,12 +143,12 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
                 });
             }}
           >
-            <AccountDot
+            <AccountTag
+              name={accountName()}
               id={account().id}
               color={savedColor(props.profiles, account().id)}
             />
-            {props.profiles.accounts.find((a) => a.id === account().id)?.name ??
-              account().name}
+            {accountName()}
           </button>
         )}
       </Show>

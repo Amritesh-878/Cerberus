@@ -1,6 +1,5 @@
 import { Match, Switch } from "solid-js";
 
-import { type AccountId, accountColor } from "./accounts";
 export function ClaudeIcon(props: { size?: number }) {
   return (
     <svg
@@ -175,18 +174,6 @@ export function AppIcon(props: { size?: number }) {
       <rect x="5" y="9" width="30" height="24" rx="3" />
       <path d="M5 15h30M9 12h4M15 12h4M21 12h4M11 21l4 3-4 3M18 28h6" />
     </svg>
-  );
-}
-
-export function AccountDot(props: {
-  id: AccountId;
-  color: string | undefined;
-}) {
-  return (
-    <span
-      class="dot"
-      style={{ background: accountColor(props.id, props.color) }}
-    />
   );
 }
 

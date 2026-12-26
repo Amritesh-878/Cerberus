@@ -280,9 +280,9 @@ test("the layout rules", () => {
   expect(initials("  ")).toBe("?");
 });
 
-function dots(root: HTMLElement): (string | null)[] {
-  return [...root.querySelectorAll(".tab-account")].map((dot) =>
-    dot.getAttribute("aria-label"),
+function tags(root: HTMLElement): (string | null)[] {
+  return [...root.querySelectorAll(".tab-account")].map((tag) =>
+    tag.getAttribute("aria-label"),
   );
 }
 
@@ -294,25 +294,29 @@ const MIXED: SavedTree = {
   ),
 };
 
-test("a tab's dot names its account, and on a shell says when the account counts", async () => {
+test("a tab's tag names its account, beside its title, and on a shell says when the account counts", async () => {
   const root = await renderApp(() => SAVED, {
     ...sidebarCore().core,
     tree_load: () => ({ tree: MIXED, notice: null }),
   });
 
-  expect(dots(root)).toEqual([
+  expect(tags(root)).toEqual([
     "Account: work",
     "Account: work, used by a claude typed here",
   ]);
+  // Away from the row's end, where the state shows.
+  expect(
+    root.querySelector(".tab-account")?.nextElementSibling?.className,
+  ).toBe("tab-text");
   expect(root.querySelector(".tab-account")?.getAttribute("title")).toMatch(
     /^Account: work\n/,
   );
 });
 
-test("with one account set up, no tab shows a dot", async () => {
+test("with one account set up, no tab shows a tag", async () => {
   const one = { ...SAVED, accounts: SAVED.accounts.slice(1) };
   const root = await renderApp(() => one, sidebarCore(one).core);
 
   expect(root.querySelectorAll(".tab-row").length).toBe(2);
-  expect(dots(root)).toEqual([]);
+  expect(tags(root)).toEqual([]);
 });

@@ -351,7 +351,7 @@ test("a coder sub-tab lists under its planner", async () => {
   expect(
     root.querySelector(".tab-row:not(.sub) [title^='Account: work']")
       ?.innerHTML,
-  ).toContain('class="dot"');
+  ).toContain('data-letter="W"');
 });
 
 test("switching tabs keeps every terminal mounted", async () => {

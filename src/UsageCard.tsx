@@ -15,8 +15,8 @@ import {
   type Profiles,
   savedColor,
 } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { Card, Note } from "./Cards";
-import { AccountDot } from "./icons";
 import {
   currentUse,
   meterLevel,
@@ -249,7 +249,13 @@ function UsageRows(props: {
           {(account) => (
             <UsageLine
               name={account.name}
-              icon={<AccountDot id={account.id} color={account.color} />}
+              icon={
+                <AccountTag
+                  name={account.name}
+                  id={account.id}
+                  color={account.color}
+                />
+              }
               fiveHour={segmentsOf(props.pool, account.id).fiveHour}
               weekly={segmentsOf(props.pool, account.id).weekly}
               nowS={props.nowS}

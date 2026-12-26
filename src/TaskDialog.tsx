@@ -12,8 +12,9 @@ import {
 } from "solid-js";
 
 import { type AccountId, pickFolder, type Profiles } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { backdropDismiss } from "./backdrop";
-import { AccountDot, ClaudeIcon, CloseIcon, ProgramIcon } from "./icons";
+import { ClaudeIcon, CloseIcon, ProgramIcon } from "./icons";
 import { keepInside } from "./ShortcutsSheet";
 import {
   defaultPrompt,
@@ -345,7 +346,7 @@ export function TaskDialog(props: {
                     aria-pressed={account() === a.id}
                     onClick={() => setAccount(a.id)}
                   >
-                    <AccountDot id={a.id} color={a.color} />
+                    <AccountTag name={a.name} id={a.id} color={a.color} />
                     {a.name}
                   </button>
                 )}

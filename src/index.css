@@ -128,6 +128,36 @@ button {
   border-radius: 50%;
 }
 
+/* An account's letter in its colour on a quiet tint of it; opaque, so its contrast is the same on any row. */
+.account-tag {
+  box-sizing: border-box;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  text-indent: 0;
+  border-radius: 4px;
+}
+
+.account-tag[data-letter] {
+  color: var(--account);
+  background: color-mix(in srgb, var(--account) 16%, var(--side));
+}
+
+.account-tag[data-letter]::before {
+  content: attr(data-letter);
+}
+
+.account-tag.faint {
+  color: color-mix(in srgb, var(--account) 90%, var(--side));
+  background: color-mix(in srgb, var(--account) 5%, var(--side));
+}
+
 .icon-claude {
   color: var(--accent);
 }
@@ -373,13 +403,10 @@ button {
   white-space: nowrap;
 }
 
-/* The same box and place as the close button, so the dot sits centred where the × appears. */
+/* Beside the title, away from the row's end where its state shows. */
 .tab-account {
   display: grid;
   flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
 }
 
 /* Laid over the row's end, so a hidden close button takes no room from the title. */
@@ -412,7 +439,7 @@ button {
   color: var(--faint);
 }
 
-.tab-row.removed :is(.badge, .tab-select > svg, .dot) {
+.tab-row.removed :is(.badge, .tab-select > svg, .account-tag) {
   opacity: 0.4;
 }
 
@@ -432,6 +459,18 @@ button {
 
 .task-row.done {
   color: var(--dim);
+}
+
+/* Steps aside for the close button, which would cover the row's state. */
+.tab-row:hover .mark,
+.tab-row:has(.close:focus-visible) .mark {
+  margin-right: 28px;
+}
+
+@media (hover: none) {
+  .tab-row.active .mark {
+    margin-right: 28px;
+  }
 }
 
 .mark.working {
@@ -1188,7 +1227,7 @@ kbd {
   cursor: default;
 }
 
-.menu-item:disabled :is(svg, .dot) {
+.menu-item:disabled :is(svg, .account-tag) {
   opacity: 0.45;
 }
 
@@ -1609,7 +1648,7 @@ kbd {
   white-space: normal;
 }
 
-.dot-button {
+.tag-button {
   display: grid;
   flex: none;
   place-items: center;
@@ -1620,27 +1659,22 @@ kbd {
   cursor: pointer;
   background: none;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
 }
 
-.walkthrough .dot-button {
+.walkthrough .tag-button {
   width: 22px;
   height: 22px;
   padding: 0;
   background: none;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
 }
 
-.walkthrough .dot-button:hover:not(:disabled),
-.walkthrough .dot-button[aria-expanded="true"] {
+.walkthrough .tag-button:hover:not(:disabled),
+.walkthrough .tag-button[aria-expanded="true"] {
   background: #333;
   border: 0;
-}
-
-.dot-button .dot {
-  width: 9px;
-  height: 9px;
 }
 
 .swatches {
@@ -2287,10 +2321,6 @@ button.card-row:hover {
   color: #b58ad6;
 }
 
-.row-icon .dot.none {
-  background: var(--faint);
-}
-
 .row-text {
   display: flex;
   flex: 1;
@@ -2552,17 +2582,17 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-/* One run of text with a hanging indent the dot's width, so a wrapped name lines up under the account. */
+/* One run of text with a hanging indent the tag's width, so a wrapped name lines up under the account. */
 .approval-name {
   min-width: 0;
-  padding-left: 15px;
-  text-indent: -15px;
+  padding-left: 24px;
+  text-indent: -24px;
   overflow-wrap: anywhere;
 }
 
-.approval-name .dot {
+.approval-name .account-tag {
   margin-right: 8px;
-  vertical-align: 1px;
+  vertical-align: -3px;
 }
 
 .approval-account {
@@ -3604,7 +3634,7 @@ button.card-row:focus-visible,
 /* One grid for every row, so the columns line up; spare width stays at the end. */
 .usage-rows {
   display: grid;
-  grid-template-columns: 7px minmax(0, max-content) 1fr auto auto auto;
+  grid-template-columns: auto minmax(0, max-content) 1fr auto auto auto;
   column-gap: 6px;
   max-width: 300px;
   margin-top: 6px;
@@ -3645,10 +3675,6 @@ button.card-row:focus-visible,
 .usage-row-head > span:nth-child(4),
 .usage-use {
   text-align: right;
-}
-
-.usage-row .dot {
-  margin: 0;
 }
 
 .usage-account {
@@ -3792,7 +3818,7 @@ button.card-row:focus-visible,
   white-space: nowrap;
 }
 
-.token-account-head .dot {
+.token-account-head .account-tag {
   align-self: center;
 }
 
@@ -4355,7 +4381,7 @@ button.card-row:focus-visible,
   border-radius: 4px;
 }
 
-/* The row takes the dialogs' action styles; its buttons also hold an account dot. */
+/* The row takes the dialogs' action styles; its buttons also hold an account tag. */
 .limit-actions button {
   display: inline-flex;
   gap: 6px;

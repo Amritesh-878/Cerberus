@@ -797,7 +797,7 @@ test("the core's refusal to remove the last account shows on its row", async () 
   ).toBe("Error: work is the only account, and Cerberus needs one.");
 });
 
-test("a colour picked on an account row is saved and every dot of that account follows it", async () => {
+test("a colour picked on an account row is saved and every tag of that account follows it", async () => {
   const saved: unknown[] = [];
   let profiles = SAVED;
   const root = await renderApp(() => profiles, {
@@ -820,7 +820,7 @@ test("a colour picked on an account row is saved and every dot of that account f
   await settle();
 
   accountRow(root, "work")
-    .querySelector<HTMLButtonElement>(".dot-button")
+    .querySelector<HTMLButtonElement>(".tag-button")
     ?.click();
   await settle();
   click(accountRow(root, "work"), "Teal");
@@ -828,8 +828,9 @@ test("a colour picked on an account row is saved and every dot of that account f
 
   expect(saved).toEqual([{ id: 1, color: "teal" }]);
   expect(
-    row(root, "Claude Code · work").querySelector<HTMLElement>(".dot")?.style
-      .background,
+    row(root, "Claude Code · work")
+      .querySelector<HTMLElement>(".account-tag")
+      ?.style.getPropertyValue("--account"),
   ).toBe("#4fb5a8");
 });
 

@@ -886,6 +886,33 @@ test("the keyboard stays on a star as its skill moves, and goes to the count whe
 
   expect(skillNames(root)).toEqual(["verify"]);
   expect(document.activeElement).toBe(button(root, "2 more"));
+
+  // The last star leaves the folded card with only its title.
+  star("verify").focus();
+  star("verify").click();
+  await settle();
+  expect(document.activeElement).toBe(
+    card(root, "Skills").querySelector(".card-title"),
+  );
+});
+
+test("a star whose save fails goes back with the keyboard still on it", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    set_panel: () => Promise.reject(new Error("disk full")),
+  });
+  await open(root, "planner");
+  const star = () => button(root, "Favourite notes");
+
+  star().focus();
+  star().click();
+  expect(skillNames(root)).toEqual(["notes", "verify", "release"]);
+  expect(document.activeElement).toBe(star());
+  await settle();
+
+  expect(skillNames(root)).toEqual(["verify", "release", "notes"]);
+  expect(document.activeElement).toBe(star());
 });
 
 /** The skills whose icon says a click would type them. */

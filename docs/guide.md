@@ -60,11 +60,12 @@ and sets **New tabs use** (the account New tab and Start a task pick unless you 
 there), the shell the **Shell** button opens, where **New project** opens its folder picker, and
 whether alerts and shell suggestions are on.
 
-- **Colours.** Click an account's dot to pick its colour from eight. Every dot for that account
+- **Colours.** Each account has a tag: the first letter of its name in its colour. Click the tag here to
+  pick the colour from eight. Every tag for that account
   follows: the sidebar, the account pill, the new tab box and the menus. A new account gets the
   first colour no other account shows; an account from before colours keeps the one it had.
-  Point at a tab's dot to read whose it is ("Account: Work"). A shell tab has one too, for the
-  account a `claude` typed there uses. With one account set up, tabs show no dot.
+  Point at a tab's tag to read whose it is ("Account: Work"). A shell tab has a fainter one, for the
+  account a `claude` typed there uses. With one account set up, no tag shows except the one here.
 - **One account per sign-in.** A folder already added is refused with "Already added as Work.",
   and a folder signed in to the same login as an account you have with "Same login as Work. Use
   that account." An account added before this check shows "Same login as `<name>`" on its row;
