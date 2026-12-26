@@ -13,6 +13,7 @@ import {
   renderApp,
   SAVED,
   settle,
+  openSettings,
 } from "./harness";
 import type { SavedTree } from "./saved";
 
@@ -495,7 +496,7 @@ test("removing an account with tabs asks where they go, moves them there, then r
   const fake = removing(asked);
   const root = await renderApp(fake.profiles, fake.core);
   await open(root, "Claude Code · work");
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   click(accountRow(root, "work"), "Remove");
@@ -519,7 +520,7 @@ test("removing an account with tabs asks where they go, moves them there, then r
 async function removeWork(fake: ReturnType<typeof removing>, extra = {}) {
   const root = await renderApp(fake.profiles, { ...fake.core, ...extra });
   await open(root, "Claude Code · work");
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   click(accountRow(root, "work"), "Remove");
   await settle();
@@ -749,7 +750,7 @@ test("an account signed in to the same login as another says so on its row", asy
       { id: 1, sameAs: 0, organization: 0 },
     ],
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   expect(accountRow(root, "work").textContent).toContain(
@@ -763,7 +764,7 @@ test("Cancel keeps an account its tabs use, and their programs run on", async ()
   const fake = removing(asked);
   const root = await renderApp(fake.profiles, fake.core);
   await open(root, "Claude Code · work");
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   click(accountRow(root, "work"), "Remove");
@@ -786,7 +787,7 @@ test("the core's refusal to remove the last account shows on its row", async () 
       },
     },
   );
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   click(accountRow(root, "work"), "Remove");
@@ -816,7 +817,7 @@ test("a colour picked on an account row is saved and every tag of that account f
       return profiles;
     },
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   accountRow(root, "work")
@@ -829,7 +830,7 @@ test("a colour picked on an account row is saved and every tag of that account f
   expect(saved).toEqual([{ id: 1, color: "teal" }]);
   expect(
     row(root, "Claude Code · work")
-      .querySelector<HTMLElement>(".account-tag")
+      .querySelector<HTMLElement>(".tab-icon")
       ?.style.getPropertyValue("--account"),
   ).toBe("#4fb5a8");
 });

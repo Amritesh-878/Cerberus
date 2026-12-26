@@ -44,9 +44,22 @@ function saved(newTabProgram: string | null): Profiles {
   return { ...SAVED, newTabProgram };
 }
 
-test("with nothing saved the default is the first installed of Claude Code, agy, Codex and the shell", () => {
+test("with nothing saved one click opens nothing itself, and the picker keeps the usual order", () => {
+  const programs = [...ALL];
+
+  expect(defaultEntry(saved(null), programs)).toBeUndefined();
+  expect(newTabLabel(saved(null), programs)).toBe("New tab");
+  expect(pickerEntries(saved(null), programs).map((e) => e.id)).toEqual([
+    "claude",
+    "agy",
+    "codex",
+    "shell",
+  ]);
+});
+
+test("a saved program that is gone gives way to the first installed of Claude Code, agy, Codex and the shell", () => {
   const first = (...gone: string[]) =>
-    defaultEntry(saved(null), without(...gone))?.id;
+    defaultEntry(saved("my-tool"), without(...gone))?.id;
 
   expect(first()).toBe("claude");
   expect(first("claude")).toBe("agy");
@@ -56,7 +69,6 @@ test("with nothing saved the default is the first installed of Claude Code, agy,
 });
 
 test.each([
-  [null, "New Claude Code tab"],
   ["claude", "New Claude Code tab"],
   ["agy", "New Antigravity CLI tab"],
   ["codex", "New Codex CLI tab"],
@@ -67,7 +79,7 @@ test.each([
     const profiles = saved(id);
 
     expect(newTabLabel(profiles, ALL)).toBe(label);
-    expect(defaultEntry(profiles, ALL)?.id).toBe(id ?? "claude");
+    expect(defaultEntry(profiles, ALL)?.id).toBe(id);
     expect(pickerEntries(profiles, ALL)[0]).toEqual(
       defaultEntry(profiles, ALL),
     );
@@ -104,9 +116,9 @@ test("a program this code has never heard of is offered and can be the default",
 });
 
 test("the label while programs load does not name a program the saved choice may rule out", () => {
-  expect(newTabLabel(saved(null), undefined)).toBe("New Claude Code tab");
+  expect(newTabLabel(saved(null), undefined)).toBe("New tab");
   expect(newTabLabel(saved("agy"), undefined)).toBe("New tab");
-  expect(newTabLabel(saved(null), without(...ALL.map((p) => p.id)))).toBe(
+  expect(newTabLabel(saved("agy"), without(...ALL.map((p) => p.id)))).toBe(
     "New tab",
   );
 });

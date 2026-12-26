@@ -335,7 +335,8 @@ export function setShell(shell: string): Promise<Profiles> {
   return invoke<Profiles>("set_shell", { shell });
 }
 
-export function setNewTabProgram(program: string): Promise<Profiles> {
+/** `null` asks every time. */
+export function setNewTabProgram(program: string | null): Promise<Profiles> {
   return invoke<Profiles>("set_new_tab_program", { program });
 }
 

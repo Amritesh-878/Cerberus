@@ -293,11 +293,11 @@ export function ExternalIcon() {
 }
 
 /** Drawn for this app: a filled wheel with eight teeth and a hole, since thin rays read as a sun at this size. */
-export function GearIcon() {
+export function GearIcon(props: { size?: number }) {
   return (
     <svg
-      width="13"
-      height="13"
+      width={props.size ?? 13}
+      height={props.size ?? 13}
       viewBox="0 0 16 16"
       fill="currentColor"
       fill-rule="evenodd"

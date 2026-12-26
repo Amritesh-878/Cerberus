@@ -15,6 +15,7 @@ import {
   SAVED,
   settle,
   sidebarTitles,
+  openSettings,
 } from "./harness";
 import type { ProgramChoice } from "./pty";
 
@@ -52,7 +53,7 @@ function savedTab(id: number, projectId: number, title: string) {
 
 async function start(profiles: Partial<Profiles> = {}, programs = [AGY]) {
   const pty = ptyCore();
-  let now: Profiles = { ...SAVED, ...profiles };
+  let now: Profiles = { ...SAVED, newTabProgram: "claude", ...profiles };
   const chosen: unknown[] = [];
   const root = await renderApp(() => now, {
     ...pty.core,
@@ -69,7 +70,7 @@ async function start(profiles: Partial<Profiles> = {}, programs = [AGY]) {
       chosen.push(field(args, "program"));
       now = {
         ...now,
-        newTabProgram: String(field(args, "program")),
+        newTabProgram: field(args, "program") as string | null,
         revision: now.revision + 1,
       };
       return now;
@@ -141,6 +142,39 @@ test("a project's + opens the saved default there, and its arrow the picker for 
   await settle();
   expect(box(root)?.getAttribute("aria-label")).toBe("New tab in beta");
   expect(pty.spawned).toHaveLength(1);
+});
+
+test("until a program is picked, the button, a + and the shortcut open the picker and start nothing", async () => {
+  const { root, pty } = await start({ newTabProgram: null });
+  const opened = async (from: () => void) => {
+    from();
+    await settle();
+    const label = box(root)?.getAttribute("aria-label");
+    press("Escape");
+    await settle();
+    return label;
+  };
+
+  expect(
+    await opened(() => {
+      click(root, "New tab");
+    }),
+  ).toBe("New tab in gamma");
+  expect(
+    await opened(() => {
+      click(root, "New tab in beta");
+    }),
+  ).toBe("New tab in beta");
+  expect(
+    await opened(() => {
+      press("T", { ctrlKey: true, shiftKey: true });
+    }),
+  ).toBe("New tab in gamma");
+  expect(pty.spawned).toHaveLength(0);
+
+  openSettings(root);
+  await settle();
+  expect(setting(root).selectedOptions[0]?.text).toBe("Ask every time");
 });
 
 test("the shell can be the default, and is the one the Shell button opens", async () => {
@@ -262,10 +296,11 @@ test("New tabs open lists what is installed and changes what one click opens", a
     AGY,
     { ...AGY, id: "codex", label: "Codex CLI", program: null },
   ]);
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   const select = setting(root);
   expect([...select.options].map((o) => o.text)).toEqual([
+    "Ask every time",
     "Claude Code",
     "Antigravity CLI",
     "Shell",
@@ -278,13 +313,20 @@ test("New tabs open lists what is installed and changes what one click opens", a
 
   expect(chosen).toEqual(["agy"]);
   expect(button(root, "New Antigravity CLI tab in alpha")).toBeDefined();
+
+  setting(root).value = "";
+  setting(root).dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+
+  expect(chosen).toEqual(["agy", null]);
+  expect(button(root, "New tab in alpha")).toBeDefined();
 });
 
 test("a default that is not installed is named and leaves the setting alone", async () => {
   const { root, chosen } = await start({ newTabProgram: "agy" }, [
     { ...AGY, program: null },
   ]);
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   expect(setting(root).value).toBe("claude");

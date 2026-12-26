@@ -21,7 +21,7 @@ import {
   savedColor,
   statusText,
 } from "./accounts";
-import { AccountTag } from "./AccountTag";
+import { TabIcon } from "./AccountTag";
 import { type Mark, resetText, waitingText } from "./board";
 import { continueTargets, limitShortcut } from "./carry";
 import {
@@ -29,7 +29,6 @@ import {
   ClockIcon,
   CloseIcon,
   FolderIcon,
-  PeopleIcon,
   PlusIcon,
   ProgramIcon,
   SearchIcon,
@@ -45,6 +44,7 @@ import {
   tabNudge,
   type TabSpot,
 } from "./reorder";
+import { SettingsButton, type SettingsActions } from "./SettingsMenu";
 import { createSidebarDrag, type DropMark } from "./sidebarDrag";
 import type { Statuses } from "./statuses";
 import { menuAccount, type MenuPlace, TabMenu } from "./TabMenu";
@@ -98,6 +98,7 @@ export function Sidebar(props: {
   onRemoveProject: (id: ProjectId, idle?: () => void) => void;
   onNewProject: () => void;
   onAccounts: () => void;
+  settingsActions: SettingsActions;
   /** A move from one account to the other crosses organizations, so Claude rereads the chat. */
   crosses: (from: AccountId | undefined, to: Account) => boolean;
   /** Opens the one search over open tabs and every account's chats. */
@@ -123,8 +124,9 @@ export function Sidebar(props: {
     at: MenuPlace;
     chosen?: Account;
   }>();
+  const [gearOpen, setGearOpen] = createSignal(false);
   createEffect(() => {
-    props.onMenuOpen?.(menu() !== undefined);
+    props.onMenuOpen?.(menu() !== undefined || gearOpen());
   });
   onCleanup(() => {
     props.onMenuOpen?.(false);
@@ -347,7 +349,6 @@ export function Sidebar(props: {
                     <TabRow
                       row={row}
                       account={accountOf(row.tab)}
-                      tagged={props.profiles.accounts.length > 1}
                       color={
                         row.tab.launch.account
                           ? savedColor(
@@ -484,17 +485,10 @@ export function Sidebar(props: {
         >
           <FolderIcon /> New project
         </button>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="Accounts"
-          title="Accounts"
-          onClick={() => {
-            props.onAccounts();
-          }}
-        >
-          <PeopleIcon />
-        </button>
+        <SettingsButton
+          actions={props.settingsActions}
+          onMenuOpen={setGearOpen}
+        />
       </footer>
     </aside>
   );
@@ -503,8 +497,6 @@ export function Sidebar(props: {
 function TabRow(props: {
   row: Row;
   account: TabAccount | null;
-  /** Whether the account's tag shows; with one account set up it would tell nothing. */
-  tagged: boolean;
   /** The account's saved colour, so a choice in Accounts reaches tabs already open. */
   color: string | undefined;
   status: (id: AccountId) => string;
@@ -532,15 +524,30 @@ function TabRow(props: {
   const drag = tabDrag();
   // An ended chat's tab runs the shell, so it shows as one until Resume chat.
   const program = () => (props.ended ? "shell" : tab().launch.program);
+  const label = () =>
+    props.account ? accountLabel(props.account.name, program()) : undefined;
   const icon = () => (
-    <Show
-      when={!props.row.sub}
-      fallback={<ProgramIcon program={program()} size={13} />}
+    <TabIcon
+      account={
+        props.account ? { id: props.account.id, color: props.color } : undefined
+      }
+      faint={program() !== "claude"}
+      label={label()}
+      title={
+        props.account
+          ? `${label() ?? ""}\n${props.status(props.account.id)}`
+          : undefined
+      }
     >
-      <span class="badge">
-        <ProgramIcon program={program()} size={15} />
-      </span>
-    </Show>
+      <Show
+        when={!props.row.sub}
+        fallback={<ProgramIcon program={program()} size={13} />}
+      >
+        <span class="badge">
+          <ProgramIcon program={program()} size={15} />
+        </span>
+      </Show>
+    </TabIcon>
   );
 
   const resets = () =>
@@ -603,23 +610,6 @@ function TabRow(props: {
               }}
             >
               {icon()}
-              <Show when={props.tagged && props.account}>
-                {(account) => (
-                  <span
-                    class="tab-account"
-                    role="img"
-                    aria-label={accountLabel(account().name, program())}
-                    title={`${accountLabel(account().name, program())}\n${props.status(account().id)}`}
-                  >
-                    <AccountTag
-                      faint={program() !== "claude"}
-                      name={account().name}
-                      id={account().id}
-                      color={props.color}
-                    />
-                  </span>
-                )}
-              </Show>
               <span class="tab-text">
                 <span class="tab-title">{shownTitle(tab())}</span>
               </span>
@@ -711,7 +701,7 @@ function TabRow(props: {
   );
 }
 
-/** What the account's tag says; a shell runs no chat, so it says when the account counts. */
+/** What the icon says of the account; a shell runs no chat, so it says when the account counts. */
 function accountLabel(name: string, program: string): string {
   return program === "claude"
     ? `Account: ${name}`

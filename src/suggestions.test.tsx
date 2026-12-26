@@ -1,12 +1,19 @@
 import { afterEach, expect, test } from "vitest";
 
 import type { Profiles } from "./accounts";
-import { cleanup, click, field, renderApp, SAVED, settle } from "./harness";
+import {
+  cleanup,
+  field,
+  renderApp,
+  SAVED,
+  settle,
+  openSettings,
+} from "./harness";
 
 afterEach(cleanup);
 
 async function suggestionsBox(root: HTMLElement): Promise<HTMLInputElement> {
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   const box = root.querySelector<HTMLInputElement>(
     ".suggestions-setting input",

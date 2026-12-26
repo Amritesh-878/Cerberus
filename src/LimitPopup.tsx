@@ -69,7 +69,6 @@ export function LimitPopup(props: {
         <div class="sheet-head">
           <h2 id="limit-title">
             <AccountTag
-              name={name()}
               id={props.hit.account}
               color={savedColor(props.profiles, props.hit.account)}
             />
@@ -104,11 +103,7 @@ export function LimitPopup(props: {
                   props.onContinue(account);
                 }}
               >
-                <AccountTag
-                  name={account.name}
-                  id={account.id}
-                  color={account.color}
-                />
+                <AccountTag id={account.id} color={account.color} />
                 {account.name}
               </button>
             )}

@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from "vitest";
 
-import { cleanup, click, field, renderApp, SAVED, settle } from "./harness";
+import {
+  cleanup,
+  field,
+  renderApp,
+  SAVED,
+  settle,
+  openSettings,
+} from "./harness";
 
 afterEach(cleanup);
 
@@ -8,7 +15,7 @@ const APPLIES = "Applies to tabs started after a change.";
 
 test("each switch is a short name over a one-line description, and says once when it waits for new tabs", async () => {
   const root = await renderApp(() => SAVED);
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   const switches = [
@@ -35,7 +42,7 @@ test("a click anywhere on the row flips the switch", async () => {
       return { ...SAVED, messages: field(args, "on") === true, revision: 1 };
     },
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   root

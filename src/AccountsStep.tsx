@@ -21,7 +21,6 @@ import {
   suggestConfigDir,
   swatchOf,
 } from "./accounts";
-import { AccountTag } from "./AccountTag";
 import { ColorPicker } from "./ColorPicker";
 import {
   FoundFolders,
@@ -215,11 +214,11 @@ export function AccountsStep(props: {
                   );
                 }}
               >
-                <AccountTag
-                  always
-                  name={account.name}
-                  id={account.id}
-                  color={account.color}
+                <span
+                  class="tag-color"
+                  style={{
+                    "--swatch": swatchOf(account.id, account.color).hex,
+                  }}
                 />
               </button>
               <Show

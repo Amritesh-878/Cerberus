@@ -15,6 +15,7 @@ import {
   SAVED,
   settle,
   sidebarTitles,
+  openSettings,
 } from "./harness";
 import type { ProgramChoice } from "./pty";
 import type { SavedTab, SavedTree } from "./saved";
@@ -343,7 +344,7 @@ for (const typed of [false, true])
       await settle();
     }
 
-    click(root, "Accounts");
+    openSettings(root);
     await settle();
     const work = [...root.querySelectorAll<HTMLElement>(".accounts li")].find(
       (li) => li.querySelector("strong")?.textContent === "work",

@@ -1,7 +1,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::accounts::{AccountId, Accounts};
 use crate::findchat::{self, Held};
@@ -59,7 +59,8 @@ fn show(app: &AppHandle, spec: &Spec) -> Result<String, String> {
     Ok(opening(&found))
 }
 
-fn focus(app: &AppHandle) {
+/// Brings the window to the front, out of the taskbar or Dock.
+pub fn focus<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };

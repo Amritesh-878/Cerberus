@@ -1225,7 +1225,7 @@ pub async fn set_shell(app: AppHandle, shell: String) -> Result<Profiles, Accoun
 #[tauri::command]
 pub async fn set_new_tab_program(
     app: AppHandle,
-    program: String,
+    program: Option<String>,
 ) -> Result<Profiles, AccountsError> {
     blocking(move || {
         let accounts = app.state::<Accounts>();

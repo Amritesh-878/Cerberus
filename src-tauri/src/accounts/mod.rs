@@ -194,7 +194,7 @@ pub struct Profiles {
     pub default_account: Option<AccountId>,
     /// The program id the Shell button opens; `None` opens the first shell installed.
     pub shell: Option<String>,
-    /// What a new tab opens in one click: a program id or `SHELL_ENTRY`; `None` opens the first installed.
+    /// What a new tab opens in one click: a program id or `SHELL_ENTRY`; `None` asks every time.
     #[serde(default)]
     pub new_tab_program: Option<String>,
     pub start_folder: Option<PathBuf>,
@@ -738,18 +738,20 @@ impl Accounts {
         })
     }
 
-    /// Need not be installed, so the choice stays for when the program is back.
-    pub fn set_new_tab_program(&self, program: String) -> Result<Profiles, AccountsError> {
-        let known = program == SHELL_ENTRY
-            || Finder::from_env()
-                .choices()
-                .iter()
-                .any(|c| c.id == program && !c.is_shell);
-        if !known {
-            return Err(AccountsError::UnknownProgram(program));
+    /// Need not be installed, so the choice stays for when the program is back; `None` asks every time.
+    pub fn set_new_tab_program(&self, program: Option<String>) -> Result<Profiles, AccountsError> {
+        let known = |id: &str| {
+            id == SHELL_ENTRY
+                || Finder::from_env()
+                    .choices()
+                    .iter()
+                    .any(|c| c.id == id && !c.is_shell)
+        };
+        if let Some(unknown) = program.as_ref().filter(|id| !known(id)) {
+            return Err(AccountsError::UnknownProgram(unknown.clone()));
         }
         self.update(|p| {
-            p.new_tab_program = Some(program);
+            p.new_tab_program = program;
             Ok(())
         })
     }
@@ -1600,15 +1602,34 @@ mod tests {
 
         for refused in ["notepad", "git-bash", "bash"] {
             assert!(matches!(
-                accounts.set_new_tab_program(refused.to_owned()),
+                accounts.set_new_tab_program(Some(refused.to_owned())),
                 Err(AccountsError::UnknownProgram(_))
             ));
         }
         for known in ["claude", "agy", "codex", SHELL_ENTRY] {
-            accounts.set_new_tab_program(known.to_owned()).unwrap();
+            accounts
+                .set_new_tab_program(Some(known.to_owned()))
+                .unwrap();
             let saved = accounts.load().unwrap();
             assert_eq!(saved.new_tab_program.as_deref(), Some(known));
         }
+    }
+
+    #[test]
+    fn asking_every_time_is_saved_as_no_program_in_the_same_file_version() {
+        let home = TestDir::new();
+        let app = home.path().join("app");
+        let accounts = Accounts::new(&app, home.path().to_path_buf());
+        accounts
+            .set_new_tab_program(Some("claude".to_owned()))
+            .unwrap();
+
+        accounts.set_new_tab_program(None).unwrap();
+
+        assert_eq!(accounts.load().unwrap().new_tab_program, None);
+        let raw = std::fs::read_to_string(app.join("profiles.json")).unwrap();
+        assert!(raw.contains(r#""newTabProgram": null"#), "{raw}");
+        assert!(raw.contains(r#""version": 3"#), "{raw}");
     }
 
     #[test]

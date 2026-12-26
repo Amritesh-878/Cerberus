@@ -55,18 +55,20 @@ login. To use another account for a chat, use Move to." once, with **Dismiss**. 
 Claude Code then shows "This session belongs to another account" when a chat started on the old
 login resumes; **Move to** the account that still has that login avoids it.
 
-**Accounts** (the person button at the bottom of the sidebar) adds, renames or removes accounts,
+**Accounts** (**Settings** in the menu of the gear at the bottom of the sidebar, or Ctrl+, and Cmd+, on
+macOS) adds, renames or removes accounts,
 and sets **New tabs use** (the account New tab and Start a task pick unless you choose another
-there), **New tabs open** (the program a new tab opens in one click), the shell the **Shell** button
+there), **New tabs open** (the program a new tab opens in one click, or **Ask every time**), the shell the **Shell** button
 opens, where **New project** opens its folder picker, and whether alerts and shell suggestions are
 on.
 
-- **Colours.** Each account has a tag: the first letter of its name in its colour. Click the tag here to
-  pick the colour from eight. Every tag for that account
-  follows: the sidebar, the account pill, the new tab box and the menus. A new account gets the
-  first colour no other account shows; an account from before colours keeps the one it had.
-  Point at a tab's tag to read whose it is ("Account: Work"). A shell tab has a fainter one, for the
-  account a `claude` typed there uses. With one account set up, no tag shows except the one here.
+- **Colours.** Each account has a colour. Click the round swatch beside its name here to pick one of
+  eight. A tab's icon in the sidebar takes its account's colour, and a small Claude icon in that
+  colour marks the account by its name elsewhere: the account pill, the new tab box and the menus. A
+  new account gets the first colour no other account shows; an account from before colours keeps the
+  one it had. Point at a tab's icon to read whose it is ("Account: Work"). A shell tab's icon has a
+  quieter mix, for the account a `claude` typed there uses. Antigravity and Codex tabs have no
+  account and keep their own colours. With one account set up, every icon does.
 - **One account per sign-in.** A folder already added is refused with "Already added as Work.",
   and a folder signed in to the same login as an account you have with "Same login as Work. Use
   that account." An account added before this check shows "Same login as `<name>`" on its row;
@@ -100,17 +102,20 @@ on.
 **New project** opens a folder picker, and the folder's name becomes the project's name. The new tab
 box then opens for its first tab.
 
-The **+** beside a project opens a new tab there at once: your default program, on the **New tabs
-use** account, on its own, in the project's folder. The start page's button and Ctrl+Shift+T (Cmd+T
-on macOS) do the same in the shown tab's project, or in the last one when no tab is shown. The
-default is **New tabs open** in **Accounts**. Until you pick one it is the first of Claude Code,
-Antigravity CLI, Codex CLI and the shell that is installed. If the one you picked is uninstalled,
-that order applies until it is back.
+The **+** beside a project opens the new tab box, where you pick the project, account and program. The
+start page's button and Ctrl+Shift+T (Cmd+T on macOS) do the same for the shown tab's project, or for
+the last one when no tab is shown.
 
-For anything else, open the new tab box: the small arrow beside the **+** or beside the start page's
-button, or Ctrl+Shift+N (Cmd+Shift+N on macOS). Pick the project, the account and whether the tab
-goes on its own or under a planner, then the program. Your default is first, so Enter opens it; Up
-and Down move between the programs.
+To skip the box, pick a program under **New tabs open** in **Accounts**. All three then open that
+program at once, on the **New tabs use** account, on its own, in the project's folder. If it is
+uninstalled, the first installed of Claude Code, Antigravity CLI, Codex CLI and the shell opens until
+it is back. **Ask every time** brings the box back.
+
+The small arrow beside the **+** or beside the start page's button, and Ctrl+Shift+N (Cmd+Shift+N on
+macOS), always open the box. Pick the project, the account and whether the tab
+goes on its own or under a planner, then the program. The program you picked under
+**New tabs open** is first, else the first installed one, and Enter opens it; Up and Down move between
+the programs.
 
 The account pill at the top right shows the shown tab's account and its sign-in. Clicking it
 opens the same menu as right-clicking the tab: **Move to `<account>`…** for the other
@@ -438,7 +443,7 @@ and doesn't save tabs.
 
 Ctrl+Shift+/ (Cmd+/ or **Help > Keyboard Shortcuts** on macOS) shows every shortcut Cerberus
 answers to, from anywhere, setup included. Escape, a click outside or the same keys close it.
-Ctrl+/ alone stays with the terminal. The start page lists the main ones.
+Ctrl+/ alone stays with the terminal. It is also **Keyboard shortcuts** in the gear's menu. The start page lists the main ones.
 
 You can type without clicking the terminal first. When no text box, menu or dialog has the keyboard, a
 letter, number or sign goes to the shown tab, or to the side of a split you used last. Enter, the arrows
@@ -997,6 +1002,8 @@ start on macOS.
 - In a terminal, Cmd+Left and Cmd+Right go to the start and end of the line, Cmd+Backspace
   deletes to the start, Option+Backspace deletes a word, Cmd+K clears the screen and scrollback,
   Cmd+C copies the selection and Cmd+A selects all, with the bytes Ghostty sends. They are sent only when you press them.
+- The **Cerberus** menu has **Check for Updates…** and **Settings…** (Cmd+,), which shows **Accounts**.
+  They do nothing during first setup or while a dialog, menu or question is open.
 - The terminal font is SF Mono, falling back to Menlo, in regular and bold alike.
 - If `xattr` isn't an option: open Cerberus once, close the warning, then choose **Open Anyway**
   in **System Settings > Privacy & Security**. (Right-click > Open stopped working in macOS 15.)
@@ -1021,8 +1028,9 @@ WSLg, but not yet on a full desktop.
 
 ## Updates
 
-**Accounts > About** shows the version you run and **Check for updates**. Cerberus asks GitHub when
-you press that button, and on start only if you said yes to that. It puts that question to you once,
+**Accounts > About** shows the version you run and **Check for updates**. The same item in the gear's
+menu, and **Cerberus > Check for Updates…** on macOS, go there and check. Cerberus asks GitHub when
+you press one of them, and on start only if you said yes to that. It puts that question to you once,
 in a card in the top right corner; until you answer Yes, nothing is checked. After a Yes it checks at
 most once a day, a failed check included, and says nothing unless there is a new version. Then a card
 offers **Review**, which opens it in About, **Later**, and **Don't show again**, which turns the check

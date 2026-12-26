@@ -75,6 +75,8 @@ export function createUpdates(page: {
   let lastChoice = false;
   // An answer is on its way to the disk, so the card takes no other.
   const [saving, setSaving] = createSignal(false);
+  // A menu asked for a check, which About starts once it shows.
+  const [toAbout, setToAbout] = createSignal(false);
   // Said once after a no, since the card it came from is the only place that offered the check.
   const [turnedOff, setTurnedOff] = createSignal(false);
 
@@ -145,16 +147,30 @@ export function createUpdates(page: {
     );
   };
 
+  /** Not while an update is being looked for, offered or installed. */
+  const canCheck = () => ["idle", "upToDate", "failed"].includes(step().kind);
+  const check = () => {
+    setStep({ kind: "checking" });
+    checkForUpdate().then(setStep, (error: unknown) => {
+      fail("check for updates", error);
+    });
+  };
+
   return {
     step,
     saving,
     start,
     checkOnStart,
-    check: () => {
-      setStep({ kind: "checking" });
-      checkForUpdate().then(setStep, (error: unknown) => {
-        fail("check for updates", error);
-      });
+    canCheck,
+    check,
+    /** A menu's Check for updates: shows About, which starts the check where its button could. */
+    checkFromMenu: () => {
+      review();
+      if (page.shown()) setToAbout(true);
+    },
+    toAbout,
+    atAbout: () => {
+      setToAbout(false);
     },
     /** Step one's button: reads what a restart would end, then asks. */
     ask: (found: Found) => {
@@ -277,6 +293,7 @@ export function createUpdates(page: {
     review,
     /** Accounts closed: an answer that needs nothing kept is asked for afresh next time. */
     left: () => {
+      setToAbout(false);
       const now = step();
       const kept =
         now.kind === "checking" ||

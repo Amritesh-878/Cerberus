@@ -17,6 +17,9 @@
   --sidebar-width: 248px;
 
   color-scheme: dark;
+
+  /* Inherited, so every scroller gets the dark bar; the terminal draws its own. */
+  scrollbar-color: #3a3a3a transparent;
   font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   color: var(--text);
@@ -128,34 +131,29 @@ button {
   border-radius: 50%;
 }
 
-/* An account's letter in its colour on a quiet tint of it; opaque, so its contrast is the same on any row. */
+/* The Claude icon in an account's colour, beside the account's name. */
 .account-tag {
-  box-sizing: border-box;
   display: inline-grid;
   flex: none;
   place-items: center;
   width: 16px;
   height: 16px;
-  overflow: hidden;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
   text-indent: 0;
-  border-radius: 4px;
 }
 
-.account-tag[data-letter] {
+.account-tag svg,
+.tab-icon.tinted svg {
   color: var(--account);
-  background: color-mix(in srgb, var(--account) 16%, var(--side));
 }
 
-.account-tag[data-letter]::before {
-  content: attr(data-letter);
+/* As quiet as every colour can get and still show at 3:1 on a selected row. */
+.tab-icon.tinted.faint svg {
+  color: color-mix(in srgb, var(--account) 78%, var(--side));
 }
 
-.account-tag.faint {
-  color: color-mix(in srgb, var(--account) 90%, var(--side));
-  background: color-mix(in srgb, var(--account) 5%, var(--side));
+.tab-icon {
+  display: grid;
+  flex: none;
 }
 
 .icon-claude {
@@ -412,12 +410,6 @@ button {
   white-space: nowrap;
 }
 
-/* Beside the title, away from the row's end where its state shows. */
-.tab-account {
-  display: grid;
-  flex: none;
-}
-
 /* Laid over the row's end, so a hidden close button takes no room from the title. */
 .tab-row .close {
   position: absolute;
@@ -448,7 +440,7 @@ button {
   color: var(--faint);
 }
 
-.tab-row.removed :is(.badge, .tab-select > svg, .account-tag) {
+.tab-row.removed .tab-icon {
   opacity: 0.4;
 }
 
@@ -1027,7 +1019,6 @@ section.dragging {
   inset: 0;
   overflow: auto;
   background: var(--bg);
-  scrollbar-color: #3a3a3a transparent;
 }
 
 .home {
@@ -1270,7 +1261,7 @@ kbd {
   cursor: default;
 }
 
-.menu-item:disabled :is(svg, .account-tag) {
+.menu-item:disabled svg {
   opacity: 0.45;
 }
 
@@ -1729,6 +1720,13 @@ kbd {
   border: 0;
 }
 
+.tag-color {
+  width: 14px;
+  height: 14px;
+  background: var(--swatch);
+  border-radius: 50%;
+}
+
 .swatches {
   display: flex;
   flex-basis: 100%;
@@ -1868,8 +1866,9 @@ kbd {
   gap: 6px;
 }
 
+/* Its heading above it stays in view when the page scrolls here. */
 .update-setting {
-  scroll-margin-block: 16px;
+  scroll-margin-block: 40px 16px;
   font-size: 13px;
 }
 
@@ -2015,7 +2014,10 @@ kbd {
   cursor: pointer;
 }
 
-.setting-switch input {
+/* Its own size, since a field's height would centre the box between the name and the line under it. */
+.setting-switch input[type="checkbox"] {
+  width: 13px;
+  height: 13px;
   margin: 2px 0 0;
   cursor: pointer;
   accent-color: var(--accent);
@@ -2211,7 +2213,6 @@ pre {
   min-height: 0;
   padding: 8px;
   overflow-y: auto;
-  scrollbar-color: #3a3a3a transparent;
 }
 
 .panel-cards .card-head {
@@ -2634,7 +2635,7 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-/* One run of text with a hanging indent the tag's width, so a wrapped name lines up under the account. */
+/* One run of text with a hanging indent the icon's width, so a wrapped name lines up under the account. */
 .approval-name {
   min-width: 0;
   padding-left: 24px;

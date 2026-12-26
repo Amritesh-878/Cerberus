@@ -6,6 +6,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js";
 
 import { workSummary } from "./closing";
@@ -119,7 +120,6 @@ function UpdateSteps(props: { updates: Updates }) {
     return now.kind === "failed" ? now.message : undefined;
   };
   const notes = () => found()?.notes ?? asked()?.found.notes;
-  const canCheck = () => ["idle", "upToDate", "failed"].includes(step().kind);
 
   return (
     <>
@@ -168,7 +168,7 @@ function UpdateSteps(props: { updates: Updates }) {
       <Show when={notes()}>
         {(markdown) => <ReleaseNotes markdown={markdown()} />}
       </Show>
-      <Show when={canCheck()}>
+      <Show when={props.updates.canCheck()}>
         <button
           type="button"
           onClick={() => {
@@ -222,6 +222,25 @@ function OnStartSwitch(props: { updates: Updates; on: boolean }) {
 /** The version, the check for a newer one, and whether that runs on start too. */
 export function UpdateSetting(props: { updates: Updates; onStart: boolean }) {
   const [about] = createResource(updateAbout);
+  let section: HTMLElement | undefined;
+  const scrollHere = () => section?.scrollIntoView({ block: "start" });
+  let answering = false;
+  createEffect(() => {
+    if (about.state !== "ready") return;
+    const checking = props.updates.step().kind === "checking";
+    if (props.updates.toAbout()) {
+      answering = true;
+      props.updates.atAbout();
+      // A package manager's install has no check to start, as it has no button.
+      if (!about().packageManaged && untrack(props.updates.canCheck))
+        props.updates.check();
+      scrollHere();
+    } else if (answering && !checking) {
+      // Again with the answer, since the page above may have grown while the check ran.
+      answering = false;
+      scrollHere();
+    }
+  });
   onCleanup(() => {
     props.updates.left();
   });
@@ -231,6 +250,9 @@ export function UpdateSetting(props: { updates: Updates; onStart: boolean }) {
       {(app) => (
         <section
           class="update-setting"
+          ref={(el) => {
+            section = el;
+          }}
           onMouseDown={(event) => {
             // The second press of a double-click on step one would take the focus from step two's button.
             if (event.detail > 1) event.preventDefault();

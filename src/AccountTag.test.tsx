@@ -1,25 +1,10 @@
 import { afterEach, expect, test } from "vitest";
 
 import { PALETTE } from "./accounts";
-import { tagLetter } from "./AccountTag";
-import { cleanup, renderApp, SAVED } from "./harness";
+import { cleanup, open, ptyCore, renderApp, SAVED } from "./harness";
 import css from "./index.css?raw";
 
 afterEach(cleanup);
-
-test.each([
-  ["work", "W"],
-  ["  personal", "P"],
-  ["éva", "É"],
-  ["Ωmega", "Ω"],
-  ["東京", "東"],
-  ["👩‍💻 dev", "👩‍💻"],
-  ["ßeta", "S"],
-  ["7th", "7"],
-  ["", "?"],
-])("the tag for %j shows %s", (name, letter) => {
-  expect(tagLetter(name)).toBe(letter);
-});
 
 type Rgb = readonly number[];
 
@@ -47,31 +32,43 @@ function contrast(a: Rgb, b: Rgb): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/** How much of the account's colour the rule for `selector` mixes into `property`; plain colour is all of it. */
-function share(selector: string, property: string): number {
+/** The rules between the braces after `selector`. */
+function rule(selector: string): string {
   const at = css.indexOf(`${selector} {`);
-  const rule = css.slice(at, css.indexOf("}", at));
-  const value =
-    new RegExp(`\\s${property}: ([^;]+);`).exec(rule)?.[1] ?? "missing";
-  if (value === "var(--account)") return 100;
-  const percent = /var\(--account\) (\d+)%, var\(--side\)/.exec(value)?.[1];
-  if (percent === undefined) throw new Error(`${selector} ${value}`);
-  return Number(percent);
+  if (at < 0) throw new Error(`no rule for ${selector}`);
+  return css.slice(at, css.indexOf("}", at));
 }
 
-test.each([".account-tag[data-letter]", ".account-tag.faint"])(
-  "every colour's letter reads at 4.5:1 or more on %s",
-  (selector) => {
-    const side = rgb(/--side: (#\w{6});/.exec(css)?.[1] ?? "");
-    for (const { name, hex } of PALETTE) {
-      const letter = mix(rgb(hex), side, share(selector, "color"));
-      const box = mix(rgb(hex), side, share(selector, "background"));
-      expect(contrast(letter, box), name).toBeGreaterThanOrEqual(4.5);
-    }
-  },
-);
+function custom(name: string): Rgb {
+  return rgb(new RegExp(`--${name}: (#\\w{6});`).exec(css)?.[1] ?? "");
+}
 
-test("with one account set up no tag shows anywhere", async () => {
+test("every colour, and its quiet mix, shows at 3:1 or more on a plain, hovered and selected row", () => {
+  expect(rule(".tab-icon.tinted svg")).toContain("color: var(--account);");
+  const quiet = /var\(--account\) (\d+)%, var\(--side\)/.exec(
+    rule(".tab-icon.tinted.faint svg"),
+  )?.[1];
+  const badge = /background: #(\w{3});/.exec(rule(".badge"))?.[1] ?? "";
+  const rows = {
+    plain: custom("side"),
+    hover: custom("hover"),
+    selected: custom("selected"),
+    badge: rgb(`#${badge.replace(/./g, "$&$&")}`),
+  };
+  for (const { name, hex } of PALETTE) {
+    for (const percent of [100, Number(quiet)]) {
+      const icon = mix(rgb(hex), rows.plain, percent);
+      for (const [row, back] of Object.entries(rows)) {
+        expect(
+          contrast(icon, back),
+          `${name} at ${String(percent)}% on ${row}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+  }
+});
+
+test("names carry a Claude icon in the account's colour, and with one account set up nothing is coloured", async () => {
   const one = {
     ...SAVED,
     accounts: SAVED.accounts.slice(1),
@@ -91,14 +88,26 @@ test("with one account set up no tag shows anywhere", async () => {
     tabs: [tab],
     nextId: 4,
   };
+  const marks: number[] = [];
   const tagsWith = async (profiles: typeof SAVED) => {
     const root = await renderApp(() => profiles, {
+      ...ptyCore().core,
       tree_load: () => ({ tree, notice: null }),
     });
-    return root.querySelectorAll(".account-tag").length;
+    await open(root, "planner");
+    const tags = root.querySelectorAll<HTMLElement>(".account-tag");
+    marks.push(tags.length);
+    for (const tag of tags) {
+      expect(tag.querySelector(".icon-claude")).not.toBeNull();
+      expect(tag.style.getPropertyValue("--account")).toBe("#7aa2c8");
+      expect(tag.textContent).toBe("");
+    }
+    return root.querySelectorAll(".account-tag, .tab-icon.tinted").length;
   };
 
   expect(await tagsWith(one)).toBe(0);
   await cleanup();
   expect(await tagsWith({ ...SAVED, panel: one.panel })).toBeGreaterThan(0);
+  expect(marks[0]).toBe(0);
+  expect(marks[1]).toBeGreaterThan(1);
 });

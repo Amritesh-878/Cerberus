@@ -1,7 +1,8 @@
 import { For, lazy, Match, Show, Switch } from "solid-js";
 
-import { crossesOrganization, type Profiles } from "./accounts";
+import { crossesOrganization, type Profiles, savedColor } from "./accounts";
 import { AccountsScreen } from "./AccountsScreen";
+import { TabIcon } from "./AccountTag";
 import type { AppModel } from "./appModel";
 import { exited } from "./board";
 import { chatSize, resumeFailedText } from "./chatFile";
@@ -184,9 +185,9 @@ function StagePage(props: { app: AppModel; profiles: Profiles }) {
           gaps={setupGaps(props.profiles, setup().programList())}
           treeError={props.app.tabs.treeError()}
           treeNotice={props.app.tabs.treeNotice()}
-          onNewTab={() => {
+          onNewTab={(button) => {
             const project = launch().homeProject();
-            if (project) launch().openDefault(project.id);
+            if (project) launch().openDefault(project.id, button);
           }}
           onPickTab={(anchor) => {
             const project = launch().homeProject();
@@ -359,25 +360,31 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
         />
       </Show>
       <Show when={stage().ghost()}>
-        {(at) => (
-          <div
-            class="drag-ghost"
-            aria-hidden="true"
-            style={{
-              transform: `translate(${String(at().x + 14)}px, ${String(at().y + 10)}px)`,
-            }}
-          >
-            <ProgramIcon
-              program={
-                tabs().ended().has(at().id)
-                  ? "shell"
-                  : (tabs().tabById(at().id)?.launch.program ?? "")
-              }
-              size={13}
-            />
-            <span>{tabs().titleOf(at().id)}</span>
-          </div>
-        )}
+        {(at) => {
+          const launch = () => tabs().tabById(at().id)?.launch;
+          const program = () =>
+            tabs().ended().has(at().id) ? "shell" : (launch()?.program ?? "");
+          const account = () => {
+            const id = launch()?.account?.id;
+            return id === undefined
+              ? undefined
+              : { id, color: savedColor(props.profiles, id) };
+          };
+          return (
+            <div
+              class="drag-ghost"
+              aria-hidden="true"
+              style={{
+                transform: `translate(${String(at().x + 14)}px, ${String(at().y + 10)}px)`,
+              }}
+            >
+              <TabIcon account={account()} faint={program() !== "claude"}>
+                <ProgramIcon program={program()} size={13} />
+              </TabIcon>
+              <span>{tabs().titleOf(at().id)}</span>
+            </div>
+          );
+        }}
       </Show>
       <Show when={stage().dropping()}>
         {(over) => (

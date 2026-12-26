@@ -346,7 +346,7 @@ export function TaskDialog(props: {
                     aria-pressed={account() === a.id}
                     onClick={() => setAccount(a.id)}
                   >
-                    <AccountTag name={a.name} id={a.id} color={a.color} />
+                    <AccountTag id={a.id} color={a.color} />
                     {a.name}
                   </button>
                 )}

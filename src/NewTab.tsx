@@ -199,11 +199,7 @@ export function NewTab(props: {
                   title={statusText(props.statuses.get(account.id))}
                   onClick={() => setAccountId(account.id)}
                 >
-                  <AccountTag
-                    name={account.name}
-                    id={account.id}
-                    color={account.color}
-                  />
+                  <AccountTag id={account.id} color={account.color} />
                   {account.name}
                 </button>
               )}

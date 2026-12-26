@@ -13,6 +13,7 @@ import {
   SAVED,
   sendOn,
   settle,
+  openSettings,
 } from "./harness";
 
 let now = 0;
@@ -87,7 +88,7 @@ async function accounts(
     tree_load: () => TREE,
     ...core,
   });
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   return { root, calls };
 }
@@ -652,7 +653,7 @@ test("the switch shows what Don't show again chose, and turns the check back on"
   click(corner(root) ?? root, "Don't show again");
   await settle();
   click(corner(root) ?? root, "Got it");
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   const box = section(root).querySelector<HTMLInputElement>(
@@ -667,7 +668,7 @@ test("the switch shows what Don't show again chose, and turns the check back on"
 
 test("Accounts has the switch for the check on start", async () => {
   const { root, saved } = await starting([{ kind: "nothing" }]);
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
 
   const box = section(root).querySelector<HTMLInputElement>(
@@ -717,7 +718,7 @@ test("a switch whose save fails shows the saved choice again", async () => {
     { set_check_updates: () => refuse("disk full (fake)") },
     { ...SAVED, checkUpdates: true },
   );
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   const box = section(root).querySelector<HTMLInputElement>(
     "input[type=checkbox]",
@@ -745,7 +746,7 @@ test("a start's news that comes after the choice was made in Accounts is dropped
       },
       { ...SAVED, checkUpdates: !on },
     );
-    click(root, "Accounts");
+    openSettings(root);
     await settle();
     section(root)
       .querySelector<HTMLInputElement>("input[type=checkbox]")
@@ -773,7 +774,7 @@ test("turning the check on in Accounts takes the card that says it is off away",
   await settle();
   expect(corner(root)?.textContent).toContain("No checks on start");
 
-  click(root, "Accounts");
+  openSettings(root);
   await settle();
   section(root)
     .querySelector<HTMLInputElement>("input[type=checkbox]")

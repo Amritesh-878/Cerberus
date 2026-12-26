@@ -124,13 +124,14 @@ export function createTabLaunch(
     tabs.setOpening({ projectId, anchor, side: "beside" });
   };
 
-  /** One click: the default program, on the default account, on its own. */
-  const openDefault = (projectId: ProjectId) => {
+  /** One click: the default program, on the default account, on its own; else the picker, under `button` if given. */
+  const openDefault = (projectId: ProjectId, button?: DOMRect) => {
     const profiles = setup.profiles();
     const entry = profiles && defaultEntry(profiles, programList());
     if (!entry) {
-      // Programs still loading, or none installed: the picker says which.
-      newTabIn(projectId);
+      // New tabs ask, or programs are still loading or none is installed, which the picker says.
+      if (button) tabs.setOpening({ projectId, anchor: button, side: "below" });
+      else newTabIn(projectId);
       return;
     }
     launch(projectId, {

@@ -12,7 +12,7 @@ export interface NewTabEntry {
   choice: ProgramChoice;
 }
 
-/** What a new tab can open, in the order used while no default is set: the core's order, then the shell. */
+/** What a new tab can open, in the order used while the default is not installed: the core's order, then the shell. */
 export function newTabEntries(
   profiles: Profiles,
   programs: readonly ProgramChoice[],
@@ -26,16 +26,17 @@ export function newTabEntries(
     : entries;
 }
 
-/** What one click opens: the saved program, else the first installed one; none while programs load. */
+/** What one click opens: the saved program, or the first installed one while it is gone; none when new tabs ask or programs load. */
 export function defaultEntry(
   profiles: Profiles,
   programs: readonly ProgramChoice[] | undefined,
 ): NewTabEntry | undefined {
+  if (profiles.newTabProgram === null) return undefined;
   const entries = newTabEntries(profiles, programs ?? []);
   return entries.find((e) => e.id === profiles.newTabProgram) ?? entries[0];
 }
 
-/** The picker's rows: the default first, so Enter opens it. */
+/** The picker's rows: the default, if one is saved, comes first, and Enter opens the first. */
 export function pickerEntries(
   profiles: Profiles,
   programs: readonly ProgramChoice[] | undefined,
@@ -47,13 +48,11 @@ export function pickerEntries(
   return first ? [first, ...rest] : rest;
 }
 
-/** Names what one click opens; with nothing saved, programs still loading count as Claude Code, so the usual label does not flash. */
+/** Names what one click opens; "New tab" when it opens the picker. */
 export function newTabLabel(
   profiles: Profiles,
   programs: readonly ProgramChoice[] | undefined,
 ): string {
-  if (!programs && profiles.newTabProgram === null)
-    return "New Claude Code tab";
   const entry = defaultEntry(profiles, programs);
   if (!entry) return "New tab";
   return `New ${entry.id === SHELL_ENTRY ? "shell" : entry.label} tab`;

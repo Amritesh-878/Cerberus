@@ -144,7 +144,6 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
             }}
           >
             <AccountTag
-              name={accountName()}
               id={account().id}
               color={savedColor(props.profiles, account().id)}
             />

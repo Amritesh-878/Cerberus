@@ -1,37 +1,56 @@
-import { createContext, Show, useContext } from "solid-js";
+import { createContext, type JSX, Show, useContext } from "solid-js";
 
 import { type AccountId, accountColor } from "./accounts";
-import { graphemes } from "./sidebarLayout";
+import { ClaudeIcon } from "./icons";
 
-/** Whether more than one account is set up; with one, a tag tells nothing and none shows. */
+/** Whether more than one account is set up; with one, its colour tells nothing and none shows. */
 export const SeveralAccounts = createContext<() => boolean>(() => true);
 
-/** The first letter of an account's name in capitals, or its first emoji or symbol, whole. */
-export function tagLetter(name: string): string {
-  return graphemes(name.trim().toUpperCase())[0] ?? "?";
-}
-
-/** An account's mark: its letter in its colour on a square, since a round dot reads as a state. */
+/** An account's mark beside its name: the Claude icon in the account's colour. */
 export function AccountTag(props: {
   id: AccountId;
-  name: string;
   color: string | undefined;
-  /** For a tab that only a `claude` typed into it would use the account of. */
-  faint?: boolean;
-  /** Shows even with one account, where the tag is itself a button's face. */
-  always?: boolean;
 }) {
   const several = useContext(SeveralAccounts);
   return (
-    <Show when={props.always === true || several()}>
+    <Show when={several()}>
       <span
         class="account-tag"
-        classList={{ faint: props.faint }}
-        // Drawn by the stylesheet, so the letter never joins the name in the text beside it.
-        data-letter={tagLetter(props.name)}
         style={{ "--account": accountColor(props.id, props.color) }}
         aria-hidden="true"
-      />
+      >
+        <ClaudeIcon size={13} />
+      </span>
     </Show>
+  );
+}
+
+/** Holds a tab's program icon and gives it the account's colour; without an account the icon keeps its own. */
+export function TabIcon(props: {
+  account: { id: AccountId; color: string | undefined } | undefined;
+  /** For a tab that only a `claude` typed into it would use the account of. */
+  faint: boolean;
+  /** Read out in place of the icon, with the longer hover text; left out where the account is named nearby. */
+  label?: string;
+  title?: string;
+  children: JSX.Element;
+}) {
+  const several = useContext(SeveralAccounts);
+  const account = () => (several() ? props.account : undefined);
+  const label = () => (account() ? props.label : undefined);
+  return (
+    <span
+      class="tab-icon"
+      classList={{ tinted: account() !== undefined, faint: props.faint }}
+      style={{
+        "--account":
+          account() && accountColor(account()?.id ?? 0, account()?.color),
+      }}
+      role={label() === undefined ? undefined : "img"}
+      aria-label={label()}
+      title={account() ? props.title : undefined}
+    >
+      {props.children}
+    </span>
   );
 }
