@@ -65,18 +65,19 @@ pub fn set_menu_keys(
         let Some(items) = app.try_state::<KeyedItems<tauri::Wry>>() else {
             return Ok(());
         };
-        // Taken away first, since two items may trade keys.
-        for item in [&items.settings, &items.shortcuts] {
-            item.set_accelerator(None::<&str>)
-                .map_err(|e| e.to_string())?;
-        }
-        for (item, keys) in [
+        // Settings and Shortcuts lose theirs first, since they may trade keys.
+        let changes = [
+            (&items.settings, None),
+            (&items.shortcuts, None),
             (&items.settings, settings),
             (&items.shortcuts, shortcuts),
             (&items.quit, quit),
-        ] {
-            item.set_accelerator(keys).map_err(|e| e.to_string())?;
-        }
+        ];
+        // Every item is set before an error is returned, or one failure would leave Quit without its keys.
+        let set = changes.map(|(item, keys)| item.set_accelerator(keys));
+        set.into_iter()
+            .collect::<tauri::Result<()>>()
+            .map_err(|e| e.to_string())?;
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (app, settings, shortcuts, quit);
