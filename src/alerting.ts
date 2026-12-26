@@ -8,7 +8,7 @@ export interface AlertsSetting {
   error: () => string | undefined;
 }
 
-/** Held by the app, not the Accounts screen, so a pending choice and a late failure outlive the screen. */
+/** Held by the app, not the Settings screen, so a pending choice and a late failure outlive the screen. */
 export function createAlertsSetting(
   saved: () => Profiles | undefined,
   changed: (fresh: Profiles) => void,

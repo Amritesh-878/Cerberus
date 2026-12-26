@@ -176,7 +176,7 @@ test("when it exits with a chat to resume, the tab is a shell whose ended chat i
   expect(menuItems(root)).toEqual([
     "Resume chat",
     "Move the ended chat to personal…",
-    "Accounts",
+    "Settings",
   ]);
   expect(app.pty.spawned).toHaveLength(1);
 });

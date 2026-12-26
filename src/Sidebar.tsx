@@ -138,7 +138,7 @@ export function Sidebar(props: {
   const targetsOf = (tab: TreeTab) =>
     continueTargets(tab, props.profiles.accounts, props.statuses.get);
 
-  // The account's current name, so a rename in Accounts reaches tabs already open.
+  // The account's current name, so a rename in Settings reaches tabs already open.
   const accountOf = (tab: TreeTab): TabAccount | null => {
     const launched = tab.launch.account;
     if (!launched) return null;
@@ -499,7 +499,7 @@ export function Sidebar(props: {
 function TabRow(props: {
   row: Row;
   account: TabAccount | null;
-  /** The account's saved colour, so a choice in Accounts reaches tabs already open. */
+  /** The account's saved colour, so a choice in Settings reaches tabs already open. */
   color: string | undefined;
   status: (id: AccountId) => string;
   active: boolean;

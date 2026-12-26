@@ -68,7 +68,7 @@ pub fn read(config_file: &Path) -> Option<Login> {
     })
 }
 
-/// What the Accounts screen and Move need to know about one account's login, with no id leaving the core.
+/// What the Settings screen and Move need to know about one account's login, with no id leaving the core.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginFacts {

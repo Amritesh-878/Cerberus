@@ -117,7 +117,7 @@ test("a Claude tab's menu offers the other accounts, and a signed-out one cannot
   expect(menuItems(root)).toEqual([
     "Move to personal…",
     "Move to spare…signed out (off)",
-    "Accounts",
+    "Settings",
   ]);
 });
 
@@ -304,7 +304,7 @@ test("while a move is under way the tab's menu offers no move, so it moves once"
   click(root.querySelector(".tab-menu") ?? root, "Move to personal…");
   await settle();
   await openMenu(root, "Claude Code · work");
-  expect(menuItems(root)).toEqual(["Move to personal… (off)", "Accounts"]);
+  expect(menuItems(root)).toEqual(["Move to personal… (off)", "Settings"]);
   click(root.querySelector(".tab-menu") ?? root, "Move to personal…");
   await settle();
 
@@ -405,7 +405,7 @@ test("an ended tab offers only its own saved chat, and asks first since its shel
   expect(menuItems(root)).toEqual([
     "Resume chat",
     "Move the ended chat to personal…",
-    "Accounts",
+    "Settings",
   ]);
   click(
     root.querySelector(".tab-menu") ?? root,
@@ -429,7 +429,7 @@ async function openPill(root: HTMLElement): Promise<void> {
   await settle();
 }
 
-test("the account pill names the tab's account and offers the others, then Accounts", async () => {
+test("the account pill names the tab's account and offers the others, then Settings", async () => {
   const root = await renderApp(() => SAVED, core().core);
 
   await openPill(root);
@@ -440,23 +440,23 @@ test("the account pill names the tab's account and offers the others, then Accou
   expect(menuItems(root)).toEqual([
     "Move to personal…",
     "Start a task…",
-    "Accounts",
+    "Settings",
   ]);
 });
 
-test("with one account the account pill offers Start a task and Accounts, which opens the page", async () => {
+test("with one account the account pill offers Start a task and Settings, which opens the page", async () => {
   const root = await renderApp(
     () => ({ ...SAVED, accounts: SAVED.accounts.slice(1) }),
     core().core,
   );
 
   await openPill(root);
-  expect(menuItems(root)).toEqual(["Start a task…", "Accounts"]);
-  click(root.querySelector(".tab-menu") ?? root, "Accounts");
+  expect(menuItems(root)).toEqual(["Start a task…", "Settings"]);
+  click(root.querySelector(".tab-menu") ?? root, "Settings");
   await settle();
 
   expect(root.querySelector(".tab-menu")).toBeNull();
-  expect(root.querySelector("main h1")?.textContent).toBe("Accounts");
+  expect(root.querySelector("main h1")?.textContent).toBe("Settings");
 });
 
 function removing(confirmedRemoves: unknown[], options: Options = {}) {
@@ -516,7 +516,7 @@ test("removing an account with tabs asks where they go, moves them there, then r
   expect(root.querySelectorAll(".tab-row.removed")).toHaveLength(0);
 });
 
-/** Removes "work" from the Accounts page, moving its tabs to personal. */
+/** Removes "work" from the Settings page, moving its tabs to personal. */
 async function removeWork(fake: ReturnType<typeof removing>, extra = {}) {
   const root = await renderApp(fake.profiles, { ...fake.core, ...extra });
   await open(root, "Claude Code · work");
@@ -884,5 +884,5 @@ test("an ended chat on a removed account offers no Resume chat, only a move", as
 
   await openMenu(root, "Claude Code · work");
 
-  expect(menuItems(root)).toEqual(["Move to personal…", "Accounts"]);
+  expect(menuItems(root)).toEqual(["Move to personal…", "Settings"]);
 });

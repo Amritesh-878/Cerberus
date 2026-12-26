@@ -306,7 +306,7 @@ export function TabMenu(props: {
                     props.onAccounts?.();
                   }}
                 >
-                  <span class="menu-text">Accounts</span>
+                  <span class="menu-text">Settings</span>
                 </button>
               </Show>
             </>

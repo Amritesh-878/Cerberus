@@ -191,7 +191,7 @@ export function click(root: ParentNode, text: string): void {
   button(root, text).click();
 }
 
-/** Opens Accounts from the gear at the foot of the sidebar. */
+/** Opens Settings from the gear at the foot of the sidebar. */
 export function openSettings(root: HTMLElement): void {
   click(root, "Settings menu");
   const item = [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find(

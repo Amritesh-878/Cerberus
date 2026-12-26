@@ -361,7 +361,7 @@ test("two quick clicks on the alerts box are saved in order", async () => {
   expect(box.checked).toBe(true);
 });
 
-test("alerts saves stay in click order after Accounts is closed and reopened", async () => {
+test("alerts saves stay in click order after Settings is closed and reopened", async () => {
   const saves: unknown[] = [];
   const pending: (() => void)[] = [];
   let saved: Profiles = SAVED;
@@ -405,7 +405,7 @@ test("alerts saves stay in click order after Accounts is closed and reopened", a
   expect(saved.alerts).toBe(false);
 });
 
-test("a choice still saving shows on a reopened Accounts, and its failure shows after closing", async () => {
+test("a choice still saving shows on a reopened Settings, and its failure shows after closing", async () => {
   let finish: (() => void) | undefined;
   const root = await renderApp(() => SAVED, {
     set_alerts: () =>

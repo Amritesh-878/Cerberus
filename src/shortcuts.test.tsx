@@ -100,7 +100,7 @@ test("a row records new keys, which work at once in place of the old ones", asyn
   expect(root.querySelector("main h1")?.textContent).toBe("Cerberus");
   press("K", CTRL_SHIFT);
   await settle();
-  expect(root.querySelector("main h1")?.textContent).toBe("Accounts");
+  expect(root.querySelector("main h1")?.textContent).toBe("Settings");
 });
 
 test("the start page, hover texts and the gear's menu name the new keys", async () => {
@@ -398,7 +398,7 @@ test("the gear menu keeps its focused item when a save lands", async () => {
   expect(document.activeElement).toBe(item);
 });
 
-test("Accounts opens the sheet", async () => {
+test("Settings opens the sheet", async () => {
   const { root } = await start();
   press("Escape");
   await settle();

@@ -68,7 +68,7 @@ const TREE = {
   notice: null,
 };
 
-/** The app on its Accounts page over a fake updater, with every update call recorded. */
+/** The app on its Settings page over a fake updater, with every update call recorded. */
 async function accounts(
   answers: Record<string, Answer> = {},
 ): Promise<{ root: HTMLElement; calls: string[] }> {
@@ -123,7 +123,7 @@ const AVAILABLE = {
   notes: "## New\n* **Tabs** `resume`, see https://github.com/a/b/pull/1",
 };
 
-test("opening Accounts shows the version, and nothing asks GitHub until the button is pressed", async () => {
+test("opening Settings shows the version, and nothing asks GitHub until the button is pressed", async () => {
   const { root, calls } = await accounts({
     update_check: () => ({ kind: "upToDate" }),
   });
@@ -315,7 +315,7 @@ test("the restart is agreed for what was running when it was asked", async () =>
   expect(status(root)).toBe("Downloading: 4.2 of 9.8 MB");
 });
 
-test("leaving Accounts keeps the progress in the top bar, and coming back shows it", async () => {
+test("leaving Settings keeps the progress in the top bar, and coming back shows it", async () => {
   let sent: unknown;
   const { root } = await accounts({
     update_install: (args) => {
@@ -481,7 +481,7 @@ test("a package manager's install says to update there and offers no button", as
   expect(section(root).querySelector("input")).toBeNull();
 });
 
-test("Review keeps the news while Accounts can't open, as during setup", async () => {
+test("Review keeps the news while Settings can't open, as during setup", async () => {
   mockIPC((cmd) => {
     if (cmd === "update_running") return NOTHING;
     return cmd === "update_install" ? refuse("no network") : null;
@@ -556,7 +556,7 @@ test("a first start asks once, in the corner card, and No is saved with nothing 
 
   expect(saved).toEqual([false]);
   expect(corner(root)?.textContent).toContain(
-    "You can always check in Accounts > About",
+    "You can always check in Settings > About",
   );
   click(corner(root) ?? root, "Got it");
   await settle();
@@ -604,7 +604,7 @@ test("Don't show again turns the check on start off, and says where to check ins
 
   expect(saved).toEqual([false]);
   expect(corner(root)?.textContent).toContain(
-    "You can always check in Accounts > About",
+    "You can always check in Settings > About",
   );
   expect(root.querySelector(".bar .update-note")).toBeNull();
 
@@ -675,7 +675,7 @@ test("the switch shows what Don't show again chose, and turns the check back on"
   expect(box?.checked).toBe(true);
 });
 
-test("Accounts has the switch for the check on start", async () => {
+test("Settings has the switch for the check on start", async () => {
   const { root, saved } = await starting([{ kind: "nothing" }]);
   openSettings(root);
   await settle();
@@ -739,7 +739,7 @@ test("a switch whose save fails shows the saved choice again", async () => {
   expect(box?.checked).toBe(true);
 });
 
-test("a start's news that comes after the choice was made in Accounts is dropped when it no longer fits", async () => {
+test("a start's news that comes after the choice was made in Settings is dropped when it no longer fits", async () => {
   for (const [news, on] of [
     [{ kind: "ask" }, true],
     [AVAILABLE, false],
@@ -770,7 +770,7 @@ test("a start's news that comes after the choice was made in Accounts is dropped
   }
 });
 
-test("turning the check on in Accounts takes the card that says it is off away", async () => {
+test("turning the check on in Settings takes the card that says it is off away", async () => {
   const { root } = await starting(
     [AVAILABLE],
     {},
@@ -853,7 +853,7 @@ test("the first start after an update says so, and What's new opens its notes in
   expect(notesShown(root)).toEqual([["Release notes for 1.1.2", "Mine"]]);
   expect(calls).toEqual(["update_on_start"]);
 
-  // Opened by the card once, not each time Accounts opens.
+  // Opened by the card once, not each time Settings opens.
   click(root, "Done");
   openSettings(root);
   await settle();
