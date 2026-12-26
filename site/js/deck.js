@@ -42,6 +42,11 @@ const deck = (() => {
   function type(text) {
     clearInterval(typing);
     mine = false;
+    // With the cursor in the box the line comes whole and selected, so typing replaces it.
+    if (document.activeElement === input) {
+      put(text);
+      return input.select();
+    }
     if (still.matches || !text) return put(text);
     let i = 0;
     put("");
@@ -357,7 +362,10 @@ const deck = (() => {
     form.classList.toggle("ready", input.value.trim() !== "");
   });
   input.addEventListener("focus", () => {
-    if (!mine) requestAnimationFrame(() => input.select());
+    if (mine) return;
+    type(offered ?? "");
+    // Safari drops the selection when the click that focused the box ends.
+    requestAnimationFrame(() => mine || input.select());
   });
   input.addEventListener("blur", () => {
     if (mine && !input.value) offer(true);

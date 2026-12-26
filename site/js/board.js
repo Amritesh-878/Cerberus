@@ -146,7 +146,7 @@
     0: "Times Cerberus has pressed Enter.",
     "-": "Not used on this page. We checked.",
     Backspace: "For taking it back before you press Enter.",
-    Q: "Cerberus leaves this one alone.",
+    Q: "Quietly unemployed.",
     R: "Reload is blocked here too. In a terminal, Ctrl+R still reaches your shell.",
     Caps: "LOUDER ISN'T A FEATURE.",
     S: "Nothing to save. Projects and tabs are saved as you change them.",
@@ -172,7 +172,7 @@
   const SHRUG = [
     (k) => `${k}. A letter. It does letters.`,
     (k) => `Not lit. ${k} is happy that way.`,
-    (k) => `${k} is free, if you want a shortcut of your own on it.`,
+    (k) => `${k} is free, if you'd like to move a shortcut there.`,
   ];
   // On a phone only the lit keys and a few of the talkers fit.
   const SMALL = ["F5", "0", "Caps", "S"];

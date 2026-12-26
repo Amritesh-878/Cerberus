@@ -1161,7 +1161,9 @@ const demo = (() => {
 
   /** The command to suggest now: the next step of what is on screen, else the next feature. */
   function next(wanted) {
-    if (dead || waiting || s.tabs.some((t) => t.state === "busy")) return "";
+    if (dead) return "";
+    if (wanted) return FIRST[wanted];
+    if (waiting || s.tabs.some((t) => t.state === "busy")) return "";
     if (pop?.kind === "limit") return `move it to ${pop.free[0]}`;
     if (pop?.kind === "message") return "approve";
     if (pop?.kind === "task") return "open it";
@@ -1170,7 +1172,6 @@ const demo = (() => {
     if (active()?.stage === "Handoff ready") return "send the handoff";
     if (services[0].state === "wait") return "";
     if (services[0].state === "crashed") return "restart the dev server";
-    if (wanted) return FIRST[wanted];
     if (!s.active) return "open the planner";
     const left = Object.keys(FIRST).find((name) => !done.has(name));
     return left ? FIRST[left] : null;
@@ -1205,7 +1206,9 @@ const demo = (() => {
         if (!hit) return false;
         pop = null;
         s.split = null;
-        if (hit.state === "asleep") tell("Picked up where it was.");
+        tell(
+          hit.state === "asleep" ? "Picked up where it was." : "There it is.",
+        );
         show(hit.id);
       },
     }[verb];
