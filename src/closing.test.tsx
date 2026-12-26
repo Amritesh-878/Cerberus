@@ -39,7 +39,9 @@ const IDLE: Omit<TabWork, "tab"> = {
   chat: null,
   tasks: 0,
   command: false,
+  unchecked: false,
   unseen: false,
+  marks: [],
 };
 const PLANNER: TabWork = { ...IDLE, tab: 3, tasks: 2 };
 const GEMINI: TabWork = { ...IDLE, tab: 4, chat: "asking" };
@@ -343,6 +345,12 @@ test("each thing under way is said, and what can't be seen is not called idle", 
   );
   expect(workText({ ...IDLE, tab: 1, tasks: 1 })).toBe(
     "1 background task is still running.",
+  );
+  expect(workText({ ...IDLE, tab: 1, unchecked: true })).toBe(
+    "Cerberus couldn't check whether a command is running.",
+  );
+  expect(workSummary([{ ...IDLE, tab: 1, unchecked: true }])).toBe(
+    "1 shell tab Cerberus couldn't check",
   );
   expect(workSummary([])).toBeUndefined();
   expect(

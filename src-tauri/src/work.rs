@@ -29,13 +29,26 @@ pub struct Work {
     tasks: u32,
     /// A shell tab runs a command.
     command: bool,
+    /// The system didn't say whether the shell runs one.
+    unchecked: bool,
     /// The chat doesn't report its background tasks, so there may be some.
     unseen: bool,
+    /// One mark for each thing under way, so what began later can be told from it.
+    marks: Vec<String>,
+}
+
+impl Work {
+    /// Whether all of it was already under way in `agreed`; what ended since doesn't matter.
+    pub fn within(&self, agreed: &Self) -> bool {
+        self.tab == agreed.tab && self.marks.iter().all(|mark| agreed.marks.contains(mark))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Now {
     state: Option<TabState>,
+    /// How many turns the tab's chats have begun, so a new one is told from the last.
+    turns: u32,
     /// Background commands, as Antigravity counts them; `None` until it has said.
     commands: Option<u32>,
     /// A chat typed in the shell runs, and whether its background tasks are reported.
@@ -52,7 +65,11 @@ impl Doing {
     }
 
     pub fn state(&self, state: TabState) {
-        self.now().state = Some(state);
+        let mut now = self.now();
+        if busy(Some(state)).is_some() && busy(now.state).is_none() {
+            now.turns += 1;
+        }
+        now.state = Some(state);
     }
 
     pub fn commands(&self, running: u32) {
@@ -60,14 +77,28 @@ impl Doing {
     }
 
     pub fn chat_started(&self, reports: bool) {
-        *self.now() = Now {
-            typed: Some(reports),
-            ..Now::default()
-        };
+        self.new_chat(Some(reports));
     }
 
     pub fn chat_ended(&self) {
-        *self.now() = Now::default();
+        self.new_chat(None);
+    }
+
+    fn new_chat(&self, typed: Option<bool>) {
+        let mut now = self.now();
+        *now = Now {
+            typed,
+            turns: now.turns,
+            ..Now::default()
+        };
+    }
+}
+
+fn busy(state: Option<TabState>) -> Option<Busy> {
+    match state? {
+        TabState::Working => Some(Busy::Working),
+        TabState::Asking => Some(Busy::Asking),
+        TabState::Idle | TabState::Limited { .. } => None,
     }
 }
 
@@ -95,30 +126,44 @@ impl Doings {
     }
 }
 
-/// `tasks` is what the live cards know, `None` for a tab without them; `command` is asked only of a shell with no chat in it.
+/// `tasks` is what the live cards know, `None` for a tab without them; `commands` is asked only of a shell with no chat in it.
 fn work_of(
     tab: TabId,
     runs: Runs,
     now: Now,
-    tasks: Option<u32>,
-    command: impl FnOnce() -> bool,
+    tasks: Option<Vec<String>>,
+    commands: impl FnOnce() -> Option<Vec<u32>>,
 ) -> Option<Work> {
     let shell = runs == Runs::Shell;
-    let chat = match now.state {
-        Some(TabState::Working) => Some(Busy::Working),
-        Some(TabState::Asking) => Some(Busy::Asking),
-        Some(TabState::Idle | TabState::Limited { .. }) | None => None,
+    let chat = busy(now.state);
+    let commands = if shell && now.typed.is_none() {
+        commands()
+    } else {
+        Some(Vec::new())
     };
-    let command = shell && now.typed.is_none() && command();
+    let unchecked = commands.is_none();
+    let commands = commands.unwrap_or_default();
     let seen = now.commands.is_some() || (tasks.is_some() && now.typed != Some(false));
+    let tasks = tasks.unwrap_or_default();
+    let counted = now.commands.unwrap_or(0);
+
+    let mut marks: Vec<String> = tasks.iter().map(|id| format!("task {id}")).collect();
+    // Antigravity gives a count and no ids.
+    marks.extend((1..=counted).map(|n| format!("background command {n}")));
+    marks.extend(commands.iter().map(|pid| format!("command {pid}")));
+    marks.extend(chat.map(|_| format!("turn {}", now.turns)));
+    marks.extend(unchecked.then(|| "unchecked".to_owned()));
+
     let work = Work {
         tab,
         chat,
-        tasks: now.commands.unwrap_or(0).saturating_add(tasks.unwrap_or(0)),
-        command,
+        tasks: counted.saturating_add(u32::try_from(tasks.len()).unwrap_or(u32::MAX)),
+        command: !commands.is_empty(),
+        unchecked,
         unseen: !seen && (!shell || now.typed.is_some()),
+        marks,
     };
-    (work.chat.is_some() || work.tasks > 0 || work.command).then_some(work)
+    (!work.marks.is_empty()).then_some(work)
 }
 
 /// Each of `tabs`, or of all with `None`, that has something under way; walks processes, so never on the main thread.
@@ -132,7 +177,7 @@ pub fn under_way(app: &AppHandle, tabs: Option<&[TabId]>) -> Vec<Work> {
         .filter(|(tab, ..)| tabs.is_none_or(|tabs| tabs.contains(tab)))
         .filter_map(|(tab, id, runs)| {
             work_of(tab, runs, doings.of(tab), live.tasks(tab), || {
-                manager.runs_command(id)
+                manager.commands(id)
             })
         })
         .collect();
@@ -152,8 +197,17 @@ pub fn working(tab: TabId) -> Work {
         chat: Some(Busy::Working),
         tasks: 0,
         command: false,
+        unchecked: false,
         unseen: false,
+        marks: vec!["turn 1".to_owned()],
     }
+}
+
+/// A shell tab running these commands.
+#[cfg(test)]
+pub fn running(tab: TabId, commands: &[u32]) -> Work {
+    let commands = commands.to_vec();
+    work_of(tab, Runs::Shell, Now::default(), None, || Some(commands)).unwrap()
 }
 
 #[cfg(test)]
@@ -161,32 +215,40 @@ mod tests {
     use super::*;
 
     fn said(state: TabState) -> Now {
-        Now {
-            state: Some(state),
-            ..Now::default()
-        }
+        let doing = Doing::default();
+        doing.state(state);
+        *doing.now()
     }
 
-    fn never() -> bool {
+    fn never() -> Option<Vec<u32>> {
         panic!("only a shell with no chat is asked for a command")
+    }
+
+    fn ids(ids: &[&str]) -> Option<Vec<String>> {
+        Some(ids.iter().map(|&id| id.to_owned()).collect())
+    }
+
+    fn marks(work: Option<Work>) -> Vec<String> {
+        work.map(|work| work.marks).unwrap_or_default()
     }
 
     #[test]
     fn a_claude_chat_has_work_while_it_works_or_a_background_task_runs() {
         let claude = |now, tasks| work_of(3, Runs::Program, now, tasks, never);
 
-        assert_eq!(claude(said(TabState::Working), Some(0)), Some(working(3)));
+        assert_eq!(claude(said(TabState::Working), ids(&[])), Some(working(3)));
         assert_eq!(
-            claude(said(TabState::Idle), Some(2)),
+            claude(said(TabState::Idle), ids(&["a", "b"])),
             Some(Work {
                 chat: None,
                 tasks: 2,
+                marks: vec!["task a".to_owned(), "task b".to_owned()],
                 ..working(3)
             })
         );
         let limited = TabState::Limited { resets_at: None };
-        assert_eq!(claude(said(limited), Some(1)).map(|w| w.tasks), Some(1));
-        assert_eq!(claude(said(TabState::Idle), Some(0)), None);
+        assert_eq!(claude(said(limited), ids(&["a"])).map(|w| w.tasks), Some(1));
+        assert_eq!(claude(said(TabState::Idle), ids(&[])), None);
         assert_eq!(claude(Now::default(), None), None);
     }
 
@@ -210,7 +272,7 @@ mod tests {
                 commands: Some(commands),
                 ..said(state)
             };
-            work_of(4, Runs::Program, now, Some(0), never)
+            work_of(4, Runs::Program, now, ids(&[]), never)
         };
 
         assert_eq!(
@@ -219,21 +281,35 @@ mod tests {
         );
         assert_eq!(agy(TabState::Idle, 2).map(|w| w.tasks), Some(2));
         assert_eq!(agy(TabState::Idle, 0), None);
+
+        let two = agy(TabState::Idle, 2).unwrap();
+        assert!(agy(TabState::Idle, 1).unwrap().within(&two));
+        assert!(!agy(TabState::Idle, 3).unwrap().within(&two));
     }
 
     #[test]
     fn a_shell_has_work_while_a_command_runs_in_it() {
-        let shell = |busy| work_of(5, Runs::Shell, Now::default(), Some(0), move || busy);
+        let shell = |commands| work_of(5, Runs::Shell, Now::default(), ids(&[]), || commands);
 
         assert_eq!(
-            shell(true),
+            shell(Some(vec![70])),
             Some(Work {
                 chat: None,
                 command: true,
+                marks: vec!["command 70".to_owned()],
                 ..working(5)
             })
         );
-        assert_eq!(shell(false), None);
+        assert_eq!(shell(Some(Vec::new())), None);
+    }
+
+    #[test]
+    fn a_shell_whose_commands_can_not_be_read_is_not_taken_for_idle() {
+        let work = work_of(5, Runs::Shell, Now::default(), None, || None).unwrap();
+
+        assert!(work.unchecked);
+        assert!(!work.command);
+        assert!(!work.within(&running(5, &[70])), "nor for what was agreed");
     }
 
     #[test]
@@ -243,22 +319,43 @@ mod tests {
         doing.chat_started(true);
         doing.state(TabState::Idle);
         assert_eq!(
-            work_of(5, Runs::Shell, doings.of(5), Some(0), never),
+            work_of(5, Runs::Shell, doings.of(5), ids(&[]), never),
             None,
             "an idle chat is no work"
         );
 
         doing.state(TabState::Working);
         assert_eq!(
-            work_of(5, Runs::Shell, doings.of(5), Some(0), never),
+            work_of(5, Runs::Shell, doings.of(5), ids(&[]), never),
             Some(working(5))
         );
 
         doing.chat_ended();
         assert_eq!(
-            work_of(5, Runs::Shell, doings.of(5), Some(0), || false),
+            work_of(5, Runs::Shell, doings.of(5), ids(&[]), || Some(Vec::new())),
             None
         );
+    }
+
+    #[test]
+    fn a_turn_keeps_its_mark_until_it_ends_and_the_next_has_its_own() {
+        let doing = Doing::default();
+        doing.chat_started(true);
+        let turn = |state| {
+            doing.state(state);
+            marks(work_of(5, Runs::Shell, *doing.now(), ids(&[]), never))
+        };
+
+        let first = turn(TabState::Working);
+        assert_eq!(turn(TabState::Asking), first);
+        assert_eq!(turn(TabState::Working), first);
+        assert!(turn(TabState::Idle).is_empty());
+        let second = turn(TabState::Working);
+        assert_ne!(second, first);
+
+        doing.chat_started(true);
+        let another = turn(TabState::Working);
+        assert!(another != first && another != second, "another chat's turn");
     }
 
     #[test]

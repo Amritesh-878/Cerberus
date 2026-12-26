@@ -518,12 +518,12 @@ impl PtyManager {
             .collect()
     }
 
-    /// Whether the shell runs a command now, rather than waiting for one to be typed.
-    pub fn runs_command(&self, id: SessionId) -> bool {
+    /// The commands the shell runs now, by process id; empty at its prompt, `None` when the system doesn't say.
+    pub fn commands(&self, id: SessionId) -> Option<Vec<u32>> {
         let Ok(session) = self.session(id) else {
-            return false;
+            return Some(Vec::new());
         };
-        session.pid.is_some_and(|pid| in_command(&session, pid))
+        commands_of(&session, session.pid?)
     }
 
     /// The programs running now, to close later without touching any started after this call.
@@ -574,18 +574,24 @@ impl PtyManager {
 
 /// A shell hands the terminal to each command it waits for; one put in the background with `&` is not seen.
 #[cfg(unix)]
-fn in_command(session: &Session, shell: u32) -> bool {
-    lock(&session.master)
-        .as_ref()
-        .and_then(|master| master.process_group_leader())
-        .and_then(|group| u32::try_from(group).ok())
-        .is_some_and(|group| group != shell)
+fn commands_of(session: &Session, shell: u32) -> Option<Vec<u32>> {
+    let master = lock(&session.master);
+    // Let go of only once the tab closes, which ends what it ran.
+    let Some(master) = master.as_ref() else {
+        return Some(Vec::new());
+    };
+    let group = u32::try_from(master.process_group_leader()?).ok()?;
+    Some(if group == shell {
+        Vec::new()
+    } else {
+        vec![group]
+    })
 }
 
-/// Windows has no foreground group, but a shell at its prompt has no programs below it.
+/// Windows has no foreground group, but a shell at its prompt has no programs below it; a cmdlet or a Git Bash tool isn't seen.
 #[cfg(windows)]
-fn in_command(session: &Session, shell: u32) -> bool {
-    crate::sessions::procs::runs_below(shell, session.started_ms)
+fn commands_of(session: &Session, shell: u32) -> Option<Vec<u32>> {
+    crate::sessions::procs::commands_below(shell, session.started_ms)
 }
 
 /// The callbacks a session's threads call.
@@ -1108,6 +1114,14 @@ for %%a in (%*) do echo ARG=[%%~a]
         false
     }
 
+    fn at_prompt(manager: &PtyManager, id: SessionId) -> bool {
+        manager.commands(id).is_some_and(|c| c.is_empty())
+    }
+
+    fn busy(manager: &PtyManager, id: SessionId) -> bool {
+        manager.commands(id).is_some_and(|c| !c.is_empty())
+    }
+
     #[test]
     fn a_shell_at_its_prompt_runs_no_command_until_one_is_typed() {
         let manager = PtyManager::default();
@@ -1115,12 +1129,12 @@ for %%a in (%*) do echo ARG=[%%~a]
         manager.write(id, STILL.0).unwrap();
         collect(&manager, id, &rx, |t| t.contains(STILL.1));
         assert_eq!(manager.tabs(), [(9, id, Runs::Shell)]);
-        assert!(soon(|| !manager.runs_command(id)), "an idle shell");
+        assert!(soon(|| at_prompt(&manager, id)), "an idle shell");
 
         manager.write(id, WAIT_COMMAND).unwrap();
-        assert!(soon(|| manager.runs_command(id)), "a waiting command");
+        assert!(soon(|| busy(&manager, id)), "a waiting command");
 
-        assert!(soon(|| !manager.runs_command(id)), "once it has ended");
+        assert!(soon(|| at_prompt(&manager, id)), "once it has ended");
         manager.kill(id);
         assert!(manager.tabs().is_empty());
     }
@@ -1145,9 +1159,9 @@ for %%a in (%*) do echo ARG=[%%~a]
             manager.write(id, b"echo rea''dy\r").unwrap();
             collect(&manager, id, &rx, |t| t.contains("ready"));
 
-            assert!(soon(|| !manager.runs_command(id)), "{program} at rest");
+            assert!(soon(|| at_prompt(&manager, id)), "{program} at rest");
             manager.write(id, b"ping -n 60 127.0.0.1\r").unwrap();
-            assert!(soon(|| manager.runs_command(id)), "{program} busy");
+            assert!(soon(|| busy(&manager, id)), "{program} busy");
             manager.kill(id);
         }
     }

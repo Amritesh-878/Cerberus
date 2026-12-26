@@ -13,8 +13,12 @@ export interface TabWork {
   tasks: number;
   /** A shell tab runs a command. */
   command: boolean;
+  /** The system didn't say whether the shell runs one. */
+  unchecked: boolean;
   /** The chat doesn't report its background tasks, so there may be some. */
   unseen: boolean;
+  /** For the core alone, which tells by them what began since. */
+  marks: string[];
 }
 
 /** One look at what a close would end; `work` is null when the core could not say. */
@@ -54,6 +58,8 @@ export function workText(work: TabWork): string {
     parts.push("The chat is waiting for your answer.");
   if (work.tasks > 0) parts.push(tasksText(work.tasks));
   if (work.command) parts.push("A command is still running.");
+  if (work.unchecked)
+    parts.push("Cerberus couldn't check whether a command is running.");
   if (work.unseen)
     parts.push("Cerberus can't see whether it has background tasks.");
   return parts.join(" ");
@@ -81,6 +87,11 @@ export function workSummary(work: readonly TabWork[]): string | undefined {
       work.filter((w) => w.command).length,
       "command in a shell tab",
       "commands in shell tabs",
+    ),
+    ...count(
+      work.filter((w) => w.unchecked).length,
+      "shell tab Cerberus couldn't check",
+      "shell tabs Cerberus couldn't check",
     ),
   ];
   return parts.length === 0 ? undefined : parts.join(", ");
