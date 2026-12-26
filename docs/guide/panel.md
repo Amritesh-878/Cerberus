@@ -19,7 +19,7 @@ Click a file in **Outputs** to open it beside the chat. **Diff** shows what chan
 
 ## Changes and pull requests
 
-**Changes** counts the lines you've added and removed on the branch, with uncommitted work included. **Create PR** opens a shell with the `gh` command typed in, and you press Enter to run it.
+**Changes** counts the lines you've added and removed on the branch, with uncommitted work included. If it finds no main branch to compare with, it counts only the uncommitted work. **Create PR** opens a shell with the `gh` command typed in, and you press Enter to run it.
 
 The list of pull requests needs the [GitHub CLI](https://cli.github.com), signed in. From a row's **⋯** menu you can copy the link, hide the pull request, or mark a draft as ready for review.
 

@@ -6,9 +6,11 @@ An account in Cerberus is one Claude sign-in. Each one keeps its own login, sett
 
 The first time you open Cerberus, it walks you through three steps:
 
-1. **Install.** You need at least one of Claude Code, Antigravity CLI and Codex CLI. If one is missing, open its line and Cerberus types the install command for you. Press Enter to run it, then choose **Check again**.
+1. **Install.** You need at least one of Claude Code, Antigravity CLI and Codex CLI. If one is missing, open its line and press **Open in …**. Cerberus types the install command in a shell, and you press Enter to run it. Then choose **Check again**.
 2. **Accounts.** Bring in the sign-ins you already have, or make new ones.
 3. **New tabs use.** Pick the account that new tabs start on.
+
+If you only have Antigravity CLI or Codex CLI, you're done after the first step, because accounts are for Claude Code.
 
 You can leave with **Skip setup** and come back later. The start page has a **Finish setup** button until you're done.
 
@@ -31,7 +33,7 @@ The pill at the top right shows which account the open tab is on. Click it to mo
 
 ## Keep your old chats
 
-Claude Code deletes a chat that hasn't been used for 30 days, and then nobody can resume it. To stop that, press **Keep them** on the account's row. Cerberus then sets `cleanupPeriodDays` in that account's `settings.json` and leaves the rest of the file alone.
+Claude Code deletes a chat that hasn't been used for 30 days, unless the account's settings give another number. After that, nobody can resume it. To stop that, press **Keep them** on the account's row. Cerberus then sets `cleanupPeriodDays` in that account's `settings.json` and leaves the rest of the file alone.
 
 ## Remove an account
 

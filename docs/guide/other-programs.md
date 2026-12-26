@@ -2,7 +2,7 @@
 
 Cerberus also opens tabs for Google's Antigravity CLI (`agy`) and OpenAI's Codex CLI (`codex`). If you don't have them, the new tab box shows how to install each one.
 
-You sign in to them inside their own tabs. Cerberus never signs in for you, and it doesn't read their settings or history.
+You sign in to them inside their own tabs. Cerberus never signs in for you, and it doesn't read their settings or what's in their chats. To find an Antigravity chat, it asks `agy` for the list of your chats and their titles.
 
 ## What works in each
 

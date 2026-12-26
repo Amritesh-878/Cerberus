@@ -12,11 +12,12 @@ There is no Cerberus server, no telemetry and no Cerberus account. Your chats st
 
 | What | Why | What it keeps |
 |---|---|---|
-| Your Claude chats | To search them, count tokens and see when a limit resets | Token counts, times and model names, for 90 days |
+| Your Claude chats | To search them, count tokens and see when a limit resets | Token counts, prices, times, accounts and model names, for 90 days. Each chat file's path, size, date and how far it was read, until the file is gone |
 | `.claude.json` in each account folder | To show who is signed in, and to sort your skills by use | Nothing |
-| Claude Code's settings files | To list your plugins and skills, and to see if old chats get deleted | Nothing |
+| Claude Code's settings files | To list your plugins and skills, to see if old chats get deleted, and to keep your status line working | A copy of your status line setting |
 | Claude Code's status line and hooks | For the context, usage and written files in the panel | The last usage numbers |
 | Antigravity's status line | To resume its chat and show its usage | The chat's id and the last usage numbers |
+| Antigravity's list of chats, from `agy` | To find them by title | Nothing |
 
 Your settings files stay as they are, with one exception. If you press [Keep them](accounts.md#keep-your-old-chats), Cerberus changes how long that account's chats are kept.
 
@@ -25,7 +26,7 @@ When you move a chat, Cerberus copies its file without reading what's in it. The
 ## What goes over the network
 
 - **GitHub's releases page**, when you check for updates or have said yes to automatic checks
-- **your own `gh` command**, for the list of pull requests
+- **your own `gh` command**, for the list of pull requests, and to mark a draft as ready for review once you confirm it
 
 ## Turn off the live cards
 
@@ -41,6 +42,6 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 | Mac | `~/Library/Application Support/com.cerberus.terminal` |
 | Linux | `~/.config/com.cerberus.terminal` and `~/.local/share/com.cerberus.terminal` |
 
-In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `services.json` and `usage.db` (token counts). The variables you set for a tab and the commands of your services are in there as plain text.
+In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
 If you uninstall Cerberus on Windows, this folder stays unless you tick the box to delete it.

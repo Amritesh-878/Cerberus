@@ -12,7 +12,7 @@ This starts Cerberus if it isn't running. You can type names in any case, and yo
 
 On Windows the command is ready after you install Cerberus. On a Mac or Linux, press **Install `cerberus` command** in Settings first.
 
-In a script, check the exit code. It's 0 when the tab opened, 1 when there was no single match and 2 when the command was wrong.
+In a script, check the exit code. It's 0 when the tab opened, 1 when there was no single match and 2 when the command was wrong. `cerberus open` without a name also gives 2, after it prints your projects.
 
 ## Suggestions as you type
 

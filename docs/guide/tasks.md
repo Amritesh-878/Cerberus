@@ -13,7 +13,9 @@ Choose **Start a task…** in the right panel, under **Environment**. Then pick:
 - the task file
 - who does it: Claude Code, or Antigravity CLI if you have it
 - the account
-- the folder: the project's own, or a **new worktree** with its own branch, so the work can't touch your files
+- the folder: the project's own, or a **new worktree** with its own branch, so the work stays apart from yours
+
+A new worktree is a separate copy to work in, not a lock. The chat also gets the project's own folder, so it can still read and change files there.
 
 A new tab opens under the planner with the prompt typed in. Read it and press Enter to start. You can change what that prompt says under **Task prompt** in the same dialog, and Cerberus remembers it for the project.
 

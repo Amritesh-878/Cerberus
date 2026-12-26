@@ -2,7 +2,7 @@
 
 Claude Code's own list only shows the chats of one folder on one account. Cerberus searches all of them at once.
 
-Press Ctrl+Shift+F (Cmd+Shift+F on a Mac), or click the search box at the top of the sidebar. Before you type anything, you see your open tabs and then every chat, newest first.
+Press Ctrl+Shift+F (Cmd+Shift+F on a Mac), or click the search box at the top of the sidebar. Before you type anything, you see your open tabs and then every chat, newest first. One letter only filters the open tabs, so type at least two to search your chats.
 
 ## What it looks through
 

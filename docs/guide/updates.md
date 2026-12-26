@@ -16,7 +16,13 @@ Cerberus asks you once if it may look for updates when it starts, at most once a
 
 ## If you installed the .deb
 
-Your package manager updates that one, so the button isn't there. The Windows, Mac and AppImage versions update themselves.
+The update button isn't there, because Cerberus can't replace a .deb itself. Download the new one from [Releases](https://github.com/Amritesh-878/Cerberus/releases) and install it over the old one:
+
+```sh
+sudo apt install ./Cerberus_<version>_amd64.deb
+```
+
+The Windows, Mac and AppImage versions update themselves.
 
 ## Going back to an older version
 
