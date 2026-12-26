@@ -348,7 +348,7 @@ export function refusal(keys: Keys, platform: Platform): string | undefined {
 }
 
 // Terminals have no code for Ctrl with these.
-const NO_CTRL_CODE = /^[,.;'=\d-]$/;
+const NO_CTRL_CODE = /^[,.;'=0129-]$/;
 
 /** Whether a program in a terminal would otherwise get these keys. */
 export function takenFromTerminal(keys: Keys): boolean {

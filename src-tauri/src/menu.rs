@@ -46,9 +46,33 @@ const QUIT: &str = "quit-app";
 /// The items whose keys the webview sets, so the menu never keeps a default the user changed.
 #[cfg(target_os = "macos")]
 struct KeyedItems<R: Runtime> {
-    settings: tauri::menu::MenuItem<R>,
-    shortcuts: tauri::menu::MenuItem<R>,
-    quit: tauri::menu::MenuItem<R>,
+    settings: KeyedItem<R>,
+    shortcuts: KeyedItem<R>,
+    quit: KeyedItem<R>,
+}
+
+#[cfg(target_os = "macos")]
+struct KeyedItem<R: Runtime> {
+    item: tauri::menu::MenuItem<R>,
+    menu: tauri::menu::Submenu<R>,
+}
+
+#[cfg(target_os = "macos")]
+impl<R: Runtime> KeyedItem<R> {
+    fn set_keys(&self, keys: Option<String>) -> tauri::Result<()> {
+        let clear = keys.is_none();
+        self.item.set_accelerator(keys)?;
+        if !clear {
+            return Ok(());
+        }
+        // muda leaves the old keys on the native item when given none; one put back in its menu is made anew, without them.
+        let items = self.menu.items()?;
+        let Some(at) = items.iter().position(|item| item.id() == self.item.id()) else {
+            return Ok(());
+        };
+        self.menu.remove(&self.item)?;
+        self.menu.insert(&self.item, at)
+    }
 }
 
 /// `None` takes an item's keys away, as while the shortcut sheet waits for new ones, so the page sees them.
@@ -65,16 +89,13 @@ pub fn set_menu_keys(
         let Some(items) = app.try_state::<KeyedItems<tauri::Wry>>() else {
             return Ok(());
         };
-        // Settings and Shortcuts lose theirs first, since they may trade keys.
         let changes = [
-            (&items.settings, None),
-            (&items.shortcuts, None),
             (&items.settings, settings),
             (&items.shortcuts, shortcuts),
             (&items.quit, quit),
         ];
         // Every item is set before an error is returned, or one failure would leave Quit without its keys.
-        let set = changes.map(|(item, keys)| item.set_accelerator(keys));
+        let set = changes.map(|(item, keys)| item.set_keys(keys));
         set.into_iter()
             .collect::<tauri::Result<()>>()
             .map_err(|e| e.to_string())?;
@@ -136,9 +157,18 @@ fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu:
     let shortcuts = MenuItem::with_id(app, SHORTCUTS, "Keyboard Shortcuts", true, None::<&str>)?;
     let help = Submenu::with_items(app, "Help", true, &[&shortcuts])?;
     app.manage(KeyedItems {
-        settings,
-        shortcuts,
-        quit,
+        settings: KeyedItem {
+            item: settings,
+            menu: app_items.clone(),
+        },
+        shortcuts: KeyedItem {
+            item: shortcuts,
+            menu: help.clone(),
+        },
+        quit: KeyedItem {
+            item: quit,
+            menu: app_items.clone(),
+        },
     });
     Menu::with_items(app, &[&app_items, &edit, &window, &help])
 }

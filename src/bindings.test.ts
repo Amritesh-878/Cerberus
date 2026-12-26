@@ -138,6 +138,10 @@ test.each([
   ["Ctrl+ArrowLeft", "Ctrl+ArrowLeft", true],
   ["Ctrl+Shift+K", "Ctrl+Shift+K", false],
   ["Ctrl+.", "Ctrl+.", false],
+  ["Ctrl+2", "Ctrl+2", false],
+  ["Ctrl+3", "Ctrl+3", true],
+  ["Ctrl+8", "Ctrl+8", true],
+  ["Ctrl+9", "Ctrl+9", false],
 ])(
   "%s is allowed, and says whether a terminal loses it",
   (keys, saved, fromTerminal) => {

@@ -159,7 +159,9 @@ export function ShortcutsSheet(props: {
             onReset={() => {
               props.keys.resetAll().then(
                 () => {
-                  askAll(false);
+                  setAskingAll(false);
+                  // A row may have started to wait meanwhile, and losing the focus would end that.
+                  if (!props.keys.waiting()) sheet?.focus();
                 },
                 (error: unknown) => {
                   setAllError(String(error));

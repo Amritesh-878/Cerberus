@@ -85,6 +85,15 @@ export function createShortcutKeys(
     return saved;
   };
 
+  /** Resolves once no save is under way, so a clash is looked for among the keys the change will meet. */
+  const settled = async () => {
+    let seen;
+    do {
+      seen = saving;
+      await seen;
+    } while (seen !== saving);
+  };
+
   if (platform === "mac") {
     // In turn, or the end of a wait could reach the menu before its start.
     let told: Promise<unknown> = Promise.resolve();
@@ -102,6 +111,7 @@ export function createShortcutKeys(
     bindings,
     waiting,
     setWaiting,
+    settled,
     change: (rebinding: Rebinding) =>
       save((before) => savedFrom(rebinding(untrack(bindings)), before)),
     resetAll: () => save(() => ({})),

@@ -24,14 +24,18 @@ const SHEET = { code: "Slash", ctrlKey: true, shiftKey: true };
 const CTRL_SHIFT = { ctrlKey: true, shiftKey: true };
 
 /** The app over a core that keeps what is saved, with the sheet open. */
-async function start(shortcuts?: SavedShortcuts) {
+async function start(
+  shortcuts?: SavedShortcuts,
+  held: () => Promise<void> = () => Promise.resolve(),
+) {
   let now: Profiles = { ...SAVED, shortcuts };
   const saves: unknown[] = [];
   const pty = ptyCore();
   const failing = { on: false };
   const root = await renderApp(() => now, {
     ...pty.core,
-    set_shortcuts: (args) => {
+    set_shortcuts: async (args) => {
+      await held();
       if (failing.on) throw new Error("disk full");
       const saved = field(args, "shortcuts") as SavedShortcuts;
       saves.push(saved);
@@ -312,6 +316,68 @@ test("rename, moving rows and a new line have no button", async () => {
     expect(rowOf(root, does).querySelector("button")).toBeNull();
     expect(rowOf(root, does).querySelector("kbd.fixed")).not.toBeNull();
   }
+});
+
+/** Holds every save until told to let them through. */
+function heldSaves() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { saved: () => gate, release };
+}
+
+test("a clash with a change still being saved is asked about, not saved twice", async () => {
+  const { saved, release } = heldSaves();
+  const { root, saves } = await start(undefined, saved);
+
+  await record(root, "New tab", "F8");
+  await record(root, "Right panel", "F8");
+  release();
+  await settle();
+  await settle();
+
+  expect(saves).toEqual([{ newTab: ["F8"] }]);
+  expect(noteIn(root)).toContain("F8 is taken by New tab.");
+});
+
+test("a Reset all that lands late leaves a row waiting", async () => {
+  const { saved, release } = heldSaves();
+  const { root } = await start({ newTab: ["F8"] }, saved);
+  click(root, "Reset all");
+  await settle();
+  click(root, "Reset all");
+  const slot = rowOf(root, "Right panel").querySelector<HTMLButtonElement>(
+    ".key-button",
+  );
+  slot?.click();
+  await settle();
+
+  release();
+  await settle();
+  await settle();
+
+  expect(slot?.textContent).toBe("Press keys…");
+  expect(document.activeElement).toBe(slot);
+});
+
+test("the gear menu keeps its focused item when a save lands", async () => {
+  const { saved, release } = heldSaves();
+  const { root } = await start(undefined, saved);
+  await record(root, "Settings", "F8");
+  press("Escape");
+  await settle();
+  click(root, "Settings menu");
+  await settle();
+  const item = root.querySelector("[role=menuitem]");
+  expect(document.activeElement).toBe(item);
+
+  release();
+  await settle();
+  await settle();
+
+  expect(item?.textContent).toBe("SettingsF8");
+  expect(document.activeElement).toBe(item);
 });
 
 test("Accounts opens the sheet", async () => {

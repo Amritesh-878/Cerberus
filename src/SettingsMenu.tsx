@@ -44,17 +44,28 @@ function Menu(props: {
     });
     box?.querySelector("button")?.focus();
   });
-  const items = () => [
+  // Made once: rows made again when a save lands would drop the focus.
+  const items = [
     {
       label: "Settings",
-      keys: keys.of("settings"),
-      run: props.actions.settings,
+      keys: () => keys.of("settings"),
+      run: () => {
+        props.actions.settings();
+      },
     },
-    { label: "Check for updates", keys: "", run: props.actions.checkUpdates },
+    {
+      label: "Check for updates",
+      keys: () => "",
+      run: () => {
+        props.actions.checkUpdates();
+      },
+    },
     {
       label: "Keyboard shortcuts",
-      keys: keys.of("shortcuts"),
-      run: props.actions.shortcuts,
+      keys: () => keys.of("shortcuts"),
+      run: () => {
+        props.actions.shortcuts();
+      },
     },
   ];
   return (
@@ -83,7 +94,7 @@ function Menu(props: {
             event.preventDefault();
         }}
       >
-        <For each={items()}>
+        <For each={items}>
           {(item) => (
             <button
               type="button"
@@ -96,7 +107,7 @@ function Menu(props: {
               }}
             >
               <span class="menu-text">{item.label}</span>
-              <span class="menu-key">{item.keys}</span>
+              <span class="menu-key">{item.keys()}</span>
             </button>
           )}
         </For>

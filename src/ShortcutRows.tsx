@@ -49,6 +49,8 @@ export function createRecorder(
     buttons.get(`${shortcut} ${String(slot)}`)?.focus();
 
   const stop = () => {
+    // Also called late, once another sheet may be waiting.
+    if (untrack(at) === undefined) return;
     setAt(undefined);
     keys.setWaiting(false);
   };
@@ -90,6 +92,7 @@ export function createRecorder(
       change(shortcut, rebinding, fromTerminal);
       return;
     }
+    stop();
     const taken = losers.map(
       (b) => `${shownKeys(b.keys)} is taken by ${nameOf(b.shortcut)}.`,
     );
@@ -111,8 +114,8 @@ export function createRecorder(
       refuse(got.why);
       return;
     }
-    const held = holders(keys.bindings(), got.keys, undefined, event);
-    const own = held.find((b) => b.shortcut === shortcut);
+    const find = () => holders(keys.bindings(), got.keys, undefined, event);
+    const own = find().find((b) => b.shortcut === shortcut);
     if (own && own.slot !== slot.slot) {
       refuse(`${nameOf(shortcut)} has ${shownKeys(own.keys)} already.`);
       return;
@@ -120,12 +123,15 @@ export function createRecorder(
     stop();
     setNote(undefined);
     if (own) return;
-    settle(
-      slot,
-      held,
-      (now) => rebind(now, slot, got.keys, held),
-      got.fromTerminal,
-    );
+    void keys.settled().then(() => {
+      const held = find().filter((b) => b.shortcut !== shortcut);
+      settle(
+        slot,
+        held,
+        (now) => rebind(now, slot, got.keys, held),
+        got.fromTerminal,
+      );
+    });
   };
 
   onMount(() => {
@@ -152,7 +158,7 @@ export function createRecorder(
     window.addEventListener("keydown", onKey, true);
     onCleanup(() => {
       window.removeEventListener("keydown", onKey, true);
-      keys.setWaiting(false);
+      stop();
     });
   });
 
@@ -171,15 +177,17 @@ export function createRecorder(
     },
     reset: (shortcut: Shortcut) => {
       stop();
-      const slots = keys.bindings().filter((b) => b.shortcut === shortcut);
-      const losers = slots
-        .flatMap((b) => holders(keys.bindings(), b.usual))
-        .filter((b) => b.shortcut !== shortcut);
-      const first = { shortcut, slot: 0 };
-      settle(first, losers, (now) =>
-        slots.reduce((all, b) => rebind(all, b, b.usual, losers), now),
-      );
-      if (losers.length === 0) focus(first);
+      void keys.settled().then(() => {
+        const slots = keys.bindings().filter((b) => b.shortcut === shortcut);
+        const losers = slots
+          .flatMap((b) => holders(keys.bindings(), b.usual))
+          .filter((b) => b.shortcut !== shortcut);
+        const first = { shortcut, slot: 0 };
+        settle(first, losers, (now) =>
+          slots.reduce((all, b) => rebind(all, b, b.usual, losers), now),
+        );
+        if (losers.length === 0) focus(first);
+      });
     },
     /** Closes an open question; false when there was none. */
     dismiss: (): boolean => {

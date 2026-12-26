@@ -17,11 +17,18 @@ fn plain(text: &str) -> bool {
 /// Drops what no version of the app writes; which keys can be used is the webview's to say.
 pub fn tidy(keys: SavedKeys) -> SavedKeys {
     keys.into_iter()
+        .map(|(action, slots)| {
+            // Only the damaged entry goes back to the default; the ones beside it keep their places.
+            let slots: Vec<_> = slots
+                .into_iter()
+                .map(|keys| keys.filter(|keys| plain(keys)))
+                .collect();
+            (action, slots)
+        })
         .filter(|(action, slots)| {
             !action.is_empty()
                 && plain(action)
                 && slots.len() <= MOST_SLOTS
-                && slots.iter().flatten().all(|keys| plain(keys))
                 && slots.iter().any(Option::is_some)
         })
         .take(MOST_ACTIONS)
@@ -128,13 +135,17 @@ mod tests {
     #[test]
     fn a_wrong_entry_leaves_the_ones_beside_it() {
         let home = TestDir::new();
-        write(&home, r#"{"nextTab":[7,"F8"],"later":["F9"],"panel":{}}"#);
+        write(
+            &home,
+            r#"{"nextTab":[7,"F8"],"previousTab":["F\n9","F10"],"later":["F9"],"panel":{}}"#,
+        );
 
         assert_eq!(
             accounts_in(&home).load().unwrap().shortcuts,
             SavedKeys::from([
                 ("later".to_owned(), vec![keys("F9")]),
                 ("nextTab".to_owned(), vec![None, keys("F8")]),
+                ("previousTab".to_owned(), vec![None, keys("F10")]),
             ])
         );
     }
