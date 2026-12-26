@@ -40,6 +40,9 @@ const MOST_ENDED_RUNS: usize = 8;
 /// A helper that has not said hello by then is not coming.
 const HELLO_WAIT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
 
+/// Text typed into an open question could pick one of its answers.
+const ANSWER_FIRST: &str = "Answer the chat's question first.";
+
 #[derive(Debug, thiserror::Error)]
 pub enum BridgeError {
     #[error("that message is no longer waiting")]
@@ -50,6 +53,8 @@ pub enum BridgeError {
     Empty,
     #[error("{0}")]
     NotTyped(String),
+    #[error("{ANSWER_FIRST}")]
+    Asking,
     #[error(
         "the planner can't get messages. Turn on Messages between accounts in Accounts, and open its chat"
     )]
@@ -85,6 +90,8 @@ pub trait Hooks: Send + Sync + 'static {
     fn changed(&self, snapshot: Snapshot);
     /// The tab's last finished reply, from its Stop hook.
     fn last_reply(&self, tab: TabId) -> Option<String>;
+    /// Whether the tab's chat waits for the user to answer a question.
+    fn asks(&self, tab: TabId) -> bool;
     /// Another tab's chat read this tab's reply, so the tab can say so.
     fn read_by(&self, tab: TabId, reader: TabId);
 }
@@ -256,6 +263,13 @@ impl State {
         self.links
             .values()
             .find(|l| l.tab == tab && l.hello.is_some())
+    }
+
+    /// The tab message `id` would be typed into, when its inbox can't take it.
+    fn typed_into(&self, id: u64) -> Option<TabId> {
+        let to = self.queue.target(id)?;
+        let inbox = self.by_tab(to).is_some_and(TabLink::takes_inbox);
+        (!inbox).then_some(to)
     }
 
     fn by_tab_mut(&mut self, tab: TabId) -> Option<&mut TabLink> {
@@ -493,6 +507,10 @@ impl Bridge {
         type_into: impl Fn(SessionId, &[u8]) -> io::Result<()>,
     ) -> Result<(), BridgeError> {
         let core = self.0.as_ref().ok_or(BridgeError::Gone)?;
+        let to = core.state().unseen.get(&id).map(|(to, _)| *to);
+        if core.hooks.asks(to.ok_or(BridgeError::Gone)?) {
+            return Err(BridgeError::Asking);
+        }
         let (to, body) = core.state().unseen.remove(&id).ok_or(BridgeError::Gone)?;
         prefill_into(core, to, &body, type_into).map_err(BridgeError::NotTyped)
     }
@@ -573,6 +591,11 @@ impl Bridge {
             }
             if text.len() > MOST_MESSAGE {
                 return Err(BridgeError::TooLong(text.len()));
+            }
+            // Out of the lock before the hook, which reaches other parts of the app.
+            let typed_into = core.state().typed_into(id);
+            if typed_into.is_some_and(|to| core.hooks.asks(to)) {
+                return Err(BridgeError::Asking);
             }
         }
         let pending = core.state().queue.take(id).ok_or(BridgeError::Gone)?;

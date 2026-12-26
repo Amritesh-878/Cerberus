@@ -124,6 +124,11 @@ impl Doings {
         doing
     }
 
+    /// Whether the tab's chat waits for the user to answer a question.
+    pub fn asks(&self, tab: TabId) -> bool {
+        self.of(tab).state == Some(TabState::Asking)
+    }
+
     fn of(&self, tab: TabId) -> Now {
         self.all()
             .get(&tab)
@@ -291,6 +296,15 @@ mod tests {
         assert_eq!(claude(ids(&["a", "b", "c"])).map(|w| w.tasks), Some(3));
         let cards_off = claude(None).map(|w| (w.tasks, w.unseen));
         assert_eq!(cards_off, Some((1, true)));
+
+        let next = Now {
+            turns: left.turns + 1,
+            ..left
+        };
+        let later = work_of(3, Runs::Program, next, None, never).unwrap();
+        let agreed = claude(None).unwrap();
+        assert!(agreed.within(&agreed));
+        assert!(!later.within(&agreed), "maybe another command");
     }
 
     #[test]
@@ -399,8 +413,9 @@ mod tests {
         let before = doings.started(6);
         doings.started(6);
 
-        before.state(TabState::Working);
+        before.state(TabState::Asking);
 
         assert!(doings.of(6).state.is_none());
+        assert!(!doings.asks(6));
     }
 }

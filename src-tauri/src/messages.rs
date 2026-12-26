@@ -10,6 +10,7 @@ use crate::bridge::{Bridge, BridgeError, Decided, Decision, Hooks, Label, Snapsh
 use crate::live::Live;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
+use crate::work::Doings;
 
 pub struct AppHooks(pub AppHandle);
 
@@ -37,6 +38,10 @@ impl Hooks for AppHooks {
 
     fn last_reply(&self, tab: TabId) -> Option<String> {
         self.0.state::<Live>().last_reply(tab)
+    }
+
+    fn asks(&self, tab: TabId) -> bool {
+        self.0.state::<Doings>().asks(tab)
     }
 
     fn read_by(&self, tab: TabId, reader: TabId) {
