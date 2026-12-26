@@ -10,14 +10,40 @@ There is no Cerberus server, no telemetry and no Cerberus account. Your chats st
 
 ## What it reads
 
+From these files, Cerberus takes only what the tables name. It drops the rest, such as the keys, commands and addresses of your MCP servers.
+
+### In each account's folder
+
 | What | Why | What it keeps |
 |---|---|---|
-| Your Claude chats | To search them, count tokens and see when a limit resets | Token counts, prices, times, accounts and model names, for 90 days. Each chat file's path, size, date and how far it was read, until the file is gone |
-| `.claude.json` in each account folder | To show who is signed in, and to sort your skills by use | Nothing |
-| Claude Code's settings files | To list your plugins and skills, to see if old chats get deleted, and to keep your status line working | A copy of your status line setting |
-| Claude Code's status line and hooks | For the context, usage and written files in the panel | The last usage numbers |
-| Antigravity's status line | To resume its chat and show its usage | The chat's id and the last usage numbers |
-| Antigravity's list of chats, from `agy` | To find them by title | Nothing |
+| Your chats | To search them, count tokens and see when a limit resets | Token counts, prices, times, accounts and model names, for 90 days. Each chat file's path, size, date and how far it was read, until the file is gone |
+| `sessions/*.json`, which Claude Code writes for each running chat | To see which chat a tab runs and whether it's working or waiting for you, and to deliver messages to it | The chat's id and folder, with its tab |
+| `.claude.json` | To show who is signed in and on which plan, to sort your skills by use, and to list the names and types of your MCP servers | Nothing |
+| `settings.json` | To see which plugins and skills are on and when old chats get deleted, and to keep your status line working | A copy of your status line setting |
+| The list of installed plugins, and each plugin's `plugin.json` and MCP server file | To list what they add: skills, and the names and types of servers | Nothing |
+| The top of each `SKILL.md` | To list your skills by name and description | The names of the ones you star |
+
+### In your projects
+
+| What | Why | What it keeps |
+|---|---|---|
+| `.claude/settings.json` and `settings.local.json` | To see which plugins are on, and to keep your status line working | A copy of your status line setting |
+| `.claude/skills` and `.mcp.json` | To list the project's skills, and the names and types of its MCP servers | The names of the skills you star |
+| Your repos, through `git` | To show branches, changes and worktrees | Nothing |
+| A file that a chat wrote, when you open it | To show it beside the chat | Nothing |
+| The Markdown files in your tasks folder | To list each task by its first heading | The task you started and where its handoff goes |
+
+### From other programs
+
+| What | Why | What it keeps |
+|---|---|---|
+| Claude Code's status line and hooks | For the context, usage, written files and background tasks in the panel, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
+| `claude auth status` | To show if an account is signed in | Nothing |
+| Antigravity's status line | To resume its chat and show its usage | The chat's id and folder, and the last usage numbers |
+| Antigravity's lists of chats, plugins and MCP servers, from `agy` | To find chats by title and fill the panel | Nothing |
+| The programs running on your computer | To tell which chat runs in which tab, and what closing a tab would end | Nothing |
+
+During setup and in Settings, Cerberus also looks in your home folder for `.claude` folders that you could import.
 
 Your settings files stay as they are, with one exception. If you press [Keep them](accounts.md#keep-your-old-chats), Cerberus changes how long that account's chats are kept.
 
@@ -44,4 +70,4 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 
 In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
-If you uninstall Cerberus on Windows, this folder stays unless you tick the box to delete it.
+[Uninstalling Cerberus](install.md#uninstall) leaves this folder unless you delete it.

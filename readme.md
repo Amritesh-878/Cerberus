@@ -26,9 +26,10 @@ It's free and runs on Windows, with macOS and Linux previews.
 - **Services** keep [dev servers and tunnels](docs/guide/services.md) running without a tab.
 - **[Antigravity CLI and Codex CLI](docs/guide/other-programs.md)** open in tabs too.
 
-Cerberus types, and you press Enter. Only a message between accounts goes out without it, once you
-approve it. Cerberus never switches accounts by itself, and it isn't a way to share
-or pool subscriptions.
+Cerberus never sends a prompt for you: it types, and you press Enter. Two things go to a chat without
+that Enter. A message between accounts goes once you approve it, and a folder you add to a running chat
+goes as `/add-dir`, which Claude Code handles itself. Cerberus never switches accounts by itself, and
+it isn't a way to share or pool subscriptions.
 
 ## Install
 
@@ -55,7 +56,8 @@ chmod +x Cerberus_<version>_amd64.AppImage && ./Cerberus_<version>_amd64.AppImag
 sudo apt install ./Cerberus_<version>_amd64.deb
 ```
 
-Each release lists the SHA-256 of its files. If something doesn't work, look at
+Each release lists the SHA-256 of its files. [Install and uninstall](docs/guide/install.md) covers the
+`cerberus` command and what stays behind when you remove Cerberus. If something doesn't work, look at
 [when something goes wrong](docs/guide/problems.md).
 
 ## What it reads
@@ -64,8 +66,8 @@ Cerberus has no server, no telemetry and no account of its own.
 
 - **Never read:** `.credentials.json`, which has your login tokens, and `history.jsonl`, which has the
   prompts you've typed.
-- **Read on your computer only:** your chats, to search them and count tokens. It never keeps their
-  text.
+- **Read on your computer only:** your chats, to search them and count tokens, and Claude Code's
+  settings, plugins and session files. It never keeps the text of a chat.
 - **Network:** update checks on GitHub when you ask or said yes, and your own `gh` for pull requests.
 
 [What Cerberus reads and stores](docs/guide/privacy.md) has the full list.

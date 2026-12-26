@@ -17,4 +17,4 @@ If a chat finishes, asks something or hits a limit while you aren't looking at i
 
 "Needs your answer" means the chat wants you to approve something, answer a question or look at a plan. You answer in the chat itself.
 
-To turn notifications off, go to **Accounts > Desktop alerts**.
+To turn notifications off, go to **Settings > Desktop alerts**.

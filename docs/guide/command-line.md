@@ -1,5 +1,7 @@
 # Shells and the command line
 
+You can open your Cerberus tabs from any other terminal, and use plain shells in Cerberus's own tabs.
+
 ## Open a tab from any terminal
 
 ```sh
