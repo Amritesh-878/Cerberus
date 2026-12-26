@@ -109,6 +109,19 @@ accounts, **Resume chat** for an ended chat, and **Accounts**, always last.
 - The **×** beside a project removes it from the sidebar, asking first when it has tabs open. The
   folder is never touched.
 
+**Closing asks when work is running.** Closing a tab, removing a project or closing the window asks once,
+and says what would end, such as "2 background tasks are still running". **Keep open**, Escape or a click
+outside leaves everything as it was; **End and close** ends it. With nothing running a tab closes at once. It asks for:
+
+- a chat that is working or, on an Antigravity tab, waiting for your answer;
+- a chat's background commands and subagents. For Claude Code these come from the live cards, so with **Live cards**
+  off, or for a `claude` the cards can't follow, an idle chat closes without a question. A question about a chat that is working
+  then says Cerberus can't see its background tasks;
+- a command running in a shell tab. On macOS and Linux one put in the background with `&` isn't seen.
+
+A Codex CLI tab doesn't report what it is doing, so it closes at once. On macOS, Cmd+Q asks too, but
+**Quit** in the Dock's menu, logging out and shutting down end everything without a question.
+
 Every tab keeps running while another shows. Closing a tab ends its program and anything it
 started, and no other tab's. Closing the window ends every tab's program, but a window started
 from a tab (an editor opened with `code .`) stays open. On Windows a crash or forced kill also
@@ -571,7 +584,7 @@ The gear on the Environment card edits the tab on screen. Nothing changes until 
   question shows, a line over the tab says so, with **Open a tab there**; Cerberus never answers it.
 - **A new main folder** restarts the tab there. A Claude Code chat is copied to the new folder's
   project on the same account and resumes with `claude --resume`, so it keeps its history; the old
-  folder keeps its copy. If the chat is working, the dialog asks first. A shell tab just restarts
+  folder keeps its copy. If the chat is working or has background tasks running, the dialog asks first. A shell tab just restarts
   in the new folder.
 - **Environment variables** are set for the tab's program each time it starts, under the ones
   Cerberus manages: `CLAUDE_CONFIG_DIR`, `TERM`, `COLORTERM`, `ZDOTDIR`, the variables Claude Code
@@ -663,7 +676,13 @@ Ctrl+Shift+A (Cmd+Shift+A on macOS) jumps to the next tab waiting on you.
 When a chat stops, hits a limit or ends while you aren't looking at it (its tab is hidden, or the
 window isn't focused), you get a desktop notification such as "planner · alpha: Waiting on you".
 An Antigravity tab says which it is: "Finished its turn" or "Needs your answer".
-Clicking it, while it is on screen, opens that tab. A notification names only the tab and its
+Clicking it opens that tab:
+
+- **Windows:** while it is on screen. Once it has moved to the notification center, a click does nothing.
+- **macOS:** on screen or later in Notification Center, by a click on it or on its **Open** button, until Cerberus quits.
+- **Linux:** while your desktop still shows or lists it, if the desktop reports clicks.
+
+A click on a notification from an earlier run opens no tab. A notification names only the tab and its
 project, never chat text or an account. Turn alerts off in **Accounts > Desktop alerts**.
 
 The state comes from Claude Code's `sessions` file. For a limit, Cerberus reads only the error
@@ -974,11 +993,12 @@ tab or usage data. Drafts and prereleases are never offered.
 When there is a newer version, it shows with its release notes, and updating takes two steps.
 **Update to** the version says what a restart ends: your tabs come back and resume their chats, but
 text you haven't sent is lost, anything running in a shell tab ends, and running services stop.
+It counts what is running now, such as "1 chat still working, 2 background tasks".
 **Restart and update now** downloads it, checks that it is signed with Cerberus's update key
 (anything else is refused and nothing is installed), installs it and starts Cerberus again.
 
 You can leave Accounts while it downloads: the top bar shows the progress, and a click on it goes
-back. If you start a tab or a service meanwhile, Cerberus asks again before it restarts, with a card
+back. If a tab or a service starts, or a tab with nothing running begins work, meanwhile, Cerberus asks again before it restarts, with a card
 in the top right corner; a failed update shows there too. A check with
 no answer in 30 seconds, or a download that brings nothing for 60, fails and can be tried again.
 On Windows the installer shows its progress window while it replaces the app.
