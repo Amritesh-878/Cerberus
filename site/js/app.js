@@ -133,6 +133,7 @@ const demo = (() => {
   let s = fresh();
   let used = structuredClone(USED);
   let pop = null;
+  let drawnPop = null;
   let view = "chat";
   let dead = "";
   let focus = "";
@@ -1118,8 +1119,10 @@ const demo = (() => {
       el?.focus({ preventScroll: true });
       if (el && caret && caret[0] !== null) el.setSelectionRange(...caret);
     }
-    // A popup that opened from a click in the window takes the focus that click had.
-    if (had && pop && !root.contains(document.activeElement))
+    // A popup that opened from a click in the window takes the focus, but never from someone typing.
+    const opened = pop !== drawnPop && !had?.matches("textarea");
+    drawnPop = pop;
+    if (had && pop && (opened || !root.contains(document.activeElement)))
       focusIn(".pop textarea, .pop input, .pop button");
     store.set(KEY, s);
     emit("drawn");

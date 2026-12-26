@@ -9,7 +9,7 @@ const REPO = "https://github.com/Amritesh-878/Cerberus";
 
 /**
  * @typedef {{ depth: number, id: string, html: string, text: string }} Section
- * @typedef {{ name: string, title: string, lead: string, body: string, sections: Section[], group: string }} Page
+ * @typedef {{ name: string, title: string, lead: string, intro: string, body: string, sections: Section[], group: string }} Page
  */
 
 /** @param {string} text */
@@ -88,13 +88,13 @@ export function renderPage(name, markdown) {
     .replaceAll("</table>", "</table></div>");
   if (title === "") throw new Error(`${name}.md has no title.`);
   const parts = body.split(/(?=<h[2-6] id=")/);
-  if (!parts[0]?.startsWith("<h")) parts.shift();
+  const intro = parts[0]?.startsWith("<h") ? "" : plain(parts.shift() ?? "");
   const sections = heads.map((head, i) => ({
     ...head,
     text: plain((parts[i] ?? "").replace(/^<h\d.*?<\/h\d>/s, "")),
   }));
   const lead = plain(/<p>(.*?)<\/p>/s.exec(body)?.[1] ?? "");
-  return { name, title, lead, body, sections };
+  return { name, title, lead, intro, body, sections };
 }
 
 /**
@@ -183,7 +183,7 @@ export function buildGuide(root) {
     files.set(`${page.name}.html`, fill(page, page.body, next));
   });
   const found = pages.flatMap((p) => [
-    { page: p.title, href: `${p.name}.html`, title: p.title, text: p.lead },
+    { page: p.title, href: `${p.name}.html`, title: p.title, text: p.intro },
     ...p.sections.map((s) => ({
       page: p.title,
       href: `${p.name}.html#${s.id}`,

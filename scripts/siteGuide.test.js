@@ -31,6 +31,15 @@ test("two headings with one id are refused", () => {
   expect(() => page("## Same\n\n## Same\n")).toThrow('"same"');
 });
 
+test("everything above the first heading can be searched", () => {
+  const { intro, lead } = page(
+    "Lead.\n\n| A |\n|---|\n| spinner |\n\n## One\n",
+  );
+  expect(lead).toBe("Lead.");
+  expect(intro).toBe("Lead. A spinner");
+  expect(buildGuide(root).get("search.js")).toContain("A small spinner");
+});
+
 test("the contents link every page of docs/guide", () => {
   const files = readdirSync(join(root, "docs", "guide"));
   const linked = readGuide(root).pages.map((p) => `${p.name}.md`);

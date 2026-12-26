@@ -63,10 +63,12 @@
 
   // As in the app, a chat that needs an answer says so while you're in another tab.
   const title = document.title;
-  document.addEventListener("visibilitychange", () => {
+  const retitle = () => {
     document.title =
       document.hidden && demo.needsYou()
         ? "1 chat needs you · Cerberus"
         : title;
-  });
+  };
+  document.addEventListener("visibilitychange", retitle);
+  on("drawn", retitle);
 })();

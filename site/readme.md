@@ -22,4 +22,6 @@ in `js/board.js` from the readme's table. Change them here when they change ther
 
 The guide's pages are built from `docs/guide.md` and `docs/guide/` into `site/guide/`, which git
 ignores. Run `node scripts/siteGuide.js` to see them here. `.github/workflows/site.yml` does the same
-and puts the site on GitHub Pages when a change reaches main.
+and puts the site on GitHub Pages when a change reaches main. Reverting a change deploys the older site
+only while that workflow is still there. To take the site down, unpublish it in the repo's Pages
+settings and check that the address is gone.
