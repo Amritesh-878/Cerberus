@@ -30,7 +30,6 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     })
 }
 
-/// The menu item's id; its Cmd+/ is the same chord the webview answers to elsewhere.
 #[cfg(target_os = "macos")]
 const SHORTCUTS: &str = "shortcuts";
 
@@ -44,6 +43,46 @@ const SETTINGS: &str = "settings";
 #[cfg(target_os = "macos")]
 const QUIT: &str = "quit-app";
 
+/// The items whose keys the webview sets, so the menu never keeps a default the user changed.
+#[cfg(target_os = "macos")]
+struct KeyedItems<R: Runtime> {
+    settings: tauri::menu::MenuItem<R>,
+    shortcuts: tauri::menu::MenuItem<R>,
+    quit: tauri::menu::MenuItem<R>,
+}
+
+/// `None` takes an item's keys away, as while the shortcut sheet waits for new ones, so the page sees them.
+#[tauri::command]
+pub fn set_menu_keys(
+    app: tauri::AppHandle,
+    settings: Option<String>,
+    shortcuts: Option<String>,
+    quit: Option<String>,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let Some(items) = app.try_state::<KeyedItems<tauri::Wry>>() else {
+            return Ok(());
+        };
+        // Taken away first, since two items may trade keys.
+        for item in [&items.settings, &items.shortcuts] {
+            item.set_accelerator(None::<&str>)
+                .map_err(|e| e.to_string())?;
+        }
+        for (item, keys) in [
+            (&items.settings, settings),
+            (&items.shortcuts, shortcuts),
+            (&items.quit, quit),
+        ] {
+            item.set_accelerator(keys).map_err(|e| e.to_string())?;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, settings, shortcuts, quit);
+    Ok(())
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder
@@ -51,11 +90,12 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 
 #[cfg(target_os = "macos")]
 fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::Manager;
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
     let name = app.package_info().name.clone();
     let quit = MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, Some("Cmd+Q"))?;
     let updates = MenuItem::with_id(app, UPDATES, "Check for Updates…", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("Cmd+,"))?;
+    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, None::<&str>)?;
     let app_items = Submenu::with_items(
         app,
         name,
@@ -92,7 +132,12 @@ fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu:
         true,
         &[&Item::minimize(app, None)?, &Item::maximize(app, None)?],
     )?;
-    let shortcuts = MenuItem::with_id(app, SHORTCUTS, "Keyboard Shortcuts", true, Some("Cmd+/"))?;
+    let shortcuts = MenuItem::with_id(app, SHORTCUTS, "Keyboard Shortcuts", true, None::<&str>)?;
     let help = Submenu::with_items(app, "Help", true, &[&shortcuts])?;
+    app.manage(KeyedItems {
+        settings,
+        shortcuts,
+        quit,
+    });
     Menu::with_items(app, &[&app_items, &edit, &window, &help])
 }

@@ -2277,7 +2277,7 @@ pre {
 
 .sheet-keys {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: fit-content(45%) 1fr;
   gap: 8px 24px;
   align-items: center;
   margin: 0;
@@ -2289,6 +2289,102 @@ pre {
   flex-wrap: wrap;
   gap: 6px;
   margin: 0;
+}
+
+.sheet-lead {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* Read out only; the rows show the same words. */
+.sheet-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sheet-keys kbd.fixed {
+  color: var(--dim);
+  background: none;
+  border-color: transparent;
+}
+
+.sheet-keys .key-button {
+  height: auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--text);
+  background: #2c2c2c;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+}
+
+.sheet-keys .key-button:hover {
+  background: #363636;
+}
+
+.sheet-keys .key-button.none {
+  color: var(--dim);
+  border-style: dashed;
+}
+
+.sheet-keys .key-button.waiting {
+  border-color: var(--accent);
+}
+
+.sheet-keys .key-reset {
+  height: auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--dim);
+  background: none;
+  border: none;
+}
+
+.sheet-keys .key-button:focus-visible,
+.sheet-keys .key-reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sheet-keys .key-reset:hover {
+  color: var(--text);
+}
+
+.sheet-keys .key-note {
+  grid-column: 1 / -1;
+  align-items: center;
+  font-size: 12px;
+}
+
+.sheet-keys .key-note .secondary,
+.key-reset-all .secondary {
+  width: auto;
+  height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.sheet-keys .key-note.bad {
+  color: #f07070;
+}
+
+.key-reset-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 18px;
 }
 
 /* The right panel: the shown tab's cards, as in the desktop app. */

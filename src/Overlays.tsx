@@ -325,7 +325,10 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
         )}
       </Show>
       <Show when={app().sheet()}>
-        <ShortcutsSheet onClose={() => app().setSheet(false)} />
+        <ShortcutsSheet
+          keys={app().keys}
+          onClose={() => app().setSheet(false)}
+        />
       </Show>
       <Approvals
         pending={app().messaging.pending()}

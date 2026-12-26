@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
+import type { SavedShortcuts } from "./keys";
 import palette from "./palette.json";
 import type { Step } from "./steps";
 
@@ -75,6 +76,8 @@ export interface Profiles {
   setup: Step | null;
   /** Removed accounts, still named on the tabs left on them. */
   retired: Account[];
+  /** The keyboard shortcuts the user changed; absent with none. */
+  shortcuts?: SavedShortcuts;
   revision: number;
 }
 

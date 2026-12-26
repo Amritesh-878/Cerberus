@@ -2,8 +2,8 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { backdropDismiss } from "./backdrop";
 import { GearIcon } from "./icons";
-import { keysOf } from "./keys";
 import { type Anchor, placeBox } from "./place";
+import { useKeys } from "./shortcutKeys";
 import { moveFocus } from "./TabMenu";
 
 /** What the gear's menu does, as the macOS menu's items of the same names do. */
@@ -19,6 +19,7 @@ function Menu(props: {
   onClose: () => void;
 }) {
   let box: HTMLDivElement | undefined;
+  const keys = useKeys();
   const [place, setPlace] = createSignal({ left: 0, top: 0 });
   onMount(() => {
     const size = {
@@ -46,13 +47,13 @@ function Menu(props: {
   const items = () => [
     {
       label: "Settings",
-      keys: keysOf("settings"),
+      keys: keys.of("settings"),
       run: props.actions.settings,
     },
     { label: "Check for updates", keys: "", run: props.actions.checkUpdates },
     {
       label: "Keyboard shortcuts",
-      keys: keysOf("shortcuts"),
+      keys: keys.of("shortcuts"),
       run: props.actions.shortcuts,
     },
   ];

@@ -455,7 +455,19 @@ and doesn't save tabs.
 
 Ctrl+Shift+/ (Cmd+/ or **Help > Keyboard Shortcuts** on macOS) shows every shortcut Cerberus
 answers to, from anywhere, setup included. Escape, a click outside or the same keys close it.
-Ctrl+/ alone stays with the terminal. It is also **Keyboard shortcuts** in the gear's menu. The start page lists the main ones.
+Ctrl+/ alone stays with the terminal. It is also **Keyboard shortcuts** in the gear's menu, and
+**Accounts** links to it. The start page lists the main ones. This guide names the default keys.
+
+To change a shortcut, press its keys in that list, then press the new ones. Escape cancels, and
+Backspace or Delete leaves the action without keys. A changed row has **Reset**, and **Reset all** puts
+every shortcut back. A change works at once: in open terminals, hover texts, the start page and the
+macOS menu bar.
+
+- **Keys another action has:** the list names that action. **Use here instead** takes the keys from it.
+- **Keys that can't be used:** the list says why. They are keys without Ctrl, Alt or Cmd (function keys are
+  fine), AltGr, copy, paste, quit and reload, and the keys Claude Code and shells need, such as Ctrl+C.
+- **Other Ctrl+letter keys** can be used, but the terminal no longer gets them.
+- **Fixed keys:** F2, moving rows, Shift+Enter and the Mac's text editing keys can't be changed.
 
 You can type without clicking the terminal first. When no text box, menu or dialog has the keyboard, a
 letter, number or sign goes to the shown tab, or to the side of a split you used last. Enter, the arrows
@@ -1008,7 +1020,7 @@ start on macOS.
 - Opened from Finder or the Dock, an app gets a short `PATH`. Cerberus reads `PATH` from your
   login shell once at start, so `claude` is found wherever your shell finds it. Tabs get a UTF-8
   locale when macOS gives none.
-- Cerberus's keys use Cmd, so Ctrl keys reach the terminal, except Ctrl+Tab and Ctrl+Shift+Tab,
+- Cerberus's default keys use Cmd, so Ctrl keys reach the terminal, except Ctrl+Tab and Ctrl+Shift+Tab,
   which switch tabs as in Terminal.app. Option works as Meta, so
   Option+B, Option+F and Option+arrows move by word in a shell.
 - In a terminal, Cmd+Left and Cmd+Right go to the start and end of the line, Cmd+Backspace

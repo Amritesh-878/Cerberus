@@ -123,6 +123,8 @@ More on each, and how it works: [`docs/guide.md`](docs/guide.md).
 | Rename | F2 | F2 |
 | New line in a Claude Code message | Shift+Enter | Shift+Enter |
 
+Change any of them but the last two under **Keyboard shortcuts** in the gear's menu.
+
 They leave Claude Code's own keys alone (Ctrl+T, Ctrl+B, Ctrl+E, Ctrl+C, Ctrl+V, Alt+V, Shift+Tab).
 Paste an image into Claude Code with Alt+V on Windows, Ctrl+V on Linux, or Cmd+V on macOS. In a
 shell tab, Shift+Enter is Enter.

@@ -51,6 +51,7 @@ export function AccountsScreen(props: {
   onOpen: (tab: Tab) => void;
   onMoveTabs: (from: AccountId, to: Account) => Promise<void>;
   updates: Updates;
+  onShortcuts: () => void;
   onClose: () => void;
 }) {
   return (
@@ -110,6 +111,15 @@ export function AccountsScreen(props: {
         <h3>Command line</h3>
         <CliInstall />
       </Show>
+      <h3>Keyboard shortcuts</h3>
+      <button
+        type="button"
+        onClick={() => {
+          props.onShortcuts();
+        }}
+      >
+        See and change shortcuts…
+      </button>
       <h3>About</h3>
       <UpdateSetting
         updates={props.updates}

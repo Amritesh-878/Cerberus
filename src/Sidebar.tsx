@@ -35,7 +35,8 @@ import {
   SidebarIcon,
 } from "./icons";
 import { handoffLine } from "./handoff";
-import { keysOf, moveStep, RENAME_KEY } from "./keys";
+import { moveStep, RENAME_KEY } from "./keys";
+import { useKeys } from "./shortcutKeys";
 import { MoveAsk } from "./MoveAsk";
 import {
   crossesFolder,
@@ -117,6 +118,7 @@ export function Sidebar(props: {
   /** Whether a row's menu is open, so the window's shortcuts wait for it as for any layer. */
   onMenuOpen?: (open: boolean) => void;
 }) {
+  const keys = useKeys();
   const [renaming, setRenaming] = createSignal<TabId>();
   const [folded, setFolded] = createSignal<ReadonlySet<ProjectId>>(new Set());
   const [menu, setMenu] = createSignal<{
@@ -255,7 +257,7 @@ export function Sidebar(props: {
             type="button"
             class="search search-open"
             aria-label="Search tabs and chats"
-            title="Search tabs and chats (Ctrl+Shift+F)"
+            title={keys.hint("Search tabs and chats", "findChat")}
             onClick={() => {
               props.onSearch?.();
             }}
@@ -520,6 +522,7 @@ function TabRow(props: {
   onMenu: (at: MenuPlace) => void;
   onShortcut: (account: Account, at: MenuPlace) => void;
 }) {
+  const keys = useKeys();
   const tab = () => props.row.tab;
   const drag = tabDrag();
   // An ended chat's tab runs the shell, so it shows as one until Resume chat.
@@ -632,7 +635,7 @@ function TabRow(props: {
           type="button"
           class="icon-button close"
           aria-label={`Close ${shownTitle(tab())}`}
-          title="Close (Ctrl+Shift+W)"
+          title={keys.hint("Close", "closeTab")}
           onClick={() => {
             props.onClose();
           }}
@@ -771,6 +774,7 @@ function ProjectHeader(props: {
   onRename: (id: ProjectId, name: string) => void;
   onRemove: (id: ProjectId, idle?: () => void) => void;
 }) {
+  const keys = useKeys();
   const [renaming, setRenaming] = createSignal(false);
   const [confirming, setConfirming] = createSignal(false);
   const drag = tabDrag();
@@ -863,7 +867,7 @@ function ProjectHeader(props: {
                 type="button"
                 class="icon-button add"
                 aria-label={`${props.newTabLabel} in ${project().name}`}
-                title={`${props.newTabLabel} (${keysOf("newTab")})`}
+                title={keys.hint(props.newTabLabel, "newTab")}
                 onClick={() => {
                   props.onNewTab(project().id);
                 }}
@@ -876,7 +880,7 @@ function ProjectHeader(props: {
                 data-new-tab={project().id}
                 aria-label={`New tab options in ${project().name}`}
                 aria-haspopup="dialog"
-                title={`New tab options (${keysOf("pickTab")})`}
+                title={keys.hint("New tab options", "pickTab")}
                 onClick={(event) => {
                   props.onPickTab(
                     project().id,

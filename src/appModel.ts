@@ -22,6 +22,7 @@ import { createLimitMoves } from "./limitMoves";
 import { createLoginWatch } from "./loginWatch";
 import { createMessaging } from "./messaging";
 import { followOpenRequests } from "./open";
+import { createShortcutKeys } from "./shortcutKeys";
 import { createSidebarState } from "./sidebarState";
 import { createStageState } from "./stageState";
 import { Prefills } from "./startTask";
@@ -34,6 +35,10 @@ import { stepTab, tabOrder, type TabId } from "./tree";
 import { followTyping } from "./typingFocus";
 import { createUpdates } from "./updateState";
 
+function inTerminal(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(".xterm") !== null;
+}
+
 /** Every part of the window's state, made in the order they depend on each other. */
 export function createAppModel() {
   const setup = createAppSetup();
@@ -44,6 +49,7 @@ export function createAppModel() {
     },
     changed: setup.changed,
   });
+  const keys = createShortcutKeys(setup);
   const sidebar = createSidebarState(setup);
   const inputs = createChatInputs();
   const tabs = createTabs(setup, sidebar, inputs);
@@ -200,15 +206,19 @@ export function createAppModel() {
   });
 
   const onShortcut = (event: KeyboardEvent) => {
-    const shortcut = shortcutFor(event);
+    if (keys.waiting()) return;
+    const shortcut = shortcutFor(event, undefined, keys.bindings());
     if (!shortcut || setup.profiles() === undefined) return;
     // Under a layer the keys stay with it, as a shortcut could stack a second one or close the tab it is about; its own toggle still works.
     const ownToggle =
       (shortcut === "shortcuts" && sheet()) ||
       (shortcut === "findChat" && finding());
-    if (layerOpen() && !ownToggle) return;
+    const blocked = layerOpen() && !ownToggle;
+    // A key Cerberus takes never reaches a program, though a layer over its terminal stops what it does.
+    if (blocked && !inTerminal(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
+    if (blocked) return;
     const inSetup = setup.inSetup();
     if (shortcut === "shortcuts") {
       settingsActions.shortcuts();
@@ -248,7 +258,7 @@ export function createAppModel() {
       const id = shown();
       if (id !== undefined && !layerOpen()) inputs.focusers.get(id)?.();
     });
-    // The macOS Help menu item sends this, since its Cmd+/ never reaches the page.
+    // The macOS Help menu item sends this, since its keys may never reach the page.
     const fromMenu = listen("show-shortcuts", settingsActions.shortcuts);
     const settings = listen("show-settings", settingsActions.settings);
     const checkUpdates = listen("check-updates", settingsActions.checkUpdates);
@@ -293,6 +303,7 @@ export function createAppModel() {
 
   return {
     setup,
+    keys,
     updates,
     sidebar,
     inputs,
