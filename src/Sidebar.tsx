@@ -10,6 +10,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js";
 
 import {
@@ -787,11 +788,13 @@ function ProjectHeader(props: {
     const project = props.group.project;
     return project ? props.drag(project.id) : undefined;
   };
+  let shown = untrack(() => props.group.project?.id);
   // Sections are kept by position, so another project landing here must not inherit an open edit.
   createEffect(
     on(
       () => props.group.project?.id,
-      () => {
+      (id) => {
+        shown = id;
         setRenaming(false);
         setConfirming(false);
       },
@@ -901,7 +904,12 @@ function ProjectHeader(props: {
                 onClick={() => {
                   const { id } = project();
                   if (props.tabCount === 0) props.onRemove(id);
-                  else props.onRemove(id, () => setConfirming(true));
+                  else {
+                    props.onRemove(id, () => {
+                      // Another project may have taken this place during the look.
+                      if (shown === id) setConfirming(true);
+                    });
+                  }
                 }}
               >
                 <CloseIcon />

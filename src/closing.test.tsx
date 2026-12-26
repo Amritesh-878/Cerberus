@@ -330,6 +330,27 @@ test("after Keep open a tab closes again on the next press", async () => {
   expect(sidebarTitles(root)).toEqual(["gemini", "server", "other"]);
 });
 
+test("a project's own question opens only while its header still shows it", async () => {
+  const { looks, work } = held();
+  const { root } = await app(work);
+  click(root, "Remove alpha");
+  await settle();
+  root.querySelector(".project-name")?.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      altKey: true,
+      bubbles: true,
+    }),
+  );
+  await settle();
+  expect(root.querySelector(".project-name")?.textContent).toBe("beta");
+
+  looks[0]?.([]);
+  await settle();
+
+  expect(root.querySelector(".confirm")).toBeNull();
+});
+
 test("a window whose tabs could not be read is asked about", async () => {
   const { windowCheck } = await app(() => []);
 
