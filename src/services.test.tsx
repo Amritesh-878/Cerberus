@@ -435,7 +435,7 @@ test("a stopped service with nothing printed says so and offers Start, until tex
   expect(note(), "cleared again").not.toBeNull();
 });
 
-test("opening Accounts closes a service's output, so the page shows", async () => {
+test("opening Settings closes a service's output, so the page shows", async () => {
   const { core } = servicesCore();
   const root = await renderApp(() => SAVED, core);
   row(root, "tunnel")

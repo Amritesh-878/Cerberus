@@ -130,7 +130,7 @@ pub fn run() {
             app.manage(Accounts::new(&config_dir, paths.home_dir()?));
             app.manage(Suggestions::new(&paths.app_data_dir()?));
             app.manage(Messages::prepare(&paths.app_data_dir()?));
-            // Without it shell tabs start as before, and Accounts says why.
+            // Without it shell tabs start as before, and Settings says why.
             let bin = wrapper::install(&paths.app_data_dir()?).map_err(|e| e.to_string());
             if let Err(e) = &bin {
                 eprintln!("the claude wrapper is off: {e}");

@@ -56,7 +56,7 @@ pub enum BridgeError {
     #[error("{ANSWER_FIRST}")]
     Asking,
     #[error(
-        "the planner can't get messages. Turn on Messages between accounts in Accounts, and open its chat"
+        "the planner can't get messages. Turn on Messages between accounts in Settings, and open its chat"
     )]
     NotLinked,
     #[error("the planner is on the same account")]

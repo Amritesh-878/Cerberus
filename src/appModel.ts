@@ -178,7 +178,7 @@ export function createAppModel() {
     return true;
   };
 
-  // Accounts would close or cover a dialog or its question, a tab's own sign-in popup included, so these do nothing under one; `showPage` itself never leaves setup.
+  // Settings would close or cover a dialog or its question, a tab's own sign-in popup included, so these do nothing under one; `showPage` itself never leaves setup.
   const onAccounts = (show: () => void) => () => {
     if (setup.profiles() === undefined) return;
     if (layerOpen() || document.querySelector('[aria-modal="true"]')) return;

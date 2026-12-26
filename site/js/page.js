@@ -35,8 +35,16 @@
   tabs.forEach((t, i) => {
     t.addEventListener("click", () => choose(t));
     t.addEventListener("keydown", (e) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (step) choose(tabs[(i + step + tabs.length) % tabs.length], true);
+      const to = {
+        ArrowRight: (i + 1) % tabs.length,
+        ArrowLeft: (i + tabs.length - 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      }[e.key];
+      if (to === undefined) return;
+      // Home and End would scroll the page as well.
+      e.preventDefault();
+      choose(tabs[to], true);
     });
   });
   const ua = navigator.userAgent;

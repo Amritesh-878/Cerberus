@@ -1,5 +1,5 @@
 /* The prompt under the window. It types the next step; only a press of Enter runs it. */
-/* global demo, heads */
+/* global demo, heads, rubble */
 const deck = (() => {
   const RELEASE = "https://github.com/Amritesh-878/Cerberus/releases/latest";
   const form = document.getElementById("deck");
@@ -160,6 +160,43 @@ const deck = (() => {
     return "Compacted the headline. The important parts are still there.";
   }
 
+  /** Deletes the website, if it is asked the way a real shell wants it. Nothing is run, here or anywhere. */
+  function remove({ input: line }) {
+    // Phones turn two hyphens into a dash.
+    const words = line.replace(/[\u2013\u2014]/g, "--").split(/\s+/);
+    const sudo = words[0] === "sudo";
+    const rest = words.slice(sudo ? 2 : 1);
+    const flags = rest.filter((word) => word.startsWith("-"));
+    const has = (letter, name) =>
+      flags.some((f) => f === name || new RegExp(`^-\\w*${letter}`).test(f));
+    if (rest.filter((word) => !word.startsWith("-")).join(" ") !== "/")
+      return "Removed nothing, very quickly.";
+    if (!has("r", "--recursive"))
+      return "rm: cannot remove '/': Is a directory. That takes an -r.";
+    if (!sudo)
+      return "rm: cannot remove '/': Permission denied. Someone with sudo could.";
+    if (!has("f", "--force"))
+      return "rm: remove every file, with a question for each? There is an -f for that.";
+    if (!flags.includes("--no-preserve-root"))
+      return "rm: it is dangerous to operate recursively on '/'. Use --no-preserve-root to override this failsafe.";
+    // Time to read the line, and longer if the window is only just starting again.
+    if (!wiping) wiping = setTimeout(wipe, 900);
+    rubble.warmUp();
+    return WIPED;
+  }
+  const WIPED = "Removed '/'. That was load-bearing.";
+  let wiping = 0;
+  function wipe() {
+    if (!demo.begin("crash", WIPED)) wiping = setTimeout(wipe, 900);
+  }
+  // Any crash that starts while the command waits has done its job, so it never crashes the page twice.
+  on("feature", (name) => {
+    if (name !== "crash" || !wiping) return;
+    clearTimeout(wiping);
+    wiping = 0;
+    emit("found", "blue");
+  });
+
   const run = (name) => (words) => {
     demo.begin(name, words);
     return null;
@@ -206,7 +243,7 @@ const deck = (() => {
     [
       /^(help|\?)$/,
       () =>
-        "limit, message, task, find, kill, crash, colour rose, sound on, found. Others exist. They won't introduce themselves.",
+        "limit, message, task, find, kill, crash, colour rose, sound on, found, guide, download. Others exist. They won't introduce themselves.",
     ],
     [/^(found|finds|hints)$/, () => (finds.open(), "Eight things to find.")],
     [/^colou?rs?\s*(\w*)$/, (m) => paint(m[1])],
@@ -215,12 +252,10 @@ const deck = (() => {
       (m) => paint(m[1]),
     ],
     [/^sound\s*(on|off)?$/, (m) => sound.set(m[1] !== "off")],
+    [/^(?:sudo\s+)?rm(?:\s|$)/, remove],
     [
       /^sudo\b/,
-      () => {
-        emit("found", "blue");
-        return "You already hold the Enter key. There is no higher rank.";
-      },
+      () => "You already hold the Enter key. There is no higher rank.",
     ],
     [/^whoami$/, () => "The one who presses Enter."],
     [/^(ls|dir)\b/, () => "api  blog  shop  .credentials.json (don't)"],
@@ -230,7 +265,6 @@ const deck = (() => {
       /^cat\b/,
       () => "You want a real terminal for that. We happen to know one.",
     ],
-    [/^rm\b/, () => "Removed nothing, very quickly."],
     [/^cd\b/, () => "You're already in the right place."],
     [/^pwd$/, () => "On a web page, talking to a prompt. No judgement."],
     [/^\/?compact$/, squeeze],
@@ -287,11 +321,7 @@ const deck = (() => {
     ],
     [
       /^(guide|docs|man)\b/,
-      () =>
-        visit(
-          "https://github.com/Amritesh-878/Cerberus/blob/main/docs/guide.md",
-          "The guide is open in another tab.",
-        ),
+      () => visit("guide/index.html", "The guide is open in another tab."),
     ],
     [
       /^github$/,
@@ -365,7 +395,10 @@ const deck = (() => {
     if (mine) return;
     type(offered ?? "");
     // Safari drops the selection when the click that focused the box ends.
-    requestAnimationFrame(() => mine || input.select());
+    requestAnimationFrame(() => {
+      // A fast Tab has moved on by then, and select() would pull the focus back.
+      if (!mine && document.activeElement === input) input.select();
+    });
   });
   input.addEventListener("blur", () => {
     if (mine && !input.value) offer(true);
@@ -432,13 +465,13 @@ const deck = (() => {
   const finds = (() => {
     const ALL = {
       terracotta: "Three heads, one ledge. Poke them all.",
-      blue: "Ask the prompt for more power than you need.",
+      blue: "Delete something important.",
       green: "Be unkind to the dev server until it gives up.",
       purple: "Put words in another chat's mouth.",
       yellow: "Try to read the one file nobody reads.",
       rose: "Press Enter with nothing to say. Keep going.",
       teal: "On the big keyboard, press the key that Cerberus blocks.",
-      silver: "Leave, or reload. Then see what's still here.",
+      silver: "Do something, then leave or reload. See what's still here.",
     };
     const got = new Set(store.get("cerberus-finds") ?? []);
     const box = document.getElementById("finds");
@@ -495,10 +528,16 @@ const deck = (() => {
 
   /* ---------- start ---------- */
 
-  // Until the first press, the key shows now and then that it can be pressed.
-  setInterval(() => {
-    if (!presses && !document.hidden) nudge();
-  }, 6000);
+  // Until the first press, the key shows now and then that it can be pressed, while someone is there.
+  let beckoning = 0;
+  function beckon() {
+    beckoning = 0;
+    if (presses || presence.quiet()) return;
+    if (!document.hidden) nudge();
+    beckoning = setTimeout(beckon, 6000);
+  }
+  on("awake", () => (beckoning ||= setTimeout(beckon, 6000)));
+  beckoning = setTimeout(beckon, 6000);
 
   tally();
   light("limit");

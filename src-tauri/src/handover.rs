@@ -37,7 +37,7 @@ pub enum ContinueError {
     Running,
     #[error("this tab has no saved chat yet")]
     NoChat,
-    #[error("{0} is signed out; sign it in from Accounts first")]
+    #[error("{0} is signed out; sign it in from Settings first")]
     SignedOut(String),
     #[error(transparent)]
     Accounts(#[from] AccountsError),

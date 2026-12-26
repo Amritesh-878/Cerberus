@@ -297,7 +297,7 @@ export function UsageCard(props: {
     >
       <Show
         when={props.profiles.live}
-        fallback={<Note>Live cards are off in Accounts</Note>}
+        fallback={<Note>Live cards are off in Settings</Note>}
       >
         <Show
           when={props.profiles.accounts.length > 0}

@@ -1,9 +1,10 @@
-// Turns docs/guide.md and docs/guide/ into the pages of site/guide/, so the website's guide is the repo's.
+// Builds what the website doesn't keep in git: site/guide/ from docs/guide.md and docs/guide/, the link cards and the sitemap.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Marked } from "marked";
+import { buildEmbeds, embedPath, guideUrl, ORIGIN } from "./siteEmbed.js";
 
 const REPO = "https://github.com/Amritesh-878/Cerberus";
 
@@ -159,6 +160,11 @@ export function buildGuide(root) {
     template
       .replaceAll("{{title}}", () => escape(page.title))
       .replaceAll("{{lead}}", () => escape(page.lead))
+      .replaceAll("{{url}}", () => guideUrl(page.name))
+      .replace(
+        "{{embed}}",
+        () => `${ORIGIN}/${embedPath(`guide/${page.name}`)}`,
+      )
       .replace("{{menu}}", () => menu(pages, page.name))
       .replace("{{body}}", () => body)
       .replace("{{parts}}", () => onThisPage(page.sections))
@@ -195,10 +201,35 @@ export function buildGuide(root) {
   return files;
 }
 
+/**
+ * Every built file by its path from the site's root.
+ * @param {string} root
+ * @returns {Map<string, string>}
+ */
+export function buildSite(root) {
+  const { index, pages } = readGuide(root);
+  /** @type {Map<string, string>} */
+  const files = buildEmbeds([index, ...pages]);
+  for (const [name, text] of buildGuide(root)) files.set(`guide/${name}`, text);
+  const urls = [
+    `${ORIGIN}/`,
+    ...[index, ...pages].map((p) => guideUrl(p.name)),
+  ];
+  files.set(
+    "sitemap.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((url) => `  <url><loc>${url}</loc></url>\n`).join("")}</urlset>
+`,
+  );
+  return files;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const out = join(root, "site", "guide");
-  mkdirSync(out, { recursive: true });
-  for (const [name, text] of buildGuide(root))
-    writeFileSync(join(out, name), text);
+  for (const [name, text] of buildSite(root)) {
+    const file = join(root, "site", name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
 }

@@ -48,7 +48,7 @@ const heads = (() => {
   function wake() {
     clearTimeout(idle);
     if (all[0]?.ledge.dataset.mood === "bored") mood("");
-    idle = setTimeout(() => mood("bored"), 40e3);
+    idle = setTimeout(() => mood("bored"), 16e3);
   }
 
   function duck(head) {
@@ -105,10 +105,10 @@ const heads = (() => {
           type: "button",
           class: "head",
           "aria-label": `${name} head`,
-          style: `--i:${i}`,
         },
         h("span", { class: "face" }, h("i", null, face())),
       );
+      el.style.setProperty("--i", i);
       const head = { el, ledge, i, timer: 0 };
       ledge.append(el);
       all.push(head);

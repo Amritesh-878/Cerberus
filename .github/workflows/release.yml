@@ -77,7 +77,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
       - run: pnpm run typecheck
-      - run: pnpm test
+      # Without the website's tests, so the packages that build the site never run in the job that signs the app.
+      - run: pnpm exec vitest run --exclude "scripts/site*"
 
       - run: cargo fmt --check
         working-directory: src-tauri

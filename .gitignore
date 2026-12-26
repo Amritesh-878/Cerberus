@@ -35,5 +35,7 @@ dist/
 coverage/
 
 
-# Built from docs/guide/ by scripts/siteGuide.js
+# Built by scripts/siteGuide.js
 site/guide/
+site/embeds/
+site/sitemap.xml

@@ -2,6 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Only this site's own files load, so a slip in a script can't bring in anything else. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{{title}} · Cerberus</title>
     <meta name="description" content="{{lead}}" />
@@ -9,6 +14,28 @@
     <meta name="color-scheme" content="dark" />
     <!-- The page is dark already; without this the Dark Reader extension recolours some pages and not others. -->
     <meta name="darkreader-lock" />
+    <link rel="canonical" href="{{url}}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Cerberus" />
+    <meta property="og:title" content="{{title}}" />
+    <meta
+      property="og:description"
+      content="{{lead}}"
+    />
+    <meta property="og:url" content="{{url}}" />
+    <meta property="og:image" content="https://cerberus.amritesh.net/img/preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The Cerberus window with a planner and its coder side by side"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="discord:component-embed"
+      type="application/json"
+      href="{{embed}}"
+    />
     <link rel="icon" href="../img/cerberus-icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="../css/style.css" />
     <link rel="stylesheet" href="../css/guide.css" />

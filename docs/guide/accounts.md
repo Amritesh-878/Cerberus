@@ -29,7 +29,7 @@ Cerberus refuses a second account on the same login because both would use up th
 
 Every account has a colour, and its tabs wear it on their icons. Click the round swatch beside an account's name to pick another of the eight colours. If you only have one account, the icons keep their normal colours.
 
-The pill at the top right shows which account the open tab is on. Click it to move the chat or open **Accounts**.
+The pill at the top right shows which account the open tab is on. Click it to move the chat or open **Settings**.
 
 ## Keep your old chats
 
