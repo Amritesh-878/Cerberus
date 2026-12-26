@@ -33,8 +33,8 @@ export function updateRunning(): Promise<Running> {
   return invoke<Running>("update_running");
 }
 
-/** Opens a release notes link in the browser; the core refuses anything but http and https. */
-export function openNotesLink(url: string): Promise<void> {
+/** Opens a link in the browser; the core refuses anything but http and https. */
+export function openLink(url: string): Promise<void> {
   return invoke("update_open_link", { url });
 }
 

@@ -161,6 +161,10 @@ function TabPane(props: {
         onTyping={() => {
           props.app.cacheHints.typed(id());
         }}
+        onFocuser={(focus) => props.app.inputs.bindFocuser(id(), focus)}
+        onLink={(link) => {
+          props.app.setLinkMenu({ ...link, tab: id() });
+        }}
         onSender={(sender) => props.app.inputs.bindSender(id(), sender)}
       />
     </Show>

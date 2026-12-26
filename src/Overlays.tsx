@@ -8,6 +8,7 @@ import { continueTargets } from "./carry";
 import { CloseAsk } from "./CloseAsk";
 import { EnvironmentDialog } from "./EnvironmentDialog";
 import { FindChat } from "./FindChat";
+import { LinkMenu } from "./LinkMenu";
 import { LimitLayer } from "./LimitLayer";
 import { decide, discard, typeIn } from "./messaging";
 import { NewTab } from "./NewTab";
@@ -23,6 +24,7 @@ import { menuAccount, TabMenu } from "./TabMenu";
 import { TaskDialog } from "./TaskDialog";
 import { planners, shownFirst, shownTitle } from "./tree";
 import { UpdateCard } from "./UpdateCard";
+import { openLink } from "./updates";
 
 // The shown tab's account menu, kept open on the tab it opened for.
 function PillMenu(props: { app: AppModel; profiles: Profiles }) {
@@ -97,6 +99,38 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
           />
         );
       }}
+    </Show>
+  );
+}
+
+// Closed first, so the tab has the keyboard back before the link opens.
+function TerminalLinkMenu(props: { app: AppModel }) {
+  const closed = () => {
+    const tab = props.app.linkMenu()?.tab;
+    props.app.setLinkMenu(undefined);
+    if (tab !== undefined && tab === props.app.tabs.shown())
+      props.app.inputs.focusers.get(tab)?.();
+  };
+  return (
+    <Show when={props.app.linkMenu()}>
+      {(link) => (
+        <LinkMenu
+          link={link()}
+          onCopy={(url) => {
+            closed();
+            navigator.clipboard.writeText(url).catch((error: unknown) => {
+              console.error("copy failed:", error);
+            });
+          }}
+          onOpen={(url) => {
+            closed();
+            openLink(url).catch((error: unknown) => {
+              console.error("link not opened:", error);
+            });
+          }}
+          onDismiss={closed}
+        />
+      )}
     </Show>
   );
 }
@@ -313,6 +347,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           tabs().select(to);
         }}
       />
+      <TerminalLinkMenu app={props.app} />
       <PillMenu app={props.app} profiles={props.profiles} />
       <Show when={tabs().opening()}>
         {(open) => (

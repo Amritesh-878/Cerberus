@@ -1,11 +1,11 @@
 import { createMemo, For, Match, Switch } from "solid-js";
 
 import { type Block, type Inline, parseNotes } from "./notesMarkdown";
-import { openNotesLink } from "./updates";
+import { openLink } from "./updates";
 
 function NoteLink(props: { text: string; href: string }) {
   const open = () => {
-    openNotesLink(props.href).catch((error: unknown) => {
+    openLink(props.href).catch((error: unknown) => {
       console.error("release notes link not opened:", error);
     });
   };

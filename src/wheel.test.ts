@@ -1,9 +1,10 @@
 import { Terminal } from "@xterm/xterm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { TabKind } from "./keys";
+import type { Platform, TabKind } from "./keys";
 import { PROGRAM_MODES_OFF } from "./programModes";
-import { attachWheel, createWheel, type WheelView } from "./wheel";
+import { layOutScreen, sizeCells } from "./termLayout";
+import { attachWheel, createSteps, createWheel, type WheelView } from "./wheel";
 
 // The modes Claude Code's full-screen view turns on at start, as it printed them through ConPTY.
 const FULL_SCREEN_START =
@@ -130,6 +131,144 @@ describe("attachWheel on an open terminal", () => {
     const { term, sent } = opened("claude");
     turn(term, -100);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("createSteps", () => {
+  const ROW = { size: 17, most: 3 };
+
+  it("counts travel into rows and keeps the remainder", () => {
+    const steps = createSteps();
+    expect([40, 40, 40, 40].map((px, i) => steps(px, i * 16, ROW))).toEqual([
+      2, 2, 3, 2,
+    ]);
+  });
+
+  it("moves one row on the first small turn after a rest, and takes its travel off the next", () => {
+    const steps = createSteps();
+    expect(steps(4, 0, ROW)).toBe(1);
+    // 4 + 29 px is under two rows, and one was sent.
+    expect(steps(13, 16, ROW)).toBe(0);
+    expect(steps(16, 32, ROW)).toBe(0);
+    expect(steps(1, 48, ROW)).toBe(1);
+    expect(steps(4, 1000, ROW)).toBe(1);
+  });
+
+  it("moves nothing for a finger that only rests on the trackpad", () => {
+    const steps = createSteps();
+    expect([1, 1, 1].map((px, i) => steps(px, i * 1000, ROW))).toEqual([
+      0, 0, 0,
+    ]);
+  });
+
+  it("caps one event and drops the rest of its travel", () => {
+    const steps = createSteps();
+    expect(steps(-3000, 0, ROW)).toBe(-3);
+    expect(steps(-1, 16, ROW)).toBe(0);
+  });
+
+  it("starts afresh when the turn changes direction", () => {
+    const steps = createSteps();
+    expect(steps(30, 0, ROW)).toBe(1);
+    expect(steps(-4, 16, ROW)).toBe(-1);
+  });
+});
+
+describe("a stream of wheel events on an open terminal", () => {
+  let unsize: () => void = () => undefined;
+  beforeEach(() => {
+    unsize = sizeCells();
+  });
+  afterEach(() => {
+    unsize();
+  });
+
+  const MOUSE = "\x1b[?1000h\x1b[?1006h";
+  // happy-dom's wheel events have no pointer place, so only a report's button is read.
+  const UP = "\x1b[<64";
+  const DOWN_REPORT = "\x1b[<65";
+
+  /** Everything the program would get from turns `gap` ms apart. */
+  async function sentBy(
+    platform: Platform,
+    kind: TabKind,
+    modes: string,
+    turns: readonly number[],
+    gap = 16,
+  ): Promise<string[]> {
+    const term = terminal();
+    const host = document.createElement("div");
+    document.body.append(host);
+    term.open(host);
+    const screen = layOutScreen(term);
+    const sent: string[] = [];
+    term.onData((data) => sent.push(data.split(";", 1)[0] ?? data));
+    attachWheel(
+      term,
+      () => kind,
+      (keys) => sent.push(keys),
+      platform,
+    );
+    await written(term, modes);
+    turns.forEach((deltaY, i) => {
+      const event = new WheelEvent("wheel", {
+        deltaY,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, "timeStamp", { value: 1000 + i * gap });
+      screen.dispatchEvent(event);
+    });
+    return sent;
+  }
+  const times = (n: number, px: number) => Array.from({ length: n }, () => px);
+
+  it.each<[string, number[], number, number]>([
+    // name, pixels per event, ms between events, reports
+    ["ten 40 px notches", times(10, -40), 60, 23],
+    ["one 4 px notch", [-4], 0, 1],
+    ["five slow 4 px notches", times(5, -4), 300, 5],
+    [
+      "a fast spin",
+      [-8, -40, -90, -160, -240, -240, -200, -120, -60, -20],
+      16,
+      24,
+    ],
+    ["a trackpad drag, thirty 6 px steps", times(30, -6), 16, 10],
+    ["one 3000 px event", [-3000], 0, 3],
+  ])("on a Mac, %s", async (_name, turns, gap, reports) => {
+    const sent = await sentBy("mac", "claude", FULL_SCREEN_START, turns, gap);
+    expect(sent).toEqual(times(reports, 0).map(() => UP));
+  });
+
+  it("on a Mac, turning down reports down", async () => {
+    const sent = await sentBy("mac", "cli", MOUSE, times(10, 40), 60);
+    expect(sent).toEqual(times(23, 0).map(() => DOWN_REPORT));
+  });
+
+  it.each<[Platform, string, number[], number]>([
+    ["other", "three 100 px notches", times(3, -100), 3],
+    ["linux", "three 120 px notches", times(3, -120), 3],
+    ["other", "three notches at 150% scale", times(3, -66.67), 3],
+    ["other", "one 3000 px event", [-3000], 1],
+  ])("on %s, %s send one report each", async (platform, _n, turns, reports) => {
+    const sent = await sentBy(platform, "claude", FULL_SCREEN_START, turns);
+    expect(sent).toEqual(times(reports, 0).map(() => UP));
+  });
+
+  it("pages a Mac's Claude tab with no mouse reports once per event at most, never with arrows", async () => {
+    const alternate = "\x1b[?1049h";
+    expect(await sentBy("mac", "claude", alternate, [-4])).toEqual([PAGE_UP]);
+    expect(await sentBy("mac", "claude", alternate, [3000])).toEqual([
+      PAGE_DOWN,
+    ]);
+    expect(
+      await sentBy("mac", "claude", alternate, times(10, -40), 60),
+    ).toEqual(times(4, 0).map(() => PAGE_UP));
+  });
+
+  it("sends nothing from a Mac's normal screen", async () => {
+    expect(await sentBy("mac", "claude", "", times(10, -40))).toEqual([]);
   });
 });
 
