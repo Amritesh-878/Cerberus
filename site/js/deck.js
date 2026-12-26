@@ -522,10 +522,16 @@ const deck = (() => {
 
   /* ---------- start ---------- */
 
-  // Until the first press, the key shows now and then that it can be pressed.
-  setInterval(() => {
-    if (!presses && !document.hidden) nudge();
-  }, 6000);
+  // Until the first press, the key shows now and then that it can be pressed, while someone is there.
+  let beckoning = 0;
+  function beckon() {
+    beckoning = 0;
+    if (presses || presence.quiet()) return;
+    if (!document.hidden) nudge();
+    beckoning = setTimeout(beckon, 6000);
+  }
+  on("awake", () => (beckoning ||= setTimeout(beckon, 6000)));
+  beckoning = setTimeout(beckon, 6000);
 
   tally();
   light("limit");

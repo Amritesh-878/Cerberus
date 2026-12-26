@@ -37,7 +37,17 @@ export default defineConfig(
       sourceType: "script",
       globals: Object.fromEntries(
         [
-          ...["still", "COLOURS", "h", "store", "isMac", "bus", "emit", "on"],
+          ...[
+            "still",
+            "COLOURS",
+            "h",
+            "store",
+            "presence",
+            "isMac",
+            "bus",
+            "emit",
+            "on",
+          ],
           ...["demo", "deck", "heads", "pieces", "breaks", "rubble"],
         ].map((name) => [name, "readonly"]),
       ),
@@ -49,7 +59,7 @@ export default defineConfig(
         {
           vars: "local",
           varsIgnorePattern:
-            "^(still|COLOURS|h|store|isMac|bus|emit|on|demo|deck|heads|pieces|breaks|rubble)$",
+            "^(still|COLOURS|h|store|presence|isMac|bus|emit|on|demo|deck|heads|pieces|breaks|rubble)$",
         },
       ],
     },

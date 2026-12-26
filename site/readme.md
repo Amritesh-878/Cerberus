@@ -8,7 +8,7 @@ next step and waits, so pressing Enter again and again walks through all six dem
 
 | File | What it is |
 |---|---|
-| `js/kit.js` | Shared helpers, the eight account colours and the page's events |
+| `js/kit.js` | Shared helpers, the eight account colours, the page's events and whether anyone is there |
 | `js/app.js` | The demo window: tabs, limits, messages, tasks, search, services and restarts |
 | `js/pieces.js` | The crash: takes the visible page apart, piece by piece |
 | `js/breaks.js` | The six ways it can break, dealt like a deck of cards |
