@@ -10,6 +10,7 @@ next step and waits, so pressing Enter again and again walks through all six dem
 |---|---|
 | `js/kit.js` | Shared helpers, the eight account colours and the page's events |
 | `js/app.js` | The demo window: tabs, limits, messages, tasks, search, services and restarts |
+| `js/rubble.js` | The crash: the page breaks, falls into a pile and is put back |
 | `js/heads.js` | The three heads on the window's edge |
 | `js/deck.js` | The prompt, its commands, the feature keys, key sounds and the eight finds |
 | `js/board.js` | The keyboard of shortcuts |
