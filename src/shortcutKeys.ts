@@ -85,13 +85,15 @@ export function createShortcutKeys(
     return saved;
   };
 
-  /** Resolves once no save is under way, so a clash is looked for among the keys the change will meet. */
-  const settled = async () => {
+  /** Runs an edit once no save is under way, so it looks for a clash among the keys its change will meet. */
+  const whenSettled = async (edit: () => void) => {
     let seen;
     do {
       seen = saving;
       await seen;
     } while (seen !== saving);
+    // At once after the check, so another edit that waited sees this one's save.
+    edit();
   };
 
   if (platform === "mac") {
@@ -111,7 +113,7 @@ export function createShortcutKeys(
     bindings,
     waiting,
     setWaiting,
-    settled,
+    whenSettled,
     change: (rebinding: Rebinding) =>
       save((before) => savedFrom(rebinding(untrack(bindings)), before)),
     resetAll: () => save(() => ({})),
