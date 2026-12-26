@@ -239,8 +239,9 @@ mod tests {
         };
         let (looking, started) = mpsc::channel();
         let (release, gate) = mpsc::channel();
-        thread::scope(|scope| {
-            let verdict = scope.spawn(|| {
+        // The gate goes in, so a failure in `meanwhile` drops it and frees the check rather than hanging.
+        thread::scope(move |scope| {
+            let verdict = scope.spawn(move || {
                 quit.window_check(check, move || {
                     looking.send(()).unwrap();
                     gate.recv().unwrap();
