@@ -35,7 +35,7 @@ import {
   SidebarIcon,
 } from "./icons";
 import { handoffLine } from "./handoff";
-import { moveStep, RENAME_KEY } from "./keys";
+import { keysOf, moveStep, RENAME_KEY } from "./keys";
 import { MoveAsk } from "./MoveAsk";
 import {
   crossesFolder,
@@ -88,7 +88,10 @@ export function Sidebar(props: {
   onSelect: (id: TabId) => void;
   onClose: (id: TabId) => void;
   onRename: (id: TabId, title: string) => void;
-  onNewTab: (projectId: ProjectId, anchor: DOMRect) => void;
+  /** Names what a project's + opens. */
+  newTabLabel: string;
+  onNewTab: (projectId: ProjectId) => void;
+  onPickTab: (projectId: ProjectId, anchor: DOMRect) => void;
   onRenameProject: (id: ProjectId, name: string) => void;
   onRemoveProject: (id: ProjectId) => void;
   onNewProject: () => void;
@@ -308,7 +311,9 @@ export function Sidebar(props: {
                   const project = group().project;
                   if (project) toggle(project.id);
                 }}
+                newTabLabel={props.newTabLabel}
                 onNewTab={props.onNewTab}
+                onPickTab={props.onPickTab}
                 onRename={props.onRenameProject}
                 onRemove={props.onRemoveProject}
               />
@@ -768,7 +773,9 @@ function ProjectHeader(props: {
   onNudge: (id: ProjectId, step: 1 | -1) => void;
   tabCount: number;
   onToggle: () => void;
-  onNewTab: (id: ProjectId, anchor: DOMRect) => void;
+  newTabLabel: string;
+  onNewTab: (id: ProjectId) => void;
+  onPickTab: (id: ProjectId, anchor: DOMRect) => void;
   onRename: (id: ProjectId, name: string) => void;
   onRemove: (id: ProjectId) => void;
 }) {
@@ -861,17 +868,29 @@ function ProjectHeader(props: {
               <button
                 type="button"
                 class="icon-button add"
+                aria-label={`${props.newTabLabel} in ${project().name}`}
+                title={`${props.newTabLabel} (${keysOf("newTab")})`}
+                onClick={() => {
+                  props.onNewTab(project().id);
+                }}
+              >
+                <PlusIcon />
+              </button>
+              <button
+                type="button"
+                class="icon-button add-options"
                 data-new-tab={project().id}
-                aria-label={`New tab in ${project().name}`}
-                title="New tab (Ctrl+Shift+T)"
+                aria-label={`New tab options in ${project().name}`}
+                aria-haspopup="dialog"
+                title={`New tab options (${keysOf("pickTab")})`}
                 onClick={(event) => {
-                  props.onNewTab(
+                  props.onPickTab(
                     project().id,
                     event.currentTarget.getBoundingClientRect(),
                   );
                 }}
               >
-                <PlusIcon />
+                <ChevronIcon />
               </button>
               <button
                 type="button"

@@ -1,23 +1,26 @@
 import { For, Show } from "solid-js";
 
-import { AppIcon, WarnIcon } from "./icons";
-import { keyHelp } from "./keys";
+import { AppIcon, ChevronIcon, WarnIcon } from "./icons";
+import { keyHelp, keysOf } from "./keys";
 import { type Gap, GAP_TEXT } from "./steps";
 
 /** The start page: what to do next, what setup still lacks, and the keys. */
 export function Home(props: {
   /** The project the last shown tab is in, where the main button opens a new tab. */
   project: string | undefined;
-  /** The main button, named for the program the new tab menu puts first. */
+  /** The main button, named for the program it opens. */
   newTabLabel: string;
   hasProjects: boolean;
   gaps: readonly Gap[];
   treeError: string | undefined;
   treeNotice: string | undefined;
-  onNewTab: (anchor: DOMRect) => void;
+  onNewTab: () => void;
+  onPickTab: (anchor: DOMRect) => void;
   onNewProject: () => void;
   onSetup: (gap: Gap) => void;
 }) {
+  // The box opens under the whole button, not under its arrow.
+  let split: HTMLDivElement | undefined;
   return (
     <main class="home">
       <header class="home-head">
@@ -74,16 +77,35 @@ export function Home(props: {
       >
         {(project) => (
           <div class="home-actions">
-            <button
-              type="button"
-              class="primary"
-              title={`In ${project()}`}
-              onClick={(event) => {
-                props.onNewTab(event.currentTarget.getBoundingClientRect());
+            <div
+              class="split-button"
+              ref={(el) => {
+                split = el;
               }}
             >
-              {props.newTabLabel}
-            </button>
+              <button
+                type="button"
+                class="primary"
+                title={`In ${project()}`}
+                onClick={() => {
+                  props.onNewTab();
+                }}
+              >
+                {props.newTabLabel}
+              </button>
+              <button
+                type="button"
+                class="primary split-arrow"
+                aria-label="New tab options"
+                aria-haspopup="dialog"
+                title={`New tab options (${keysOf("pickTab")})`}
+                onClick={() => {
+                  if (split) props.onPickTab(split.getBoundingClientRect());
+                }}
+              >
+                <ChevronIcon />
+              </button>
+            </div>
             <NewProjectButton class="secondary" onClick={props.onNewProject} />
           </div>
         )}

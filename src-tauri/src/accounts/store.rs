@@ -517,6 +517,18 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_before_the_new_tab_program_loads_without_one() {
+        let dir = TestDir::new();
+        let text = r#"{"version":3,"nextId":0,"accounts":[],"defaultAccount":null,
+            "shell":"git-bash","startFolder":null}"#;
+
+        let loaded = write_raw(&dir, text).load().unwrap();
+
+        assert_eq!(loaded.shell.as_deref(), Some("git-bash"));
+        assert_eq!(loaded.new_tab_program, None);
+    }
+
+    #[test]
     fn a_version_2_file_drops_claude_as_its_last_program() {
         let dir = TestDir::new();
         let text = r#"{"version":2,"nextId":0,"accounts":[],"defaultAccount":null,

@@ -1,13 +1,12 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
   Index,
-  Match,
   onCleanup,
   onMount,
   Show,
-  Switch,
   untrack,
 } from "solid-js";
 
@@ -19,19 +18,16 @@ import {
   statusText,
 } from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { ClaudeIcon, ProgramIcon, ShellIcon } from "./icons";
+import { ProgramIcon } from "./icons";
+import { type NewTabEntry, pickerEntries } from "./newTabs";
 import { type Anchor, placeBox, type Side } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
-import { installed, OTHER_CLIS, shellChoice } from "./tab";
-import type { Project, TabId, TreeTab } from "./tree";
+import { keepInside } from "./ShortcutsSheet";
+import { installed } from "./tab";
+import type { Project, ProjectId, TabId, TreeTab } from "./tree";
 
 const WIDTH = 280;
-
-interface Entry {
-  kind: "claude" | "shell" | "cli";
-  choice: ProgramChoice | undefined;
-}
 
 export interface Launch {
   choice: ProgramChoice;
@@ -40,21 +36,27 @@ export interface Launch {
 }
 
 export function NewTab(props: {
+  /** The project the box opened for; `projects` are the ones it can change to. */
   project: Project;
-  planners: TreeTab[];
+  projects: Project[];
+  planners: (project: ProjectId) => TreeTab[];
   profiles: Profiles;
   programs: ProgramChoice[] | undefined;
   programsError: unknown;
   statuses: Statuses;
   anchor: Anchor | undefined;
   side: Side;
-  onLaunch: (launch: Launch) => void;
+  onLaunch: (project: ProjectId, launch: Launch) => void;
   onDismiss: () => void;
 }) {
   const [accountId, setAccountId] = createSignal(
     untrack(() => preselectedAccount(props.profiles)),
   );
   const [parentId, setParentId] = createSignal<TabId | null>(null);
+  const [picked, setPicked] = createSignal<ProjectId>();
+  const others = () => props.projects.filter((p) => p.id !== props.project.id);
+  const project = () =>
+    others().find((p) => p.id === picked()) ?? props.project;
   const claude = () => installed(props.programs ?? [], "claude");
   const claudeChoice = () => props.programs?.find((p) => p.id === "claude");
   const installShellLabel = () => {
@@ -62,20 +64,9 @@ export function NewTab(props: {
     const named = props.programs?.find((p) => p.id === id)?.label;
     return named ?? "a shell";
   };
-  const shell = () => shellChoice(props.profiles, props.programs ?? []);
-  // Listed only when installed; the guide says how to install them.
-  const otherClis = () =>
-    OTHER_CLIS.flatMap((id) => installed(props.programs ?? [], id) ?? []);
-  // Without Claude Code, Antigravity CLI then Codex CLI come first, so Enter opens one of them.
-  const entries = createMemo((): Entry[] => {
-    const shellEntry: Entry = { kind: "shell", choice: shell() };
-    const clis = otherClis().map((choice): Entry => ({ kind: "cli", choice }));
-    const found = claude();
-    return found
-      ? [{ kind: "claude", choice: found }, shellEntry, ...clis]
-      : [...clis, shellEntry];
-  });
-  const primary = () => entries().find((entry) => entry.choice !== undefined);
+  const entries = createMemo((): NewTabEntry[] =>
+    pickerEntries(props.profiles, props.programs),
+  );
   const [height, setHeight] = createSignal(0);
   const [viewport, setViewport] = createSignal({
     width: innerWidth,
@@ -90,9 +81,37 @@ export function NewTab(props: {
     );
     return { left: `${String(place.left)}px`, top: `${String(place.top)}px` };
   };
-  const launch = (choice: ProgramChoice | undefined) => {
-    if (choice)
-      props.onLaunch({ choice, accountId: accountId(), parentId: parentId() });
+  const launch = (entry: NewTabEntry | undefined) => {
+    if (entry)
+      props.onLaunch(project().id, {
+        choice: entry.choice,
+        accountId: accountId(),
+        parentId: parentId(),
+      });
+  };
+  const rows = () => [
+    ...(box?.querySelectorAll<HTMLButtonElement>(".menu-item") ?? []),
+  ];
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Tab") {
+      if (box && keepInside(box, event)) event.preventDefault();
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    // The project list keeps its own arrows, and Enter there opens the first program as the mark beside it says.
+    if (event.target instanceof HTMLSelectElement) {
+      if (event.key !== "Enter" || event.repeat) return;
+      event.preventDefault();
+      launch(entries()[0]);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = rows();
+    const at = items.findIndex((item) => item === document.activeElement);
+    const next = event.key === "ArrowDown" ? at + 1 : at < 0 ? -1 : at - 1;
+    items.at(next % items.length)?.focus();
   };
 
   let box: HTMLDivElement | undefined;
@@ -115,10 +134,13 @@ export function NewTab(props: {
       observer.disconnect();
       window.removeEventListener("resize", onResize);
     });
-    (
-      box?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)") ??
-      box?.querySelector("button")
-    )?.focus();
+    if (entries().length === 0)
+      box?.querySelector<HTMLElement>("button, select")?.focus();
+  });
+  // Also when programs load after the box opens, so Enter always opens the first.
+  const listed = createMemo(() => entries().length > 0);
+  createEffect(() => {
+    if (listed()) rows()[0]?.focus();
   });
 
   return (
@@ -134,11 +156,37 @@ export function NewTab(props: {
           box = el;
         }}
         role="dialog"
-        aria-label={`New tab in ${props.project.name}`}
+        aria-label={`New tab in ${project().name}`}
         style={position()}
+        onKeyDown={onKeyDown}
       >
         <p class="menu-title">
-          New tab in <strong>{props.project.name}</strong>
+          New tab in{" "}
+          <Show
+            when={others().length > 0}
+            fallback={<strong>{project().name}</strong>}
+          >
+            <select
+              class="menu-project"
+              aria-label="Project"
+              onChange={(event) => {
+                setPicked(Number(event.currentTarget.value));
+                // Planners belong to one project, so the place starts over.
+                setParentId(null);
+              }}
+            >
+              <For each={[props.project, ...others()]}>
+                {(option) => (
+                  <option
+                    value={option.id}
+                    selected={option.id === project().id}
+                  >
+                    {option.name}
+                  </option>
+                )}
+              </For>
+            </select>
+          </Show>
         </p>
         <Show when={props.profiles.accounts.length > 0}>
           <p class="menu-label">Account</p>
@@ -162,7 +210,7 @@ export function NewTab(props: {
             </For>
           </div>
         </Show>
-        <Show when={props.planners.length > 0}>
+        <Show when={props.planners(project().id).length > 0}>
           <p class="menu-label">Place</p>
           <div class="choices">
             <button
@@ -172,7 +220,7 @@ export function NewTab(props: {
             >
               On its own
             </button>
-            <For each={props.planners}>
+            <For each={props.planners(project().id)}>
               {(planner) => (
                 <button
                   type="button"
@@ -188,36 +236,26 @@ export function NewTab(props: {
         <hr class="menu-sep" />
         {/* Rows keep their buttons when the programs are listed again, so the focused one keeps focus. */}
         <Index each={entries()}>
-          {(entry) => (
+          {(entry, at) => (
             <button
               type="button"
               class="menu-item"
-              aria-label={entry().kind === "claude" ? "Claude Code" : undefined}
-              disabled={!entry().choice}
+              aria-label={entry().label}
               onClick={() => {
-                launch(entry().choice);
+                launch(entry());
               }}
             >
-              <Switch>
-                <Match when={entry().kind === "claude"}>
-                  <ClaudeIcon size={14} />
-                </Match>
-                <Match when={entry().kind === "shell"}>
-                  <ShellIcon />
-                </Match>
-                <Match when={entry().choice}>
-                  {(choice) => <ProgramIcon program={choice().id} />}
-                </Match>
-              </Switch>
-              <span class="menu-text">
-                {entry().kind === "shell" ? "Shell" : entry().choice?.label}
-              </span>
-              <Show when={entry() === primary()}>
+              <ProgramIcon program={entry().choice.id} />
+              <span class="menu-text">{entry().label}</span>
+              <Show when={at === 0}>
                 <span class="menu-key">Enter</span>
               </Show>
             </button>
           )}
         </Index>
+        <Show when={!props.programs && props.programsError === undefined}>
+          <p class="menu-note-line">Looking for programs…</p>
+        </Show>
         <Show when={props.programs && !claude()}>
           <p class="menu-note-line">
             Claude Code isn't installed. {claudeChoice()?.searched}

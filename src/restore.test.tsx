@@ -441,7 +441,7 @@ test("the start page offers a new Claude Code tab in the last project, and New p
     "Ctrl+Shift+A",
   );
 
-  root.querySelector<HTMLButtonElement>(".home .primary")?.click();
+  click(root, "New tab options");
   await settle();
 
   expect(root.querySelector(".new-tab")?.getAttribute("aria-label")).toBe(

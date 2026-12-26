@@ -199,10 +199,12 @@ export function createAppModel() {
       const id = nextWaiting(tabs.board(), tabOrder(tabs.tree()), shown());
       if (id !== undefined) tabs.select(id);
     } else {
-      const projectId =
-        tabs.shownTab()?.projectId ?? tabs.tree().projects[0]?.id;
+      // A held key repeats, and each repeat would start another program.
+      if (event.repeat) return;
+      const projectId = tabs.shownTab()?.projectId ?? launch.homeProject()?.id;
       if (projectId === undefined) launch.newProject();
-      else launch.newTabIn(projectId);
+      else if (shortcut === "pickTab") launch.newTabIn(projectId);
+      else launch.openDefault(projectId);
     }
   };
   onMount(() => {

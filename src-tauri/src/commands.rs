@@ -1187,6 +1187,18 @@ pub async fn set_shell(app: AppHandle, shell: String) -> Result<Profiles, Accoun
 }
 
 #[tauri::command]
+pub async fn set_new_tab_program(
+    app: AppHandle,
+    program: String,
+) -> Result<Profiles, AccountsError> {
+    blocking(move || {
+        let accounts = app.state::<Accounts>();
+        accounts.set_new_tab_program(program)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn account_status(app: AppHandle, id: AccountId) -> Result<AuthStatus, AccountsError> {
     blocking(move || {
         let accounts = app.state::<Accounts>();

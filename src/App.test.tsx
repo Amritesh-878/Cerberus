@@ -230,7 +230,8 @@ test("a default account saved after leaving the accounts screen reaches the new 
   click(root, "Accounts");
   await settled();
 
-  const picker = root.querySelector<HTMLSelectElement>(".defaults select");
+  const picker =
+    root.querySelectorAll<HTMLSelectElement>(".defaults select")[1];
   if (!picker) throw new Error("no account picker");
   picker.value = "0";
   picker.dispatchEvent(new Event("change", { bubbles: true }));
@@ -266,7 +267,7 @@ async function openTabs(
   under?: string,
 ): Promise<void> {
   for (const program of programs) {
-    root.querySelector<HTMLButtonElement>(".project .add")?.click();
+    root.querySelector<HTMLButtonElement>("[data-new-tab]")?.click();
     await settle();
     if (under) click(newTabBox(root), `Under ${under}`);
     click(newTabBox(root), program);
@@ -712,7 +713,7 @@ test("removing a project ends only its own tabs' sessions", async () => {
 test("a project with no tabs is removed without asking", async () => {
   const root = await renderApp(() => SAVED, ptyCore().core);
   await newProject(root);
-  click(root, "New tab in alpha");
+  click(root, "New tab options in alpha");
   await settle();
   const backdrop = root.querySelector(".popover-backdrop") ?? root;
   pressAndRelease(backdrop, backdrop);

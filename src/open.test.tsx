@@ -132,5 +132,7 @@ test("a project with no tabs opens the new tab picker for it", async () => {
   const root = await renderApp(() => SAVED, requests.core);
   await settle();
 
-  expect(root.querySelector(".new-tab")?.textContent).toContain("empty");
+  expect(root.querySelector(".new-tab")?.getAttribute("aria-label")).toBe(
+    "New tab in empty",
+  );
 });

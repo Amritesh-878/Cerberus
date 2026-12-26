@@ -320,16 +320,15 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             {(project) => (
               <NewTab
                 project={project()}
-                planners={planners(tabs().tree(), project().id)}
+                projects={tabs().tree().projects}
+                planners={(id) => planners(tabs().tree(), id)}
                 profiles={props.profiles}
                 programs={setup().programList()}
                 programsError={setup().programsError()}
                 statuses={setup().statuses}
                 anchor={open().anchor}
                 side={open().side}
-                onLaunch={(chosen) => {
-                  app().launch.launch(project().id, chosen);
-                }}
+                onLaunch={app().launch.launch}
                 onDismiss={() => {
                   tabs().setOpening(undefined);
                 }}

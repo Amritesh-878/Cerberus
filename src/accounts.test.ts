@@ -16,6 +16,7 @@ const PROFILES: Profiles = {
   ],
   defaultAccount: 4,
   shell: null,
+  newTabProgram: null,
   startFolder: null,
   sidebarWidth: null,
   splitShare: null,

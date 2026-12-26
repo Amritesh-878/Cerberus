@@ -8,6 +8,7 @@ import {
   preselectedAccount,
   type Profiles,
   setDefaultAccount,
+  setNewTabProgram,
   setShell,
   setStartFolder,
   setSuggestions,
@@ -15,6 +16,7 @@ import {
 } from "./accounts";
 import { cliState, installCli, type Linked, linksCli } from "./cli";
 import { PLATFORM } from "./keys";
+import { defaultEntry, missingDefault, newTabEntries } from "./newTabs";
 import { LiveSetting } from "./LiveSetting";
 import { MessagesSetting } from "./MessagesSetting";
 import type { ProgramChoice } from "./pty";
@@ -64,6 +66,11 @@ export function AccountsScreen(props: {
       />
       <h3>New tabs</h3>
       <section class="defaults">
+        <NewTabProgramSetting
+          profiles={props.profiles}
+          programs={props.programs}
+          onProfiles={props.onProfiles}
+        />
         <DefaultAccountPicker
           profiles={props.profiles}
           onProfiles={props.onProfiles}
@@ -183,6 +190,36 @@ export function DefaultAccountPicker(props: {
       save={(value) => setDefaultAccount(Number(value))}
       onProfiles={props.onProfiles}
     />
+  );
+}
+
+function NewTabProgramSetting(props: {
+  profiles: Profiles;
+  programs: ProgramChoice[];
+  onProfiles: (profiles: Profiles) => void;
+}) {
+  const shown = () => defaultEntry(props.profiles, props.programs);
+  return (
+    <>
+      <SavedSelect
+        label="New tabs open"
+        options={newTabEntries(props.profiles, props.programs).map((e) => ({
+          value: e.id,
+          name: e.label,
+        }))}
+        selected={shown()?.id}
+        save={setNewTabProgram}
+        onProfiles={props.onProfiles}
+      />
+      <Show when={missingDefault(props.profiles, props.programs)}>
+        {(missing) => (
+          <p class="hint">
+            {missing()} isn't installed, so new tabs open{" "}
+            {shown()?.label ?? "the picker"} until it is.
+          </p>
+        )}
+      </Show>
+    </>
   );
 }
 

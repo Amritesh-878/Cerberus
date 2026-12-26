@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { crossesOrganization, type Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { markOf } from "./board";
+import { newTabLabel } from "./newTabs";
 import { placeProject, placeTab } from "./reorder";
 import { act as actOnService, foldServices, openServiceUrl } from "./services";
 import { ServicesRailIcon, ServicesSection } from "./ServicesSection";
@@ -59,7 +60,9 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         onRename={(id, title) =>
           tabs().setTree(renameTab(tabs().tree(), id, title))
         }
-        onNewTab={(projectId, anchor) => {
+        newTabLabel={newTabLabel(props.profiles, app().setup.programList())}
+        onNewTab={app().launch.openDefault}
+        onPickTab={(projectId, anchor) => {
           layout().setDrawer(false);
           tabs().setOpening({ projectId, anchor, side: "beside" });
         }}
