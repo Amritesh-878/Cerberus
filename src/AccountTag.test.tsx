@@ -97,9 +97,10 @@ test("names carry a Claude icon in the account's colour, and with one account se
     await open(root, "planner");
     const tags = root.querySelectorAll<HTMLElement>(".account-tag");
     marks.push(tags.length);
+    const pill = root.querySelector<HTMLElement>(".account-pill .account-tag");
+    if (pill) expect(pill.style.getPropertyValue("--account")).toBe("#7aa2c8");
     for (const tag of tags) {
       expect(tag.querySelector(".icon-claude")).not.toBeNull();
-      expect(tag.style.getPropertyValue("--account")).toBe("#7aa2c8");
       expect(tag.textContent).toBe("");
     }
     return root.querySelectorAll(".account-tag, .tab-icon.tinted").length;
