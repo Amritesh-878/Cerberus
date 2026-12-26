@@ -130,7 +130,9 @@ outside leaves everything as it was; **End and close** ends it. With nothing run
 - a chat's background commands and subagents. For Claude Code these come from the live cards, so with **Live cards**
   off, or for a `claude` the cards can't follow, an idle chat closes without a question. A question about a chat that is working
   then says Cerberus can't see its background tasks;
-- a command running in a shell tab. On macOS and Linux one put in the background with `&` isn't seen.
+- a command running in a shell tab, or one Cerberus couldn't check for. Not seen, so the tab closes at once: on macOS
+  and Linux, one put in the background with `&`; in PowerShell, a cmdlet that runs inside the shell, such as `Start-Sleep`
+  or a long `Invoke-WebRequest`; in Git Bash, its own tools and scripts, such as `sleep` or a `.sh` file.
 
 A Codex CLI tab doesn't report what it is doing, so it closes at once. On macOS, Cmd+Q asks too, but
 **Quit** in the Dock's menu, logging out and shutting down end everything without a question.
@@ -1013,7 +1015,7 @@ It counts what is running now, such as "1 chat still working, 2 background tasks
 (anything else is refused and nothing is installed), installs it and starts Cerberus again.
 
 You can leave Accounts while it downloads: the top bar shows the progress, and a click on it goes
-back. If a tab or a service starts, or a tab with nothing running begins work, meanwhile, Cerberus asks again before it restarts, with a card
+back. If a tab, a service, a command, a background task or a chat's turn starts meanwhile, Cerberus asks again before it restarts, with a card
 in the top right corner; a failed update shows there too. A check with
 no answer in 30 seconds, or a download that brings nothing for 60, fails and can be tried again.
 On Windows the installer shows its progress window while it replaces the app.
