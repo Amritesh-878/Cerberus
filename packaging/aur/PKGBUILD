@@ -1,6 +1,6 @@
 # The release workflow fills in pkgver and the .deb's hash; packaging/readme.md says how it reaches the AUR.
 pkgname=cerberus-bin
-pkgver=1.1.8
+pkgver=1.2.0
 pkgrel=1
 pkgdesc='Desktop terminal built around the Claude Code CLI'
 arch=('x86_64')
@@ -12,7 +12,7 @@ conflicts=('cerberus')
 options=('!strip' '!debug')
 source=("https://github.com/Amritesh-878/Cerberus/releases/download/v${pkgver}/Cerberus_${pkgver}_amd64.deb"
         "LICENSE-${pkgver}::https://raw.githubusercontent.com/Amritesh-878/Cerberus/v${pkgver}/LICENSE")
-sha256sums=('b37b2cab6ecf96f2c8f19f5c778b1c6ad938e4e64b530adb517609cb2f0e3b2a'
+sha256sums=('7d22b1880ca409e16ee7bca498ba016c0e8149c850a9f638741f5f194292c4f6'
             'c256919bcba411f107ff4baee32fdc504c172fb2469dbb12153811b3aa604c21')
 
 package() {
