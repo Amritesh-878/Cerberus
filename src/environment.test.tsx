@@ -1,3 +1,4 @@
+import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test } from "vitest";
 
 import type { Profiles } from "./accounts";
@@ -602,4 +603,36 @@ test("a 17th extra folder is refused where it is added, with the limit, and othe
     title: "renamed",
     dirs: full,
   });
+});
+
+test("Tab stays inside the close question with Edit environment open below it", async () => {
+  const root = await renderApp(() => PROFILES, envCore([]).core);
+  await editEnvironment(root, "planner");
+  const work = [
+    {
+      tab: 2,
+      chat: "working",
+      tasks: 0,
+      command: false,
+      unchecked: false,
+      unseen: false,
+      marks: [],
+    },
+  ];
+  await emitEvent("window-close", { check: 1, work });
+  await settle();
+  const end = button(root, "End and close");
+  end.focus();
+
+  end.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+
+  expect(dialog()).toBeTruthy();
+  // The test page moves no focus by itself, so any move here is the dialog pulling it out.
+  expect(document.activeElement).toBe(end);
 });
