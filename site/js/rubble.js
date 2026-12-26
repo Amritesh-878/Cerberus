@@ -167,7 +167,7 @@ const rubble = (() => {
         solid: false,
         asleep: false,
         still: 0,
-        free: 0,
+        free: false,
       });
     };
     const walk = document.createTreeWalker(
@@ -303,9 +303,10 @@ const rubble = (() => {
       p.still = 0;
     }
 
-    function step(dt, time) {
+    /** `time` runs from the break and `age` from the last blow, which the pile needs to settle again. */
+    function step(dt, time, age) {
       // From 1 to 3 over time: an old pile gives up moving sooner.
-      const calm = 1 + Math.min(2, Math.max(0, time - 2.6));
+      const calm = 1 + Math.min(2, Math.max(0, age - 2.6));
       let awake = 0;
       for (const p of pieces) {
         if (p.asleep) {
@@ -318,7 +319,7 @@ const rubble = (() => {
         p.px = p.x;
         p.py = p.y;
         p.rests = p.held = false;
-        p.free = Math.max(0, p.free - dt);
+        if (p.vy > 0) p.free = false;
         if (time < p.wait) continue;
         p.vy += GRAVITY * dt;
         p.x += p.vx * dt;
@@ -363,7 +364,7 @@ const rubble = (() => {
           p.sy = p.y;
           p.still = 0;
         } else p.still += dt;
-        if ((p.held || time > 3.2) && p.still > 0.3 / calm) {
+        if ((p.held || age > 3.2) && p.still > 0.3 / calm) {
           p.asleep = true;
           p.vx = p.vy = p.va = 0;
         }
@@ -373,24 +374,34 @@ const rubble = (() => {
 
     return {
       /** Moves the world by `dt` seconds in small steps; true while anything moves. */
-      step(dt, time) {
+      step(dt, time, age) {
         const parts = Math.max(1, Math.ceil(dt / 0.009));
         let moving = false;
-        for (let i = 0; i < parts; i++) moving = step(dt / parts, time);
+        for (let i = 0; i < parts; i++) moving = step(dt / parts, time, age);
         return moving;
       },
-      /** Throws up what lies near a point, and lets go of everything above it. */
+      /** Blows out what lies near a point: over the top of the pile and down to either side. */
       kick(x, y) {
+        const REACH = Math.min(120, width * 0.17);
+        let top = height;
+        for (const p of pieces)
+          if (p.solid && Math.abs(p.x - x) < REACH) top = Math.min(top, p.y);
         for (const p of pieces) {
-          const far = Math.hypot(p.x - x, p.y - y);
-          if (far < 110) {
+          const dx = p.x - x;
+          if (Math.hypot(dx, p.y - y) < REACH) {
             wake(p);
             p.solid = false;
-            p.free = 0.3;
-            p.vy = -rand(750, 1350) * (1 - far / 160);
-            p.vx = (p.x - x) * rand(2, 6);
-            p.va = rand(-9, 9);
-          } else if (Math.abs(p.x - x) < 230 && p.y < y + 110) wake(p);
+            // It passes the others until it is over the pile and falling again.
+            p.free = true;
+            const rise = Math.max(0, p.y - top) + rand(50, 260);
+            const up = Math.sqrt(2 * GRAVITY * rise);
+            const away = Math.sign(dx + rand(-50, 50)) || 1;
+            p.vy = -up;
+            p.vx =
+              (away * rand(0.25, 1) * Math.min(520, width * 0.6)) /
+              ((2 * up) / GRAVITY);
+            p.va = rand(-12, 12);
+          } else if (Math.abs(dx) < REACH * 2 && p.y < y + REACH) wake(p);
         }
       },
     };
@@ -451,7 +462,8 @@ const rubble = (() => {
       const time = (now - begun) / 1000;
       let moving = false;
       // Nobody waits for the last pebble.
-      if (!building) moving = time < 4.5 + kicked && world.step(dt, time);
+      if (!building)
+        moving = time < 4.5 + kicked && world.step(dt, time, time - kicked);
       else
         for (const p of pieces) {
           const t = Math.max(0, Math.min(1, (time - p.wait) / 0.75));
