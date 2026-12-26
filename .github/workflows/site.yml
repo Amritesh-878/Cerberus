@@ -9,6 +9,8 @@ on:
       - docs/guide.md
       - docs/guide/**
       - scripts/siteGuide.js
+      - package.json
+      - pnpm-lock.yaml
       - .github/workflows/site.yml
   workflow_dispatch:
 
@@ -20,15 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -44,9 +39,20 @@ jobs:
       - run: node scripts/siteGuide.js
       - run: rm site/guide.template.html site/readme.md
 
-      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
+  # Apart from the build, so no dependency runs with the right to publish.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5
