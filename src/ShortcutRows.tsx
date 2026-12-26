@@ -123,7 +123,7 @@ export function createRecorder(
     stop();
     setNote(undefined);
     if (own) return;
-    void keys.settled().then(() => {
+    void keys.whenSettled(() => {
       const held = find().filter((b) => b.shortcut !== shortcut);
       settle(
         slot,
@@ -177,7 +177,7 @@ export function createRecorder(
     },
     reset: (shortcut: Shortcut) => {
       stop();
-      void keys.settled().then(() => {
+      void keys.whenSettled(() => {
         const slots = keys.bindings().filter((b) => b.shortcut === shortcut);
         const losers = slots
           .flatMap((b) => holders(keys.bindings(), b.usual))

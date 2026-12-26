@@ -341,6 +341,24 @@ test("a clash with a change still being saved is asked about, not saved twice", 
   expect(noteIn(root)).toContain("F8 is taken by New tab.");
 });
 
+test("two edits waiting for one save are looked at in turn", async () => {
+  const { saved, release } = heldSaves();
+  const { root, saves } = await start(undefined, saved);
+
+  await record(root, "New tab", "F9");
+  await record(root, "Right panel", "F8");
+  await record(root, "Settings", "F8");
+  release();
+  await settle();
+  await settle();
+
+  expect(saves).toEqual([
+    { newTab: ["F9"] },
+    { newTab: ["F9"], panel: ["F8"] },
+  ]);
+  expect(noteIn(root)).toContain("F8 is taken by Right panel.");
+});
+
 test("a Reset all that lands late leaves a row waiting", async () => {
   const { saved, release } = heldSaves();
   const { root } = await start({ newTab: ["F8"] }, saved);
