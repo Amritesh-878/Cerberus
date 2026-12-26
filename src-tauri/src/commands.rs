@@ -398,7 +398,7 @@ pub async fn pty_spawn(
             let on_state = move |state: TabState| {
                 state_ran.store(true, Ordering::SeqCst);
                 if let Some(token) = &token {
-                    bridge.working(token, state == TabState::Working);
+                    bridge.working(token, state.mid_turn());
                 }
                 if let Ok(body) = state.body() {
                     let _ = state_events.send(body);
@@ -616,7 +616,7 @@ impl Report for TabReport {
 
     fn state(&mut self, state: TabState) {
         if let Some((bridge, token)) = &self.link {
-            bridge.working(token, state == TabState::Working);
+            bridge.working(token, state.mid_turn());
         }
         if let Ok(body) = state.body() {
             let _ = self.events.send(body);

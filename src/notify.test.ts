@@ -24,27 +24,17 @@ test("an untouched title names the program, never the account", () => {
 
   expect(toastFor({ kind: "finished" }, tree, tab)).toEqual({
     title: "Claude Code · alpha",
-    body: "Waiting on you",
+    body: "Finished its turn",
   });
 });
 
-test("only an Antigravity tab says whether its turn ended or it asks", () => {
+test("an alert says whether the turn ended or the chat asks", () => {
   const [tree, tab] = treeWith(true);
-  const agy = {
-    ...tree,
-    tabs: tree.tabs.map((t) => ({
-      ...t,
-      launch: { ...t.launch, program: "agy" },
-    })),
-  };
   const body = (kind: "finished" | "asking") =>
-    toastFor({ kind }, agy, tab)?.body;
+    toastFor({ kind }, tree, tab)?.body;
 
   expect(body("finished")).toBe("Finished its turn");
   expect(body("asking")).toBe("Needs your answer");
-  expect(toastFor({ kind: "finished" }, tree, tab)?.body).toBe(
-    "Waiting on you",
-  );
 });
 
 test("a default title from before an account was renamed still drops the account", () => {

@@ -669,19 +669,24 @@ Each Claude Code tab's row shows what its chat is doing:
 | Mark | Means |
 |---|---|
 | A small spinner | Working on a reply |
-| A white dot and a bold title | Stopped while you were on another tab, so it is waiting on you. On an Antigravity tab, point at the dot to see whether it finished its turn or needs your answer |
+| A white dot and a bold title | Waiting on you: it finished its turn while you were on another tab, or it needs your answer to go on. Point at the dot to see which |
 | A clock and a time | The last turn hit a usage limit; the time is when it resets |
 | A dimmed title | The program exited |
 
 Ctrl+Shift+A (Cmd+Shift+A on macOS) jumps to the next tab waiting on you.
 
-When a chat stops, hits a limit or ends while you aren't looking at it (its tab is hidden, or the
-window isn't focused), you get a desktop notification such as "planner · alpha: Waiting on you".
-An Antigravity tab says which it is: "Finished its turn" or "Needs your answer".
+When a chat stops, asks, hits a limit or ends while you aren't looking at it (its tab is hidden, or
+the window isn't focused), you get a desktop notification such as "planner · alpha: Finished its turn".
+"Needs your answer" means the chat, or a subagent of it, waits for you to approve something, answer a
+question or approve a plan. Cerberus only tells you; you answer in the chat itself.
 Clicking it, while it is on screen, opens that tab. A notification names only the tab and its
 project, never chat text or an account. Turn alerts off in **Accounts > Desktop alerts**.
 
-The state comes from Claude Code's `sessions` file. For a limit, Cerberus reads only the error
+A Claude tab's state comes from Claude Code's `sessions` file, so this works with live cards off too.
+From it Cerberus takes that a prompt is open and since when, never what it asks. A turn that ends with
+only a background command left shows as working for up to 30 seconds, so a server left running doesn't
+hide its end. This was measured on Claude Code 2.1.358; with a version that doesn't write prompts to
+that file, a tab that asks still shows as working. For a limit, Cerberus reads only the error
 type and reset time from the chat's last record, and never shows, logs or stores anything else
 from a transcript.
 

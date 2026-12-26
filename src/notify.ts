@@ -40,19 +40,15 @@ export function toastFor(
   const project = tree.projects.find((p) => p.id === found.projectId)?.name;
   return {
     title: project === undefined ? name : `${name} · ${project}`,
-    body: bodyOf(alert, found.launch.program, locale),
+    body: bodyOf(alert, locale),
   };
 }
 
-function bodyOf(
-  alert: Alert,
-  program: string,
-  locale: string | undefined,
-): string {
+function bodyOf(alert: Alert, locale: string | undefined): string {
   switch (alert.kind) {
     case "finished":
     case "asking":
-      return waitingText(program, alert.kind === "asking");
+      return waitingText(alert.kind === "asking");
     case "limited":
       return alert.resetsAt === null
         ? "Out of usage"

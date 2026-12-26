@@ -108,11 +108,11 @@ test("a finished turn in a hidden tab shows one notification, and clicking it op
   await settle();
 
   expect(desktop.sent).toEqual([
-    { title: "planner · alpha", body: "Waiting on you", extra: { tab: 3 } },
+    { title: "planner · alpha", body: "Finished its turn", extra: { tab: 3 } },
   ]);
   expect(activeTitle(root)).toBe("coder");
   expect(root.querySelector(".mark.waiting")?.getAttribute("title")).toBe(
-    "Waiting on you",
+    "Finished its turn",
   );
 
   clickNotification(clicks, { id: 1, ...(desktop.sent[0] as object) });
@@ -120,6 +120,35 @@ test("a finished turn in a hidden tab shows one notification, and clicking it op
 
   expect(activeTitle(root)).toBe("planner");
   expect(windowCalls).toEqual(["unminimize", "set_focus"]);
+});
+
+test("a Claude tab that asks while hidden says so once, keeps its mark when opened, and goes back once answered", async () => {
+  const ASKING = { state: "asking" };
+  const { pty, render } = app();
+  const root = await render();
+  await open(root, "planner");
+  await open(root, "coder");
+  const mark = () => root.querySelector(".mark")?.getAttribute("title");
+
+  emit(pty.spawned, 0, WORKING, ASKING);
+  await settle();
+
+  expect(desktop.sent).toEqual([
+    { title: "planner · alpha", body: "Needs your answer", extra: { tab: 3 } },
+  ]);
+  expect(mark()).toBe("Needs your answer");
+
+  await open(root, "planner");
+  expect(mark()).toBe("Needs your answer");
+
+  emit(pty.spawned, 0, WORKING);
+  await settle();
+  expect(mark()).toBe("Working");
+
+  emit(pty.spawned, 0, IDLE);
+  await settle();
+  expect(root.querySelector(".mark.waiting")).toBeNull();
+  expect(desktop.sent).toHaveLength(1);
 });
 
 test("the shown tab alerts only once the window loses focus", async () => {

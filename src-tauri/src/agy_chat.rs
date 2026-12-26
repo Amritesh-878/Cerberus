@@ -10,13 +10,12 @@ use serde::Serialize;
 
 use crate::live::agy::{AgentState, Report};
 use crate::saved::TabId;
+use crate::sessions::hold::CommandHold;
 use crate::sessions::shell::HandChat;
 use crate::sessions::{Cli, TabState};
 
 // A resumed chat's id came with the first idle line in 1.6.3; this allows for one that loads slower.
 const NOT_FOUND_AFTER_MS: u64 = 2_000;
-/// How long a turn that ended with its command still running counts as working: a build wakes the chat again, a server never does.
-const COMMAND_HOLD_MS: u64 = 30_000;
 const TYPED_POLL: Duration = Duration::from_millis(500);
 /// The `claude` watcher looks twice a second, so its last word on one that just ended comes well within this.
 const CLAUDE_LAST_WORD: Duration = Duration::from_millis(1_200);
@@ -95,12 +94,7 @@ struct State {
     doing: Option<TabState>,
     /// The first idle line with no chat since a resume; `None` once that is settled.
     empty_since: Option<u64>,
-    /// The first idle line since a background command held the turn open.
-    held_since: Option<u64>,
-    /// Running commands that already outlasted the hold, so a server delays only the first turn's end.
-    outlasted: u32,
-    /// How many ran at the last line.
-    commands: u32,
+    hold: CommandHold,
     resuming: bool,
     stopped: bool,
 }
@@ -121,27 +115,6 @@ fn now_ms() -> u64 {
         .ok()
         .and_then(|d| u64::try_from(d.as_millis()).ok())
         .unwrap_or(0)
-}
-
-/// Counts by the lines' own times, since `agy` sends one about twice a second while a command runs.
-fn held_by_command(state: &mut State, report: &Report) -> bool {
-    let before = std::mem::replace(&mut state.commands, report.commands);
-    if report.commands < before && before > state.outlasted {
-        // Only a count is sent, so the one left may be the newer one, which has not had its own hold.
-        state.outlasted = 0;
-    }
-    state.outlasted = state.outlasted.min(report.commands);
-    if report.state != Some(AgentState::Idle) || report.commands <= state.outlasted {
-        state.held_since = None;
-        return false;
-    }
-    let since = *state.held_since.get_or_insert(report.at);
-    if report.at.saturating_sub(since) < COMMAND_HOLD_MS {
-        return true;
-    }
-    state.outlasted = report.commands;
-    state.held_since = None;
-    false
 }
 
 impl Follower {
@@ -176,7 +149,9 @@ impl Follower {
         if state.stopped {
             return false;
         }
-        let held = held_by_command(&mut state, report);
+        // Counted by the lines' own times, since `agy` sends one about twice a second while a command runs.
+        let idle = report.state == Some(AgentState::Idle);
+        let held = state.hold.held(idle, Some(report.commands), report.at);
         let doing = match report.state {
             Some(AgentState::Idle) if held => TabState::Working,
             Some(AgentState::Idle) => TabState::Idle,

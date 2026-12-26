@@ -2,7 +2,7 @@ import { createResource, For, Show } from "solid-js";
 
 import type { Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
-import { markOf } from "./board";
+import { isMidTurn } from "./board";
 import { tabHasChat } from "./carry";
 import { newChat } from "./chatFile";
 import { ExitBar } from "./ExitBar";
@@ -191,7 +191,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
       <Show when={tabs().handBarShown()} keyed>
         {(id) => (
           <HandNote
-            working={markOf(tabs().board(), id)?.kind === "working"}
+            midTurn={isMidTurn(tabs().board(), id)}
             onReopen={() => {
               tabs().hands.reopen(id);
             }}

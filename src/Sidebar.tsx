@@ -621,7 +621,7 @@ function TabRow(props: {
               <span class="tab-text">
                 <span class="tab-title">{shownTitle(tab())}</span>
               </span>
-              <StateMark mark={props.mark} program={tab().launch.program} />
+              <StateMark mark={props.mark} />
             </button>
           }
         >
@@ -716,7 +716,7 @@ function accountLabel(name: string, program: string): string {
     : `Account: ${name}, used by a claude typed here`;
 }
 
-function StateMark(props: { mark: Mark | undefined; program: string }) {
+function StateMark(props: { mark: Mark | undefined }) {
   return (
     <Switch>
       <Match when={props.mark?.kind === "working"}>
@@ -729,7 +729,7 @@ function StateMark(props: { mark: Mark | undefined; program: string }) {
       </Match>
       <Match when={props.mark?.kind === "waiting" && props.mark}>
         {(mark) => {
-          const says = () => waitingText(props.program, mark().asking);
+          const says = () => waitingText(mark().asking);
           return (
             <span
               class="mark waiting"

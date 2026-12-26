@@ -353,7 +353,9 @@ test("a working chat asks before it is stopped to reopen", async () => {
 
   click(bar(), "Reopen as Claude tab");
   await settle();
-  expect(bar().textContent).toContain("Claude is working. Stop it and reopen?");
+  expect(bar().textContent).toContain(
+    "Claude hasn't finished its turn. Stop it and reopen?",
+  );
   click(bar(), "Cancel");
   await settle();
   expect(app.pty.killed).toEqual([]);
