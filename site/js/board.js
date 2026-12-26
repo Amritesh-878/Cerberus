@@ -252,33 +252,111 @@
   }
 
   const steps = caps.filter((c) => c.lit);
-  const REAL = {
-    Escape: "Esc",
-    CapsLock: "Caps",
-    Delete: "Del",
-    Control: "Ctrl",
-    Meta: isMac ? "Cmd" : "Win",
-    Alt: isMac ? "Option" : "Alt",
-    " ": "Space",
-    ContextMenu: "Menu",
-  };
   board.addEventListener("keydown", (e) => {
     const way = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
       e.key
     ];
-    if (way) {
-      e.preventDefault();
-      const i = steps.indexOf(current);
-      return press(steps[(i + way + steps.length) % steps.length], true);
-    }
-    // Tab moves on, and Enter and Space press the key that has the focus.
-    if (["Tab", "Enter", " "].includes(e.key) || e.repeat) return;
-    if (e.ctrlKey && e.key !== "Control") return;
-    if (e.metaKey && e.key !== "Meta") return;
-    const name = REAL[e.key] ?? e.key.toUpperCase();
-    const cap = caps.find((c) => c.name.toUpperCase() === name.toUpperCase());
-    if (cap && cap.el.offsetParent) press(cap, true);
+    if (!way) return;
+    e.preventDefault();
+    const i = steps.indexOf(current);
+    press(steps[(i + way + steps.length) % steps.length], true);
   });
+
+  /* ---------- the visitor's own keyboard, while the drawn one is on screen ---------- */
+
+  const byName = (name) => caps.filter((c) => c.name === name);
+  const CODES = {
+    Escape: "Esc",
+    CapsLock: "Caps",
+    Delete: "Del",
+    ContextMenu: "Menu",
+    Backquote: "`",
+    Minus: "-",
+    Equal: "=",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    NumpadEnter: "Enter",
+  };
+  const MODS = {
+    Shift: "Shift",
+    Control: "Ctrl",
+    Alt: isMac ? "Option" : "Alt",
+    Meta: isMac ? "Cmd" : "Win",
+  };
+
+  /** The drawn key for a real one: letters by what they type, the rest by where they are. */
+  function capOf(e) {
+    const mod = e.code.match(/^(Shift|Control|Alt|Meta)(Left|Right)$/);
+    if (mod) {
+      const pair = byName(MODS[mod[1]]);
+      return mod[2] === "Left" ? pair[0] : pair[pair.length - 1];
+    }
+    const name = /^[a-z]$/i.test(e.key)
+      ? e.key.toUpperCase()
+      : (CODES[e.code] ?? e.code.replace(/^(Key|Digit)/, ""));
+    return byName(name)[0];
+  }
+
+  /** True for the app's own shortcut on this key, so the browser doesn't act on it as well. */
+  function isShortcut(e, cap) {
+    const keys = LIT[cap.name]?.[0].split("+") ?? [];
+    return (
+      (e.ctrlKey || e.metaKey) &&
+      !e.altKey &&
+      keys.includes("Ctrl") === e.ctrlKey &&
+      keys.includes("Cmd") === e.metaKey &&
+      keys.includes("Shift") === e.shiftKey
+    );
+  }
+
+  let seen = false;
+  let lastPress = -Infinity;
+  const held = new Map();
+  function letGo() {
+    for (const cap of held.values()) cap.el.classList.remove("held");
+    held.clear();
+  }
+  new IntersectionObserver(
+    (entries) => {
+      seen = entries[entries.length - 1].isIntersecting;
+      if (!seen) letGo();
+    },
+    { threshold: 0.6 },
+  ).observe(board);
+
+  addEventListener("keydown", (e) => {
+    if (!seen || e.isComposing) return;
+    const at = e.target instanceof Element ? e.target : document.body;
+    if (at.closest("input, textarea, select, dialog, .app")) return;
+    const cap = capOf(e);
+    if (!cap?.el.offsetParent) return;
+    // Enter and Space belong to the button or link that has the focus.
+    const acts = e.key === "Enter" || e.key === " ";
+    if (acts && at.closest("button, a, summary")) return;
+    // While someone plays the board, Space mustn't scroll it away, nor a quote open Firefox's quick find.
+    const playing = e.timeStamp - lastPress < 6000;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (isShortcut(e, cap) || (playing && plain && " '/".includes(e.key)))
+      e.preventDefault();
+    if (e.repeat) return;
+    lastPress = e.timeStamp;
+    held.set(e.code, cap);
+    cap.el.classList.add("held");
+    press(cap, false);
+  });
+  addEventListener("keyup", (e) => {
+    held.get(e.code)?.el.classList.remove("held");
+    held.delete(e.code);
+    // macOS sends no keyup for a key let go while Cmd is down.
+    if (e.key === "Meta") letGo();
+  });
+  addEventListener("blur", letGo);
 
   press(
     caps.find((c) => c.name === "A"),

@@ -22,6 +22,30 @@ export default defineConfig(
     },
   },
   { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
+  // The website's pages load plain scripts that share their globals, so it also opens from disk.
+  {
+    files: ["site/js/*.js"],
+    languageOptions: {
+      sourceType: "script",
+      globals: Object.fromEntries(
+        [
+          ...["still", "COLOURS", "h", "store", "isMac", "bus", "emit", "on"],
+          ...["demo", "deck", "heads"],
+        ].map((name) => [name, "readonly"]),
+      ),
+    },
+    rules: {
+      "no-redeclare": ["error", { builtinGlobals: false }],
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          vars: "local",
+          varsIgnorePattern:
+            "^(still|COLOURS|h|store|isMac|bus|emit|on|demo|deck|heads)$",
+        },
+      ],
+    },
+  },
   {
     files: ["**/*.tsx"],
     ...solid,
