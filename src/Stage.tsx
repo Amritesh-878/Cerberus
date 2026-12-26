@@ -230,6 +230,7 @@ function StagePage(props: { app: AppModel; profiles: Profiles }) {
           onOpen={launch().openSetupTab}
           onMoveTabs={props.app.limits.moveTabsOff}
           updates={props.app.updates}
+          onShortcuts={props.app.settingsActions.shortcuts}
           onClose={() => {
             setup().showPage(undefined);
           }}

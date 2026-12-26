@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::accounts::{
     AccountId, Accounts, AccountsError, AuthState, AuthStatus, Candidate, Deletes, LoginFacts,
-    PanelPrefs, Profiles, Removal, SetupStep, SignIn, Unread,
+    PanelPrefs, Profiles, Removal, SavedKeys, SetupStep, SignIn, Unread,
 };
 use crate::agy::Settings;
 use crate::agy_chat::{self, Follower, Start, Told, Typed};
@@ -1242,6 +1242,18 @@ pub async fn set_new_tab_program(
     blocking(move || {
         let accounts = app.state::<Accounts>();
         accounts.set_new_tab_program(program)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_shortcuts(
+    app: AppHandle,
+    shortcuts: SavedKeys,
+) -> Result<Profiles, AccountsError> {
+    blocking(move || {
+        let accounts = app.state::<Accounts>();
+        accounts.set_shortcuts(shortcuts)
     })
     .await
 }

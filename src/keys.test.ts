@@ -262,7 +262,7 @@ test.each<[Platform, string]>([
   "every chord the %s start page lists is one Cerberus answers to",
   (platform, newTab) => {
     const help = keyHelp(platform);
-    const listed = help.flatMap((h) => h.keys.split(" / "));
+    const listed = help.flatMap((h) => h.keys);
     const chords = listed.filter((keys) => keys.includes("+"));
 
     for (const keys of chords) {
@@ -277,7 +277,7 @@ test.each<[Platform, string]>([
     }
     expect(chords).toHaveLength(6);
     expect(listed).toContain("F2");
-    expect(help.find((h) => h.does === "New tab")?.keys).toBe(newTab);
+    expect(help.find((h) => h.does === "New tab")?.keys).toEqual([newTab]);
   },
 );
 

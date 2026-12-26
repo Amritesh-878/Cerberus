@@ -1,12 +1,18 @@
-export interface KeyChord {
-  key: string;
-  /** The physical key, for chords whose `key` changes with Shift, such as `]`. */
-  code?: string;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-  metaKey: boolean;
-}
+import {
+  altGr,
+  isFunctionKey,
+  type KeyChord,
+  keyName,
+  type Keys,
+  parseKeys,
+  type Platform,
+  presses,
+  sameKeys,
+  shownKeys,
+  writeKeys,
+} from "./chords";
+
+export { type KeyChord, type Platform, shownKeys } from "./chords";
 
 export interface PastedData {
   getData: (format: string) => string;
@@ -21,9 +27,6 @@ function isTextPaste(chord: KeyChord): boolean {
     (chord.shiftKey && !chord.ctrlKey && key === "insert")
   );
 }
-
-/** `other` is Windows; Linux takes its keys from Windows, so only fonts and the command link tell it apart. */
-export type Platform = "mac" | "linux" | "other";
 
 export function platformOf(userAgent: string): Platform {
   if (/Macintosh|Mac OS X/.test(userAgent)) return "mac";
@@ -147,43 +150,27 @@ function chordsFor(platform: Platform): Chords {
 /** Renames the sidebar row or project that has focus. */
 export const RENAME_KEY = "F2";
 
-// Shift turns `]` into `}` and `/` into `?` on a US layout, so these match by physical key.
-const CODE_KEYS: Readonly<Record<string, string>> = {
-  BracketLeft: "[",
-  BracketRight: "]",
-  Slash: "/",
-};
-
-function matches(chord: KeyChord, keys: string): boolean {
-  const mods = keys.split("+");
-  const key = mods.pop()?.toLowerCase();
-  const pressed = chord.key.toLowerCase();
-  return (
-    chord.altKey === mods.includes("Option") &&
-    chord.metaKey === mods.includes("Cmd") &&
-    chord.ctrlKey === mods.includes("Ctrl") &&
-    chord.shiftKey === mods.includes("Shift") &&
-    (pressed === key || CODE_KEYS[chord.code ?? ""] === key)
-  );
+function matches(chord: KeyChord, keys: string, platform: Platform): boolean {
+  const wanted = parseKeys(keys);
+  return wanted !== undefined && presses(chord, wanted, platform);
 }
 
+const MOVE_UP = "Alt+ArrowUp";
+const MOVE_DOWN = "Alt+ArrowDown";
+
 /** Alt+Up or Alt+Down (Option on macOS) on a focused sidebar row or project moves it up or down. */
-export function moveStep(chord: KeyChord): 1 | -1 | undefined {
-  if (matches(chord, "Option+ArrowUp")) return -1;
-  if (matches(chord, "Option+ArrowDown")) return 1;
+export function moveStep(
+  chord: KeyChord,
+  platform: Platform = PLATFORM,
+): 1 | -1 | undefined {
+  if (matches(chord, MOVE_UP, platform)) return -1;
+  if (matches(chord, MOVE_DOWN, platform)) return 1;
   return undefined;
 }
 
 function moveKeys(platform: Platform): readonly string[] {
   const alt = platform === "mac" ? "Option" : "Alt";
   return [`${alt}+Up`, `${alt}+Down`];
-}
-
-export function shortcutFor(
-  chord: KeyChord,
-  platform: Platform = PLATFORM,
-): Shortcut | undefined {
-  return chordsFor(platform).find(([, keys]) => matches(chord, keys))?.[0];
 }
 
 /** What a key pressed in the terminal does in place of xterm's own encoding. */
@@ -228,10 +215,14 @@ export function terminalAction(
   kind: TabKind,
   platform: Platform = PLATFORM,
 ): TerminalAction | undefined {
-  if (kind === "claude" && matches(chord, NEWLINE_KEY)) return CLAUDE_NEWLINE;
-  if (kind === "cli" && matches(chord, NEWLINE_KEY)) return CLI_NEWLINE;
+  if (kind === "claude" && matches(chord, NEWLINE_KEY, platform))
+    return CLAUDE_NEWLINE;
+  if (kind === "cli" && matches(chord, NEWLINE_KEY, platform))
+    return CLI_NEWLINE;
   if (platform !== "mac") return undefined;
-  return MAC_TERMINAL_KEYS.find(([keys]) => matches(chord, keys))?.[1];
+  return MAC_TERMINAL_KEYS.find(([keys]) =>
+    matches(chord, keys, platform),
+  )?.[1];
 }
 
 /** Keys that would reload the page, which ends every tab's program. */
@@ -246,35 +237,301 @@ export function isReloadKey(
   return key === "r" && command && !other && !chord.altKey;
 }
 
-/** The keys to name in a button's tooltip. */
-export function keysOf(
-  shortcut: Shortcut,
-  platform: Platform = PLATFORM,
-): string {
-  return chordsFor(platform).find(([s]) => s === shortcut)?.[1] ?? "";
+/** One action's keys. An action with two sets has two of these, told apart by `slot`. */
+export interface Binding {
+  shortcut: Shortcut;
+  slot: number;
+  /** Empty when the action has none. */
+  keys: string;
+  usual: string;
 }
 
-/** What the start page lists, built from the same keys `shortcutFor` answers to. */
+/** The changed shortcuts as saved: by action, one entry per slot, `null` for the default and "" for no keys. */
+export type SavedShortcuts = Readonly<
+  Partial<Record<string, readonly (string | null)[]>>
+>;
+
+const PC_KEYS: readonly (readonly [string, string])[] = [
+  ["Ctrl+Shift+C", "copies"],
+  ["Ctrl+Insert", "copies"],
+  ["Ctrl+Shift+V", "pastes"],
+  ["Shift+Insert", "pastes"],
+  ["Alt+F4", "closes the window"],
+  ["Alt+Space", "opens the window's menu"],
+  ["Alt+Tab", "switches windows"],
+];
+
+// Told in the words of the refusal: "Ctrl+Shift+C copies."
+const SYSTEM_KEYS: Readonly<
+  Record<Platform, readonly (readonly [string, string])[]>
+> = {
+  other: [...PC_KEYS, ["Alt+V", "pastes an image into Claude Code"]],
+  linux: PC_KEYS,
+  mac: [
+    ["Cmd+V", "pastes"],
+    ["Cmd+X", "cuts"],
+    ["Cmd+Z", "undoes"],
+    ["Cmd+Shift+Z", "redoes"],
+    ["Cmd+Q", "quits Cerberus"],
+    ["Cmd+H", "hides Cerberus"],
+    ["Cmd+Option+H", "hides the other apps"],
+    ["Cmd+M", "minimizes the window"],
+    ["Cmd+`", "switches windows"],
+    ["Cmd+Tab", "switches apps"],
+    ["Cmd+Space", "opens the system's search"],
+  ],
+};
+
+const PROGRAM_KEYS: readonly string[] = [
+  "Ctrl+C",
+  "Ctrl+D",
+  "Ctrl+Z",
+  "Ctrl+V",
+  "Ctrl+T",
+  "Ctrl+B",
+  "Ctrl+R",
+  "Shift+Tab",
+];
+
+function fixedKeys(platform: Platform): readonly (readonly [string, string])[] {
+  return [
+    [RENAME_KEY, "renames"],
+    [MOVE_UP, "moves a row up"],
+    [MOVE_DOWN, "moves a row down"],
+    [NEWLINE_KEY, "makes a new line in a message"],
+    ...(platform === "mac"
+      ? MAC_TERMINAL_KEYS.map(
+          ([keys, , does]) => [keys, `is fixed: ${does}`] as const,
+        )
+      : []),
+  ];
+}
+
+/** Why no action may have these keys, in one line; undefined when one may. */
+export function refusal(keys: Keys, platform: Platform): string | undefined {
+  const mac = platform === "mac";
+  if (keys.meta && !mac) {
+    return "Keys with the Windows or Super key belong to the system.";
+  }
+  const shown = shownKeys(writeKeys(keys, platform));
+  const listed = (text: string) => {
+    const other = parseKeys(text);
+    return other !== undefined && sameKeys(keys, other);
+  };
+  const taken = [...fixedKeys(platform), ...SYSTEM_KEYS[platform]].find(
+    ([text]) => listed(text),
+  );
+  if (taken) return `${shown} ${taken[1]}.`;
+  if (
+    PROGRAM_KEYS.some(listed) ||
+    keys.name === "Enter" ||
+    keys.name === "Escape"
+  ) {
+    return `Claude Code and shells need ${shown}.`;
+  }
+  const pressed = {
+    key: keys.name,
+    ctrlKey: keys.ctrl,
+    altKey: keys.alt,
+    shiftKey: keys.shift,
+    metaKey: keys.meta,
+  };
+  if (isReloadKey(pressed, platform)) {
+    return `${shown} would reload the window.`;
+  }
+  if (keys.ctrl || keys.alt || keys.meta || isFunctionKey(keys.name)) {
+    return undefined;
+  }
+  return mac
+    ? "Add Cmd, Ctrl or Option. Keys without one are for typing."
+    : "Add Ctrl or Alt. Keys without one are for typing.";
+}
+
+// Terminals have no code for Ctrl with these.
+const NO_CTRL_CODE = /^[,.;'=0129-]$/;
+
+/** Whether a program in a terminal would otherwise get these keys. */
+export function takenFromTerminal(keys: Keys): boolean {
+  if (keys.meta) return false;
+  if (keys.alt || isFunctionKey(keys.name)) return true;
+  return keys.ctrl && !keys.shift && !NO_CTRL_CODE.test(keys.name);
+}
+
+export type Recorded =
+  | { kind: "waiting" }
+  | { kind: "refused"; why: string }
+  | { kind: "keys"; keys: string; fromTerminal: boolean };
+
+const MODIFIERS: ReadonlySet<string> = new Set([
+  "Control",
+  "Shift",
+  "Alt",
+  "AltGraph",
+  "Meta",
+  "OS",
+  "Super",
+  "Hyper",
+  "Fn",
+  "CapsLock",
+  "NumLock",
+  "ScrollLock",
+]);
+
+/** What a press means to a row waiting for keys. */
+export function recordKeys(
+  chord: KeyChord,
+  platform: Platform = PLATFORM,
+): Recorded {
+  if (MODIFIERS.has(chord.key)) return { kind: "waiting" };
+  if (altGr(chord, platform)) {
+    return { kind: "refused", why: "AltGr is for typing characters." };
+  }
+  const key = keyName(chord, platform);
+  if (!key) return { kind: "refused", why: "Cerberus can't read that key." };
+  const keys: Keys = {
+    ctrl: chord.ctrlKey,
+    alt: chord.altKey,
+    shift: chord.shiftKey,
+    meta: chord.metaKey,
+    ...key,
+  };
+  const why = refusal(keys, platform);
+  if (why !== undefined) return { kind: "refused", why };
+  return {
+    kind: "keys",
+    keys: writeKeys(keys, platform),
+    fromTerminal: takenFromTerminal(keys),
+  };
+}
+
+/** Every action's keys now. A saved entry that can't be used counts as unchanged, and a default yields to keys the user gave to something else. */
+export function bindingsFor(
+  saved: SavedShortcuts = {},
+  platform: Platform = PLATFORM,
+): readonly Binding[] {
+  const slots = chordsFor(platform).map(([shortcut, usual], i, all) => ({
+    shortcut,
+    usual,
+    slot: all.slice(0, i).filter(([s]) => s === shortcut).length,
+  }));
+  const taken: Keys[] = [];
+  const chosen = slots.map(({ shortcut, slot }) => {
+    const text = saved[shortcut]?.[slot];
+    if (text === "") return "";
+    const keys = parseKeys(text ?? "");
+    if (!keys || refusal(keys, platform) !== undefined) return undefined;
+    if (taken.some((other) => sameKeys(other, keys))) return undefined;
+    taken.push(keys);
+    return writeKeys(keys, platform);
+  });
+  return slots.map((slot, i) => {
+    const usual = parseKeys(slot.usual);
+    const free = !usual || !taken.some((other) => sameKeys(other, usual));
+    return { ...slot, keys: chosen[i] ?? (free ? slot.usual : "") };
+  });
+}
+
+/** What to save for these bindings: only the changes, and entries for actions this version doesn't know as they were. */
+export function savedFrom(
+  bindings: readonly Binding[],
+  before: SavedShortcuts = {},
+): SavedShortcuts {
+  const known = new Set<string>(bindings.map((b) => b.shortcut));
+  const saved: Record<string, readonly (string | null)[] | undefined> =
+    Object.fromEntries(
+      Object.entries(before).filter(([action]) => !known.has(action)),
+    );
+  for (const { shortcut } of bindings.filter((b) => b.keys !== b.usual)) {
+    saved[shortcut] = bindings
+      .filter((b) => b.shortcut === shortcut)
+      .map((b) => (b.keys === b.usual ? null : b.keys));
+  }
+  return saved;
+}
+
+/** Gives a slot its keys and takes the same ones from `losers`, which are left without. */
+export function rebind(
+  bindings: readonly Binding[],
+  target: Pick<Binding, "shortcut" | "slot">,
+  keys: string,
+  losers: readonly Binding[] = [],
+): readonly Binding[] {
+  const is = (a: Binding, b: Pick<Binding, "shortcut" | "slot">) =>
+    a.shortcut === b.shortcut && a.slot === b.slot;
+  return bindings.map((b) =>
+    is(b, target)
+      ? { ...b, keys }
+      : losers.some((loser) => is(b, loser))
+        ? { ...b, keys: "" }
+        : b,
+  );
+}
+
+/** Who has these keys already, `press` included, since one press can type one action's key at another's place. */
+export function holders(
+  bindings: readonly Binding[],
+  keys: string,
+  platform: Platform = PLATFORM,
+  press?: KeyChord,
+): readonly Binding[] {
+  const wanted = parseKeys(keys);
+  return bindings.filter((b) => {
+    const theirs = parseKeys(b.keys);
+    if (!theirs) return false;
+    return (
+      (wanted !== undefined && sameKeys(theirs, wanted)) ||
+      (press !== undefined && presses(press, theirs, platform))
+    );
+  });
+}
+
+/** Keys the user chose win, where a layout lets one press be two actions' keys. */
+export function shortcutFor(
+  chord: KeyChord,
+  platform: Platform = PLATFORM,
+  bindings: readonly Binding[] = bindingsFor(undefined, platform),
+): Shortcut | undefined {
+  if (altGr(chord, platform)) return undefined;
+  const hits = bindings.filter((b) => matches(chord, b.keys, platform));
+  return (hits.find((b) => b.keys !== b.usual) ?? hits[0])?.shortcut;
+}
+
+/** The keys to name for an action; empty when it has none. */
+export function keysOf(
+  shortcut: Shortcut,
+  bindings: readonly Binding[],
+): string {
+  const first = bindings.find((b) => b.shortcut === shortcut && b.keys !== "");
+  return shownKeys(first?.keys ?? "");
+}
+
+/** What the start page lists, built from the same keys `shortcutFor` answers to; an action without keys is left out. */
 export function keyHelp(
   platform: Platform = PLATFORM,
-): readonly { keys: string; does: string }[] {
-  const keys = (shortcut: Shortcut) => keysOf(shortcut, platform);
+  bindings: readonly Binding[] = bindingsFor(undefined, platform),
+): readonly { keys: readonly string[]; does: string }[] {
+  const row = (does: string, ...shortcuts: Shortcut[]) => ({
+    keys: shortcuts.map((s) => keysOf(s, bindings)).filter((k) => k !== ""),
+    does,
+  });
   return [
-    {
-      keys: `${keys("nextTab")} / ${keys("previousTab")}`,
-      does: "Switch tabs",
-    },
-    { keys: keys("newTab"), does: "New tab" },
-    { keys: keys("nextWaiting"), does: "Next chat waiting on you" },
-    { keys: RENAME_KEY, does: "Rename" },
-    { keys: keys("closeTab"), does: "Close tab" },
-    { keys: keys("shortcuts"), does: "Keyboard shortcuts" },
-  ];
+    row("Switch tabs", "nextTab", "previousTab"),
+    row("New tab", "newTab"),
+    row("Next chat waiting on you", "nextWaiting"),
+    { keys: [RENAME_KEY], does: "Rename" },
+    row("Close tab", "closeTab"),
+    row("Keyboard shortcuts", "shortcuts"),
+  ].filter(({ keys }) => keys.length > 0);
 }
 
 export interface SheetSection {
   title: string;
-  rows: readonly { does: string; keys: readonly string[] }[];
+  rows: readonly {
+    does: string;
+    keys: readonly string[];
+    /** Set on a row whose keys can be changed. */
+    shortcut?: Shortcut;
+  }[];
 }
 
 const SHEET_ROWS: readonly (readonly [Shortcut, string])[] = [
@@ -288,10 +545,10 @@ const SHEET_ROWS: readonly (readonly [Shortcut, string])[] = [
   ["findChat", "Search tabs and chats"],
   ["sidebar", "Sidebar"],
   ["settings", "Settings"],
-  ["shortcuts", "This list"],
+  ["shortcuts", "Keyboard shortcuts"],
 ];
 
-/** Every key Cerberus answers to, alternates included, read from the tables the handlers use. */
+/** Every key Cerberus answers to by default, alternates included, read from the tables the handlers use. */
 export function shortcutSheet(
   platform: Platform = PLATFORM,
 ): readonly SheetSection[] {
@@ -301,6 +558,7 @@ export function shortcutSheet(
     rows: [
       ...SHEET_ROWS.map(([shortcut, does]) => ({
         does,
+        shortcut,
         keys: chords.filter(([s]) => s === shortcut).map(([, keys]) => keys),
       })),
       { does: "Rename the focused tab or project", keys: [RENAME_KEY] },

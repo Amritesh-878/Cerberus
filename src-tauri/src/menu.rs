@@ -30,7 +30,6 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     })
 }
 
-/// The menu item's id; its Cmd+/ is the same chord the webview answers to elsewhere.
 #[cfg(target_os = "macos")]
 const SHORTCUTS: &str = "shortcuts";
 
@@ -44,6 +43,68 @@ const SETTINGS: &str = "settings";
 #[cfg(target_os = "macos")]
 const QUIT: &str = "quit-app";
 
+/// The items whose keys the webview sets, so the menu never keeps a default the user changed.
+#[cfg(target_os = "macos")]
+struct KeyedItems<R: Runtime> {
+    settings: KeyedItem<R>,
+    shortcuts: KeyedItem<R>,
+    quit: KeyedItem<R>,
+}
+
+#[cfg(target_os = "macos")]
+struct KeyedItem<R: Runtime> {
+    item: tauri::menu::MenuItem<R>,
+    menu: tauri::menu::Submenu<R>,
+}
+
+#[cfg(target_os = "macos")]
+impl<R: Runtime> KeyedItem<R> {
+    fn set_keys(&self, keys: Option<String>) -> tauri::Result<()> {
+        let clear = keys.is_none();
+        self.item.set_accelerator(keys)?;
+        if !clear {
+            return Ok(());
+        }
+        // muda leaves the old keys on the native item when given none; one put back in its menu is made anew, without them.
+        let items = self.menu.items()?;
+        let Some(at) = items.iter().position(|item| item.id() == self.item.id()) else {
+            return Ok(());
+        };
+        self.menu.remove(&self.item)?;
+        self.menu.insert(&self.item, at)
+    }
+}
+
+/// `None` takes an item's keys away, as while the shortcut sheet waits for new ones, so the page sees them.
+#[tauri::command]
+pub fn set_menu_keys(
+    app: tauri::AppHandle,
+    settings: Option<String>,
+    shortcuts: Option<String>,
+    quit: Option<String>,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let Some(items) = app.try_state::<KeyedItems<tauri::Wry>>() else {
+            return Ok(());
+        };
+        let changes = [
+            (&items.settings, settings),
+            (&items.shortcuts, shortcuts),
+            (&items.quit, quit),
+        ];
+        // Every item is set before an error is returned, or one failure would leave Quit without its keys.
+        let set = changes.map(|(item, keys)| item.set_keys(keys));
+        set.into_iter()
+            .collect::<tauri::Result<()>>()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, settings, shortcuts, quit);
+    Ok(())
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder
@@ -51,11 +112,12 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 
 #[cfg(target_os = "macos")]
 fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::Manager;
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
     let name = app.package_info().name.clone();
     let quit = MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, Some("Cmd+Q"))?;
     let updates = MenuItem::with_id(app, UPDATES, "Check for Updates…", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("Cmd+,"))?;
+    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, None::<&str>)?;
     let app_items = Submenu::with_items(
         app,
         name,
@@ -92,7 +154,21 @@ fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu:
         true,
         &[&Item::minimize(app, None)?, &Item::maximize(app, None)?],
     )?;
-    let shortcuts = MenuItem::with_id(app, SHORTCUTS, "Keyboard Shortcuts", true, Some("Cmd+/"))?;
+    let shortcuts = MenuItem::with_id(app, SHORTCUTS, "Keyboard Shortcuts", true, None::<&str>)?;
     let help = Submenu::with_items(app, "Help", true, &[&shortcuts])?;
+    app.manage(KeyedItems {
+        settings: KeyedItem {
+            item: settings,
+            menu: app_items.clone(),
+        },
+        shortcuts: KeyedItem {
+            item: shortcuts,
+            menu: help.clone(),
+        },
+        quit: KeyedItem {
+            item: quit,
+            menu: app_items.clone(),
+        },
+    });
     Menu::with_items(app, &[&app_items, &edit, &window, &help])
 }

@@ -1,8 +1,10 @@
-import { For, onCleanup, onMount } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { backdropDismiss } from "./backdrop";
 import { CloseIcon } from "./icons";
 import { shortcutSheet } from "./keys";
+import type { ShortcutKeysState } from "./shortcutKeys";
+import { createRecorder, ResetAll, ShortcutRow } from "./ShortcutRows";
 
 /** The sheet's controls Tab can reach: enabled, and not inside a closed `<details>` other than its summary. */
 function tabStops(sheet: HTMLElement): HTMLElement[] {
@@ -36,15 +38,40 @@ export function keepInside(sheet: HTMLElement, event: KeyboardEvent): boolean {
   return target !== undefined;
 }
 
-/** Every app shortcut, over whatever is showing; Escape, a click outside or its own chord closes it. */
-export function ShortcutsSheet(props: { onClose: () => void }) {
+/** Every app shortcut and where to change them, over whatever is showing; Escape, a click outside or its own chord closes it. */
+export function ShortcutsSheet(props: {
+  keys: ShortcutKeysState;
+  onClose: () => void;
+}) {
   let sheet: HTMLDivElement | undefined;
+  const sections = shortcutSheet();
+  const recorder = createRecorder(
+    // The app makes one for the life of its window.
+    // eslint-disable-next-line solid/reactivity
+    props.keys,
+    sections.flatMap(({ rows }) =>
+      rows.flatMap(({ does, shortcut }) =>
+        shortcut === undefined ? [] : [{ does, shortcut }],
+      ),
+    ),
+  );
+  const [askingAll, setAskingAll] = createSignal(false);
+  const [allError, setAllError] = createSignal<string>();
+  const changed = () => props.keys.bindings().some((b) => b.keys !== b.usual);
+  const askAll = (asking: boolean) => {
+    recorder.quiet();
+    setAllError(undefined);
+    setAskingAll(asking);
+    if (!asking) sheet?.focus();
+  };
   onMount(() => {
     // Usually the terminal, which should have the keyboard back once the sheet closes.
     const opener = document.activeElement;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") props.onClose();
-      else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
+      if (event.key === "Escape") {
+        if (askingAll()) askAll(false);
+        else if (!recorder.dismiss()) props.onClose();
+      } else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
         event.preventDefault();
       }
     };
@@ -86,25 +113,64 @@ export function ShortcutsSheet(props: { onClose: () => void }) {
             <CloseIcon />
           </button>
         </header>
-        <For each={shortcutSheet()}>
+        <p class="sheet-lead">
+          Press a shortcut to change it. The ones without a button are fixed.
+        </p>
+        <p class="sheet-said" role="status">
+          {recorder.said()}
+        </p>
+        <For each={sections}>
           {(section) => (
             <section class="sheet-section">
               <h3>{section.title}</h3>
               <dl class="sheet-keys">
                 <For each={section.rows}>
                   {(row) => (
-                    <>
-                      <dt>{row.does}</dt>
-                      <dd>
-                        <For each={row.keys}>{(keys) => <kbd>{keys}</kbd>}</For>
-                      </dd>
-                    </>
+                    <Show
+                      when={row.shortcut}
+                      fallback={
+                        <>
+                          <dt>{row.does}</dt>
+                          <dd>
+                            <For each={row.keys}>
+                              {(keys) => <kbd class="fixed">{keys}</kbd>}
+                            </For>
+                          </dd>
+                        </>
+                      }
+                    >
+                      {(shortcut) => (
+                        <ShortcutRow
+                          row={{ does: row.does, shortcut: shortcut() }}
+                          recorder={recorder}
+                        />
+                      )}
+                    </Show>
                   )}
                 </For>
               </dl>
             </section>
           )}
         </For>
+        <Show when={changed()}>
+          <ResetAll
+            asking={askingAll()}
+            onAsk={askAll}
+            onReset={() => {
+              props.keys.resetAll().then(
+                () => {
+                  setAskingAll(false);
+                  // A row may have started to wait meanwhile, and losing the focus would end that.
+                  if (!props.keys.waiting()) sheet?.focus();
+                },
+                (error: unknown) => {
+                  setAllError(String(error));
+                },
+              );
+            }}
+            error={allError()}
+          />
+        </Show>
       </div>
     </div>
   );

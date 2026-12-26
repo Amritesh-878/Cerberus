@@ -217,6 +217,8 @@ pub fn run() {
             commands::set_start_folder,
             commands::set_shell,
             commands::set_new_tab_program,
+            commands::set_shortcuts,
+            menu::set_menu_keys,
             commands::set_sidebar_width,
             commands::set_split_share,
             commands::set_sidebar_collapsed,

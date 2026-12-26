@@ -1,7 +1,8 @@
 import { For, Show } from "solid-js";
 
 import { AppIcon, ChevronIcon, WarnIcon } from "./icons";
-import { keyHelp, keysOf } from "./keys";
+import { keyHelp } from "./keys";
+import { useKeys } from "./shortcutKeys";
 import { type Gap, GAP_TEXT } from "./steps";
 
 /** The start page: what to do next, what setup still lacks, and the keys. */
@@ -21,6 +22,7 @@ export function Home(props: {
 }) {
   // The box opens under the whole button, whichever half was pressed.
   let split: HTMLDivElement | undefined;
+  const keys = useKeys();
   return (
     <main class="home">
       <header class="home-head">
@@ -98,7 +100,7 @@ export function Home(props: {
                 class="primary split-arrow"
                 aria-label="New tab options"
                 aria-haspopup="dialog"
-                title={`New tab options (${keysOf("pickTab")})`}
+                title={keys.hint("New tab options", "pickTab")}
                 onClick={() => {
                   if (split) props.onPickTab(split.getBoundingClientRect());
                 }}
@@ -112,14 +114,12 @@ export function Home(props: {
       </Show>
       <p class="home-label">Keys</p>
       <dl class="home-keys">
-        <For each={keyHelp()}>
+        <For each={keyHelp(undefined, keys.bindings())}>
           {(help) => (
             <>
               <dt>{help.does}</dt>
               <dd>
-                <For each={help.keys.split(" / ")}>
-                  {(combo) => <kbd>{combo}</kbd>}
-                </For>
+                <For each={help.keys}>{(combo) => <kbd>{combo}</kbd>}</For>
               </dd>
             </>
           )}

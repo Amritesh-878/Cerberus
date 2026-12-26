@@ -3,6 +3,7 @@ mod keeping;
 mod login;
 mod palette;
 mod removal;
+mod shortcuts;
 mod status;
 mod store;
 
@@ -18,6 +19,7 @@ pub use crate::accounts::detect::Candidate;
 pub use crate::accounts::keeping::{Deletes, KeepError};
 pub use crate::accounts::login::LoginFacts;
 pub use crate::accounts::removal::Removal;
+pub use crate::accounts::shortcuts::SavedKeys;
 pub use crate::accounts::status::{AuthState, AuthStatus};
 use crate::accounts::store::Store;
 use crate::live::DEFAULT_WARN_AT;
@@ -241,6 +243,13 @@ pub struct Profiles {
     pub usage: Vec<KeptUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_usage: Option<KeptAgyUsage>,
+    /// The keyboard shortcuts the user changed; the webview holds the defaults and ignores what it can't use.
+    #[serde(
+        default,
+        deserialize_with = "shortcuts::lenient",
+        skip_serializing_if = "SavedKeys::is_empty"
+    )]
+    pub shortcuts: SavedKeys,
     // Raised on every save, so the webview can drop a reply that a newer one already replaced.
     #[serde(default)]
     pub revision: u64,
@@ -273,6 +282,7 @@ impl Default for Profiles {
             retired: Vec::new(),
             usage: Vec::new(),
             agy_usage: None,
+            shortcuts: SavedKeys::new(),
             revision: 0,
             next_id: 0,
         }
@@ -752,6 +762,13 @@ impl Accounts {
         }
         self.update(|p| {
             p.new_tab_program = program;
+            Ok(())
+        })
+    }
+
+    pub fn set_shortcuts(&self, keys: SavedKeys) -> Result<Profiles, AccountsError> {
+        self.update(|p| {
+            p.shortcuts = shortcuts::tidy(keys);
             Ok(())
         })
     }
