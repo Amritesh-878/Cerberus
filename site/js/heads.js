@@ -48,7 +48,7 @@ const heads = (() => {
   function wake() {
     clearTimeout(idle);
     if (all[0]?.ledge.dataset.mood === "bored") mood("");
-    idle = setTimeout(() => mood("bored"), 40e3);
+    idle = setTimeout(() => mood("bored"), 16e3);
   }
 
   function duck(head) {

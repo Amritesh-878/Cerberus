@@ -489,11 +489,17 @@ const pieces = (() => {
     function loose(text, left, top, height, style, view) {
       const font = fontOf(style);
       ruler.font = font.name;
+      let x = left;
+      let read = 0;
       for (const { 0: bit, index } of bitsOf(text, font)) {
-        const x = left + ruler.measureText(text.slice(0, index)).width;
+        x += ruler.measureText(text.slice(read, index)).width;
+        // A long line goes on out of sight.
+        if (x > view.right) break;
         const { width } = ruler.measureText(bit);
         const box = { left: x, top, width, height };
         if (inside(box, view)) letters(bit, box, style, font);
+        x += width;
+        read = index + bit.length;
       }
     }
     function hidden(el, box, style, view) {
