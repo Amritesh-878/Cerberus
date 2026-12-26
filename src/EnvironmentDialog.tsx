@@ -17,6 +17,7 @@ import {
   planFolders,
   tabEnv,
 } from "./environment";
+import { endsNow } from "./closing";
 import { DiscardAsk } from "./DiscardAsk";
 import { BranchIcon, CloseIcon, FolderIcon } from "./icons";
 import { panelChanges } from "./panelData";
@@ -52,10 +53,6 @@ export function EnvironmentDialog(props: {
   tab: TreeTab;
   /** A Claude Code chat runs in the tab, so an added folder is typed in as `/add-dir`. */
   chatRunning: boolean;
-  /** The chat is in the middle of a turn, so moving it asks first. */
-  midTurn: boolean;
-  /** The chat has background tasks running, which moving it ends. */
-  tasks: boolean;
   onSave: (change: EnvironmentChange) => Promise<void>;
   onClose: () => void;
 }) {
@@ -72,7 +69,8 @@ export function EnvironmentDialog(props: {
   const [varName, setVarName] = createSignal("");
   const [varValue, setVarValue] = createSignal("");
   const [error, setError] = createSignal<string>();
-  const [confirming, setConfirming] = createSignal(false);
+  // What the restart would end, while it is being asked about.
+  const [confirming, setConfirming] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
   const plan = () =>
     planFolders(
@@ -155,19 +153,29 @@ export function EnvironmentDialog(props: {
   const save = () => {
     // A variable typed but not yet added is saved too, rather than dropped without a word.
     addVar();
-    if (plan().restart && (props.midTurn || props.tasks) && !confirming()) {
-      setConfirming(true);
-      return;
-    }
+    setSaving(true);
+    const ends =
+      plan().restart && confirming() === undefined
+        ? endsNow(props.tab.id)
+        : Promise.resolve(undefined);
+    void ends.then((ending) => {
+      if (ending === undefined) {
+        apply();
+        return;
+      }
+      setConfirming(ending);
+      setSaving(false);
+    });
+  };
+  const apply = () => {
     const env: EnvEdit[] = [
       ...removedVars().map((name) => ({ name, value: null })),
       ...addedVars(),
     ];
-    setSaving(true);
     props
       .onSave({ title: title(), cwd: cwd(), dirs: dirs(), env })
       .then(props.onClose, (failure: unknown) => {
-        setConfirming(false);
+        setConfirming(undefined);
         setError(String(failure));
       })
       .finally(() => setSaving(false));
@@ -346,7 +354,7 @@ export function EnvironmentDialog(props: {
         </Show>
         <div class="env-actions">
           <Show
-            when={confirming()}
+            when={confirming() !== undefined}
             fallback={
               <>
                 <button type="button" class="secondary" onClick={close}>
@@ -359,15 +367,14 @@ export function EnvironmentDialog(props: {
             }
           >
             <span class="env-confirm" role="alert">
-              {props.midTurn
-                ? "The chat hasn't finished its turn."
-                : "The chat has background tasks running, which end."}{" "}
-              Restart it in the new folder?
+              {confirming()} Restart it in the new folder?
             </span>
             <button
               type="button"
               class="secondary"
-              onClick={() => setConfirming(false)}
+              onClick={() => {
+                setConfirming(undefined);
+              }}
             >
               Back
             </button>

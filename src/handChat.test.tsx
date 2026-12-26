@@ -338,26 +338,42 @@ test("Reopen as Claude tab stops the shell, waits for the core, then starts the 
   expect(shows(root, "shell", "claude")).toBe(true);
 });
 
-test.each(["working", "asking"])(
-  "a chat that is %s asks before it is stopped to reopen",
-  async (state) => {
+test.each([
+  { chat: "working", says: "The chat is still working." },
+  { chat: "asking", says: "The chat is waiting for your answer." },
+  { tasks: 1, says: "1 background task is still running." },
+])(
+  "a chat with work under way asks before it is stopped to reopen: $says",
+  async ({ says, ...work }) => {
     const app = core();
-    const root = await renderApp(() => SAVED, app.core);
+    const root = await renderApp(() => SAVED, {
+      ...app.core,
+      tabs_work: () => [
+        {
+          tab: 2,
+          chat: null,
+          tasks: 0,
+          command: false,
+          unchecked: false,
+          unseen: false,
+          marks: [],
+          ...work,
+        },
+      ],
+    });
     await open(root, "shell");
     emit(
       app.pty.spawned,
       0,
       { chat: "started", cwd: null, wrapped: false, cli: "claude" },
-      { state },
+      { state: "idle" },
     );
     await settle();
     const bar = () => root.querySelector(".hand-bar") ?? root;
 
     click(bar(), "Reopen as Claude tab");
     await settle();
-    expect(bar().textContent).toContain(
-      "Claude hasn't finished its turn. Stop it and reopen?",
-    );
+    expect(bar().textContent).toContain(`${says} Stop it and reopen?`);
     click(bar(), "Cancel");
     await settle();
     expect(app.pty.killed).toEqual([]);

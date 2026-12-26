@@ -120,12 +120,6 @@ export function waitingText(asking: boolean): string {
   return asking ? "Needs your answer" : "Finished its turn";
 }
 
-/** Ending the chat now would cut its turn short: it works, or waits for an answer to go on. */
-export function isMidTurn(board: Board, tab: TabId): boolean {
-  const state = board.get(tab)?.life.state;
-  return state === "working" || state === "asking";
-}
-
 /** The next tab after `from`, in sidebar order and wrapping, whose chat is waiting on you. */
 export function nextWaiting(
   board: Board,

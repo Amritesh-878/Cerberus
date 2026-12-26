@@ -39,6 +39,22 @@ interface Question {
   end: () => void;
 }
 
+/** What each of `tabs` with something under way would lose if it ended now. */
+function tabsWork(tabs: readonly TabId[]): Promise<TabWork[]> {
+  return invoke<TabWork[]>("tabs_work", { tabs });
+}
+
+/** What ending the tab now would end, in words; `undefined` when nothing runs. */
+export function endsNow(tab: TabId): Promise<string | undefined> {
+  return tabsWork([tab]).then(
+    ([work]) => work && workText(work),
+    (error: unknown) => {
+      console.error("could not read what the tab runs:", error);
+      return "Cerberus couldn't check what is running.";
+    },
+  );
+}
+
 /** Null when Keep open or a newer question came before the answer. */
 function closeCheck(tabs: readonly TabId[]): Promise<Checked | null> {
   return invoke<Checked | null>("close_check", { tabs });
