@@ -24,6 +24,8 @@ mod programs;
 mod pty;
 mod quit;
 mod reach;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod relaunch;
 mod run;
 mod saved;
 mod services;
@@ -306,7 +308,13 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application");
 
-    app.run(|handle, event| {
+    #[cfg(target_os = "macos")]
+    let mut restarting = false;
+    app.run(move |handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::ExitRequested { code, .. } = &event {
+            restarting |= *code == Some(tauri::RESTART_EXIT_CODE);
+        }
         // Before any tab closes, so the chats quitting ends are never saved as ended.
         if let RunEvent::ExitRequested { .. } = event {
             handle.state::<Saved>().quit();
@@ -314,6 +322,11 @@ pub fn run() {
         if let RunEvent::Exit = event {
             wind_down(handle);
             job::spare_children_on_exit();
+            // Last, once everything is saved, since it doesn't come back.
+            #[cfg(target_os = "macos")]
+            if restarting {
+                relaunch::exit_then_open(handle);
+            }
         }
     });
 }
