@@ -94,6 +94,44 @@ test("a box opened before the programs load focuses the first once they do", () 
   expect(document.activeElement?.textContent).toContain("Antigravity CLI");
 });
 
+test("a missing Antigravity or Codex can be installed from the box, folded to one line", () => {
+  const base = programs().map((p) => ({ ...p, program: null }));
+  const claude = {
+    ...programs()[0],
+    program: "/usr/bin/claude",
+  } as ProgramChoice;
+  const agy = {
+    ...base[2],
+    installCommand: "curl agy | bash",
+    searched: "Looked on PATH and in ~/.local/bin.",
+  } as ProgramChoice;
+  const codex = {
+    ...agy,
+    id: "codex",
+    label: "Codex CLI",
+    installCommand: "curl codex | sh",
+  };
+  const { root, setListed } = show([claude, agy, codex]);
+  const box = root.querySelector("details");
+
+  expect(box?.open).toBe(false);
+  expect(box?.querySelector("summary")?.textContent).toBe(
+    "Install Antigravity CLI or Codex CLI",
+  );
+  expect(
+    [...(box?.querySelectorAll("code") ?? [])].map((c) => c.textContent),
+  ).toEqual(["curl agy | bash", "curl codex | sh"]);
+  expect(box?.textContent).toContain(
+    "Antigravity CLI isn't installed. Looked on PATH and in ~/.local/bin.",
+  );
+
+  setListed([claude, { ...agy, program: "/usr/bin/agy" }, codex]);
+  expect(root.querySelector("summary")?.textContent).toBe("Install Codex CLI");
+
+  setListed(programs());
+  expect(root.querySelector("details")).toBeNull();
+});
+
 test("with one project the box names it and offers no list", () => {
   const { root } = show(programs());
 

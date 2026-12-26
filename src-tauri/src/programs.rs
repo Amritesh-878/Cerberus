@@ -38,6 +38,29 @@ const CLAUDE_INSTALL: (&str, Option<&str>) = (
 const CLAUDE_INSTALL: (&str, Option<&str>) =
     ("curl -fsSL https://claude.ai/install.sh | bash", None);
 
+#[cfg(windows)]
+const AGY_INSTALL: (&str, Option<&str>) = (
+    "irm https://antigravity.google/cli/install.ps1 | iex",
+    Some("powershell"),
+);
+#[cfg(not(windows))]
+const AGY_INSTALL: (&str, Option<&str>) = (
+    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    None,
+);
+
+#[cfg(windows)]
+const CODEX_INSTALL: (&str, Option<&str>) = (
+    r#"powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex""#,
+    Some("powershell"),
+);
+#[cfg(not(windows))]
+const CODEX_INSTALL: (&str, Option<&str>) =
+    ("curl -fsSL https://chatgpt.com/codex/install.sh | sh", None);
+
+/// What a shell runs to update an `agy` that is too old; its installer leaves one already there alone.
+pub const AGY_UPDATE: &str = "agy update";
+
 /// Under the home folder, where installers put `claude` and `agy` though an app started from a launcher may lack them on PATH.
 #[cfg(unix)]
 const INSTALL_DIRS: [&str; 4] = [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin"];
@@ -54,6 +77,21 @@ fn searched() -> String {
 #[cfg(windows)]
 fn searched() -> String {
     "Looked on PATH.".to_owned()
+}
+
+#[cfg(windows)]
+const AGY_SEARCHED: &str = r"Looked on PATH and in %LOCALAPPDATA%\agy\bin.";
+#[cfg(unix)]
+const AGY_SEARCHED: &str = "Looked on PATH and in ~/.local/bin.";
+
+#[cfg(windows)]
+fn codex_searched() -> String {
+    r"Looked on PATH and in %LOCALAPPDATA%\Programs\OpenAI\Codex\bin.".to_owned()
+}
+
+#[cfg(unix)]
+fn codex_searched() -> String {
+    searched()
 }
 
 /// Other AI CLIs a tab can run as a plain program, by id and label.
@@ -144,6 +182,9 @@ pub struct Finder {
     etc_shells: String,
     /// Where Antigravity's installer puts `agy`, which an app started before the install has no PATH entry for.
     agy_dirs: Vec<PathBuf>,
+    /// The same for Codex's installer on Windows; elsewhere it uses one of `INSTALL_DIRS`.
+    #[cfg(windows)]
+    codex_dir: Option<PathBuf>,
     is_file: Box<dyn Fn(&Path) -> bool + Send + Sync>,
     is_antigravity: Box<dyn Fn(&Path) -> bool + Send + Sync>,
 }
@@ -194,6 +235,9 @@ impl Finder {
                 .map(|home| PathBuf::from(home).join(".local").join("bin"))
                 .into_iter()
                 .collect(),
+            #[cfg(windows)]
+            codex_dir: env::var_os("LOCALAPPDATA")
+                .map(|dir| PathBuf::from(dir).join(r"Programs\OpenAI\Codex\bin")),
             #[cfg(windows)]
             is_file: Box::new(Path::is_file),
             #[cfg(unix)]
@@ -275,6 +319,16 @@ impl Finder {
             .find(ours)
     }
 
+    fn codex(&self) -> Option<PathBuf> {
+        let found = self.find("codex");
+        #[cfg(windows)]
+        let found = found.or_else(|| {
+            let codex = self.codex_dir.as_ref()?.join("codex.exe");
+            (self.is_file)(&codex).then_some(codex)
+        });
+        found
+    }
+
     pub fn choices(&self) -> Vec<ProgramChoice> {
         let program = shown(self.find("claude"));
         let claude = ProgramChoice {
@@ -288,20 +342,23 @@ impl Finder {
             install_command: Some(CLAUDE_INSTALL.0),
             install_shell: CLAUDE_INSTALL.1,
         };
-        let others = OTHER_CLIS.iter().map(|&(id, label)| ProgramChoice {
-            id: id.to_owned(),
-            label: label.to_owned(),
-            program: shown(if id == "agy" {
-                self.agy()
+        let others = OTHER_CLIS.iter().map(|&(id, label)| {
+            let (program, install, searched) = if id == "agy" {
+                (self.agy(), AGY_INSTALL, AGY_SEARCHED.to_owned())
             } else {
-                self.find(id)
-            }),
-            args: Vec::new(),
-            image_paste_key: None,
-            is_shell: false,
-            install_command: None,
-            install_shell: None,
-            searched: None,
+                (self.codex(), CODEX_INSTALL, codex_searched())
+            };
+            ProgramChoice {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                searched: program.is_none().then_some(searched),
+                program: shown(program),
+                args: Vec::new(),
+                image_paste_key: None,
+                is_shell: false,
+                install_command: Some(install.0),
+                install_shell: install.1,
+            }
         });
         std::iter::once(claude)
             .chain(self.shells())
@@ -457,6 +514,9 @@ mod tests {
     use super::*;
 
     #[cfg(windows)]
+    const CODEX_DIR: &str = r"C:\Users\u\AppData\Local\Programs\OpenAI\Codex\bin";
+
+    #[cfg(windows)]
     fn finder(path: &[&str], files: &[&str]) -> Finder {
         let files: HashSet<PathBuf> = files.iter().map(PathBuf::from).collect();
         Finder {
@@ -465,6 +525,7 @@ mod tests {
             exts: vec![".exe".to_owned(), ".cmd".to_owned()],
             program_files: Some(PathBuf::from(r"C:\Program Files")),
             agy_dirs: vec![PathBuf::from(r"C:\Users\u\AppData\Local\agy\bin")],
+            codex_dir: Some(PathBuf::from(CODEX_DIR)),
             is_file: Box::new(move |p| files.contains(p)),
             is_antigravity: Box::new(|_| false),
         }
@@ -664,6 +725,52 @@ mod tests {
         assert_eq!(
             program_of(&f.choices(), "agy").as_deref(),
             Some(r"C:\Users\u\AppData\Local\agy\bin\agy.exe")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn codex_is_found_in_its_install_folder_after_path() {
+        let installed = format!(r"{CODEX_DIR}\codex.exe");
+        let alone = finder(&[r"C:\w"], &[&installed]);
+        let both = finder(&[r"C:\npm"], &[&installed, r"C:\npm\codex.cmd"]);
+
+        assert_eq!(program_of(&alone.choices(), "codex"), Some(installed));
+        assert_eq!(
+            program_of(&both.choices(), "codex").as_deref(),
+            Some(r"C:\npm\codex.cmd")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn missing_antigravity_and_codex_say_how_to_install_them_and_where_cerberus_looked() {
+        let choices = finder(&[], &[]).choices();
+        let install = |id: &str| {
+            let choice = choices.iter().find(|c| c.id == id).unwrap();
+            let searched = choice.searched.as_deref().unwrap();
+            (
+                choice.install_command.unwrap(),
+                choice.install_shell,
+                searched,
+            )
+        };
+
+        assert_eq!(
+            install("agy"),
+            (
+                "irm https://antigravity.google/cli/install.ps1 | iex",
+                Some("powershell"),
+                r"Looked on PATH and in %LOCALAPPDATA%\agy\bin."
+            )
+        );
+        assert_eq!(
+            install("codex"),
+            (
+                r#"powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex""#,
+                Some("powershell"),
+                r"Looked on PATH and in %LOCALAPPDATA%\Programs\OpenAI\Codex\bin."
+            )
         );
     }
 
@@ -1122,6 +1229,32 @@ mod tests {
             .as_deref(),
             Some("/opt/antigravity/bin/agy")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_antigravity_and_codex_say_how_to_install_them_and_where_cerberus_looked() {
+        let choices = unix_finder(&["/usr/bin"], &[], None).choices();
+        let install = |id: &str| {
+            let choice = choices.iter().find(|c| c.id == id).unwrap();
+            assert_eq!(choice.install_shell, None);
+            let searched = choice.searched.as_deref().unwrap();
+            (choice.install_command.unwrap(), searched)
+        };
+
+        assert_eq!(
+            install("agy"),
+            (
+                "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+                "Looked on PATH and in ~/.local/bin."
+            )
+        );
+        let (command, searched) = install("codex");
+        assert_eq!(
+            command,
+            "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+        );
+        assert!(searched.contains("~/.local/bin"));
     }
 
     #[cfg(unix)]

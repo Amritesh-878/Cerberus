@@ -12,12 +12,12 @@ import { DefaultAccountPicker } from "./AccountsScreen";
 import { AccountsStep } from "./AccountsStep";
 import { type Profiles, setSetupStep } from "./accounts";
 import { CheckIcon } from "./icons";
+import { InstallStep } from "./InstallStep";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import {
   finishBlocker,
   nextStep,
-  otherCliOnly,
   previousStep,
   type Step,
   STEP_HEADINGS,
@@ -26,7 +26,7 @@ import {
   stepDone,
   stepsFor,
 } from "./steps";
-import { installed, shellChoice, type Tab, tabFor } from "./tab";
+import type { Tab } from "./tab";
 
 interface Props {
   profiles: Profiles;
@@ -200,96 +200,5 @@ export function Walkthrough(props: Props) {
         </Show>
       </nav>
     </main>
-  );
-}
-
-function InstallStep(props: {
-  profiles: Profiles;
-  programs: ProgramChoice[];
-  programsError: unknown;
-  onOpen: (tab: Tab) => void;
-  onRecheck: () => void;
-}) {
-  const claude = () => installed(props.programs, "claude");
-  const choice = () => props.programs.find((p) => p.id === "claude");
-  const command = () => choice()?.installCommand ?? null;
-  const named = () => choice()?.installShell ?? null;
-  const shell = () => {
-    const id = named();
-    return id === null
-      ? shellChoice(props.profiles, props.programs)
-      : installed(props.programs, id);
-  };
-  const shellLabel = () => {
-    const id = named();
-    const listed = props.programs.find((p) => p.id === id)?.label;
-    return shell()?.label ?? listed ?? "a terminal";
-  };
-  const openInstaller = () => {
-    const using = shell();
-    const input = command();
-    const tab =
-      using &&
-      input !== null &&
-      tabFor(using, { account: null, cwd: null, input });
-    if (tab) props.onOpen(tab);
-  };
-
-  return (
-    <section>
-      <Show when={props.programsError !== undefined}>
-        <p class="error">
-          Could not list programs: {String(props.programsError)}
-        </p>
-      </Show>
-      <Show when={otherCliOnly(props.programs)}>
-        {(other) => (
-          <p class="step-ok">
-            <CheckIcon /> {other().label} is installed, so tabs can run it now.
-            Claude Code and its accounts are optional.
-          </p>
-        )}
-      </Show>
-      <Show
-        when={claude()}
-        fallback={
-          <>
-            <p>
-              Claude Code isn't installed yet. To install it, run this in{" "}
-              {shellLabel()}:
-            </p>
-            <Show when={choice()?.searched}>
-              {(searched) => <p class="hint">{searched()}</p>}
-            </Show>
-            <pre>{command()}</pre>
-            <p class="step-actions">
-              <button
-                type="button"
-                disabled={shell() === undefined || command() === null}
-                onClick={openInstaller}
-              >
-                Open in {shellLabel()}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  props.onRecheck();
-                }}
-              >
-                Check again
-              </button>
-            </p>
-            <p class="hint">
-              The command is typed for you to run. Close the tab after. Still
-              missing? Restart Cerberus.
-            </p>
-          </>
-        }
-      >
-        <p class="step-ok">
-          <CheckIcon /> Claude Code is installed.
-        </p>
-      </Show>
-    </section>
   );
 }

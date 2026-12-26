@@ -4,7 +4,6 @@ import type { Profiles } from "./accounts";
 import {
   finishBlocker,
   nextStep,
-  otherCliOnly,
   previousStep,
   setupGaps,
   stepDone,
@@ -73,18 +72,18 @@ test("a finished setup leaves nothing for the start page to say", () => {
   expect(setupGaps(PROFILES, [CLAUDE])).toEqual([]);
 });
 
-test("a skipped setup names what is missing, Claude Code first", () => {
+test("a skipped setup names what is missing, a program first", () => {
   const none = { ...PROFILES, accounts: [], defaultAccount: null };
 
   expect(setupGaps(none, [{ ...CLAUDE, program: null }])).toEqual([
-    "claude",
+    "program",
     "account",
   ]);
-  expect(stepFor("claude")).toBe("install");
+  expect(stepFor("program")).toBe("install");
   expect(stepFor("account")).toBe("accounts");
 });
 
-test("while programs are still loading Claude Code is not reported missing", () => {
+test("while programs are still loading no program is reported missing", () => {
   expect(setupGaps(PROFILES, undefined)).toEqual([]);
 });
 
@@ -103,27 +102,36 @@ const AGY = {
   program: "/usr/bin/agy",
 };
 
-test("with only another AI CLI, setup is the install step and finishes with no account", () => {
-  const none = { ...PROFILES, accounts: [], defaultAccount: null };
-  const agyOnly = [{ ...CLAUDE, program: null }, AGY];
+const CODEX = { ...AGY, id: "codex", label: "Codex CLI" };
+const NO_ACCOUNT = { ...PROFILES, accounts: [], defaultAccount: null };
+const missing = <T extends object>(choice: T) => ({ ...choice, program: null });
 
-  expect(otherCliOnly(agyOnly)?.label).toBe("Antigravity CLI");
-  expect(stepsFor(agyOnly)).toEqual(["install"]);
-  expect(nextStep("install", stepsFor(agyOnly))).toBeUndefined();
-  expect(finishBlocker(none, agyOnly)).toBeUndefined();
-  expect(setupGaps(none, agyOnly)).toEqual([]);
+test.each([AGY, CODEX])(
+  "with only $label, setup is the install step and finishes with no account",
+  (cli) => {
+    const only = [missing(CLAUDE), cli];
+
+    expect(stepsFor(only)).toEqual(["install"]);
+    expect(nextStep("install", stepsFor(only))).toBeUndefined();
+    expect(stepDone("install", NO_ACCOUNT, only)).toBe(true);
+    expect(finishBlocker(NO_ACCOUNT, only)).toBeUndefined();
+    expect(setupGaps(NO_ACCOUNT, only)).toEqual([]);
+  },
+);
+
+test("Claude Code beside another AI CLI keeps every step but asks for no account", () => {
+  const both = [CLAUDE, AGY];
+
+  expect(stepsFor(both)).toEqual(["install", "accounts", "defaults"]);
+  expect(finishBlocker(NO_ACCOUNT, both)).toBeUndefined();
+  expect(setupGaps(NO_ACCOUNT, both)).toEqual([]);
 });
 
-test("with Claude Code installed, or no AI CLI at all, setup keeps every step", () => {
-  const none = { ...PROFILES, accounts: [], defaultAccount: null };
-  const neither = [
-    { ...CLAUDE, program: null },
-    { ...AGY, program: null },
-  ];
+test("with no AI CLI at all, setup keeps every step and asks for a program", () => {
+  const none = [CLAUDE, AGY, CODEX].map(missing);
 
-  expect(otherCliOnly([CLAUDE, AGY])).toBeUndefined();
-  expect(stepsFor([CLAUDE, AGY])).toEqual(["install", "accounts", "defaults"]);
-  expect(otherCliOnly(neither)).toBeUndefined();
-  expect(finishBlocker(none, neither)).toBe("Add an account first.");
-  expect(otherCliOnly(undefined)).toBeUndefined();
+  expect(stepsFor(none)).toEqual(["install", "accounts", "defaults"]);
+  expect(stepDone("install", NO_ACCOUNT, none)).toBe(false);
+  expect(finishBlocker(NO_ACCOUNT, none)).toBe("Install a program first.");
+  expect(finishBlocker(NO_ACCOUNT, [CLAUDE])).toBe("Add an account first.");
 });

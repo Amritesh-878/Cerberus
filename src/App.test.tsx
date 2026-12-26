@@ -79,7 +79,7 @@ test("with only Antigravity CLI, setup is one step that finishes without an acco
     [...root.querySelectorAll(".steps .step-name")].map((s) => s.textContent),
   ).toEqual(["Install"]);
   expect(root.textContent).toContain(
-    "Antigravity CLI is installed, so tabs can run it now.",
+    "Antigravity CLI is installed, so tabs can run it now. Accounts are only for Claude Code: Antigravity CLI signs in by itself, in its own tab.",
   );
   expect(root.textContent).toContain("Looked on PATH and in ~/.local/bin.");
   expect(root.textContent).not.toContain("Next");

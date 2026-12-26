@@ -75,7 +75,8 @@ Cerberus says so if it doesn't, and `cerberus-cli` always works. From the AppIma
 writes `~/.local/bin/cerberus` as a short script that runs the AppImage; if you move the AppImage,
 the command says where it was, and you click the button again from the new place.
 
-You also need [Claude Code](https://code.claude.com/docs/en/setup). Each release lists its files'
+You also need [Claude Code](https://code.claude.com/docs/en/setup), Antigravity CLI or Codex CLI; the
+first launch shows how to install each. Each release lists its files'
 SHA-256 so you can check a download.
 
 ## Everything else

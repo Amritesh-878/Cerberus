@@ -24,7 +24,7 @@ import { type Anchor, placeBox, type Side } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import { keepInside } from "./ShortcutsSheet";
-import { installed } from "./tab";
+import { installed, isOtherCli } from "./tab";
 import type { Project, ProjectId, TabId, TreeTab } from "./tree";
 
 const WIDTH = 280;
@@ -59,11 +59,10 @@ export function NewTab(props: {
     others().find((p) => p.id === picked()) ?? props.project;
   const claude = () => installed(props.programs ?? [], "claude");
   const claudeChoice = () => props.programs?.find((p) => p.id === "claude");
-  const installShellLabel = () => {
-    const id = claudeChoice()?.installShell ?? null;
-    const named = props.programs?.find((p) => p.id === id)?.label;
-    return named ?? "a shell";
-  };
+  const missingClis = () =>
+    (props.programs ?? []).filter(
+      (p) => isOtherCli(p.id) && p.program === null && p.installCommand,
+    );
   const entries = createMemo((): NewTabEntry[] =>
     pickerEntries(props.profiles, props.programs),
   );
@@ -253,17 +252,30 @@ export function NewTab(props: {
           <p class="menu-note-line">Looking for programs…</p>
         </Show>
         <Show when={props.programs && !claude()}>
-          <p class="menu-note-line">
-            Claude Code isn't installed. {claudeChoice()?.searched}
-          </p>
-          <Show when={claudeChoice()?.installCommand}>
-            {(command) => (
-              <p class="menu-note-line">
-                To install it, run <code class="menu-command">{command()}</code>{" "}
-                in {installShellLabel()}.
-              </p>
-            )}
-          </Show>
+          <InstallNote
+            label="Claude Code"
+            choice={claudeChoice()}
+            programs={props.programs ?? []}
+          />
+        </Show>
+        <Show when={missingClis().length > 0}>
+          <details class="menu-install">
+            <summary>
+              Install{" "}
+              {missingClis()
+                .map((p) => p.label)
+                .join(" or ")}
+            </summary>
+            <For each={missingClis()}>
+              {(choice) => (
+                <InstallNote
+                  label={choice.label}
+                  choice={choice}
+                  programs={props.programs ?? []}
+                />
+              )}
+            </For>
+          </details>
         </Show>
         <Show when={props.programsError !== undefined}>
           <p class="menu-note-line error">
@@ -272,5 +284,30 @@ export function NewTab(props: {
         </Show>
       </div>
     </div>
+  );
+}
+
+function InstallNote(props: {
+  label: string;
+  choice: ProgramChoice | undefined;
+  programs: ProgramChoice[];
+}) {
+  const shellLabel = () =>
+    props.programs.find((p) => p.id === props.choice?.installShell)?.label ??
+    "a shell";
+  return (
+    <>
+      <p class="menu-note-line">
+        {props.label} isn't installed. {props.choice?.searched}
+      </p>
+      <Show when={props.choice?.installCommand}>
+        {(command) => (
+          <p class="menu-note-line">
+            To install it, run <code class="menu-command">{command()}</code> in{" "}
+            {shellLabel()}.
+          </p>
+        )}
+      </Show>
+    </>
   );
 }
