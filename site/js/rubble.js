@@ -9,15 +9,21 @@ const rubble = (() => {
   const INWARD = 8;
   const MOST_STEPS = 5;
   /** Milliseconds: a slice of taking the page apart, and how long all of it or a frame may take before it goes light. */
-  const SLICE = 45;
+  const SLICE = 35;
   const SLOW_START = 130;
   const SLOW_FRAME = 24;
+  /** Frames longer than this, first and later, and what moves is drawn smaller, as without a graphics chip. */
+  const COARSE_START = 60;
+  const COARSE_FRAME = 40;
+  const COARSE = 0.35;
   const PLAY = 3;
   const FAR = 70;
   /** How far above its place a head comes back, and how long it takes to go down behind the window's edge. */
   const ABOVE = 62;
   const SINK = 0.3;
   let running = false;
+  /** Kept for the next crash, which then starts at the right speed. */
+  let coarse = false;
 
   function print(pen, p, sprite, alpha) {
     pen.globalAlpha = alpha;
@@ -39,8 +45,10 @@ const rubble = (() => {
       if (back) print(pen, p, p.sprite, back);
     } else if (!p.rimmed || !p.edge) print(pen, p, p.sprite, 1);
     else {
-      if (p.edge < 1) print(pen, p, p.sprite, 1);
-      print(pen, p, p.rimmed, p.edge);
+      // Two pictures of each piece cost too much, so they only blend as it comes back to its place.
+      const rim = back ? Math.min(1, p.edge * 60) : 1;
+      if (rim < 1) print(pen, p, p.sprite, 1);
+      print(pen, p, p.rimmed, rim);
     }
   }
 
@@ -309,13 +317,18 @@ const rubble = (() => {
         kind.pose?.(time);
         return show(dt, spare / size) || moving;
       },
-      /** Takes out every second piece. */
+      /** Takes out every second piece that is still in the air. */
       thin() {
-        keep((_, i) => i % 2 === 0);
+        let odd = false;
+        for (const p of list)
+          if (!p.solid && !p.gone && (odd = !odd)) {
+            p.gone = true;
+            p.wait = Infinity;
+          }
       },
       /** Takes out what hasn't landed, so nothing hangs in the air once it all stops. */
       clearAir() {
-        keep((p) => p.solid || p.gone);
+        for (const p of list) if (!p.solid) p.gone = true;
       },
       /** Blows out what lies near a point: over the top of the pile and down to either side. */
       kick(x, y) {
@@ -366,6 +379,8 @@ const rubble = (() => {
     const world = worldOf(list, width, height, breaks.next());
     const { kind } = world;
     const before = document.activeElement;
+    const place = [scrollX, scrollY];
+    document.querySelector("dialog[open]")?.close();
     const again = h(
       "button",
       { type: "button", class: "btn", onclick: rebuild },
@@ -395,18 +410,26 @@ const rubble = (() => {
     /** For a slow device: a coarser picture, longer steps and fewer rounds; later, if need be, fewer pieces. */
     let light = false;
     let scale = 1;
+    let bedScale = 1;
     let frames = 0;
+    /** The average frame in milliseconds, the newest ones counting most. */
+    let pace = 0;
+    /** What lies on the lower canvas, in the order it was laid there. */
+    let bedded = [];
+    /** What can't be reached while the crash lies over it. */
+    let under = [];
     let thinnedAt = 0;
     let then = 0;
     let frame = 0;
 
+    function resize(one, to) {
+      one.width = width * to;
+      one.height = height * to;
+    }
     function setScale(to) {
+      if (scale === to) return;
       scale = to;
-      for (const one of [canvas, bed]) {
-        one.width = width * scale;
-        one.height = height * scale;
-      }
-      for (const p of list) p.laid = false;
+      resize(canvas, to);
     }
 
     /* The page still shows while it is taken apart, a slice of it in each frame. */
@@ -423,6 +446,8 @@ const rubble = (() => {
 
     /** The first picture is the page itself, so nobody sees the change. */
     function open(now) {
+      // The pieces were cut from the page as it stood here.
+      goBack();
       kind.begin({
         list,
         width,
@@ -435,9 +460,13 @@ const rubble = (() => {
         remove: (unwanted) => world.keep((p) => !unwanted(p)),
       });
       light = spent > SLOW_START;
-      setScale(light ? 1 : ratio());
+      scale = bedScale = ratio();
+      for (const one of [canvas, bed]) resize(one, scale);
       then = now;
       step(now);
+      // The layer covers the page, so it needs no hiding, which would have to be painted again at the end.
+      under = [...document.body.children].filter((el) => !el.inert);
+      for (const el of under) el.inert = true;
       document.body.append(layer);
       document.documentElement.classList.add("crumbled");
     }
@@ -454,16 +483,22 @@ const rubble = (() => {
         watched < LIMIT &&
         world.step(dt, time, age, size, light ? 2 : 3);
       if (!moving) world.clearAir();
-      else adapt();
+      else adapt(passed);
       return moving;
     }
 
     /** The first frames say how fast the device is; the first two of them are the browser getting ready. */
-    function adapt() {
-      if (++frames === 7 && !light && (clock * 1000) / 6 > SLOW_FRAME) {
-        light = true;
-        setScale(1);
-      }
+    function adapt(passed) {
+      frames++;
+      if (frames > 2 && passed < 0.4)
+        pace += (passed * 1000 - pace) / Math.min(8, frames - 2);
+      if (frames < 5) return;
+      const later = frames > 7;
+      if (later && pace > SLOW_FRAME) light = true;
+      if (pace > (later ? COARSE_FRAME : COARSE_START)) coarse = true;
+      // By now everything moves, so nobody sees that it is less sharp.
+      if (coarse) setScale(COARSE);
+      else if (later) setScale(light ? 1 : Math.min(1.5, scale));
       if (time < clock * 0.65 - 0.3 && clock - thinnedAt > 0.5) {
         world.thin();
         thinnedAt = clock;
@@ -490,6 +525,8 @@ const rubble = (() => {
         p.edge = 1 - k;
         if (t < 1) moving = true;
       }
+      // As sharp as the page again when everything is about to lie still.
+      if (!moving || (clock > 1.05 && !coarse)) setScale(bedScale);
       return moving;
     }
 
@@ -499,7 +536,7 @@ const rubble = (() => {
       then = now;
       clock += passed;
       const moving = building ? flyBack() : fallOn(passed);
-      if (!building) layDown();
+      if (!building) layDown(moving);
       pen.setTransform(1, 0, 0, 1, 0, 0);
       pen.globalAlpha = 1;
       pen.clearRect(0, 0, canvas.width, canvas.height);
@@ -525,35 +562,77 @@ const rubble = (() => {
       }
       pen.globalAlpha = 1;
       if (!building) kind.over?.(pen, scale);
-      if (building && !moving) return finish();
+      if (building && !moving) {
+        // After the last picture, which can take the browser a while.
+        frame = requestAnimationFrame(finish);
+        return;
+      }
       const quiet = time > 2.2 && world.flying < 0.02 && clear();
       if (!moving || quiet || clock > kind.drop + 3.5) offer();
       frame = moving ? requestAnimationFrame(step) : 0;
     }
 
-    /** Moves what has come to rest to the lower canvas, and draws that again when one of them wakes. */
-    function layDown() {
-      let woken = false;
-      let fresh = false;
+    /** Moves what has come to rest to the lower canvas, a few frames' worth at a time, and takes off it what wakes. */
+    function layDown(moving) {
+      const holes = [];
+      const fresh = [];
+      const now = !moving || frames % (coarse ? 12 : 4) === 0;
       for (const p of list) {
         const rests =
           p.asleep &&
+          !p.gone &&
           Math.abs(p.x - p.seenX) < 0.2 &&
           Math.abs(p.y - p.seenY) < 0.2;
-        if (rests === p.laid) continue;
-        if (rests) fresh = true;
-        else woken = true;
-        // Marked as new, so that it is drawn on its own when none has woken.
+        if (rests === p.laid || (rests && !now)) continue;
+        if (rests) fresh.push(p);
+        else holes.push(p.bed);
         p.laid = rests;
-        p.fresh = rests;
       }
-      if (woken) clearBed();
-      if (!woken && !fresh) return;
-      for (const p of list)
-        if (p.laid && (woken || p.fresh)) {
-          p.fresh = false;
-          draw(bedPen, p, scale, 0, 0);
-        }
+      if (holes.length) {
+        bedded = bedded.filter((p) => p.laid);
+        patch(holes);
+      }
+      for (const p of fresh) {
+        p.bed = placeOf(p);
+        bedded.push(p);
+        draw(bedPen, p, bedScale, 0, 0);
+      }
+    }
+    /** The pixels of the lower canvas that a piece covers. */
+    function placeOf(p) {
+      const reach =
+        (Math.hypot(p.dw, p.dh) / 2 + Math.abs(p.dw + 2 * p.dx) + 1) * p.size;
+      return {
+        left: Math.floor((p.seenX - reach) * bedScale),
+        top: Math.floor((p.seenY - reach) * bedScale),
+        right: Math.ceil((p.seenX + reach) * bedScale),
+        bottom: Math.ceil((p.seenY + reach) * bedScale),
+      };
+    }
+    /** Draws only these parts of the lower canvas again, or all of it if there are many. */
+    function patch(holes) {
+      const all = holes.length > 30;
+      bedPen.save();
+      if (all) clearBed();
+      else {
+        bedPen.setTransform(1, 0, 0, 1, 0, 0);
+        bedPen.beginPath();
+        for (const b of holes)
+          bedPen.rect(b.left, b.top, b.right - b.left, b.bottom - b.top);
+        bedPen.clip();
+        bedPen.clearRect(0, 0, bed.width, bed.height);
+      }
+      const meets = ({ bed: a }) =>
+        holes.some(
+          (b) =>
+            a.left < b.right &&
+            a.right > b.left &&
+            a.top < b.bottom &&
+            a.bottom > b.top,
+        );
+      for (const p of bedded)
+        if (all || meets(p)) draw(bedPen, p, bedScale, 0, 0);
+      bedPen.restore();
     }
     function clearBed() {
       bedPen.setTransform(1, 0, 0, 1, 0, 0);
@@ -597,12 +676,14 @@ const rubble = (() => {
     function finish() {
       cancelAnimationFrame(frame);
       removeEventListener("resize", finish);
-      removeEventListener("keydown", onEnter);
+      removeEventListener("keydown", onKey, true);
       for (const type of ["wheel", "touchmove"])
         document.removeEventListener(type, stay);
       layer.remove();
+      for (const el of under) el.inert = false;
       document.documentElement.classList.remove("crumbled");
       running = false;
+      goBack();
       if (before?.isConnected) before.focus({ preventScroll: true });
       rebuilt();
     }
@@ -617,19 +698,27 @@ const rubble = (() => {
       then = performance.now();
       if (!frame) frame = requestAnimationFrame(step);
     });
-    function onEnter(e) {
-      if (e.key !== "Enter" || e.repeat || ask.hidden) return;
-      e.preventDefault();
-      rebuild();
+    /** The page is gone, so it gets no keys; the browser keeps its own shortcuts. */
+    function onKey(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^F\d/.test(e.key)) return;
+      e.stopPropagation();
+      if (e.key === " " && e.target === again && !e.repeat) return;
+      if (e.key !== "Tab" && e.key !== "Escape") e.preventDefault();
+      if (e.key === "Enter" && !e.repeat && !ask.hidden) rebuild();
     }
-    addEventListener("keydown", onEnter);
+    addEventListener("keydown", onKey, true);
+    function goBack() {
+      if (scrollX !== place[0] || scrollY !== place[1])
+        scrollTo({ left: place[0], top: place[1], behavior: "instant" });
+    }
     const stay = (e) => e.preventDefault();
     for (const type of ["wheel", "touchmove"])
       document.addEventListener(type, stay, { passive: false });
     // The page moved under the pieces, so their places are wrong: back to the page at once.
     addEventListener("resize", finish);
 
-    take();
+    // The key goes down first.
+    frame = requestAnimationFrame(take);
   }
 
   let warm = false;
@@ -648,6 +737,19 @@ const rubble = (() => {
     over.strokeRect(5, 5, 30, 30);
     // Reading it back is what makes the browser draw, and this way it does so without holding up the page.
     to.toBlob(() => undefined);
+    rehearse();
+  }
+
+  /** Takes the page apart once for nothing in the browser's spare time, which makes the real one a third faster. */
+  function rehearse() {
+    if (!window.requestIdleCallback) return;
+    const taking = pieces.takeApart([]);
+    const go = (idle) => {
+      while (!running && idle.timeRemaining() > 5)
+        if (taking.next().done) return;
+      if (!running) requestIdleCallback(go);
+    };
+    requestIdleCallback(go);
   }
 
   return { fall, warmUp };

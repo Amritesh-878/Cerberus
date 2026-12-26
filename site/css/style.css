@@ -1932,8 +1932,8 @@ mark {
 }
 /* ---------- the crash ---------- */
 
-.crumbled body > :not(.rubble) {
-  visibility: hidden;
+.crumbled :is(.head svg, .face, .ghost i, .app *) {
+  animation-play-state: paused !important;
 }
 .rubble {
   position: fixed;
@@ -1948,6 +1948,8 @@ mark {
   width: 100%;
   height: 100%;
 }
+  touch-action: none;
+  user-select: none;
 .rubble-ask {
   position: absolute;
   top: 24%;

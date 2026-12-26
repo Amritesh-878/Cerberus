@@ -6,7 +6,12 @@ const pieces = (() => {
   const SHEET = 2048;
   const COLOUR = /(?:rgba?|color|oklab|oklch)\([^)]*\)/g;
   const rand = (low, high) => low + Math.random() * (high - low);
-  const ratio = () => Math.min(1.5, devicePixelRatio || 1);
+  /** Pixels for each CSS pixel, fewer on a big sharp screen; a phone's are few enough to take them all. */
+  const ratio = () =>
+    Math.min(
+      devicePixelRatio || 1,
+      Math.max(1.5, Math.sqrt(3e6 / (innerWidth * innerHeight))),
+    );
   /** Text smaller than this falls as bits of words, which nobody can tell from letters in a pile. */
   const SMALL_TEXT = 22;
   const canvasOf = (width, height) => {
@@ -58,9 +63,9 @@ const pieces = (() => {
     shape: null,
     edge: 0,
     text: false,
-    /** Drawn on the lower canvas, which holds what lies still. */
+    /** Drawn on the lower canvas, which holds what lies still, and the pixels it covers there. */
     laid: false,
-    fresh: false,
+    bed: null,
     tall: 0,
     head: -1,
     crumb: false,
@@ -366,6 +371,48 @@ const pieces = (() => {
 
     const NONE = { left: 0, top: 0 };
 
+    /**
+     * Sprites start on a whole pixel of the screen, with the rest of the place inside them, or the first picture
+     * would be softer than the page. This is how far a picture that starts at `left`, `top` lies inside its sprite.
+     */
+    const inset = (left, top) => {
+      const scale = ratio();
+      const rest = (at) => at - Math.floor(at * scale + 0.01) / scale;
+      return { x: rest(left), y: rest(top) };
+    };
+    /** A box as the browser paints it, on whole pixels. */
+    const snapped = (box) => {
+      const scale = devicePixelRatio || 1;
+      const snap = (at) => Math.round(at * scale) / scale;
+      const left = snap(box.left);
+      const top = snap(box.top);
+      const width = snap(box.left + box.width) - left;
+      const height = snap(box.top + box.height) - top;
+      return { left, top, width, height };
+    };
+
+    /** Adds the piece `box`, whose picture reaches past it by `more` and is `width` by `height`. */
+    function addPicture(box, more, width, height, picture, extra, outline) {
+      const by = inset(box.left - more.left, box.top - more.top);
+      const moved = (what) => (pen) => {
+        pen.translate(by.x, by.y);
+        what(pen);
+      };
+      const wide = width + by.x;
+      const tall = height + by.y;
+      add(
+        box,
+        paint(wide, tall, moved(picture)),
+        { left: more.left + by.x, top: more.top + by.y },
+        {
+          rimmed: outline
+            ? rim(wide, tall, moved(picture), moved(outline))
+            : null,
+          ...extra,
+        },
+      );
+    }
+
     /** The same picture with a line along its edge, which shows the piece on the dark page once it is loose. */
     const rim = (width, height, picture, outline) =>
       paint(width, height, (pen) => {
@@ -401,23 +448,29 @@ const pieces = (() => {
 
     /** A letter or a few; `box` is its place in the line. */
     function letters(text, box, style, font) {
-      const key = `${text}|${style.color}|${font.name}|${box.height}`;
+      const scale = ratio();
+      const by = inset(box.left - 2, box.top);
+      const middle = box.top + (box.height - font.up - font.down) / 2;
+      // The browser puts a line's foot on a whole pixel.
+      const foot = Math.round((middle + font.up) * scale) / scale;
+      const down = foot - box.top + by.y;
+      const start = Math.round(by.x * scale * 4) / 4 / scale;
+      const key = `${text}|${style.color}|${font.name}|${start.toFixed(2)}|${down.toFixed(2)}`;
       let sprite = drawn.get(key);
       if (!sprite) {
-        sprite = paint(box.width + 4, box.height, (pen) => {
+        sprite = paint(box.width + 4 + by.x, box.height + by.y, (pen) => {
           pen.font = font.name;
           pen.fillStyle = style.color;
-          const top = (box.height - font.up - font.down) / 2 + font.up;
-          pen.fillText(text, 2, Math.round(top));
+          pen.fillText(text, 2 + start, down);
         });
         drawn.set(key, sprite);
       }
-      const at = { left: 2, top: 0 };
+      const at = { left: 2 + by.x, top: by.y };
       add(box, sprite, at, { text: true, tall: font.tall * 0.6 });
     }
 
     const bitsOf = (text, font) =>
-      text.matchAll(font.tall < SMALL_TEXT ? /\S{1,4}/g : /\S/g);
+      text.matchAll(font.tall < SMALL_TEXT ? /\S{1,6}/g : /\S/g);
 
     const range = document.createRange();
     function textOf(node, style, view) {
@@ -444,16 +497,16 @@ const pieces = (() => {
       }
     }
     function hidden(el, box, style, view) {
-      const inset = (side) =>
+      const within = (side) =>
         parseFloat(style[`padding${side}`]) +
         parseFloat(style[`border${side}Width`]);
       const tall = parseFloat(style.lineHeight) || box.height;
       if (el.matches("input[type=text], input[type=search], textarea")) {
         const text = el.value || el.placeholder;
         const look = el.value ? style : getComputedStyle(el, "::placeholder");
-        const top = box.top + inset("Top");
+        const top = box.top + within("Top");
         const own = cut(view, box);
-        loose(text, box.left + inset("Left"), top, tall, look, own);
+        loose(text, box.left + within("Left"), top, tall, look, own);
       }
       if (el.matches(".log .b"))
         loose(
@@ -467,22 +520,24 @@ const pieces = (() => {
     }
 
     /** Small boxes fall whole; a big one breaks into shards. */
-    function box(el, style, view, extra) {
-      const at = el.getBoundingClientRect();
-      if (at.width < 3 || at.height < 3) return;
+    function boxOf(el, style, view, extra) {
+      const box = el.getBoundingClientRect();
+      if (box.width < 3 || box.height < 3) return;
+      const at = snapped(box);
       if (el instanceof HTMLImageElement) {
         const picture = (pen) => pen.drawImage(el, 0, 0, at.width, at.height);
         if (inside(at, view))
-          add(at, paint(at.width, at.height, picture), NONE, extra);
+          addPicture(at, NONE, at.width, at.height, picture, extra);
         return;
       }
       if (el instanceof SVGElement) {
-        if (!inside(at, view)) return;
-        const icon = (pen) => paintIcon(pen, el, at.width, at.height);
-        add(at, paint(at.width, at.height, icon), NONE, extra);
+        if (!inside(box, view)) return;
+        const { width, height } = box;
+        const icon = (pen) => paintIcon(pen, el, width, height);
+        addPicture(box, NONE, width, height, icon, extra);
         return;
       }
-      hidden(el, at, style, view);
+      hidden(el, box, style, view);
       const look = lookOf(style);
       if (!look) return;
       const { width, height } = at;
@@ -495,14 +550,11 @@ const pieces = (() => {
           pen.translate(look.left, look.top);
           paintBox(pen, look, width, height);
         };
-        const sprite = paint(wide, tall, picture);
         const round = Math.min(look.round, width / 2, height / 2);
-        const rimmed = look.lined
+        const outline = look.lined
           ? null
-          : rim(wide, tall, picture, (pen) =>
-              pen.roundRect(look.left, look.top, width, height, round),
-            );
-        add(at, sprite, look, { rimmed, ...extra });
+          : (pen) => pen.roundRect(look.left, look.top, width, height, round);
+        addPicture(at, look, wide, tall, picture, extra, outline);
         return;
       }
       shards(at, look, small, view);
@@ -580,16 +632,14 @@ const pieces = (() => {
         pen.clip();
         paintBox(pen, look, at.width, at.height);
       };
-      const sprite = paint(wide, tall, picture);
       const outline = (pen) => {
         for (const [cornerX, cornerY] of corners)
           pen.lineTo(cornerX - x + more.left, cornerY - y + more.top);
         pen.closePath();
       };
-      add(part, sprite, more, {
-        rimmed: filled ? rim(wide, tall, picture, outline) : null,
-        shape: corners.map(([a, b]) => [a - midX, b - midY]),
-      });
+      const shape = corners.map(([a, b]) => [a - midX, b - midY]);
+      const edge = filled ? outline : null;
+      addPicture(part, more, wide, tall, picture, { shape }, edge);
     }
 
     const walk = document.createTreeWalker(
@@ -618,7 +668,7 @@ const pieces = (() => {
         continue;
       }
       const head = heads.indexOf(el.closest(".head"));
-      box(el, css, view, { head });
+      boxOf(el, css, view, { head });
     }
     // The bar comes first in the page and lies over the rest.
     list.push(...list.splice(0, ofBar));
