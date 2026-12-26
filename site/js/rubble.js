@@ -1,8 +1,7 @@
 /* What the crash does to the page: everything on screen breaks off, falls and piles up, until you press Enter. */
 const rubble = (() => {
   const GRAVITY = 2700;
-  const COLUMN = 5;
-  /** How much of the screen the pile fills, counting only the boxes; the letters come on top. */
+  /** How much of the screen the boxes fill once they lie in the pile. */
   const PILE = 0.2;
   const rand = (low, high) => low + Math.random() * (high - low);
   const ratio = () => Math.min(2, devicePixelRatio || 1);
@@ -95,17 +94,26 @@ const rubble = (() => {
     const fill = paintOf(el, style);
     if (!fill && !line) return;
     const round = parseFloat(style.borderTopLeftRadius) || 0;
-    if (box.width <= 190 && box.height <= 100) {
+    const small = box.width <= 190 && box.height <= 100;
+    const long = Math.max(box.width / box.height, box.height / box.width);
+    if (small && long < 2) {
       if (inside(box, view)) add(box, { fill, line, round });
       return;
     }
     if (!fill) return;
-    const across = Math.max(1, Math.round(box.width / rand(80, 120)));
-    const down = Math.max(1, Math.round(box.height / rand(60, 90)));
+    // A long box breaks into lengths, so every piece can roll.
+    const side = Math.max(5, Math.min(box.width, box.height) * 1.3);
+    const count = (length, big) =>
+      Math.max(1, Math.round(length / (small ? side : big)));
+    const across = count(box.width, rand(80, 120));
+    const down = count(box.height, rand(60, 90));
+    const crack = (length, parts) => Math.min(22, (length / parts) * 0.2);
+    const cx = crack(box.width, across);
+    const cy = crack(box.height, down);
     // The corners the shards share, moved about so the cracks aren't straight.
     const at = (i, j) => [
-      box.left + (box.width * i) / across + (i % across ? rand(-22, 22) : 0),
-      box.top + (box.height * j) / down + (j % down ? rand(-16, 16) : 0),
+      box.left + (box.width * i) / across + (i % across ? rand(-cx, cx) : 0),
+      box.top + (box.height * j) / down + (j % down ? rand(-cy, cy) : 0),
     ];
     const grid = Array.from({ length: across + 1 }, (_, i) =>
       Array.from({ length: down + 1 }, (_, j) => at(i, j)),
@@ -156,7 +164,10 @@ const rubble = (() => {
         vx: ((x - from.x) / (far + 80)) * rand(20, 260) + rand(-60, 60),
         vy: rand(-260, 40),
         va: rand(-5, 5),
-        down: false,
+        solid: false,
+        asleep: false,
+        still: 0,
+        free: 0,
       });
     };
     const walk = document.createTreeWalker(
@@ -214,58 +225,173 @@ const rubble = (() => {
         pen.fill();
       }
       pen.lineWidth = 1 / p.size;
-      pen.strokeStyle = p.line ?? (p.down || p.a ? "#4a4a4a" : "transparent");
+      pen.strokeStyle = p.line ?? (p.solid || p.a ? "#4a4a4a" : "transparent");
       pen.stroke();
     }
     pen.restore();
   }
 
-  /** The pile as a row of columns: a piece lands on the highest one below it, or slides off to a lower side. */
-  function pileOf(width, height) {
-    const tops = new Float32Array(Math.ceil(width / COLUMN) + 1);
-    const last = tops.length - 1;
-    const column = (x) => Math.max(0, Math.min(last, Math.round(x / COLUMN)));
-    const highest = (x, half) => {
-      let top = 0;
-      for (let i = column(x - half); i <= column(x + half); i++)
-        top = Math.max(top, tops[i]);
-      return top;
-    };
-    const spread = (p) => Math.max(3, (p.w * p.size) / 2) * 0.8;
-    const thick = (p) => (p.letter ? p.tall : p.h * p.size) / 2;
-    return {
-      /** Measures the pile again from the pieces that still lie in it. */
-      measure(pieces) {
-        tops.fill(0);
+  /**
+   * The falling and the pile. A piece is a disc to the others: it passes them while it falls, and pushes, rolls
+   * and rests once it has touched the floor or something lying on it. One that has stopped sleeps until it is hit.
+   */
+  function worldOf(pieces, width, height) {
+    const CELL = 56;
+    const cells = new Map();
+    for (const p of pieces) {
+      const flat = p.letter ? p.tall * 1.15 : Math.sqrt(p.w * p.h);
+      p.full = Math.max(2.5, flat / 2);
+      p.sx = p.sy = -1e4;
+    }
+    const radius = (p) => p.full * (p.letter ? 1 : p.size);
+    const cellOf = (x, y) =>
+      (Math.floor(x / CELL) + 1) * 4096 + Math.floor(y / CELL) + 64;
+
+    function sortIntoCells() {
+      cells.clear();
+      for (const p of pieces) {
+        if (!p.solid) continue;
+        const key = cellOf(p.x, p.y);
+        const cell = cells.get(key);
+        if (cell) cell.push(p);
+        else cells.set(key, [p]);
+      }
+    }
+
+    function touch(p, q, calm) {
+      const dx = p.x - q.x;
+      const dy = p.y - q.y;
+      const reach = p.r + q.r;
+      const square = dx * dx + dy * dy;
+      if (square >= reach * reach) return;
+      if (q.free) return;
+      if (!p.solid) {
+        p.solid = true;
+        p.vx *= 0.4;
+      }
+      const far = Math.sqrt(square) || 0.01;
+      const nx = square ? dx / far : rand(-1, 1);
+      const ny = square ? dy / far : -1;
+      // A hit wakes what it lands on, less easily as the pile grows old.
+      if (q.asleep && p.vy * p.vy + p.vx * p.vx > 70000 * calm && p.r > q.r / 2)
+        wake(q);
+      const heavy = q.asleep ? 0 : (p.r * p.r) / (p.r * p.r + q.r * q.r);
+      const push = Math.min(4, (reach - far) * 0.5);
+      p.x += nx * push * (1 - heavy);
+      p.y += ny * push * (1 - heavy);
+      q.x -= nx * push * heavy;
+      q.y -= ny * push * heavy;
+      // Friction: the two lose part of how fast they slide along each other.
+      const tx = -ny;
+      const ty = nx;
+      const slide =
+        ((p.x - p.px - (q.x - q.px)) * tx + (p.y - p.py - (q.y - q.py)) * ty) *
+        0.3;
+      p.x -= tx * slide * (1 - heavy);
+      p.y -= ty * slide * (1 - heavy);
+      q.x += tx * slide * heavy;
+      q.y += ty * slide * heavy;
+      p.rests = true;
+      if (!q.asleep) q.rests = true;
+      // Only something underneath lets a piece go to sleep.
+      if (ny < -0.25) p.held = true;
+      if (ny > 0.25) q.held = true;
+    }
+
+    function wake(p) {
+      p.asleep = false;
+      p.still = 0;
+    }
+
+    function step(dt, time) {
+      // From 1 to 3 over time: an old pile gives up moving sooner.
+      const calm = 1 + Math.min(2, Math.max(0, time - 2.6));
+      let awake = 0;
+      for (const p of pieces) {
+        if (p.asleep) {
+          p.px = p.x;
+          p.py = p.y;
+          continue;
+        }
+        awake++;
+        p.r = radius(p);
+        p.px = p.x;
+        p.py = p.y;
+        p.rests = p.held = false;
+        p.free = Math.max(0, p.free - dt);
+        if (time < p.wait) continue;
+        p.vy += GRAVITY * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.size += (p.end - p.size) * Math.min(1, dt * 7);
+      }
+      sortIntoCells();
+      for (let round = 0; round < 3; round++)
         for (const p of pieces) {
-          if (!p.down) continue;
-          const top = height - p.y + thick(p) * 0.45;
-          const half = spread(p);
-          for (let i = column(p.x - half); i <= column(p.x + half); i++)
-            tops[i] = Math.max(tops[i], top);
+          if (p.asleep || time < p.wait) continue;
+          if (p.y > -40 && !p.free)
+            for (let i = -1; i <= 1; i++)
+              for (let j = -1; j <= 1; j++) {
+                const cell = cells.get(cellOf(p.x + i * CELL, p.y + j * CELL));
+                if (cell) for (const q of cell) if (q !== p) touch(p, q, calm);
+              }
+          if (p.y > height - p.r) {
+            p.y = height - p.r;
+            p.solid = p.rests = p.held = true;
+            p.x -= (p.x - p.px) * 0.25;
+          }
+          p.x = Math.max(p.r, Math.min(width - p.r, p.x));
         }
+      for (const p of pieces) {
+        if (p.asleep || time < p.wait) continue;
+        const vx = (p.x - p.px) / dt;
+        const vy = (p.y - p.py) / dt;
+        if (!p.rests) {
+          p.vx = vx;
+          p.a += p.va * dt;
+          p.still = 0;
+          continue;
+        }
+        // Being pushed out of another piece moves it, but must not throw it.
+        p.vx = Math.max(-420, Math.min(420, vx)) * (1 - 0.05 * calm);
+        p.vy = Math.max(-30, vy) * 0.9;
+        p.va *= 0.8;
+        p.a += (vx * dt) / Math.max(p.r, 6);
+        // Resting is staying near one spot, so a piece that only trembles there counts too.
+        if (Math.hypot(p.x - p.sx, p.y - p.sy) > 2 + calm) {
+          p.sx = p.x;
+          p.sy = p.y;
+          p.still = 0;
+        } else p.still += dt;
+        if ((p.held || time > 3.2) && p.still > 0.3 / calm) {
+          p.asleep = true;
+          p.vx = p.vy = p.va = 0;
+        }
+      }
+      return awake > 0;
+    }
+
+    return {
+      /** Moves the world by `dt` seconds in small steps; true while anything moves. */
+      step(dt, time) {
+        const parts = Math.max(1, Math.ceil(dt / 0.009));
+        let moving = false;
+        for (let i = 0; i < parts; i++) moving = step(dt / parts, time);
+        return moving;
       },
-      land(p, dt) {
-        const half = spread(p);
-        const tall = thick(p);
-        const top = highest(p.x, half);
-        if (p.y + tall < height - top) return;
-        const left = highest(p.x - half * 2 - 6, half);
-        const right = highest(p.x + half * 2 + 6, half);
-        const low = Math.min(left, right);
-        const side = left < right ? -1 : 1;
-        const edge = side < 0 ? p.x < half * 2 : p.x > width - half * 2;
-        if (top - low > tall * 1.4 + 5 && !edge && p.slides++ < 60) {
-          p.x += side * (90 + half) * dt * 4;
-          p.y = Math.min(p.y, height - top - tall + 3);
-          p.vy = 60;
-          p.a += side * dt * 6;
-          return;
+      /** Throws up what lies near a point, and lets go of everything above it. */
+      kick(x, y) {
+        for (const p of pieces) {
+          const far = Math.hypot(p.x - x, p.y - y);
+          if (far < 110) {
+            wake(p);
+            p.solid = false;
+            p.free = 0.3;
+            p.vy = -rand(750, 1350) * (1 - far / 160);
+            p.vx = (p.x - x) * rand(2, 6);
+            p.va = rand(-9, 9);
+          } else if (Math.abs(p.x - x) < 230 && p.y < y + 110) wake(p);
         }
-        p.down = true;
-        p.y = height - top - tall * 0.8;
-        for (let i = column(p.x - half); i <= column(p.x + half); i++)
-          tops[i] = Math.max(tops[i], top + tall * 1.25);
       },
     };
   }
@@ -311,9 +437,10 @@ const rubble = (() => {
     document.body.append(layer);
     document.documentElement.classList.add("crumbled");
 
-    const pile = pileOf(width, height);
-    for (const p of pieces) p.slides = 0;
+    const world = worldOf(pieces, width, height);
     let building = 0;
+    /** Seconds after the break at which the rubble was last kicked. */
+    let kicked = 0;
     let begun = performance.now();
     let then = begun;
     let frame = requestAnimationFrame(step);
@@ -323,8 +450,10 @@ const rubble = (() => {
       then = now;
       const time = (now - begun) / 1000;
       let moving = false;
-      for (const p of pieces) {
-        if (building) {
+      // Nobody waits for the last pebble.
+      if (!building) moving = time < 4.5 + kicked && world.step(dt, time);
+      else
+        for (const p of pieces) {
           const t = Math.max(0, Math.min(1, (time - p.wait) / 0.75));
           const k = 1 - (1 - t) ** 3;
           p.x = p.from.x + (p.home.x - p.from.x) * k;
@@ -332,22 +461,7 @@ const rubble = (() => {
           p.a = p.from.a * (1 - k);
           p.size = p.from.size + (1 - p.from.size) * k;
           if (t < 1) moving = true;
-          continue;
         }
-        if (p.down) continue;
-        moving = true;
-        if (time < p.wait) continue;
-        p.vy += GRAVITY * dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.a += p.va * dt;
-        p.size += (p.end - p.size) * Math.min(1, dt * 5);
-        if (p.x < 6 || p.x > width - 6) {
-          p.x = Math.max(6, Math.min(width - 6, p.x));
-          p.vx *= -0.4;
-        }
-        pile.land(p, dt);
-      }
       const shake = !building && time < 0.4 ? (0.4 - time) * 16 : 0;
       pen.setTransform(ratio(), 0, 0, ratio(), 0, 0);
       pen.clearRect(0, 0, width, height);
@@ -393,16 +507,8 @@ const rubble = (() => {
       // The focus stays on the button, so Enter still works.
       e.preventDefault();
       if (building) return;
-      for (const p of pieces) {
-        const far = Math.hypot(p.x - e.clientX, p.y - e.clientY);
-        if (!p.down || far > 110) continue;
-        p.down = false;
-        p.slides = 0;
-        p.vy = -rand(500, 1000) * (1 - far / 160);
-        p.vx = (p.x - e.clientX) * rand(2, 6);
-        p.va = rand(-9, 9);
-      }
-      pile.measure(pieces);
+      kicked = (performance.now() - begun) / 1000;
+      world.kick(e.clientX, e.clientY);
       then = performance.now();
       if (!frame) frame = requestAnimationFrame(step);
     });
