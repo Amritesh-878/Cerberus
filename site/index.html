@@ -3,20 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cerberus: a terminal for several Claude Code accounts</title>
+    <title>Cerberus: all your Claude Code accounts in one terminal</title>
     <meta
       name="description"
       content="Cerberus is a free desktop terminal for running Claude Code on several of your own accounts, side by side. Windows, with macOS and Linux previews."
     />
     <meta name="theme-color" content="#111111" />
     <link rel="icon" href="img/cerberus-icon.svg" type="image/svg+xml" />
-    <link
-      rel="preload"
-      href="fonts/ibm-plex-sans.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
@@ -24,10 +17,12 @@
 
     <header class="bar">
       <a class="brand" href="#top">
-        <img src="img/cerberus-icon.svg" alt="" width="36" height="36" />
+        <img src="img/cerberus-icon.svg" alt="" width="34" height="34" />
         <span>Cerberus</span>
       </a>
       <nav aria-label="Site">
+        <a href="#keys" class="wide">Keys</a>
+        <a href="#reads" class="wide">What it reads</a>
         <a
           class="wide"
           href="https://github.com/Amritesh-878/Cerberus/blob/main/docs/guide.md"
@@ -39,326 +34,393 @@
     </header>
 
     <main id="top">
-      <div class="tour">
+      <div class="hero">
+        <div class="pitch">
+          <h1 id="title">All your Claude Code accounts. One Enter key.</h1>
+          <p class="lead">
+            Cerberus is a desktop terminal for running Claude Code on several of
+            your own accounts, side by side. Chats can move between accounts,
+            write to each other and survive a crash. It types. You press Enter.
+          </p>
+          <div class="acts">
+            <a
+              class="btn"
+              id="get"
+              href="https://github.com/Amritesh-878/Cerberus/releases/latest"
+              >Download</a
+            >
+            <span class="aside"
+              >Free and open source. Windows, with macOS and Linux
+              previews.</span
+            >
+          </div>
+        </div>
+
         <div class="stage">
+          <div class="ledge"></div>
           <div
             class="app"
             id="app"
             role="group"
             aria-label="Cerberus demo"
           ></div>
-          <p class="stage-note">
-            A demo with made-up projects. No AI runs here.
-          </p>
+          <noscript>
+            <p class="lead">The demo needs JavaScript. The app doesn't.</p>
+          </noscript>
+          <form class="deck" id="deck" autocomplete="off">
+            <div class="screen">
+              <p id="answer" role="status">It typed that. You press Enter.</p>
+              <div class="line">
+                <svg viewBox="0 0 12 18" aria-hidden="true">
+                  <path d="M2 3l7 6-7 6" />
+                </svg>
+                <span class="type"
+                  ><span class="ghost" aria-hidden="true"
+                    ><span id="ghost"></span><i></i></span
+                  ><input
+                    id="line"
+                    type="text"
+                    aria-label="Prompt for the demo. Try help."
+                    placeholder="Type something, or try help"
+                    autocapitalize="off"
+                    autocorrect="off"
+                    spellcheck="false"
+                    enterkeyhint="go"
+                /></span>
+              </div>
+            </div>
+            <div
+              class="pads"
+              role="group"
+              aria-label="Pick what the demo shows"
+            >
+              <button
+                type="button"
+                class="pad"
+                data-feature="limit"
+                style="--c: #4d94ff"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M3 14a7 7 0 1 1 14 0M10 14l3.5-5" /></svg
+                ><span>Limit</span>
+              </button>
+              <button
+                type="button"
+                class="pad"
+                data-feature="message"
+                style="--c: #45d062"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M3 5h14v10H3zM3.5 5.5 10 11l6.5-5.5" /></svg
+                ><span>Message</span>
+              </button>
+              <button
+                type="button"
+                class="pad"
+                data-feature="task"
+                style="--c: #a970ff"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M6 7v6M6 9c0 3 8 1 8-2M6 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM14 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM6 13a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"
+                  /></svg
+                ><span>Task</span>
+              </button>
+              <button
+                type="button"
+                class="pad"
+                data-feature="search"
+                style="--c: #ffc21a"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M9 4a5 5 0 1 1 0 10A5 5 0 0 1 9 4zM13 13l4 4" /></svg
+                ><span>Search</span>
+              </button>
+              <button
+                type="button"
+                class="pad"
+                data-feature="services"
+                style="--c: #14d3c5"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M3 4h14v5H3zM3 11h14v5H3zM6 6.5h.01M6 13.5h.01"
+                  /></svg
+                ><span>Services</span>
+              </button>
+              <button
+                type="button"
+                class="pad"
+                data-feature="crash"
+                style="--c: #ff5c9d"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M11 2 4 11h5l-1 7 8-10h-5z" /></svg
+                ><span>Crash</span>
+              </button>
+            </div>
+            <button type="submit" class="go" id="enter">
+              <span>Enter</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 5v8H6M10 8.5 5.5 13l4.5 4.5" />
+              </svg>
+            </button>
+          </form>
+          <div class="under">
+            <span>A demo with made-up projects and no AI.</span>
+            <span
+              >Enter pressed: you <b data-tally>0</b>, Cerberus <b>0</b></span
+            >
+            <button type="button" id="sound" aria-pressed="false">
+              Key sound off
+            </button>
+            <button type="button" class="finds" data-finds>Found 0 of 8</button>
+          </div>
         </div>
 
-        <div class="steps">
-          <section class="step hero" data-scene="start">
-            <h1>All your Claude Code accounts in one terminal.</h1>
-            <p>
-              Cerberus is a desktop app that runs Claude Code on several of your
-              own accounts at once. Every chat gets a tab, and every tab comes
-              back after a restart.
-            </p>
-            <div class="acts">
-              <a
-                class="btn"
-                id="get"
-                href="https://github.com/Amritesh-878/Cerberus/releases/latest"
-                >Download</a
-              >
-              <span class="aside"
-                >Free and open source. Windows, with macOS and Linux
-                previews.</span
-              >
-            </div>
-            <p class="aside">
-              The window here works. Open a tab, type at the prompt, or scroll.
-            </p>
-          </section>
-
-          <section class="step" data-scene="limit">
+        <div class="about" aria-live="polite">
+          <section data-about="limit">
             <h2>Hit a limit, keep the chat</h2>
             <p>
               Each account shows how much of its 5-hour and weekly limits is
-              used. When one runs out, move the chat to another of your accounts
-              and it continues from the same place.
+              used. When one runs out, move the chat to another of your
+              accounts. It types <code>continue</code> and waits. It never
+              switches by itself.
             </p>
-            <p>
-              Cerberus never switches by itself. It types
-              <code>continue</code>, and you press Enter.
-            </p>
-            <div class="acts">
-              <button type="button" class="btn quiet" data-do="limit">
-                Use up the limit
-              </button>
-            </div>
           </section>
-
-          <section class="step" data-scene="message">
-            <h2>Chats can write to each other, once you approve</h2>
+          <section data-about="message">
+            <h2>Chats can talk. You read it first.</h2>
             <p>
-              A chat on one account can message a chat on another. The message
-              stops at you first. Edit it, approve it or reject it.
+              A chat on one account can write to a chat on another. Each message
+              stops at you: edit it, approve it or reject it. There is no
+              “always allow”.
             </p>
-            <p>There is no “always allow”.</p>
-            <div class="acts">
-              <button type="button" class="btn quiet" data-do="message">
-                Send a message
-              </button>
-            </div>
           </section>
-
-          <section class="step" data-scene="task">
+          <section data-about="task">
             <h2>Plan in one chat, build in another</h2>
             <p>
               A planner writes a task file. <b>Start a task</b> opens a coder
               tab under it, in its own git worktree if you like, with the prompt
-              typed in for you to send.
+              typed in. The handoff goes back to the planner.
             </p>
-            <p>When the coder is done, its handoff goes back to the planner.</p>
-            <div class="acts">
-              <button type="button" class="btn quiet" data-do="task">
-                Start a task
-              </button>
-            </div>
           </section>
-
-          <section class="step" data-scene="search">
+          <section data-about="search">
             <h2>Find a chat by what was said in it</h2>
             <p>
-              One search covers every account and folder, by title, by folder or
-              by the text of the chat. A longer word can have a typo in it.
+              One search covers every account and folder. It looks at titles,
+              folders and the chats themselves, and forgives one typo in a
+              longer word.
             </p>
-            <div class="acts">
-              <button
-                type="button"
-                class="btn quiet"
-                data-do="search"
-                data-words="authentcation"
-              >
-                Search “authentcation”
-              </button>
-              <button
-                type="button"
-                class="btn quiet"
-                data-do="search"
-                data-words="invoice"
-              >
-                Search “invoice”
-              </button>
-            </div>
           </section>
-
-          <section class="step" data-scene="services">
-            <h2>Dev servers that stay up</h2>
+          <section data-about="services">
+            <h2>Dev servers that get back up</h2>
             <p>
               Services run tunnels and dev servers without a tab. If one stops,
-              Cerberus starts it again after 1 second, then 2, then 4.
+              it starts again after 1 second, then 2, then 4. Five exits in two
+              minutes and it is marked as crashed, until you say so.
             </p>
-            <p>
-              Five exits within two minutes mark it as crashed, and it waits for
-              you.
-            </p>
-            <div class="acts">
-              <button type="button" class="btn quiet" data-do="kill">
-                Kill the dev server
-              </button>
-            </div>
           </section>
-
-          <section class="step" data-scene="crash">
-            <h2>Close it, crash it, come back</h2>
+          <section data-about="crash">
+            <h2>Crash it. Go on.</h2>
             <p>
-              The sidebar returns as you left it. Nothing starts until you open
-              a tab, and then its chat resumes.
+              The sidebar comes back as you left it. Nothing starts until you
+              open a tab, and then its chat resumes. Reload this page if you
+              want proof.
             </p>
-            <p>
-              Reload this page if you like: the tabs you opened here come back
-              too.
-            </p>
-            <div class="acts">
-              <button type="button" class="btn quiet" data-do="crash">
-                Crash the app
-              </button>
-            </div>
           </section>
         </div>
       </div>
 
-      <section class="plain">
-        <h2>Also in the app</h2>
-        <dl class="also">
-          <div>
-            <dt>Antigravity CLI and Codex CLI</dt>
-            <dd>
-              They open in tabs too. Setup shows how to install the ones you
-              don't have.
-            </dd>
+      <section class="keys" id="keys">
+        <div class="head-line">
+          <h2>Lit keys do something. The rest have opinions.</h2>
+          <p>
+            These are the app's real shortcuts, and you can change them. Press
+            one here<span class="mouse"
+              >, or click the board and use your own keyboard</span
+            >.
+          </p>
+        </div>
+        <div class="desk">
+          <div
+            class="board"
+            id="board"
+            role="group"
+            aria-label="Keyboard. Arrow keys move between the shortcuts."
+          ></div>
+          <div class="readout" role="status">
+            <p class="combo" id="combo"></p>
+            <h3 id="key-title"></h3>
+            <p id="key-text"></p>
+            <div id="key-extra"></div>
           </div>
-          <div>
-            <dt>Alerts</dt>
-            <dd>
-              Each tab shows if its chat is working, waiting for you or out of
-              usage. A notification tells you when one needs an answer.
-            </dd>
-          </div>
-          <div>
-            <dt>Files and changes</dt>
-            <dd>
-              See the files a chat wrote with their diffs, each repo's changes,
-              and its pull requests.
-            </dd>
-          </div>
-          <div>
-            <dt>Your own shortcuts</dt>
-            <dd>
-              Press a shortcut in the list, then the new keys. Cerberus says so
-              if they're taken.
-            </dd>
-          </div>
-          <div>
-            <dt>Shell tabs</dt>
-            <dd>
-              PowerShell, bash or zsh beside your chats. Type
-              <code>claude</code> in one and it becomes a chat tab.
-            </dd>
-          </div>
-          <div>
-            <dt>Signed updates</dt>
-            <dd>
-              Update inside the app. It checks when you ask, or at start if you
-              said yes to that.
-            </dd>
-          </div>
-        </dl>
+        </div>
       </section>
 
-      <section class="plain">
-        <h2>What Cerberus reads</h2>
-        <p class="lead">
-          There is no Cerberus server, no telemetry and no account to make. It
-          runs the Claude Code you already have, with your own sign-ins.
-        </p>
-        <table class="reads">
-          <thead>
-            <tr>
-              <th scope="col">On your computer</th>
-              <th scope="col">Cerberus</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row"><code>.credentials.json</code></th>
-              <td>
-                <b>Never read.</b> Your login tokens stay with Claude Code.
-              </td>
-            </tr>
-            <tr>
-              <th scope="row"><code>history.jsonl</code></th>
-              <td><b>Never read.</b> It holds every prompt you have typed.</td>
-            </tr>
-            <tr>
-              <th scope="row">Your chats</th>
-              <td>
-                Read on your computer to search them, count tokens and see when
-                a limit resets. Only the counts are kept.
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Your settings files</th>
-              <td>
-                Read. Changed only if you press <b>Keep them</b>, which sets how
-                long chats are kept.
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Network</th>
-              <td>
-                Update checks on GitHub, when you ask or said yes, and your own
-                <code>gh</code> for the pull request list.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="aside">
-          Cerberus is not a way to share or pool subscriptions. Every move
-          between accounts waits for your click.
-        </p>
+      <section class="reads" id="reads">
+        <div>
+          <h2>What it reads, and what it won't</h2>
+          <p>
+            There is no Cerberus server, no telemetry and no account to make. It
+            runs the Claude Code you already have, with your own sign-ins.
+          </p>
+          <p>
+            It isn't a way to share or pool subscriptions. The accounts are
+            yours, and every move between them waits for your click.
+          </p>
+        </div>
+        <ul class="files">
+          <li>
+            <code>.credentials.json</code>
+            <span
+              ><b>Never read.</b> Your login tokens stay with Claude Code.
+              <span class="no" role="status"></span
+            ></span>
+            <button type="button" class="redacted" data-secret>
+              <i></i><i></i><i></i><span>Read it anyway</span>
+            </button>
+          </li>
+          <li>
+            <code>history.jsonl</code>
+            <span
+              ><b>Never read.</b> It holds every prompt you have typed.
+              <span class="no" role="status"></span
+            ></span>
+            <button type="button" class="redacted" data-secret>
+              <i></i><i></i><i></i><span>Just a peek</span>
+            </button>
+          </li>
+          <li>
+            <span class="what">Your chats</span>
+            <span
+              >Read on your computer, to search them, count tokens and see when
+              a limit resets. Only the counts are kept.</span
+            >
+          </li>
+          <li>
+            <span class="what">Your settings files</span>
+            <span
+              >Read. Changed only if you press <b>Keep them</b>, which stops
+              Claude Code deleting old chats after 30 days.</span
+            >
+          </li>
+          <li>
+            <span class="what">The network</span>
+            <span
+              >Update checks on GitHub, when you ask or have said yes, and your
+              own <code>gh</code> for the pull request list.</span
+            >
+          </li>
+        </ul>
       </section>
 
-      <section class="plain" id="download">
-        <h2>Download Cerberus</h2>
-        <div class="os" role="tablist" aria-label="Your system" id="os-tabs">
-          <button type="button" role="tab" id="t-win" aria-controls="p-win">
-            Windows
-          </button>
-          <button type="button" role="tab" id="t-mac" aria-controls="p-mac">
-            macOS <span>preview</span>
-          </button>
-          <button type="button" role="tab" id="t-linux" aria-controls="p-linux">
-            Linux <span>preview</span>
-          </button>
-        </div>
-        <div class="os-body" role="tabpanel" id="p-win" aria-labelledby="t-win">
-          <ol>
-            <li>
-              Get the file ending in <code>x64-setup.exe</code> from the latest
-              release and run it. It doesn't need admin rights.
-            </li>
-            <li>
-              The installer isn't code-signed yet, so SmartScreen may warn you.
-              Choose <b>More info</b>, then <b>Run anyway</b>.
-            </li>
-          </ol>
-        </div>
-        <div class="os-body" role="tabpanel" id="p-mac" aria-labelledby="t-mac">
-          <ol>
-            <li>
-              Get the file ending in <code>aarch64.dmg</code> (Apple silicon)
-              and drag Cerberus to Applications.
-            </li>
-            <li>
-              It isn't signed by Apple, so run this once in Terminal:
-              <span class="cmd"
-                ><code
-                  >xattr -dr com.apple.quarantine
-                  /Applications/Cerberus.app</code
-                ><button type="button" class="copy">Copy</button></span
+      <section class="get" id="download">
+        <div class="ledge"></div>
+        <div class="get-in">
+          <div class="how">
+            <h2>Getting it takes one more Enter</h2>
+            <div
+              class="os"
+              role="tablist"
+              aria-label="Your system"
+              id="os-tabs"
+            >
+              <button type="button" role="tab" id="t-win" aria-controls="p-win">
+                Windows
+              </button>
+              <button type="button" role="tab" id="t-mac" aria-controls="p-mac">
+                macOS <span>preview</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="t-linux"
+                aria-controls="p-linux"
               >
-            </li>
-          </ol>
-        </div>
-        <div
-          class="os-body"
-          role="tabpanel"
-          id="p-linux"
-          aria-labelledby="t-linux"
-        >
-          <ol>
-            <li>
-              Get the <code>.AppImage</code> or the <code>.deb</code>, for
-              x86_64. Both need glibc 2.39 or newer, such as Ubuntu 24.04.
-            </li>
-            <li>
-              Make the AppImage executable, then run it. It needs FUSE.
-              <span class="cmd"
-                ><code>chmod +x Cerberus_*_amd64.AppImage</code
-                ><button type="button" class="copy">Copy</button></span
-              >
-            </li>
-          </ol>
-        </div>
-        <div class="acts">
-          <a
-            class="btn"
-            href="https://github.com/Amritesh-878/Cerberus/releases/latest"
-            >Open the latest release</a
-          >
-          <span class="aside"
-            >You also need Claude Code, Antigravity CLI or Codex CLI. The first
-            start helps you install one.</span
-          >
+                Linux <span>preview</span>
+              </button>
+            </div>
+            <div
+              class="os-body"
+              role="tabpanel"
+              id="p-win"
+              aria-labelledby="t-win"
+            >
+              <ol>
+                <li>
+                  Run the file ending in <code>x64-setup.exe</code>. It doesn't
+                  need admin rights.
+                </li>
+                <li>
+                  It isn't code-signed yet, so SmartScreen may warn you. Choose
+                  <b>More info</b>, then <b>Run anyway</b>.
+                </li>
+              </ol>
+            </div>
+            <div
+              class="os-body"
+              role="tabpanel"
+              id="p-mac"
+              aria-labelledby="t-mac"
+            >
+              <ol>
+                <li>
+                  Open the file ending in <code>aarch64.dmg</code> (Apple
+                  silicon) and drag Cerberus to Applications.
+                </li>
+                <li>
+                  It isn't signed by Apple, so clear the quarantine once, in
+                  Terminal:
+                  <span class="cmd"
+                    ><code
+                      >xattr -dr com.apple.quarantine
+                      /Applications/Cerberus.app</code
+                    ><button type="button" class="copy">Copy</button></span
+                  >
+                </li>
+              </ol>
+            </div>
+            <div
+              class="os-body"
+              role="tabpanel"
+              id="p-linux"
+              aria-labelledby="t-linux"
+            >
+              <ol>
+                <li>
+                  Get the <code>.AppImage</code> or the <code>.deb</code>, for
+                  x86_64. Both need glibc 2.39 or newer, as in Ubuntu 24.04.
+                </li>
+                <li>
+                  Make the AppImage executable, then run it. It needs FUSE.
+                  <span class="cmd"
+                    ><code>chmod +x Cerberus_*_amd64.AppImage</code
+                    ><button type="button" class="copy">Copy</button></span
+                  >
+                </li>
+              </ol>
+            </div>
+            <p class="aside">
+              You also need Claude Code, Antigravity CLI or Codex CLI. The first
+              start shows how to install one. Later versions are signed and
+              install from inside the app, when you say so.
+            </p>
+          </div>
+          <div class="last">
+            <a
+              class="go big"
+              href="https://github.com/Amritesh-878/Cerberus/releases/latest"
+            >
+              <span>Download the latest release</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 5v8H6M10 8.5 5.5 13l4.5 4.5" />
+              </svg>
+            </a>
+            <p>
+              Enter pressed: you <b data-tally>0</b>, Cerberus <b>0</b>. It
+              won't catch up.
+            </p>
+          </div>
         </div>
       </section>
     </main>
@@ -367,15 +429,36 @@
       <p>
         Cerberus is an independent open source project under the MIT licence.
         Claude, Antigravity and Codex are products of Anthropic, Google and
-        OpenAI, who didn't make or endorse it.
+        OpenAI. None of them made it or endorse it.
       </p>
-      <p>
-        This page sets no cookies and has no analytics. The font is
-        <a href="fonts/ibm-plex-sans-OFL.txt">IBM Plex Sans</a>.
-      </p>
+      <div class="more">
+        <span
+          >No cookies, no analytics. The font is
+          <a href="fonts/ibm-plex-sans-OFL.txt">IBM Plex Sans</a>.</span
+        >
+        <a href="https://github.com/Amritesh-878/Cerberus">GitHub</a>
+        <a
+          href="https://github.com/Amritesh-878/Cerberus/blob/main/docs/guide.md"
+          >Guide</a
+        >
+        <button type="button" class="finds" data-finds>Found 0 of 8</button>
+      </div>
     </footer>
 
+    <dialog id="finds" aria-labelledby="finds-title">
+      <h2 id="finds-title">Eight things to find</h2>
+      <ul id="finds-list"></ul>
+      <p id="finds-end"></p>
+      <form method="dialog">
+        <button class="btn quiet">Back to work</button>
+      </form>
+    </dialog>
+
+    <script src="js/kit.js"></script>
     <script src="js/app.js"></script>
+    <script src="js/heads.js"></script>
+    <script src="js/deck.js"></script>
+    <script src="js/board.js"></script>
     <script src="js/page.js"></script>
   </body>
 </html>

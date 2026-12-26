@@ -1,27 +1,23 @@
 /* The demo window. It follows what the guide says the app does; change both together. */
 const demo = (() => {
   const root = document.getElementById("app");
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
-  const COLOURS = { Work: "#4d94ff", Personal: "#45d062", Spare: "#a970ff" };
+  const ACCOUNTS = {
+    Work: COLOURS.blue,
+    Personal: COLOURS.green,
+    Spare: COLOURS.purple,
+  };
+  const FIRST = {
+    limit: "use up the limit",
+    message: "message the api chat",
+    task: "start the task",
+    search: "find authentcation",
+    services: "kill the dev server",
+    crash: "crash it",
+  };
+  const tell = (text) => emit("tell", text);
   const USED = { Work: [64, 31], Personal: [12, 8], Spare: [0, 3] };
   const WARN = 90;
   const KEY = "cerberus-demo";
-
-  /** Builds an element; strings are always text, never markup. */
-  function h(tag, props, ...kids) {
-    const el = document.createElement(tag);
-    for (const [key, value] of Object.entries(props ?? {})) {
-      if (value === undefined || value === false) continue;
-      if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-      else if (key === "c") el.style.setProperty("--c", value);
-      else if (key === "value") el.value = value;
-      else el.setAttribute(key, value === true ? "" : value);
-    }
-    el.append(
-      ...kids.flat(Infinity).filter((k) => k !== null && k !== undefined),
-    );
-    return el;
-  }
 
   const CHATS = {
     planner: [
@@ -140,6 +136,10 @@ const demo = (() => {
   let view = "chat";
   let dead = "";
   let focus = "";
+  let waiting = false;
+  // True while the prompt under the window runs a step: it keeps the focus it has.
+  let outside = false;
+  const done = new Set();
   const services = [
     { name: "dev server", up: "localhost:5173", state: "up", exits: [] },
     { name: "tunnel", up: "cloudflared, port 5173", state: "up", exits: [] },
@@ -151,21 +151,11 @@ const demo = (() => {
 
   /* ---------- kept for this browser tab, so a reload brings the tabs back ---------- */
 
-  function save() {
-    try {
-      sessionStorage.setItem(KEY, JSON.stringify(s));
-    } catch {
-      // Storage can be blocked; the demo then starts over on a reload.
-    }
-  }
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(KEY));
-    if (kept?.tabs?.length) {
-      s = kept;
-      sleep();
-    }
-  } catch {
-    s = fresh();
+  const kept = store.get(KEY);
+  const back = Boolean(kept?.tabs?.length);
+  if (back) {
+    s = kept;
+    sleep();
   }
 
   function sleep() {
@@ -221,9 +211,12 @@ const demo = (() => {
     const text = t.draft.trim();
     if (!text || t.state !== "idle") return;
     t.draft = "";
+    // A press on the prompt under the window was already counted there.
+    if (!outside) emit("enter");
     t.chat = [...t.chat, ["u", text]];
     if (t.stage === "typed") {
       t.stage = "working";
+      tell("The coder is on it.");
       return reply(
         t,
         [
@@ -235,7 +228,10 @@ const demo = (() => {
             `Wrote the handoff to plans/completed/${t.task.toLowerCase()}.md.`,
           ],
         ],
-        () => (t.stage = "Handoff ready"),
+        () => {
+          t.stage = "Handoff ready";
+          tell("Done, and it wrote a handoff. Back to the planner with it?");
+        },
       );
     }
     if (/handoff is ready/.test(text))
@@ -243,11 +239,13 @@ const demo = (() => {
         ["b", "Read the handoff and the diff."],
         ["t", "It matches the task. Ready for your review."],
       ]);
-    if (/^continue$/i.test(text))
+    if (/^continue$/i.test(text)) {
+      tell("Same chat, other account.");
       return reply(t, [
         ["b", `Picked the chat up on ${t.account}.`],
         ["t", "Carrying on with the task that hit the limit."],
       ]);
+    }
     if (/^\/compact$/i.test(text)) {
       t.context = 9;
       return reply(t, [["d", "Compacted. The Context card went down."]]);
@@ -306,13 +304,17 @@ const demo = (() => {
     used[t.account][0] = 100;
     view = "panel";
     pop = null;
+    waiting = true;
+    tell("Filling up…");
     draw();
     later(1100, () => {
+      waiting = false;
       if (used[t.account][0] < 100 || pop) return;
-      const free = Object.keys(COLOURS)
+      const free = Object.keys(ACCOUNTS)
         .filter((a) => a !== t.account && used[a][0] < WARN)
         .sort((a, b) => used[a][0] - used[b][0]);
       pop = { kind: "limit", from: t.account, until: clock(2.2), free };
+      tell(`${t.account} ran out. Where should the planner go?`);
       draw();
     });
   }
@@ -324,6 +326,7 @@ const demo = (() => {
     pop = null;
     view = "chat";
     focus = `prompt-${t.id}`;
+    tell("Moved. It typed continue, and stopped there.");
     draw();
   }
 
@@ -339,18 +342,35 @@ const demo = (() => {
       text: `The cart now rounds tax once, at the end. Please do the same wherever ${to.project} shows a total.`,
       edited: false,
     };
+    tell("Held at the gate. Read it before you let it through.");
     draw();
   }
 
-  function deliver() {
-    const { from, to, text, edited } = pop;
+  function approve() {
+    const { from, to, text, edited, handoff } = pop;
     pop = null;
+    if (edited) emit("found", "purple");
+    tell(edited ? "Let through, in your words." : "Let through, by you.");
+    if (handoff) {
+      to.chat = [
+        ...to.chat,
+        [
+          "m",
+          `Message from @${from.account.toLowerCase()}-coder\n${text}`,
+          ACCOUNTS[from.account],
+        ],
+      ];
+      return reply(to, [
+        ["b", "Read the handoff and the diff."],
+        ["t", "It matches the task. Ready for your review."],
+      ]);
+    }
     to.chat = [
       ...to.chat,
       [
         "m",
         `Message from @${from.account.toLowerCase()}-${from.name}\n${text}`,
-        COLOURS[from.account],
+        ACCOUNTS[from.account],
       ],
     ];
     from.chat = [
@@ -369,6 +389,7 @@ const demo = (() => {
     const { from } = pop;
     pop = null;
     from.chat = [...from.chat, ["d", "Rejected. Nothing was sent."]];
+    tell("Turned away. The sender was told, and is being an adult about it.");
     draw();
   }
 
@@ -376,6 +397,7 @@ const demo = (() => {
     const t = planner();
     view = "chat";
     pop = { kind: "task", account: t.account, tree: true };
+    tell("Pick an account. A new worktree keeps it off your branch.");
     draw();
   }
 
@@ -408,6 +430,7 @@ const demo = (() => {
     s.active = "coder-2";
     pop = null;
     focus = "prompt-coder-2";
+    tell("The prompt is typed. It can wait. You can't be rushed.");
     draw();
   }
 
@@ -418,6 +441,7 @@ const demo = (() => {
     s.split = [p.id, t.id];
     s.active = p.id;
     const line = `${t.task} handoff is ready: plans/completed/${t.task.toLowerCase()}.md`;
+    tell("The planner gets the last word. You get the last Enter.");
     if (p.account === t.account) {
       p.draft = line;
       focus = `prompt-${p.id}`;
@@ -437,6 +461,7 @@ const demo = (() => {
 
   function search(words) {
     pop = { kind: "search", words };
+    if (words === "authentcation") tell("A letter short. Found it anyway.");
     draw();
   }
 
@@ -501,6 +526,7 @@ const demo = (() => {
     }
     pop = null;
     s.split = null;
+    tell("Opened on the account it was written on.");
     show(id);
   }
 
@@ -508,28 +534,55 @@ const demo = (() => {
     const v = services[0];
     view = "tabs";
     pop = null;
-    if (v.state !== "up") return draw();
+    if (v.state !== "up") {
+      tell(
+        v.state === "crashed"
+          ? "It's already down. Let it rest."
+          : "It's still getting up.",
+      );
+      return draw();
+    }
     const now = Date.now();
     v.exits = [...v.exits.filter((t) => now - t < 120e3), now];
     if (v.exits.length >= 5) {
       v.state = "crashed";
+      emit("found", "green");
+      tell("Five times in two minutes. It has made its point.");
       return draw();
     }
     v.state = "wait";
     v.left = 2 ** (v.exits.length - 1);
+    tell(
+      [
+        "Down. Give it a second.",
+        "Again? Two seconds this time.",
+        "Four seconds. It's pacing itself.",
+        "Eight. You could stop now.",
+      ][v.exits.length - 1],
+    );
     draw();
     const tick = () => {
       if (v.state !== "wait") return;
       v.left--;
-      if (v.left <= 0) v.state = "up";
-      else setTimeout(tick, 1000);
+      if (v.left <= 0) {
+        v.state = "up";
+        tell("And it's back. Nobody had to ask.");
+      } else setTimeout(tick, 1000);
       draw();
     };
     setTimeout(tick, 1000);
   }
 
+  function restart() {
+    services[0].exits = [];
+    services[0].state = "up";
+    tell("Up again. Be nice.");
+    draw();
+  }
+
   function crash() {
     pop = null;
+    tell("Well.");
     dead = "Cerberus closed unexpectedly.";
     draw();
     setTimeout(() => {
@@ -540,6 +593,7 @@ const demo = (() => {
     setTimeout(() => {
       dead = "";
       view = "tabs";
+      tell("Everything is back, and nothing has started.");
       draw();
     }, 2100);
   }
@@ -547,12 +601,12 @@ const demo = (() => {
   /* ---------- drawing ---------- */
 
   const glyph = (account) => {
-    const box = h("span", { class: "glyph", c: COLOURS[account] });
+    const box = h("span", { class: "glyph", c: ACCOUNTS[account] });
     box.innerHTML =
       '<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 8.5 10 4 14.5M11 15h5"/></svg>';
     return box;
   };
-  const dot = (account) => h("span", { class: "dot", c: COLOURS[account] });
+  const dot = (account) => h("span", { class: "dot", c: ACCOUNTS[account] });
   const button = (label, onclick, cls, key) =>
     h(
       "button",
@@ -611,7 +665,7 @@ const demo = (() => {
       ),
       h(
         "div",
-        { class: "services" },
+        { class: "services", "data-spot": "services" },
         h("h3", null, "Services"),
         services.map((v) =>
           h(
@@ -640,16 +694,7 @@ const demo = (() => {
               ),
             ),
             v.state === "crashed"
-              ? button(
-                  "Restart",
-                  () => {
-                    v.exits = [];
-                    v.state = "up";
-                    draw();
-                  },
-                  "mini",
-                  "restart",
-                )
+              ? button("Restart", restart, "mini", "restart")
               : null,
           ),
         ),
@@ -695,7 +740,7 @@ const demo = (() => {
     );
     return h(
       "div",
-      { class: "pane" },
+      { class: `pane${t.id === s.active ? " shown" : ""}` },
       inSplit
         ? h("div", { class: "who" }, dot(t.account), `${t.project} / ${t.name}`)
         : null,
@@ -739,7 +784,6 @@ const demo = (() => {
         ),
       );
     const split = s.split?.includes(t.id) ? s.split.map(tab) : null;
-    // The shown tab sits last, since a narrow window shows only the last one.
     return h(
       "div",
       { class: "main" },
@@ -806,7 +850,7 @@ const demo = (() => {
           h("span", null, t.branch ?? "main"),
         ),
         p.id === "planner"
-          ? button("Start a task…", task, "mini", "task")
+          ? button("Start a task…", () => begin("task"), "mini", "task")
           : null,
       ),
       h(
@@ -817,9 +861,9 @@ const demo = (() => {
       ),
       h(
         "div",
-        { class: "card" },
+        { class: "card", "data-spot": "limit" },
         h("h3", null, "Usage"),
-        Object.keys(COLOURS).map((a) =>
+        Object.keys(ACCOUNTS).map((a) =>
           h(
             "div",
             { class: "usage" },
@@ -827,9 +871,9 @@ const demo = (() => {
             meter(
               "5h",
               used[a][0],
-              used[a][0] >= 100 ? "var(--bad)" : COLOURS[a],
+              used[a][0] >= 100 ? "var(--bad)" : ACCOUNTS[a],
             ),
-            meter("7d", used[a][1], COLOURS[a]),
+            meter("7d", used[a][1], ACCOUNTS[a]),
           ),
         ),
       ),
@@ -880,22 +924,7 @@ const demo = (() => {
       const p = pop;
       const ok = button(
         p.edited ? "Approve edited" : "Approve",
-        () => {
-          if (!p.handoff) return deliver();
-          pop = null;
-          p.to.chat = [
-            ...p.to.chat,
-            [
-              "m",
-              `Message from @${p.from.account.toLowerCase()}-coder\n${p.text}`,
-              COLOURS[p.from.account],
-            ],
-          ];
-          reply(p.to, [
-            ["b", "Read the handoff and the diff."],
-            ["t", "It matches the task. Ready for your review."],
-          ]);
-        },
+        approve,
         "first",
       );
       return box(
@@ -945,7 +974,7 @@ const demo = (() => {
           "fieldset",
           null,
           h("legend", null, "Account"),
-          Object.keys(COLOURS).map((a) =>
+          Object.keys(ACCOUNTS).map((a) =>
             radio("account", a, a === p.account, () => (p.account = a), a),
           ),
         ),
@@ -1018,6 +1047,7 @@ const demo = (() => {
 
   /** Draws everything again, keeping the focus, the caret, the scroll and the moving bars. */
   function draw() {
+    if (outside) focus = "";
     const had = root.contains(document.activeElement)
       ? document.activeElement
       : null;
@@ -1091,25 +1121,98 @@ const demo = (() => {
     // A popup that opened from a click in the window takes the focus that click had.
     if (had && pop && !root.contains(document.activeElement))
       focusIn(".pop textarea, .pop input, .pop button");
-    save();
+    store.set(KEY, s);
+    emit("drawn");
   }
 
-  /** What a step shows when it scrolls into view. Never takes the focus. */
-  const SCENES = {
-    start: () => (view = "chat"),
+  const ACTIONS = {
     limit,
     message,
     task,
-    search: () => search("authentcation"),
-    services: () => (view = "tabs"),
-    crash: () => (view = "tabs"),
+    search: (words = "authentcation") => search(words),
+    services: kill,
+    crash,
   };
-  function scene(name) {
-    if (dead || root.contains(document.activeElement)) return;
+  function begin(name, words) {
+    if (dead) return;
+    done.add(name);
+    delete root.dataset.spot;
+    emit("feature", name);
+    ACTIONS[name](words);
+  }
+
+  /** Points at the part of the window a feature lives in, before it runs. */
+  function aim(name) {
+    if (dead) return;
     pop = null;
-    if (name !== "limit") used = structuredClone(USED);
-    SCENES[name]?.();
+    s.split = null;
+    waiting = false;
+    root.dataset.spot = name;
+    view = { limit: "panel", task: "panel", message: "chat" }[name] ?? "tabs";
+    if (["limit", "message", "task"].includes(name)) planner();
     draw();
+  }
+
+  /** The tab on screen that has a line typed and not sent. */
+  const typed = () =>
+    [active(), ...(s.split ?? []).map(tab)].find(
+      (t) => t?.draft.trim() && t.state === "idle",
+    );
+
+  /** The command to suggest now: the next step of what is on screen, else the next feature. */
+  function next(wanted) {
+    if (dead || waiting || s.tabs.some((t) => t.state === "busy")) return "";
+    if (pop?.kind === "limit") return `move it to ${pop.free[0]}`;
+    if (pop?.kind === "message") return "approve";
+    if (pop?.kind === "task") return "open it";
+    if (pop?.kind === "search") return "open the first hit";
+    if (typed()) return typed().draft === "continue" ? "continue" : "send it";
+    if (active()?.stage === "Handoff ready") return "send the handoff";
+    if (services[0].state === "wait") return "";
+    if (services[0].state === "crashed") return "restart the dev server";
+    if (wanted) return FIRST[wanted];
+    if (!s.active) return "open the planner";
+    const left = Object.keys(FIRST).find((name) => !done.has(name));
+    return left ? FIRST[left] : null;
+  }
+
+  /** Runs a step someone typed or accepted. False when there is nothing it applies to. */
+  function step(verb, word = "") {
+    if (dead) return false;
+    const act = {
+      move: () => {
+        const to = Object.keys(ACCOUNTS).find(
+          (a) => a.toLowerCase() === word.toLowerCase(),
+        );
+        return pop?.kind === "limit" && pop.free.includes(to) && move(to);
+      },
+      approve: () => pop?.kind === "message" && approve(),
+      reject: () => pop?.kind === "message" && reject(),
+      close: () => pop && ((pop = null), draw()),
+      openit: () =>
+        pop?.kind === "task"
+          ? startTask()
+          : pop?.kind === "search" &&
+            root.querySelector(".hit") &&
+            root.querySelector(".hit").click(),
+      send: () => Boolean(typed()) && send(typed()),
+      handoff: () => active()?.stage === "Handoff ready" && sendBack(active()),
+      restart: () => services[0].state === "crashed" && restart(),
+      open: () => {
+        const hit = s.tabs.find((t) =>
+          `${t.project} ${t.name}`.toLowerCase().includes(word.toLowerCase()),
+        );
+        if (!hit) return false;
+        pop = null;
+        s.split = null;
+        if (hit.state === "asleep") tell("Picked up where it was.");
+        show(hit.id);
+      },
+    }[verb];
+    outside = true;
+    const ran = act();
+    outside = false;
+    return ran !== false && ran !== null;
   }
 
   root.addEventListener("keydown", (e) => {
@@ -1121,10 +1224,12 @@ const demo = (() => {
 
   draw();
   return {
-    scene,
-    run: (name, words) =>
-      ({ limit, message, task, kill, crash, search: () => search(words) })[
-        name
-      ](),
+    begin,
+    aim,
+    next,
+    step,
+    back,
+    projects: () => [...new Set(s.tabs.map((t) => t.project))],
+    needsYou: () => Boolean(pop && pop.kind !== "search"),
   };
 })();

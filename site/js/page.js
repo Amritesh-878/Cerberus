@@ -1,31 +1,26 @@
-/* The page around the demo: steps, download tabs and copy buttons. */
+/* The rest of the page: the unread files, download tabs, copy buttons and the tab's title. */
 /* global demo */
 (() => {
   const all = (selector) => [...document.querySelectorAll(selector)];
 
-  let current = "start";
-  const watcher = new IntersectionObserver(
-    (seen) => {
-      for (const e of seen) {
-        const name = e.target.dataset.scene;
-        if (!e.isIntersecting || name === current) continue;
-        current = name;
-        demo.scene(name);
-      }
-    },
-    // The band sits lower on a phone, where the window covers the top half.
-    {
-      rootMargin:
-        innerWidth <= 1000 ? "-72% 0px -26% 0px" : "-50% 0px -49% 0px",
-    },
-  );
-  all(".step").forEach((el) => watcher.observe(el));
-
-  for (const b of all("[data-do]"))
+  const NO = [
+    "No.",
+    "Still no.",
+    "Cerberus hasn't read it either. There's nothing behind the bar.",
+    "You'd make a good fourth head.",
+  ];
+  for (const b of all("[data-secret]")) {
+    let tries = 0;
     b.addEventListener("click", () => {
-      current = b.closest(".step").dataset.scene;
-      demo.run(b.dataset.do, b.dataset.words);
+      const row = b.closest("li");
+      row.querySelector("[role=status]").textContent =
+        NO[Math.min(tries++, NO.length - 1)];
+      row.classList.remove("shake");
+      void row.offsetWidth;
+      row.classList.add("shake");
+      emit("found", "yellow");
     });
+  }
 
   const tabs = all("#os-tabs [role=tab]");
   function choose(tab, focus) {
@@ -65,4 +60,13 @@
       }
       setTimeout(() => (b.textContent = "Copy"), 1600);
     });
+
+  // As in the app, a chat that needs an answer says so while you're in another tab.
+  const title = document.title;
+  document.addEventListener("visibilitychange", () => {
+    document.title =
+      document.hidden && demo.needsYou()
+        ? "1 chat needs you · Cerberus"
+        : title;
+  });
 })();

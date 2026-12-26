@@ -3,12 +3,19 @@
 One static page with a working demo of the Cerberus window. No build step and no dependencies: open
 `index.html`, or serve this folder from any static host.
 
+The idea of the page: Cerberus types, you press Enter. The prompt under the demo window types the
+next step and waits, so pressing Enter again and again walks through all six demos.
+
 | File | What it is |
 |---|---|
+| `js/kit.js` | Shared helpers, the eight account colours and the page's events |
 | `js/app.js` | The demo window: tabs, limits, messages, tasks, search, services and restarts |
-| `js/page.js` | Scroll steps, download tabs and copy buttons |
+| `js/heads.js` | The three heads on the window's edge |
+| `js/deck.js` | The prompt, its commands, the feature keys, key sounds and the eight finds |
+| `js/board.js` | The keyboard of shortcuts |
+| `js/page.js` | The files nobody reads, download tabs and copy buttons |
 | `css/style.css` | The page and the window, in the app's own colours |
 | `fonts/` | IBM Plex Sans, SIL Open Font License |
 
-What the page says about the app comes from the repo's readme and `docs/guide.md`. Change it here when
-it changes there.
+What the page says about the app comes from the repo's readme and `docs/guide.md`, and the shortcuts
+in `js/board.js` from the readme's table. Change them here when they change there.
