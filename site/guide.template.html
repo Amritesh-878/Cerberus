@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}} · Cerberus</title>
+    <meta name="description" content="{{lead}}" />
+    <meta name="theme-color" content="#111111" />
+    <link rel="icon" href="../img/cerberus-icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../css/style.css" />
+    <link rel="stylesheet" href="../css/guide.css" />
+  </head>
+  <body>
+    <a class="skip" href="#guide">Skip to the text</a>
+    <header class="bar">
+      <a class="brand" href="../index.html">
+        <img src="../img/cerberus-icon.svg" alt="" width="34" height="34" />
+        <span>Cerberus</span>
+      </a>
+      <nav aria-label="Site">
+        <a href="index.html" class="here">Guide</a>
+        <a href="https://github.com/Amritesh-878/Cerberus" class="wide"
+          >GitHub</a
+        >
+        <a class="btn small" href="../index.html#download">Download</a>
+      </nav>
+    </header>
+
+    <div class="manual">
+      <details class="contents" id="contents" open>
+        <summary>All pages</summary>
+        <input
+          type="search"
+          id="find"
+          placeholder="Search the guide"
+          aria-label="Search the guide"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <p class="none" id="none" role="status"></p>
+        <ul class="results" id="results"></ul>
+        <nav aria-label="Guide" id="menu">
+          <ul>
+            {{menu}}
+          </ul>
+        </nav>
+      </details>
+      <main id="guide" tabindex="-1">
+        <h1>{{title}}</h1>
+        {{body}}
+        <nav class="steps" aria-label="Next pages">{{next}}</nav>
+      </main>
+      {{parts}}
+    </div>
+
+    <script src="search.js"></script>
+    <script src="../js/guide.js"></script>
+  </body>
+</html>

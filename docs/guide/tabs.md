@@ -1,0 +1,55 @@
+# Projects and tabs
+
+A project is a folder on your computer, and tabs sit under it in the sidebar. A tab runs Claude Code, Antigravity CLI, Codex CLI or a plain shell.
+
+## Open a tab
+
+Choose **New project** and pick a folder. Cerberus names the project after it and asks what the first tab should run.
+
+After that, press Ctrl+Shift+T (Cmd+T on a Mac) or the **+** beside a project. You pick the project, the account and the program, and the tab opens in the project's folder.
+
+If you always open the same thing, set it under **New tabs open** in Settings. New tabs then open right away without asking. Ctrl+Shift+N (Cmd+Shift+N) still brings up the full choice when you need it.
+
+## Put tabs in order
+
+Drag a tab or a project to move it. You can also focus a row and press Alt+Up or Alt+Down.
+
+A tab at the top of a project can be a **planner**, and other tabs can sit under it. Drop a tab on the lower half of a planner to put it there. That's also where [Start a task](tasks.md) opens its tabs.
+
+Double-click a name or press F2 to rename it.
+
+## See two tabs side by side
+
+Drag a tab from the sidebar onto the left or right half of the chat. Any two tabs can share the view. Drag the line between them to resize, press **⇄** to swap them, and use **Close split** when you're done.
+
+The split comes back whenever you open either of its tabs, even after you've looked at something else.
+
+## Make more room
+
+Ctrl+Shift+E (Cmd+Shift+E) folds the sidebar down to one icon per project. A dot on an icon means a chat in that project is waiting for you.
+
+## Drop files into a chat
+
+Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter.
+
+## Close a tab
+
+Closing a tab ends its program and whatever that program started. If a chat is still working or a command is running, Cerberus tells you what would end and asks first.
+
+It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, `sleep` in Git Bash, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
+
+## Come back after a restart
+
+Cerberus saves your projects and tabs as you change them. After a restart or a crash, the sidebar looks the way you left it.
+
+Nothing starts by itself. When you open a tab, its chat resumes in the same folder and on the same account. Shell tabs start fresh.
+
+## When a chat ends
+
+If you type `/exit`, the tab turns into a shell in the same folder. Right-click it and choose **Resume chat** to go back.
+
+## Use `claude` in a shell tab
+
+You can type `claude` in any shell tab. A second or two later the tab becomes a Claude Code tab, with the same marks, alerts and messages as any other. It turns back into a shell when Claude Code exits.
+
+`claude --resume <id>` works across accounts here. If the chat is already open in another tab, Cerberus takes you to it. If it belongs to another account, the tab says which one and offers to move it.

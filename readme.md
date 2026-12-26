@@ -18,13 +18,13 @@ open Antigravity CLI and Codex CLI tabs when they are installed.
 
 ## What Cerberus reads
 
-- Cerberus has no server and no telemetry. Its only network use is your own `gh`, run for the PR list ([right panel](docs/guide.md#the-right-panel)), and **Check for updates** in Accounts, which asks this repo's GitHub releases when you press it, and on start only if you said yes to that ([updates](docs/guide.md#updates)).
-- From Claude Code's status line and hooks it keeps only named fields, such as context, usage and written file paths ([live cards](docs/guide.md#live-cards)).
-- Transcripts are read in memory only: a limit's reset time ([board](docs/guide.md#the-session-board-and-alerts)) and Find a chat while it is open ([search](docs/guide.md#finding-a-tab-or-a-chat)).
-- `history.jsonl` and `.credentials.json` are never read ([file pane](docs/guide.md#the-file-pane)).
-- From the `.claude.json` of each account folder, and of each `~/.claude*` folder it finds, it reads only skill counts, the login's account and organization ids, and its email and plan; the email and plan are shown on Accounts and never sent anywhere. Nothing is run in a found folder until you add it ([accounts](docs/guide.md#first-run-and-accounts)).
-- Your settings files are only read, never written ([live cards](docs/guide.md#live-cards)).
-- Moving a chat copies its transcript, and its subagent chats, to the other account's folder and changes nothing else; the copy never reads them ([move](docs/guide.md#moving-a-chat-to-another-account)).
+- Cerberus has no server and no telemetry. Its only network use is your own `gh`, run for the PR list ([right panel](docs/guide/panel.md#changes-and-pull-requests)), and **Check for updates** in Accounts, which asks this repo's GitHub releases when you press it, and on start only if you said yes to that ([updates](docs/guide/updates.md)).
+- From Claude Code's status line and hooks it keeps only named fields, such as context, usage and written file paths ([live cards](docs/guide/privacy.md#turn-off-the-live-cards)).
+- Transcripts are read in memory only: a limit's reset time ([board](docs/guide/alerts.md)) and Find a chat while it is open ([search](docs/guide/search.md)).
+- `history.jsonl` and `.credentials.json` are never read ([file pane](docs/guide/privacy.md#what-it-never-reads)).
+- From the `.claude.json` of each account folder, and of each `~/.claude*` folder it finds, it reads only skill counts, the login's account and organization ids, and its email and plan; the email and plan are shown on Accounts and never sent anywhere. Nothing is run in a found folder until you add it ([accounts](docs/guide/accounts.md)).
+- Your settings files are only read, except that **Keep them** in Accounts sets how long an account's chats are kept ([live cards](docs/guide/privacy.md#turn-off-the-live-cards)).
+- Moving a chat copies its transcript, and its subagent chats, to the other account's folder and changes nothing else; the copy never reads them ([move](docs/guide/limits.md#move-a-chat-to-another-account)).
 
 ## Install
 
@@ -66,9 +66,9 @@ adds it to the app menu:
 sudo apt install ./Cerberus_<version>_amd64.deb
 ```
 
-On Arch, the AUR package `cerberus-bin` installs the release's .deb the same way.
+On Arch, use the AppImage.
 
-To use `cerberus` in a terminal from the .deb or the AUR package, click **Install `cerberus`
+To use `cerberus` in a terminal from the .deb, click **Install `cerberus`
 command** in **Accounts**. It links `~/.local/bin/cerberus`, which must come before `/usr/bin` on
 your `PATH` (Ubuntu's `~/.profile` puts it first), since `/usr/bin/cerberus` is the app itself.
 Cerberus says so if it doesn't, and `cerberus-cli` always works. From the AppImage, the same button
@@ -180,7 +180,7 @@ upstream warnings are listed, with a reason each, in `src-tauri/.cargo/audit.tom
 |---|---|
 | `src/` | Solid + TypeScript webview and its Vitest tests |
 | `src-tauri/` | Rust core (PTYs, sessions, accounts, saving) and the Tauri config |
-| `docs/guide.md` | How each feature works |
+| `docs/guide.md`, `docs/guide/` | The guide, also on the website |
 | `bench/` | The process sampler and the Warp baseline |
 | `AGENTS.md`, `coding_standards.md` | Rules for agent sessions and for code, commits and PRs |
 

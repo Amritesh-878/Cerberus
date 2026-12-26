@@ -5,3 +5,5 @@ src-tauri/
 pnpm-lock.yaml
 .claude/
 *.md
+site/guide/
+site/guide.template.html

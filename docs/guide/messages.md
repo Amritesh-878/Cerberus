@@ -1,0 +1,25 @@
+# Messages between accounts
+
+Claude Code's chats can message each other, but only on the same account. In Cerberus, a chat can also write to one on another of your accounts, once you've read the message and approved it.
+
+## Send one
+
+Ask a chat to message another tab, for example "tell the planner in api that the tax rounding changed". Cerberus gives every Claude Code tab the tools to find your other tabs and write to them.
+
+A popup then shows who wrote the message, who gets it and the whole text. You can change the text before you choose **Approve**, or **Reject** it. The chat that wrote it hears what you decided, including your edits.
+
+There's no way to approve everything in advance. Every message waits for you.
+
+## What happens after you approve
+
+The message arrives in the other chat as "Message from @work-planner", and the two tabs open side by side. The other chat reads it as a message from a chat, not as your words. If it writes back, its reply waits for your approval too.
+
+Sometimes Cerberus can't deliver the message that way, and it types the text into the other chat's prompt instead. Read it there and press Enter to send it. That's always how it works on a Mac for now.
+
+## Wait for another chat
+
+A chat can also wait until another one is done and read its last reply. Claude Code asks you before it uses those two tools, the same way it asks for any other.
+
+## Turn it off
+
+Switch off **Messages between accounts** in Settings. Tabs you open after that start without the tools.
