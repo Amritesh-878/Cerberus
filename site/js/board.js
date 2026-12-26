@@ -123,7 +123,7 @@
     Enter: [
       "Shift+Enter",
       "A new line in a Claude Code message",
-      "Without Shift, it sends. That one is yours: Cerberus types, and never presses it.",
+      "Without Shift, it sends. That one is yours: Cerberus types a prompt, and never sends it for you.",
       "terracotta",
     ],
   };
@@ -143,7 +143,7 @@
     4: "Seconds before the third restart of a dev server.",
     5: "Exits in two minutes, and a service is marked as crashed.",
     8: "Account colours. Pick one with the comma key.",
-    0: "Times Cerberus has pressed Enter.",
+    0: "Prompts Cerberus has sent by itself.",
     "-": "Not used on this page. We checked.",
     Backspace: "For taking it back before you press Enter.",
     Q: "Quietly unemployed.",
@@ -236,13 +236,13 @@
         {
           type: "button",
           class: `cap${lit ? " lit" : ""}${lit || SMALL.includes(name) ? "" : " wide-only"}`,
-          style: `--w:${width}`,
           c: lit ? COLOURS[lit[3]] : undefined,
           "aria-label": lit ? `${lit[0]}: ${lit[1]}` : name,
           tabindex: "-1",
         },
         h("span", null, name === "Space" ? "" : name),
       );
+      el.style.setProperty("--w", width);
       const cap = { name, el, lit: Boolean(lit) };
       el.addEventListener("click", () => press(cap, true));
       caps.push(cap);
@@ -344,6 +344,8 @@
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (isShortcut(e, cap) || (playing && plain && " '/".includes(e.key)))
       e.preventDefault();
+    // Tab alone moves the focus on; only with Ctrl is it a shortcut here.
+    if (e.key === "Tab" && !e.ctrlKey) return;
     if (e.repeat) return;
     lastPress = e.timeStamp;
     held.set(e.code, cap);

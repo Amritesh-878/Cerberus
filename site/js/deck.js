@@ -206,7 +206,7 @@ const deck = (() => {
     [
       /^(help|\?)$/,
       () =>
-        "limit, message, task, find, kill, crash, colour rose, sound on, found. Others exist. They won't introduce themselves.",
+        "limit, message, task, find, kill, crash, colour rose, sound on, found, guide, download. Others exist. They won't introduce themselves.",
     ],
     [/^(found|finds|hints)$/, () => (finds.open(), "Eight things to find.")],
     [/^colou?rs?\s*(\w*)$/, (m) => paint(m[1])],
@@ -287,11 +287,7 @@ const deck = (() => {
     ],
     [
       /^(guide|docs|man)\b/,
-      () =>
-        visit(
-          "https://github.com/Amritesh-878/Cerberus/blob/main/docs/guide.md",
-          "The guide is open in another tab.",
-        ),
+      () => visit("guide/index.html", "The guide is open in another tab."),
     ],
     [
       /^github$/,
@@ -365,7 +361,10 @@ const deck = (() => {
     if (mine) return;
     type(offered ?? "");
     // Safari drops the selection when the click that focused the box ends.
-    requestAnimationFrame(() => mine || input.select());
+    requestAnimationFrame(() => {
+      // A fast Tab has moved on by then, and select() would pull the focus back.
+      if (!mine && document.activeElement === input) input.select();
+    });
   });
   input.addEventListener("blur", () => {
     if (mine && !input.value) offer(true);
@@ -438,7 +437,7 @@ const deck = (() => {
       yellow: "Try to read the one file nobody reads.",
       rose: "Press Enter with nothing to say. Keep going.",
       teal: "On the big keyboard, press the key that Cerberus blocks.",
-      silver: "Leave, or reload. Then see what's still here.",
+      silver: "Do something, then leave or reload. See what's still here.",
     };
     const got = new Set(store.get("cerberus-finds") ?? []);
     const box = document.getElementById("finds");

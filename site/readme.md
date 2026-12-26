@@ -3,7 +3,7 @@
 One static page with a working demo of the Cerberus window. No build step and no dependencies: open
 `index.html`, or serve this folder from any static host.
 
-The idea of the page: Cerberus types, you press Enter. The prompt under the demo window types the
+The idea of the page: Cerberus types the prompt, you press Enter. The prompt under the demo window types the
 next step and waits, so pressing Enter again and again walks through all six demos.
 
 | File | What it is |
@@ -16,13 +16,21 @@ next step and waits, so pressing Enter again and again walks through all six dem
 | `js/board.js` | The keyboard of shortcuts |
 | `js/page.js` | The files nobody reads, download tabs and copy buttons |
 | `css/style.css` | The page and the window, in the app's own colours |
+| `css/noscript.css` | The page without JavaScript: only its text |
+| `img/preview.png` | The picture that link previews show, 1200 by 630 |
+| `404.html` | The page for an address that isn't there |
 | `fonts/` | IBM Plex Sans, SIL Open Font License |
 
 What the page says about the app comes from the repo's guide, and the shortcuts
 in `js/board.js` from `docs/guide/shortcuts.md`. Change them here when they change there.
 
-The guide's pages are built from `docs/guide.md` and `docs/guide/` into `site/guide/`, which git
-ignores. Run `node scripts/siteGuide.js` to see them here. `.github/workflows/site.yml` does the same
-and puts the site on GitHub Pages when a change reaches main. Reverting a change deploys the older site
+The guide's pages are built from `docs/guide.md` and `docs/guide/` into `site/guide/`, along with
+`sitemap.xml` and the cards in `embeds/`, which Discord shows for a link to the site. Git ignores all of
+them. Run `node scripts/siteGuide.js` to see them here. What the cards say is in `scripts/siteEmbed.js`.
+
+Every page has a content policy that allows only the site's own files. A `style` attribute or an inline
+script does nothing, so scripts set styles through `el.style`.
+
+`.github/workflows/site.yml` runs the same script and puts the site on GitHub Pages when a change reaches main. Reverting a change deploys the older site
 only while that workflow is still there. To take the site down, unpublish it in the repo's Pages
 settings and check that the address is gone.

@@ -508,6 +508,24 @@ h2 {
   font-size: 15px;
   font-weight: 550;
 }
+.pad[data-feature="limit"] {
+  --c: #4d94ff;
+}
+.pad[data-feature="message"] {
+  --c: #45d062;
+}
+.pad[data-feature="task"] {
+  --c: #a970ff;
+}
+.pad[data-feature="search"] {
+  --c: #ffc21a;
+}
+.pad[data-feature="services"] {
+  --c: #14d3c5;
+}
+.pad[data-feature="crash"] {
+  --c: #ff5c9d;
+}
 .pad svg {
   flex: none;
   width: 19px;
@@ -1666,6 +1684,14 @@ mark {
   .pop {
     padding: 14px;
   }
+  /* A long popup scrolls under its buttons, which always show. */
+  .pop .btns {
+    position: sticky;
+    bottom: -14px;
+    margin: 0 -14px -14px;
+    padding: 12px 14px 14px;
+    background: var(--raised);
+  }
 }
 
 @media (min-width: 1001px) and (max-width: 1260px) {
@@ -1695,11 +1721,14 @@ mark {
     gap: 2px 16px;
     font-size: 13px;
   }
-  .body {
-    grid-template-columns: 184px minmax(0, 1fr) 208px;
-  }
-  .body.no-panel {
-    grid-template-columns: 184px minmax(0, 1fr);
+  /* Not for the narrow window above, whose one part has the whole width. */
+  @container app (min-width: 700.02px) {
+    .body {
+      grid-template-columns: 184px minmax(0, 1fr) 208px;
+    }
+    .body.no-panel {
+      grid-template-columns: 184px minmax(0, 1fr);
+    }
   }
   .pad {
     flex-direction: column;
@@ -1971,4 +2000,12 @@ mark {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ---------- a page that isn't there ---------- */
+
+.lost {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 18vh var(--edge) 64px;
 }

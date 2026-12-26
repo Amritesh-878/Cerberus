@@ -134,6 +134,7 @@ const demo = (() => {
   let used = structuredClone(USED);
   let pop = null;
   let drawnPop = null;
+  let opener = {};
   let view = "chat";
   let dead = "";
   let focus = "";
@@ -141,6 +142,8 @@ const demo = (() => {
   // True while the prompt under the window runs a step: it keeps the focus it has.
   let outside = false;
   const done = new Set();
+  // Each tab's newest reply, so an older one still being written stops.
+  const turns = new Map();
   const services = [
     { name: "dev server", up: "localhost:5173", state: "up", exits: [] },
     { name: "tunnel", up: "cloudflared, port 5173", state: "up", exits: [] },
@@ -154,6 +157,7 @@ const demo = (() => {
 
   const kept = store.get(KEY);
   const back = Boolean(kept?.tabs?.length);
+  let acted = back;
   if (back) {
     s = kept;
     sleep();
@@ -173,13 +177,15 @@ const demo = (() => {
 
   /* ---------- actions ---------- */
 
-  /** Adds the lines one by one, then runs done. A restart in between stops it. */
+  /** Adds the lines one by one, then runs done. A restart, a newer reply or the tab's end stops it. */
   function reply(t, lines, done) {
     t.state = "busy";
+    const turn = {};
+    turns.set(t.id, turn);
     draw();
     let i = 0;
     const next = () => {
-      if (t.state !== "busy") return;
+      if (t.state !== "busy" || turns.get(t.id) !== turn) return;
       if (i < lines.length) {
         t.chat = [...t.chat, lines[i++]];
         draw();
@@ -405,6 +411,7 @@ const demo = (() => {
   function startTask() {
     const id = "TASK-013";
     s.tabs = s.tabs.filter((t) => t.id !== "coder-2");
+    turns.delete("coder-2");
     const at = s.tabs.findIndex((t) => t.id === "coder");
     s.tabs.splice(at + 1, 0, {
       id: "coder-2",
@@ -614,7 +621,12 @@ const demo = (() => {
   const button = (label, onclick, cls, key) =>
     h(
       "button",
-      { type: "button", class: cls, onclick, "data-key": key },
+      {
+        type: "button",
+        class: cls,
+        onclick,
+        "data-key": key ?? `button-${label}`,
+      },
       label,
     );
 
@@ -761,6 +773,7 @@ const demo = (() => {
         {
           class: "log",
           "data-log": t.id,
+          "data-key": `log-${t.id}`,
           tabindex: 0,
           role: "log",
           "aria-label": `Chat of ${t.name}`,
@@ -815,14 +828,17 @@ const demo = (() => {
     );
   }
 
-  const meter = (label, value, c) =>
-    h(
+  function meter(label, value, c) {
+    const bar = h("i", { c });
+    bar.style.width = `${value}%`;
+    return h(
       "div",
       { class: "meter" },
       h("span", null, label),
-      h("span", { class: "track" }, h("i", { style: `width:${value}%`, c })),
+      h("span", { class: "track" }, bar),
       h("span", null, `${value}%`),
     );
+  }
 
   function panel() {
     const t = active() ?? tab("planner");
@@ -965,7 +981,13 @@ const demo = (() => {
         h(
           "label",
           null,
-          h("input", { type: "radio", name, checked: on, onchange: pick }),
+          h("input", {
+            type: "radio",
+            name,
+            checked: on,
+            onchange: pick,
+            "data-key": `radio-${label}`,
+          }),
           account ? dot(account) : null,
           label,
         );
@@ -1049,6 +1071,21 @@ const demo = (() => {
   const focusIn = (selector) =>
     root.querySelector(selector)?.focus({ preventScroll: true });
 
+  /** After a popup: what opened it, or the chat on screen. Never a text box, which opens a phone's keyboard. */
+  function focusBack() {
+    const from = opener.tab === s.active && opener.key;
+    const places = [
+      from && !from.startsWith("prompt-") && `[data-key="${from}"]`,
+      `[data-key="log-${s.active}"]`,
+      ".views [aria-pressed=true]",
+      `[data-key="tab-${s.active}"]`,
+    ];
+    for (const place of places.filter(Boolean)) {
+      focusIn(place);
+      if (root.contains(document.activeElement)) return;
+    }
+  }
+
   /** Draws everything again, keeping the focus, the caret, the scroll and the moving bars. */
   function draw() {
     if (outside) focus = "";
@@ -1124,10 +1161,14 @@ const demo = (() => {
     }
     // A popup that opened from a click in the window takes the focus, but never from someone typing.
     const opened = pop !== drawnPop && !had?.matches("textarea");
+    if (pop && !drawnPop) opener = { key: had?.dataset.key, tab: s.active };
     drawnPop = pop;
     if (had && pop && (opened || !root.contains(document.activeElement)))
       focusIn(".pop textarea, .pop input, .pop button");
-    store.set(KEY, s);
+    if (had && !pop && !root.contains(document.activeElement)) focusBack();
+    // Nothing is kept until something was done, so nobody is welcomed back to a page they only looked at.
+    if (acted) store.set(KEY, s);
+    acted = true;
     emit("drawn");
   }
 

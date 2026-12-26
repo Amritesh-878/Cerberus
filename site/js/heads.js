@@ -105,10 +105,10 @@ const heads = (() => {
           type: "button",
           class: "head",
           "aria-label": `${name} head`,
-          style: `--i:${i}`,
         },
         h("span", { class: "face" }, h("i", null, face())),
       );
+      el.style.setProperty("--i", i);
       const head = { el, ledge, i, timer: 0 };
       ledge.append(el);
       all.push(head);
