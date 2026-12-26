@@ -1193,7 +1193,7 @@ pub async fn set_setup_step(
 ) -> Result<Profiles, AccountsError> {
     blocking(move || {
         let accounts = app.state::<Accounts>();
-        accounts.set_setup(step)
+        accounts.set_setup(step, &app.package_info().version.to_string())
     })
     .await
 }

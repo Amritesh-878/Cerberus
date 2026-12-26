@@ -46,6 +46,7 @@ jobs:
           workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/releaseNotes.js
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm test

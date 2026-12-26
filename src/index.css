@@ -2058,6 +2058,26 @@ kbd {
   border-radius: 8px;
 }
 
+.update-setting .own-notes {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0;
+  margin-bottom: 12px;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.own-notes[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.notes-of {
+  font-weight: 600;
+}
+
 /* Long notes scroll here, sized so the step above them stays in the window. */
 .update-notes {
   max-height: max(160px, calc(100vh - 340px));

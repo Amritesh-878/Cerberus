@@ -68,13 +68,13 @@ function List(props: { list: Extract<Block, { kind: "list" }> }) {
 }
 
 /** The notes as text elements; HTML in them is never read as HTML. */
-export function ReleaseNotes(props: { markdown: string }) {
+export function ReleaseNotes(props: { markdown: string; label: string }) {
   const blocks = createMemo(() => parseNotes(props.markdown));
   return (
     <div
       class="update-notes"
       role="region"
-      aria-label="Release notes"
+      aria-label={props.label}
       tabindex="0"
     >
       <For each={blocks()}>

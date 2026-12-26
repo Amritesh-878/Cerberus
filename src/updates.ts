@@ -47,6 +47,11 @@ export function updateOnStart(): Promise<
   return invoke("update_on_start");
 }
 
+/** The running version, on the first start after an update to it; `null` on every other. No network. */
+export function justUpdated(): Promise<string | null> {
+  return invoke<string | null>("update_just_done");
+}
+
 let checkSaving: Promise<unknown> = Promise.resolve();
 
 /** One save at a time, so the last choice made is the one kept. */

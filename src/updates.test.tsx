@@ -16,6 +16,10 @@ import {
   openSettings,
 } from "./harness";
 
+vi.mock("./ownNotes", () => ({
+  OWN_NOTES: "## Mine\n* what 1.1.2 brought <img src=x>",
+}));
+
 let now = 0;
 
 beforeEach(() => {
@@ -39,6 +43,8 @@ function refuse(reason: string): Promise<never> {
   // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the core rejects with a string, not an Error
   return Promise.reject(reason);
 }
+
+const OWN = "What's new in this version";
 
 const never = () => new Promise(() => undefined);
 
@@ -468,7 +474,9 @@ test("a package manager's install says to update there and offers no button", as
   expect(section(root).textContent).toContain(
     "Installed by your package manager. Update it there.",
   );
-  expect(section(root).querySelector("button")).toBeNull();
+  expect(
+    [...section(root).querySelectorAll("button")].map((b) => b.textContent),
+  ).toEqual([OWN]);
   expect(calls).toEqual(["update_about"]);
   expect(section(root).querySelector("input")).toBeNull();
 });
@@ -482,6 +490,7 @@ test("Review keeps the news while Accounts can't open, as during setup", async (
   const updates = createUpdates({
     shown: () => open,
     show: () => undefined,
+    clear: () => true,
     changed: () => undefined,
   });
   updates.install({
@@ -781,5 +790,119 @@ test("turning the check on in Accounts takes the card that says it is off away",
     ?.click();
   await settle();
 
+  expect(corner(root)).toBeNull();
+});
+
+const notesShown = (root: HTMLElement) =>
+  [...section(root).querySelectorAll(".update-notes")].map((notes) => [
+    notes.getAttribute("aria-label"),
+    notes.querySelector("h4")?.textContent,
+  ]);
+
+test("About opens and closes the running version's own notes, and asks nothing for them", async () => {
+  const { root, calls } = await accounts();
+  expect(notesShown(root)).toEqual([]);
+  expect(button(root, OWN).getAttribute("aria-expanded")).toBe("false");
+
+  click(root, OWN);
+  await settle();
+
+  expect(notesShown(root)).toEqual([["Release notes for 1.1.2", "Mine"]]);
+  expect(section(root).querySelector("li")?.textContent).toBe(
+    "what 1.1.2 brought <img src=x>",
+  );
+  expect(button(root, OWN).getAttribute("aria-expanded")).toBe("true");
+  expect(calls).toEqual(["update_about"]);
+
+  click(root, OWN);
+  await settle();
+  expect(notesShown(root)).toEqual([]);
+});
+
+test("an offer folds the running version's notes, and each names its version", async () => {
+  const { root } = await accounts();
+  click(root, OWN);
+  click(root, "Check for updates");
+  await settle();
+
+  expect(notesShown(root)).toEqual([["Release notes for 1.1.3", "New"]]);
+  expect(section(root).textContent).toContain(
+    "New in 1.1.3, which you don't have yet",
+  );
+
+  click(root, OWN);
+  await settle();
+  expect(notesShown(root)).toEqual([
+    ["Release notes for 1.1.2", "Mine"],
+    ["Release notes for 1.1.3", "New"],
+  ]);
+});
+
+test("the first start after an update says so, and What's new opens its notes in About", async () => {
+  const { root, calls } = await starting([{ kind: "nothing" }], {
+    update_just_done: () => "1.1.2",
+  });
+  const before = document.activeElement;
+
+  expect(corner(root)?.textContent).toContain("Cerberus was updated to 1.1.2");
+  expect(document.activeElement).toBe(before);
+  click(corner(root) ?? root, "What's new");
+  await settle();
+
+  expect(corner(root)).toBeNull();
+  expect(notesShown(root)).toEqual([["Release notes for 1.1.2", "Mine"]]);
+  expect(calls).toEqual(["update_on_start"]);
+
+  // Opened by the card once, not each time Accounts opens.
+  click(root, "Done");
+  openSettings(root);
+  await settle();
+  expect(notesShown(root)).toEqual([]);
+});
+
+test("the card after an update stays until it is closed, and only then gives way to a new version", async () => {
+  const { root } = await starting([AVAILABLE], {
+    update_just_done: () => "1.1.2",
+  });
+  expect(corner(root)?.textContent).toContain("Cerberus was updated to 1.1.2");
+
+  click(corner(root) ?? root, "Close");
+  await settle();
+
+  expect(corner(root)?.textContent).toContain("Cerberus 1.1.3 is available");
+});
+
+test("the card after an update waits while a dialog is open", async () => {
+  const { root } = await starting([{ kind: "nothing" }], {
+    update_just_done: () => "1.1.2",
+  });
+
+  click(root, "Settings menu");
+  [...root.querySelectorAll<HTMLElement>("[role=menuitem]")]
+    .find((item) => item.textContent.startsWith("Keyboard shortcuts"))
+    ?.click();
+  await settle();
+  expect(root.querySelector("[aria-modal=true]")).not.toBeNull();
+  expect(corner(root)).toBeNull();
+
+  root.querySelector<HTMLElement>(".sheet button")?.click();
+  await settle();
+  expect(corner(root)?.textContent).toContain("Cerberus was updated to 1.1.2");
+});
+
+test("first setup is never asked whether Cerberus was updated", async () => {
+  let asked = 0;
+  const { root } = await starting(
+    [],
+    {
+      update_just_done: () => {
+        asked += 1;
+        return "1.1.2";
+      },
+    },
+    { ...SAVED, setup: "install" },
+  );
+
+  expect(asked).toBe(0);
   expect(corner(root)).toBeNull();
 });

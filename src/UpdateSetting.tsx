@@ -10,6 +10,8 @@ import {
 } from "solid-js";
 
 import { workSummary } from "./closing";
+import { ChevronIcon } from "./icons";
+import { OWN_NOTES } from "./ownNotes";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { SettingSwitch } from "./SettingSwitch";
 import type { Confirming, Updates } from "./updateState";
@@ -119,7 +121,7 @@ function UpdateSteps(props: { updates: Updates }) {
     const now = step();
     return now.kind === "failed" ? now.message : undefined;
   };
-  const notes = () => found()?.notes ?? asked()?.found.notes;
+  const offered = () => found() ?? asked()?.found;
 
   return (
     <>
@@ -165,8 +167,18 @@ function UpdateSteps(props: { updates: Updates }) {
           )}
         </Match>
       </Switch>
-      <Show when={notes()}>
-        {(markdown) => <ReleaseNotes markdown={markdown()} />}
+      <Show when={offered()?.notes ? offered() : undefined}>
+        {(update) => (
+          <>
+            <p class="notes-of">
+              New in {update().version}, which you don't have yet
+            </p>
+            <ReleaseNotes
+              markdown={update().notes}
+              label={`Release notes for ${update().version}`}
+            />
+          </>
+        )}
       </Show>
       <Show when={props.updates.canCheck()}>
         <button
@@ -177,6 +189,53 @@ function UpdateSteps(props: { updates: Updates }) {
         >
           Check for updates
         </button>
+      </Show>
+    </>
+  );
+}
+
+/** The running version's notes, closed until opened here or from the card after an update. */
+function OwnNotes(props: { version: string; updates: Updates }) {
+  const [open, setOpen] = createSignal(false);
+  let toggle: HTMLButtonElement | undefined;
+  const show = (block: ScrollLogicalPosition) => {
+    setOpen(true);
+    // About ends the page, so the notes open below the window; they are drawn by the next task.
+    setTimeout(() => {
+      toggle?.closest("section")?.scrollIntoView({ block });
+    });
+  };
+  createEffect(() => {
+    // An offer brings its own notes, so these fold and only one version's are in view.
+    if (props.updates.step().kind === "available") setOpen(false);
+  });
+  createEffect(() => {
+    if (!props.updates.toNotes()) return;
+    toggle?.focus();
+    show("start");
+  });
+  return (
+    <>
+      <button
+        type="button"
+        class="own-notes"
+        aria-expanded={open()}
+        ref={(el) => {
+          toggle = el;
+        }}
+        onClick={() => {
+          if (open()) setOpen(false);
+          else show("nearest");
+        }}
+      >
+        What's new in this version
+        <ChevronIcon />
+      </button>
+      <Show when={open()}>
+        <ReleaseNotes
+          markdown={OWN_NOTES}
+          label={`Release notes for ${props.version}`}
+        />
       </Show>
     </>
   );
@@ -259,6 +318,7 @@ export function UpdateSetting(props: { updates: Updates; onStart: boolean }) {
           }}
         >
           <p>Cerberus {app().version}</p>
+          <OwnNotes version={app().version} updates={props.updates} />
           <Show
             when={!app().packageManaged}
             fallback={

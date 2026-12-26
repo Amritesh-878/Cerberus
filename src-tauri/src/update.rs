@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -397,6 +398,33 @@ fn begin_start(
     Ok(step)
 }
 
+/// Whether this is the first start of `running` after an older version, noted at once so it is said once.
+fn just_updated(accounts: &Accounts, running: &Version) -> Result<bool, AccountsError> {
+    let version = running.to_string();
+    if accounts.load()?.last_version.as_ref() == Some(&version) {
+        return Ok(false);
+    }
+    let mut updated = false;
+    accounts.update(|p| {
+        updated = match p.last_version.replace(version) {
+            Some(last) => Version::parse(&last).is_ok_and(|last| last < *running),
+            // Versions before this was noted left nothing, and only a finished setup tells them from a first install.
+            None => p.setup.is_none(),
+        };
+        Ok(())
+    })?;
+    Ok(updated)
+}
+
+/// The running version on the first start after an update to it, however it was installed. No network.
+#[tauri::command]
+pub async fn update_just_done(app: AppHandle) -> Result<Option<String>, UpdateError> {
+    let version = app.package_info().version.clone();
+    let running = version.to_string();
+    let updated = blocking(move || just_updated(&app.state::<Accounts>(), &version)).await?;
+    Ok(updated.then_some(running))
+}
+
 /// Asks GitHub only after the user's yes, and at most once a day.
 #[tauri::command]
 pub async fn update_on_start(
@@ -542,6 +570,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::accounts::SetupStep;
     use crate::accounts::testdir::TestDir;
     use crate::services::{Phase, ServiceView};
 
@@ -798,6 +827,66 @@ mod tests {
         accounts.set_check_updates(true).unwrap();
         assert_eq!(begin(), StartStep::Nothing);
         assert_eq!(accounts.load().unwrap().updates_checked, None);
+    }
+
+    fn accounts_in(dir: &TestDir) -> Accounts {
+        Accounts::new(dir.path(), dir.path().to_path_buf())
+    }
+
+    fn started(accounts: &Accounts, version: &str) -> bool {
+        just_updated(accounts, &Version::parse(version).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_newer_version_says_so_on_its_first_start_only() {
+        let dir = TestDir::new();
+        // As 1.1.8 leaves it: setup finished, and no word on which version ran.
+        let file = dir.path().join("profiles.json");
+        std::fs::write(
+            &file,
+            r#"{"version":3,"nextId":0,"accounts":[],"defaultAccount":null,
+            "shell":null,"startFolder":null}"#,
+        )
+        .unwrap();
+
+        assert!(started(&accounts_in(&dir), "1.2.0"));
+        assert!(!started(&accounts_in(&dir), "1.2.0"), "after a restart");
+        assert!(started(&accounts_in(&dir), "1.10.0"));
+        assert!(!started(&accounts_in(&dir), "1.9.0"), "an older version");
+        assert!(!started(&accounts_in(&dir), "1.9.0"));
+
+        let raw = std::fs::read_to_string(file).unwrap();
+        assert!(raw.contains(r#""version": 3"#), "{raw}");
+        assert!(raw.contains(r#""lastVersion": "1.9.0""#), "{raw}");
+    }
+
+    #[test]
+    fn a_first_install_never_says_it_was_updated() {
+        let dir = TestDir::new();
+        let accounts = accounts_in(&dir);
+
+        accounts
+            .set_setup(Some(SetupStep::Accounts), "1.2.0")
+            .unwrap();
+        assert_eq!(accounts.load().unwrap().last_version, None);
+        accounts.set_setup(None, "1.2.0").unwrap();
+
+        assert!(!started(&accounts, "1.2.0"));
+        assert!(started(&accounts, "1.2.1"));
+    }
+
+    #[test]
+    fn an_update_that_starts_in_setup_is_said_once_setup_ends() {
+        let dir = TestDir::new();
+        let accounts = accounts_in(&dir);
+        accounts.set_setup(None, "1.2.0").unwrap();
+        accounts
+            .set_setup(Some(SetupStep::Install), "1.2.0")
+            .unwrap();
+
+        accounts.set_setup(None, "1.2.1").unwrap();
+
+        assert!(started(&accounts, "1.2.1"));
     }
 
     #[test]

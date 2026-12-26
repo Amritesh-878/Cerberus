@@ -6,6 +6,7 @@ import {
   type Checked,
   checkForUpdate,
   installUpdate,
+  justUpdated,
   type Running,
   setCheckUpdates,
   updateOnStart,
@@ -58,6 +59,8 @@ interface CardButton {
 export function createUpdates(page: {
   shown: () => boolean;
   show: () => void;
+  /** Neither setup nor a dialog has the window, so a card that can wait may show. */
+  clear: () => boolean;
   /** Takes the profiles a saved answer came back with. */
   changed: (fresh: Profiles) => void;
 }) {
@@ -79,6 +82,10 @@ export function createUpdates(page: {
   const [toAbout, setToAbout] = createSignal(false);
   // Said once after a no, since the card it came from is the only place that offered the check.
   const [turnedOff, setTurnedOff] = createSignal(false);
+  // The version this start is the first of, until its card is answered.
+  const [updatedTo, setUpdatedTo] = createSignal<string>();
+  // The card asked for this version's notes, which About opens once it shows.
+  const [toNotes, setToNotes] = createSignal(false);
 
   const fail = (what: string, error: unknown) => {
     setStep({
@@ -100,8 +107,7 @@ export function createUpdates(page: {
       now.kind === "confirming" ? { ...now, clicked: true } : now,
     );
   };
-  /** Runs once the app is up; quiet unless there is a question or a new version. */
-  const start = () => {
+  const askCore = () => {
     const asked = choices;
     updateOnStart().then(
       (news) => {
@@ -119,6 +125,18 @@ export function createUpdates(page: {
       },
     );
   };
+  /** Runs once the app is up; quiet unless Cerberus was updated, has a question or finds a new version. */
+  const start = () => {
+    justUpdated().then(
+      (version) => {
+        setUpdatedTo(version ?? undefined);
+      },
+      (error: unknown) => {
+        console.error("no word on whether Cerberus was updated:", error);
+      },
+    );
+    askCore();
+  };
   const checkOnStart = async (on: boolean) => {
     page.changed(await setCheckUpdates(on));
     choices += 1;
@@ -133,7 +151,7 @@ export function createUpdates(page: {
       () => {
         setSaving(false);
         if (on) {
-          start();
+          askCore();
           return;
         }
         setCardOpen(false);
@@ -172,6 +190,7 @@ export function createUpdates(page: {
     atAbout: () => {
       setToAbout(false);
     },
+    toNotes,
     /** Step one's button: reads what a restart would end, then asks. */
     ask: (found: Found) => {
       updateRunning().then(
@@ -231,6 +250,30 @@ export function createUpdates(page: {
     },
     card: (): Card | undefined => {
       const now = step();
+      const updated = updatedTo();
+      // First, so news that arrives later never changes the buttons under the pointer.
+      if (updated !== undefined)
+        return page.clear()
+          ? {
+              title: `Cerberus was updated to ${updated}`,
+              text: "What's new stays in Accounts > About.",
+              yes: {
+                label: "What's new",
+                run: () => {
+                  page.show();
+                  if (!page.shown()) return;
+                  setUpdatedTo(undefined);
+                  setToNotes(true);
+                },
+              },
+              no: {
+                label: "Close",
+                run: () => {
+                  setUpdatedTo(undefined);
+                },
+              },
+            }
+          : undefined;
       const ask = asking();
       if (ask)
         return {
@@ -294,6 +337,7 @@ export function createUpdates(page: {
     /** Accounts closed: an answer that needs nothing kept is asked for afresh next time. */
     left: () => {
       setToAbout(false);
+      setToNotes(false);
       const now = step();
       const kept =
         now.kind === "checking" ||

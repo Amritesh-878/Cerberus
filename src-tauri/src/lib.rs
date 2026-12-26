@@ -298,6 +298,7 @@ pub fn run() {
             update::update_about,
             update::update_check,
             update::update_on_start,
+            update::update_just_done,
             update::update_running,
             update::update_install,
             update::update_open_link,
