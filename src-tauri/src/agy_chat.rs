@@ -343,6 +343,7 @@ impl Shells {
 mod tests {
     use super::*;
     use crate::live::agy::{read, tests::REPLAY};
+    use crate::sessions::hold::COMMAND_HOLD_MS;
 
     const FIRST: &str = "11111111-1111-4111-8111-111111111111";
     const SECOND: &str = "22222222-2222-4222-8222-222222222222";

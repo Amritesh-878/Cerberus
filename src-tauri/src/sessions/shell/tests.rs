@@ -276,6 +276,10 @@ impl Report for Seen {
         self.push(format!("session {id}"));
     }
 
+    fn command(&mut self, runs: bool) {
+        self.push(format!("command {runs}"));
+    }
+
     fn state(&mut self, state: TabState) {
         self.push(format!("state {}", serde_json::to_string(&state).unwrap()));
     }

@@ -41,6 +41,8 @@ struct Tracker {
     /// When the prompt last seen opened, so the next one is told from it.
     asked: Option<u64>,
     hold: CommandHold,
+    /// Whether the last turn left a background command running.
+    command: bool,
     /// The chat the tab was started to resume, until its session file names it.
     resumed: Option<String>,
     /// The chat last reported as the one running.
@@ -123,6 +125,16 @@ impl Tracker {
         }
         self.state = state;
         state
+    }
+
+    /// Whether the turn left a background command running, once per change; a turn under way doesn't say.
+    fn command(&mut self, status: Status) -> Option<bool> {
+        let runs = match status {
+            Status::Shell => true,
+            Status::Idle => false,
+            Status::Busy | Status::Waiting { .. } | Status::Unknown => return None,
+        };
+        (std::mem::replace(&mut self.command, runs) != runs).then_some(runs)
     }
 
     /// The chat to save, once: Claude Code writes its transcript on the first message, and an empty chat cannot be resumed.
@@ -265,6 +277,8 @@ impl Finder {
 /// What one poll found new.
 #[derive(Default)]
 pub(super) struct Look {
+    /// Whether the turn left a background command running.
+    pub command: Option<bool>,
     pub state: Option<TabState>,
     /// The chat the process now runs, saved or not.
     pub running: Option<String>,
@@ -314,6 +328,7 @@ impl Follower {
                 .flatten()
         });
         Look {
+            command: self.tracker.command(session.status),
             state,
             running: self
                 .tracker
@@ -351,6 +366,7 @@ pub fn watch(
     stop: Receiver<()>,
     mut on_running: impl FnMut(&str) + Send + 'static,
     mut on_session: impl FnMut(&str) + Send + 'static,
+    mut on_command: impl FnMut(bool) + Send + 'static,
     mut on_state: impl FnMut(TabState) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new().spawn(move || {
@@ -359,6 +375,9 @@ pub fn watch(
             let look = follower.step();
             if let Some(id) = look.running {
                 on_running(&id);
+            }
+            if let Some(runs) = look.command {
+                on_command(runs);
             }
             if let Some(state) = look.state {
                 on_state(state);
@@ -493,6 +512,17 @@ mod tests {
         let changed = tracker.observe(&file(FIRST, Status::Shell), NOW + 1, no_limit);
 
         assert_eq!(changed, Some(TabState::Working));
+    }
+
+    #[test]
+    fn a_command_left_running_is_told_until_a_turn_ends_without_one() {
+        let mut tracker = Tracker::default();
+
+        assert_eq!(tracker.command(Status::Idle), None);
+        assert_eq!(tracker.command(Status::Shell), Some(true));
+        assert_eq!(tracker.command(Status::Shell), None);
+        assert_eq!(tracker.command(Status::Busy), None);
+        assert_eq!(tracker.command(Status::Idle), Some(false));
     }
 
     #[test]
@@ -807,6 +837,7 @@ mod tests {
             stopped,
             |_| {},
             move |id| sessions.lock().unwrap().push(format!("session {id}")),
+            |_| {},
             move |state| {
                 let json = serde_json::to_string(&state).unwrap();
                 states.lock().unwrap().push(format!("state {json}"));
@@ -903,6 +934,7 @@ mod tests {
             stopped,
             |_| {},
             move |id| sessions.lock().unwrap().push(id.to_owned()),
+            |_| {},
             move |_| states.lock().unwrap().push("state".to_owned()),
         )
         .unwrap();

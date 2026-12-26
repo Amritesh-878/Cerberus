@@ -402,6 +402,8 @@ pub async fn pty_spawn(
                     saved.set_session(tab, Cli::Claude, session);
                 }
             };
+            let commanding = doing.clone();
+            let on_command = move |runs: bool| commanding.left_command(runs);
             let state_ran = Arc::clone(&ran);
             let on_state = move |state: TabState| {
                 state_ran.store(true, Ordering::SeqCst);
@@ -414,7 +416,9 @@ pub async fn pty_spawn(
                 }
             };
             // Without a watcher the tab still works; it only loses its board mark and resume.
-            match watch(watched, stopped, on_running, on_session, on_state) {
+            match watch(
+                watched, stopped, on_running, on_session, on_command, on_state,
+            ) {
                 Ok(watcher) => {
                     if let Some(tab) = tab {
                         running.watching(tab, watcher);
@@ -639,6 +643,10 @@ impl Report for TabReport {
         if let Ok(body) = HandChat::Kept.body() {
             let _ = self.events.send(body);
         }
+    }
+
+    fn command(&mut self, runs: bool) {
+        self.doing.left_command(runs);
     }
 
     fn state(&mut self, state: TabState) {

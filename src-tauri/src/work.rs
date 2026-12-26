@@ -38,6 +38,8 @@ struct Now {
     state: Option<TabState>,
     /// Background commands, as Antigravity counts them; `None` until it has said.
     commands: Option<u32>,
+    /// Claude's last turn left a background command running, whether live cards are on or not.
+    left_command: bool,
     /// A chat typed in the shell runs, and whether its background tasks are reported.
     typed: Option<bool>,
 }
@@ -57,6 +59,10 @@ impl Doing {
 
     pub fn commands(&self, running: u32) {
         self.now().commands = Some(running);
+    }
+
+    pub fn left_command(&self, runs: bool) {
+        self.now().left_command = runs;
     }
 
     pub fn chat_started(&self, reports: bool) {
@@ -111,10 +117,12 @@ fn work_of(
     };
     let command = shell && now.typed.is_none() && command();
     let seen = now.commands.is_some() || (tasks.is_some() && now.typed != Some(false));
+    // The cards count that command too, so it adds nothing to theirs.
+    let claudes = tasks.unwrap_or(0).max(u32::from(now.left_command));
     let work = Work {
         tab,
         chat,
-        tasks: now.commands.unwrap_or(0).saturating_add(tasks.unwrap_or(0)),
+        tasks: now.commands.unwrap_or(0).saturating_add(claudes),
         command,
         unseen: !seen && (!shell || now.typed.is_some()),
     };
@@ -201,6 +209,30 @@ mod tests {
                 ..working(3)
             })
         );
+    }
+
+    #[test]
+    fn a_command_a_claude_chat_left_running_counts_once() {
+        let left = Now {
+            left_command: true,
+            ..said(TabState::Idle)
+        };
+        let claude = |tasks| work_of(3, Runs::Program, left, tasks, never);
+
+        assert_eq!(
+            claude(Some(1)).map(|w| (w.tasks, w.unseen)),
+            Some((1, false))
+        );
+        assert_eq!(claude(Some(3)).map(|w| w.tasks), Some(3));
+        let cards_off = claude(None).map(|w| (w.tasks, w.unseen));
+        assert_eq!(cards_off, Some((1, true)));
+    }
+
+    #[test]
+    fn a_claude_chat_that_asks_has_work() {
+        let work = work_of(3, Runs::Program, said(TabState::Asking), Some(0), never);
+
+        assert_eq!(work.and_then(|w| w.chat), Some(Busy::Asking));
     }
 
     #[test]

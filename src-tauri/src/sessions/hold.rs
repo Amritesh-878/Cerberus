@@ -1,7 +1,7 @@
 //! How long a turn that ended with its background command still running counts as working.
 
 /// A build wakes the chat again within this; a server never does.
-const COMMAND_HOLD_MS: u64 = 30_000;
+pub const COMMAND_HOLD_MS: u64 = 30_000;
 
 #[derive(Default)]
 pub struct CommandHold {
