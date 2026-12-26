@@ -57,7 +57,7 @@ login resumes; **Move to** the account that still has that login avoids it.
 
 **Accounts** (the person button at the bottom of the sidebar) adds, renames or removes accounts,
 and sets **New tabs use** (the account New tab and Start a task pick unless you choose another
-there), the shell the **Shell** button opens, where **New project** opens its folder picker, and
+there), **New tabs open** (the program a new tab opens in one click), the shell the **Shell** button opens, where **New project** opens its folder picker, and
 whether alerts and shell suggestions are on.
 
 - **Colours.** Each account has a tag: the first letter of its name in its colour. Click the tag here to
@@ -96,11 +96,20 @@ whether alerts and shell suggestions are on.
 
 ## Projects and tabs
 
-**New project** opens a folder picker, and the folder's name becomes the project's name. The
-**+** beside a project opens the new tab box beside it: pick the account, whether the tab goes on
-its own or under a planner, then **Claude Code** (Enter) or **Shell** (or **Antigravity CLI** or
-**Codex CLI**, when installed: see below). The tab starts in the
-project's folder. Ctrl+Shift+T (Cmd+T on macOS) opens the box beside the current project's **+**.
+**New project** opens a folder picker, and the folder's name becomes the project's name. The new tab
+box then opens for its first tab.
+
+The **+** beside a project opens a new tab there at once: your default program, on the **New tabs
+use** account, on its own, in the project's folder. The start page's button and Ctrl+Shift+T (Cmd+T
+on macOS) do the same in the shown tab's project, or in the last one when no tab is shown. The
+default is **New tabs open** in **Accounts**. Until you pick one it is the first of Claude Code,
+Antigravity CLI, Codex CLI and the shell that is installed. If the one you picked is uninstalled,
+that order applies until it is back.
+
+For anything else, open the new tab box: the small arrow beside the **+** or beside the start page's
+button, or Ctrl+Shift+N (Cmd+Shift+N on macOS). Pick the project, the account and whether the tab
+goes on its own or under a planner, then the program. Your default is first, so Enter opens it; Up
+and Down move between the programs.
 
 The account pill at the top right shows the shown tab's account and its sign-in. Clicking it
 opens the same menu as right-clicking the tab: **Move to `<account>`…** for the other
@@ -166,7 +175,7 @@ instead of beside it, with a close button in its own bar.
 
 ### Antigravity CLI and Codex CLI tabs
 
-The new tab box lists **Antigravity CLI** (`agy`) and **Codex CLI** (`codex`) under **Shell** when
+The new tab box lists **Antigravity CLI** (`agy`) and **Codex CLI** (`codex`) when
 they are installed, and neither when it isn't. `codex` is found on your `PATH`. `agy` is found in its
 installer's folder (`%LOCALAPPDATA%\agy\bin` on Windows, `~/.local/bin` on macOS and Linux), even
 when Cerberus started before the install, or on your `PATH` from a folder whose name has

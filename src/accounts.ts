@@ -48,6 +48,8 @@ export interface Profiles {
   defaultAccount: AccountId | null;
   /** The program id the Shell button opens; `null` opens the first shell installed. */
   shell: string | null;
+  /** What a new tab opens in one click, kept while that program is not installed; `null` opens the first installed one. */
+  newTabProgram: string | null;
   /** Where New project's folder picker opens; `null` leaves it to Windows. */
   startFolder: string | null;
   /** In pixels; `null` keeps the default. */
@@ -331,6 +333,10 @@ export function setSetupStep(step: Step | null): Promise<Profiles> {
 
 export function setShell(shell: string): Promise<Profiles> {
   return invoke<Profiles>("set_shell", { shell });
+}
+
+export function setNewTabProgram(program: string): Promise<Profiles> {
+  return invoke<Profiles>("set_new_tab_program", { program });
 }
 
 /** Resolves to `null` when the user cancels. */

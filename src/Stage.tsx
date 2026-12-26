@@ -12,7 +12,8 @@ import { RemovedNote } from "./RemovedNote";
 import { ServiceOutput } from "./ServiceOutput";
 import { act, isOn } from "./services";
 import { SplitEdge } from "./SidebarEdge";
-import { newTabLabel, setupGaps, stepFor } from "./steps";
+import { newTabLabel } from "./newTabs";
+import { setupGaps, stepFor } from "./steps";
 import { shellAccount, tabKind } from "./tab";
 import type { TabAlert } from "./tabsState";
 import { TerminalView } from "./Terminal";
@@ -174,12 +175,16 @@ function StagePage(props: { app: AppModel; profiles: Profiles }) {
       fallback={
         <Home
           project={launch().homeProject()?.name}
-          newTabLabel={newTabLabel(setup().programList())}
+          newTabLabel={newTabLabel(props.profiles, setup().programList())}
           hasProjects={props.app.tabs.tree().projects.length > 0}
           gaps={setupGaps(props.profiles, setup().programList())}
           treeError={props.app.tabs.treeError()}
           treeNotice={props.app.tabs.treeNotice()}
-          onNewTab={(anchor) => {
+          onNewTab={() => {
+            const project = launch().homeProject();
+            if (project) launch().openDefault(project.id);
+          }}
+          onPickTab={(anchor) => {
             const project = launch().homeProject();
             if (project)
               props.app.tabs.setOpening({

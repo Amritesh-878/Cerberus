@@ -85,6 +85,7 @@ test("Escape and the app's shortcuts do not leave setup", async () => {
 
   press("Escape");
   press("T", { ctrlKey: true, shiftKey: true });
+  press("N", { ctrlKey: true, shiftKey: true });
   press("Tab", { ctrlKey: true });
   press("A", { ctrlKey: true, shiftKey: true });
   await settle();

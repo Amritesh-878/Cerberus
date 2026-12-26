@@ -6,6 +6,8 @@ import { EMPTY } from "./harness";
 import { NewTab } from "./NewTab";
 import type { ProgramChoice } from "./pty";
 
+const DEMO = { id: 1, name: "demo", folder: "/home/u/demo" };
+
 let dispose: (() => void) | undefined;
 
 afterEach(() => {
@@ -46,15 +48,16 @@ function programs(): ProgramChoice[] {
   ];
 }
 
-test("listing the programs again keeps focus on the same row", () => {
-  const [listed, setListed] = createSignal(programs());
+function show(first: ProgramChoice[] | undefined) {
+  const [listed, setListed] = createSignal(first);
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(
     () => (
       <NewTab
-        project={{ id: 1, name: "demo", folder: "/home/u/demo" }}
-        planners={[]}
+        project={DEMO}
+        projects={[DEMO]}
+        planners={() => []}
         profiles={EMPTY}
         programs={listed()}
         programsError={undefined}
@@ -67,6 +70,11 @@ test("listing the programs again keeps focus on the same row", () => {
     ),
     root,
   );
+  return { root, setListed };
+}
+
+test("listing the programs again keeps focus on the same row", () => {
+  const { setListed } = show(programs());
   const focused = document.activeElement;
   expect(focused?.textContent).toContain("Antigravity CLI");
 
@@ -74,4 +82,21 @@ test("listing the programs again keeps focus on the same row", () => {
 
   expect(document.activeElement).toBe(focused);
   expect(document.activeElement?.textContent).toContain("Antigravity CLI");
+});
+
+test("a box opened before the programs load focuses the first once they do", () => {
+  const { root, setListed } = show(undefined);
+  expect(root.textContent).toContain("Looking for programs");
+
+  setListed(programs());
+
+  expect(root.textContent).not.toContain("Looking for programs");
+  expect(document.activeElement?.textContent).toContain("Antigravity CLI");
+});
+
+test("with one project the box names it and offers no list", () => {
+  const { root } = show(programs());
+
+  expect(root.querySelector(".menu-title strong")?.textContent).toBe("demo");
+  expect(root.querySelector("select")).toBeNull();
 });

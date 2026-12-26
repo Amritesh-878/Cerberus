@@ -91,6 +91,7 @@ export type Shortcut =
   | "nextTab"
   | "previousTab"
   | "newTab"
+  | "pickTab"
   | "closeTab"
   | "nextWaiting"
   | "panel"
@@ -105,6 +106,8 @@ const OTHER_CHORDS: Chords = [
   ["nextTab", "Ctrl+Tab"],
   ["previousTab", "Ctrl+Shift+Tab"],
   ["newTab", "Ctrl+Shift+T"],
+  // Ctrl+N is the next line in shells and lists, so the picker takes it only with Shift.
+  ["pickTab", "Ctrl+Shift+N"],
   ["nextWaiting", "Ctrl+Shift+A"],
   ["closeTab", "Ctrl+Shift+W"],
   // Ctrl+B is Claude Code's background-task key, so the panel takes it only with Shift.
@@ -124,6 +127,7 @@ const MAC_CHORDS: Chords = [
   ["nextTab", "Ctrl+Tab"],
   ["previousTab", "Ctrl+Shift+Tab"],
   ["newTab", "Cmd+T"],
+  ["pickTab", "Cmd+Shift+N"],
   ["nextWaiting", "Cmd+Shift+A"],
   ["closeTab", "Cmd+W"],
   ["panel", "Cmd+Shift+B"],
@@ -231,7 +235,11 @@ export function isReloadKey(
   return key === "r" && command && !other && !chord.altKey;
 }
 
-function keysOf(shortcut: Shortcut, platform: Platform): string {
+/** The keys to name in a button's tooltip. */
+export function keysOf(
+  shortcut: Shortcut,
+  platform: Platform = PLATFORM,
+): string {
   return chordsFor(platform).find(([s]) => s === shortcut)?.[1] ?? "";
 }
 
@@ -262,6 +270,7 @@ const SHEET_ROWS: readonly (readonly [Shortcut, string])[] = [
   ["nextTab", "Next tab"],
   ["previousTab", "Previous tab"],
   ["newTab", "New tab"],
+  ["pickTab", "New tab options"],
   ["closeTab", "Close tab"],
   ["nextWaiting", "Next chat waiting on you"],
   ["panel", "Right panel"],

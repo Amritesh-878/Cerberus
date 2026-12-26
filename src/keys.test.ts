@@ -183,6 +183,7 @@ describe("shortcutFor", () => {
       "previousTab",
     ],
     ["Ctrl+Shift+T", chord("T", { ctrlKey: true, shiftKey: true }), "newTab"],
+    ["Ctrl+Shift+N", chord("N", { ctrlKey: true, shiftKey: true }), "pickTab"],
     ["Ctrl+Shift+W", chord("W", { ctrlKey: true, shiftKey: true }), "closeTab"],
     [
       "Ctrl+Shift+A",
@@ -197,6 +198,7 @@ describe("shortcutFor", () => {
   test.each([
     ["Ctrl+T, Claude Code's task list", chord("t", { ctrlKey: true })],
     ["Ctrl+W, delete a word", chord("w", { ctrlKey: true })],
+    ["Ctrl+N, next line", chord("n", { ctrlKey: true })],
     ["Shift+Tab, Claude Code's mode switch", chord("Tab", { shiftKey: true })],
     ["Ctrl+C", chord("c", { ctrlKey: true })],
     ["Ctrl+A, start of line", chord("a", { ctrlKey: true })],
@@ -216,6 +218,7 @@ describe("shortcutFor", () => {
 describe("shortcutFor on macOS", () => {
   test.each([
     ["Cmd+T", chord("t", { metaKey: true }), "newTab"],
+    ["Cmd+Shift+N", chord("n", { metaKey: true, shiftKey: true }), "pickTab"],
     ["Cmd+W", chord("w", { metaKey: true }), "closeTab"],
     ["Cmd+Shift+B", chord("b", { metaKey: true, shiftKey: true }), "panel"],
     [

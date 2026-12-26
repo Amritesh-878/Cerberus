@@ -97,6 +97,8 @@ SHA-256 so you can check a download.
   and PRs (with **Create PR** and **Open in VS Code**), its worktrees with stale ones removed on
   request, **Edit environment** for the tab's name, folders and variables, and the skills and MCP
   servers its `claude` loads.
+- **New tabs in one click** open the program you use most; the arrow beside the button picks another
+  program, account or project.
 - **Antigravity CLI and Codex CLI tabs** run those programs when they are installed. An Antigravity tab
   resumes its own chat and shows its title, marks, context and limits, and the search box finds
   Antigravity chats by title. Cerberus never signs in to either or reads their config
@@ -109,7 +111,8 @@ More on each, and how it works: [`docs/guide.md`](docs/guide.md).
 | Action | Windows and Linux | macOS |
 |---|---|---|
 | Next or previous tab | Ctrl+Tab, Ctrl+Shift+Tab | Cmd+Shift+] / [ (or Ctrl+Tab) |
-| New tab | Ctrl+Shift+T | Cmd+T |
+| New tab, on your default program | Ctrl+Shift+T | Cmd+T |
+| New tab options | Ctrl+Shift+N | Cmd+Shift+N |
 | Close tab | Ctrl+Shift+W | Cmd+W |
 | Next chat waiting on you | Ctrl+Shift+A | Cmd+Shift+A |
 | Right panel | Ctrl+Shift+B | Cmd+Shift+B |

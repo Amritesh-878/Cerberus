@@ -3,6 +3,7 @@ import type { AppSetup } from "./appSetup";
 import { type FoundChat, projectFor, resumeFound } from "./chatSearch";
 import { tabMoveFolder } from "./environment";
 import type { Launch } from "./NewTab";
+import { defaultEntry } from "./newTabs";
 import { createPrCommand } from "./panelData";
 import { onScreen } from "./place";
 import type { ProgramChoice } from "./pty";
@@ -123,6 +124,22 @@ export function createTabLaunch(
     tabs.setOpening({ projectId, anchor, side: "beside" });
   };
 
+  /** One click: the default program, on the default account, on its own. */
+  const openDefault = (projectId: ProjectId) => {
+    const profiles = setup.profiles();
+    const entry = profiles && defaultEntry(profiles, programList());
+    if (!entry) {
+      // Programs still loading, or none installed: the picker says which.
+      newTabIn(projectId);
+      return;
+    }
+    launch(projectId, {
+      choice: entry.choice,
+      accountId: preselectedAccount(profiles),
+      parentId: null,
+    });
+  };
+
   const newProject = () => {
     pickFolder(setup.profiles()?.startFolder ?? undefined).then(
       (folder) => {
@@ -180,6 +197,7 @@ export function createTabLaunch(
       return projects.find((p) => p.id === projectId) ?? projects.at(-1);
     },
     newTabIn,
+    openDefault,
     newProject,
     // Typed into a new shell beside the tab, never run: the user reads it and presses Enter.
     createPr: (folder: string, repo: string) => {
