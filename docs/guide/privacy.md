@@ -29,7 +29,8 @@ From these files, Cerberus takes only what the tables name. It drops the rest, s
 |---|---|---|
 | `.claude/settings.json` and `settings.local.json` | To see which plugins are on, and to keep your status line working | A copy of your status line setting |
 | `.claude/skills` and `.mcp.json` | To list the project's skills, and the names and types of its MCP servers | The names of the skills you star |
-| Your repos, through `git` | To show branches, changes and worktrees | Nothing |
+| Your repos, through `git` | To show branches, changes and worktrees | The pull requests you hide, by repo and number |
+| New files that git doesn't track or ignore yet, up to 200 of 1 MB each | To count their lines for **Changes** | Nothing |
 | A file that a chat wrote, when you open it | To show it beside the chat | Nothing |
 | The Markdown files in your tasks folder | To list each task by its first heading | The task you started and where its handoff goes |
 
@@ -38,12 +39,14 @@ From these files, Cerberus takes only what the tables name. It drops the rest, s
 | What | Why | What it keeps |
 |---|---|---|
 | Claude Code's status line and hooks | For the context, usage, written files and background tasks in the panel, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
-| `claude auth status` | To show if an account is signed in | Nothing |
+| `claude auth status` | To show if an account is signed in, with its email, organization and plan | Nothing |
 | Antigravity's status line | To resume its chat and show its usage | The chat's id and folder, and the last usage numbers |
 | Antigravity's lists of chats, plugins and MCP servers, from `agy` | To find chats by title and fill the panel | Nothing |
 | The programs running on your computer | To tell which chat runs in which tab, and what closing a tab would end | Nothing |
 
-During setup and in Settings, Cerberus also looks in your home folder for `.claude` folders that you could import.
+During setup and in Settings, Cerberus also looks in your home folder for `.claude` folders that you could import. It reads the `.claude.json` of each one to show who is signed in there.
+
+On a Mac or Linux, Cerberus starts your login shell once when you open it from the desktop, to find out where your programs are.
 
 Your settings files stay as they are, with one exception. If you press [Keep them](accounts.md#keep-your-old-chats), Cerberus changes how long that account's chats are kept.
 
@@ -64,10 +67,10 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 
 | System | Folder |
 |---|---|
-| Windows | `%APPDATA%\com.cerberus.terminal` |
+| Windows | `%APPDATA%\com.cerberus.terminal`, and `%LOCALAPPDATA%\com.cerberus.terminal` for the window's own files, such as its cache |
 | Mac | `~/Library/Application Support/com.cerberus.terminal` |
 | Linux | `~/.config/com.cerberus.terminal` and `~/.local/share/com.cerberus.terminal` |
 
 In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
-[Uninstalling Cerberus](install.md#uninstall) leaves this folder unless you delete it.
+[Uninstalling Cerberus](install.md#uninstall) leaves these folders unless you delete them.
