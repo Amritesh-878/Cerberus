@@ -33,3 +33,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 coverage/
+
+
+# Built from docs/guide/ by scripts/siteGuide.js
+site/guide/

@@ -1,0 +1,197 @@
+// Turns docs/guide.md and docs/guide/ into the pages of site/guide/, so the website's guide is the repo's.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Marked } from "marked";
+
+const REPO = "https://github.com/Amritesh-878/Cerberus";
+
+/**
+ * @typedef {{ depth: number, id: string, html: string, text: string }} Section
+ * @typedef {{ name: string, title: string, lead: string, body: string, sections: Section[], group: string }} Page
+ */
+
+/** @param {string} text */
+const escape = (text) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+/** @param {string} html */
+const plain = (html) =>
+  html
+    .replace(/<\/?(?:a|code|em|strong)\b[^>]*>/g, "")
+    .replace(/<[^>]*>/g, " ")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&amp;", "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * The id GitHub gives a heading, so the guide's own links work in both places.
+ * @param {string} text
+ */
+export function slug(text) {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .trim()
+    .replace(/\s/g, "-");
+}
+
+/**
+ * One Markdown file as a page.
+ * @param {string} name the file's name without `.md`
+ * @param {string} markdown
+ * @returns {Omit<Page, "group">}
+ */
+export function renderPage(name, markdown) {
+  /** @type {Omit<Section, "text">[]} */
+  const heads = [];
+  let title = "";
+  const marked = new Marked({
+    walkTokens(token) {
+      if (token.type !== "link") return;
+      if (token.href.startsWith("../"))
+        token.href = `${REPO}/blob/main/${token.href.slice(3)}`;
+      else if (!token.href.includes("://"))
+        token.href = token.href
+          .replace(/^guide\//, "")
+          .replace(/\.md(?=#|$)/, ".html");
+    },
+    renderer: {
+      heading({ tokens, depth, text }) {
+        const html = this.parser.parseInline(tokens);
+        if (depth === 1) {
+          title = plain(html);
+          return "";
+        }
+        const id = slug(text);
+        if (heads.some((s) => s.id === id))
+          throw new Error(`Two headings of ${name}.md have the id "${id}".`);
+        heads.push({ depth, id, html });
+        const tag = `h${String(depth)}`;
+        return `<${tag} id="${id}"><a href="#${id}">${html}</a></${tag}>\n`;
+      },
+      // The guide has no markup of its own, so anything that looks like it is text.
+      html: ({ text }) => escape(text),
+    },
+  });
+  const body = String(marked.parse(markdown))
+    .replaceAll("<table>", '<div class="wide-table" tabindex="0"><table>')
+    .replaceAll("</table>", "</table></div>");
+  if (title === "") throw new Error(`${name}.md has no title.`);
+  const parts = body.split(/(?=<h[2-6] id=")/);
+  if (!parts[0]?.startsWith("<h")) parts.shift();
+  const sections = heads.map((head, i) => ({
+    ...head,
+    text: plain((parts[i] ?? "").replace(/^<h\d.*?<\/h\d>/s, "")),
+  }));
+  const lead = plain(/<p>(.*?)<\/p>/s.exec(body)?.[1] ?? "");
+  return { name, title, lead, body, sections };
+}
+
+/**
+ * Every page, in the order the contents in docs/guide.md link them.
+ * @param {string} root
+ * @returns {{ index: Omit<Page, "group">, pages: Page[] }}
+ */
+export function readGuide(root) {
+  const contents = readFileSync(join(root, "docs", "guide.md"), "utf8");
+  const index = renderPage("index", contents);
+  /** @type {Page[]} */
+  const pages = [];
+  let group = "";
+  for (const line of contents.split(/\r?\n/)) {
+    group = /^## (.+)$/.exec(line)?.[1] ?? group;
+    const name = /^- \[[^\]]+\]\(guide\/([\w-]+)\.md\)/.exec(line)?.[1];
+    if (name === undefined) continue;
+    const file = join(root, "docs", "guide", `${name}.md`);
+    pages.push({ ...renderPage(name, readFileSync(file, "utf8")), group });
+  }
+  return { index, pages };
+}
+
+/** @param {Page[]} pages @param {string} current */
+function menu(pages, current) {
+  let html = "";
+  for (const group of new Set(pages.map((p) => p.group))) {
+    html += `<li><b>${escape(group)}</b><ul>`;
+    for (const p of pages.filter((one) => one.group === group)) {
+      const here = p.name === current;
+      const parts = p.sections
+        .filter((s) => s.depth === 2)
+        .map((s) => `<li><a href="#${s.id}">${s.html}</a></li>`)
+        .join("");
+      html += `<li><a href="${p.name}.html"${here ? ' aria-current="page"' : ""}>${escape(p.title)}</a>${here && parts !== "" ? `<ul class="parts">${parts}</ul>` : ""}</li>`;
+    }
+    html += "</ul></li>";
+  }
+  return html;
+}
+
+/**
+ * The files of site/guide/ by name.
+ * @param {string} root
+ * @returns {Map<string, string>}
+ */
+export function buildGuide(root) {
+  const { index, pages } = readGuide(root);
+  const template = readFileSync(
+    join(root, "site", "guide.template.html"),
+    "utf8",
+  );
+  /** @param {Omit<Page, "group">} page @param {string} body @param {string} next */
+  const fill = (page, body, next) =>
+    // Through functions, since "$" in the text would mean something in a plain replacement.
+    template
+      .replaceAll("{{title}}", () => escape(page.title))
+      .replaceAll("{{lead}}", () => escape(page.lead))
+      .replace("{{menu}}", () => menu(pages, page.name))
+      .replace("{{body}}", () => body)
+      .replace("{{next}}", () => next);
+
+  /** @type {Map<string, string>} */
+  const files = new Map();
+  let list = index.body;
+  for (const p of pages)
+    list = list.replace(
+      new RegExp(`(<a href="${p.name}\\.html">.*?</a>)`),
+      (link) => `${link}<span>${escape(p.lead)}</span>`,
+    );
+  files.set("index.html", fill(index, `<div class="index">${list}</div>`, ""));
+  pages.forEach((page, i) => {
+    /** @param {Page | undefined} to @param {string} label */
+    const step = (to, label) =>
+      to === undefined
+        ? "<span></span>"
+        : `<a href="${to.name}.html"><span>${label}</span>${escape(to.title)}</a>`;
+    const next = step(pages[i - 1], "Previous") + step(pages[i + 1], "Next");
+    files.set(`${page.name}.html`, fill(page, page.body, next));
+  });
+  const found = pages.flatMap((p) => [
+    { page: p.title, href: `${p.name}.html`, title: p.title, text: p.lead },
+    ...p.sections.map((s) => ({
+      page: p.title,
+      href: `${p.name}.html#${s.id}`,
+      title: plain(s.html),
+      text: s.text,
+    })),
+  ]);
+  files.set("search.js", `const GUIDE = ${JSON.stringify(found)};\n`);
+  return files;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const out = join(root, "site", "guide");
+  mkdirSync(out, { recursive: true });
+  for (const [name, text] of buildGuide(root))
+    writeFileSync(join(out, name), text);
+}
