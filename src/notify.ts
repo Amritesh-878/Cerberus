@@ -3,6 +3,7 @@ import {
   type ActionPerformed,
   isPermissionGranted,
   onAction,
+  registerActionTypes,
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
@@ -17,6 +18,7 @@ import {
   resetText,
   waitingText,
 } from "./board";
+import { platformOf } from "./keys";
 import type { TabId, Tree } from "./tree";
 
 export interface Toast {
@@ -56,6 +58,18 @@ function bodyOf(alert: Alert, locale: string | undefined): string {
     case "ended":
       return "The chat ended";
   }
+}
+
+// macOS reports a click only on a notification that has a button; elsewhere one would only take room.
+const OPEN_BUTTON = "open";
+const withButton = () => platformOf(navigator.userAgent) === "mac";
+
+function send(toast: Toast, tab: TabId): void {
+  sendNotification({
+    ...toast,
+    extra: { tab },
+    ...(withButton() ? { actionTypeId: OPEN_BUTTON } : {}),
+  });
 }
 
 /** The tab a clicked notification was for, when it still exists. */
@@ -126,6 +140,11 @@ export function createNotifier(
   let allowed: Promise<boolean> | undefined;
 
   onMount(() => {
+    if (withButton()) {
+      registerActionTypes([
+        { id: OPEN_BUTTON, actions: [{ id: OPEN_BUTTON, title: "Open" }] },
+      ]).catch(logged("notifications have no Open button"));
+    }
     const win = getCurrentWindow();
     const clicks = onAction((performed) => {
       const tab = clickedTab(performed, app.tree());
@@ -154,7 +173,7 @@ export function createNotifier(
       // Checked again, since the first permission answer can arrive after you opened the tab.
       const toast = toastFor(alert, app.tree(), tab);
       if (ok && toast && !isQuiet(view(), tab)) {
-        sendNotification({ ...toast, extra: { tab } });
+        send(toast, tab);
       }
     });
   };
@@ -167,6 +186,6 @@ let warningsAllowed: Promise<boolean> | undefined;
 export function sendWarning(toast: Toast, tab: TabId): void {
   warningsAllowed ??= permitted();
   void warningsAllowed.then((ok) => {
-    if (ok) sendNotification({ ...toast, extra: { tab } });
+    if (ok) send(toast, tab);
   });
 }

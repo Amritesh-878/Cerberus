@@ -22,6 +22,7 @@ mod open;
 mod panel;
 mod programs;
 mod pty;
+mod quit;
 mod reach;
 mod run;
 mod saved;
@@ -36,6 +37,7 @@ mod update;
 mod user_env;
 #[cfg(windows)]
 mod winsec;
+mod work;
 mod wrapper;
 
 use std::sync::{Arc, Once};
@@ -118,6 +120,8 @@ pub fn run() {
         .manage(wrapper::Wrapped::default())
         .manage(agy_chat::Shells::default())
         .manage(update::Found::default())
+        .manage(work::Doings::default())
+        .manage(quit::Quit::default())
         .setup(move |app| {
             let paths = app.path();
             let config_dir = paths.app_config_dir()?;
@@ -160,6 +164,7 @@ pub fn run() {
             session_end::watch(app.handle());
             Ok(())
         })
+        .on_window_event(quit::on_window_event)
         .on_page_load(|webview, payload| {
             match payload.event() {
                 // A reload drops the page that owned every session; closed off this thread, as each close waits for its program.
@@ -282,6 +287,9 @@ pub fn run() {
             services::app::services_fold,
             services::app::service_watch,
             services::app::service_unwatch,
+            work::tabs_work,
+            quit::window_close_shown,
+            quit::window_close_now,
             update::update_about,
             update::update_check,
             update::update_on_start,

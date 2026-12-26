@@ -24,6 +24,7 @@ const desktop = vi.hoisted(() => ({
   answer: undefined as Promise<boolean> | undefined,
   asked: 0,
   sent: [] as unknown[],
+  types: [] as unknown[],
 }));
 vi.mock("@tauri-apps/plugin-notification", async (original) => ({
   ...(await original<typeof import("@tauri-apps/plugin-notification")>()),
@@ -31,6 +32,10 @@ vi.mock("@tauri-apps/plugin-notification", async (original) => ({
   requestPermission: () => {
     desktop.asked += 1;
     return Promise.resolve(desktop.granted ? "granted" : "denied");
+  },
+  registerActionTypes: (types: unknown[]) => {
+    desktop.types.push(...types);
+    return Promise.resolve();
   },
   sendNotification: (options: unknown) => {
     desktop.sent.push(options);
@@ -42,8 +47,12 @@ beforeEach(() => {
   desktop.answer = undefined;
   desktop.asked = 0;
   desktop.sent = [];
+  desktop.types = [];
 });
-afterEach(cleanup);
+afterEach(async () => {
+  await cleanup();
+  vi.restoreAllMocks();
+});
 
 const TREE: SavedTree = {
   projects: [{ id: 1, name: "alpha", folder: String.raw`C:\code\alpha` }],
@@ -149,6 +158,35 @@ test("a Claude tab that asks while hidden says so once, keeps its mark when open
   await settle();
   expect(root.querySelector(".mark.waiting")).toBeNull();
   expect(desktop.sent).toHaveLength(1);
+});
+
+test("on macOS a notification has the button its click is reported with", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  const { pty, clicks, render } = app();
+  const root = await render();
+  await open(root, "planner");
+  await open(root, "coder");
+
+  emit(pty.spawned, 0, WORKING, IDLE);
+  await settle();
+  emit(pty.spawned, 1, WORKING);
+  await emitEvent("tauri://blur");
+  emit(pty.spawned, 1, IDLE);
+  await settle();
+
+  expect(desktop.types).toEqual([
+    { id: "open", actions: [{ id: "open", title: "Open" }] },
+  ]);
+  expect(desktop.sent).toMatchObject([
+    { actionTypeId: "open", extra: { tab: 3 } },
+    { actionTypeId: "open", extra: { tab: 4 } },
+  ]);
+
+  clickNotification(clicks, { id: 1, ...(desktop.sent[0] as object) });
+  await settle();
+  expect(activeTitle(root)).toBe("planner");
 });
 
 test("the shown tab alerts only once the window loses focus", async () => {

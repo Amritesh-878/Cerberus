@@ -23,7 +23,7 @@ use crate::handover::{
 };
 use crate::live::{HearAgy, Live};
 use crate::programs::{Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of};
-use crate::pty::{Exit, Owner, PtyError, PtyManager, SessionId, SpawnRequest};
+use crate::pty::{Exit, Owner, PtyError, PtyManager, Runs, SessionId, SpawnRequest};
 use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError};
 use crate::sessions::procs::Probes;
 use crate::sessions::shell::{HandChat, Keeper, Report, Shell, watch_shell};
@@ -32,6 +32,7 @@ use crate::sessions::{
     plan_resume, watch,
 };
 use crate::suggestions::Suggestions;
+use crate::work::{Doing, Doings};
 use crate::{agy_wrapper, bash, wrapper};
 
 #[derive(Serialize)]
@@ -178,6 +179,11 @@ pub async fn pty_spawn(
                 tab,
                 claude: runs_claude,
                 chat: resumed.clone(),
+                runs: if kind_of(&request.program) == Kind::Shell {
+                    Runs::Shell
+                } else {
+                    Runs::Program
+                },
             });
         }
         let bin = app
@@ -210,11 +216,13 @@ pub async fn pty_spawn(
         }
         let bridge = Bridge::clone(&app.state::<Bridge>());
         let live = Live::clone(&app.state::<Live>());
+        let doing = tab.map_or_else(Doing::default, |tab| app.state::<Doings>().started(tab));
         let host = tab.map(|tab| TabHost {
             app: app.clone(),
             tab,
             events: events.clone(),
             id: Arc::default(),
+            doing: doing.clone(),
         });
         let start = match (cli, resume) {
             (None, _) => Start::Shell,
@@ -397,6 +405,7 @@ pub async fn pty_spawn(
             let state_ran = Arc::clone(&ran);
             let on_state = move |state: TabState| {
                 state_ran.store(true, Ordering::SeqCst);
+                doing.state(state);
                 if let Some(token) = &token {
                     bridge.working(token, state.mid_turn());
                 }
@@ -433,6 +442,7 @@ pub async fn pty_spawn(
                 app: app.clone(),
                 id,
                 link: token.map(|token| (bridge, token)),
+                doing,
             };
             // Without a watcher the shell still works; a `claude` started in it is just not followed.
             match watch_shell(shell, stopped, report) {
@@ -465,6 +475,7 @@ struct TabHost {
     events: Channel<InvokeResponseBody>,
     /// Set once the start is over; `None` when it failed.
     id: Arc<OnceLock<Option<SessionId>>>,
+    doing: Doing,
 }
 
 impl TabHost {
@@ -516,11 +527,21 @@ impl agy_chat::Host for TabHost {
     fn tell_hand(&self, chat: HandChat) {
         // The card starts and ends empty, so neither chat's numbers stand for the other's.
         self.app.state::<Live>().chat_ended(self.tab);
+        match chat {
+            HandChat::Started { .. } => self.doing.chat_started(true),
+            HandChat::Ended { .. } => self.doing.chat_ended(),
+            HandChat::Kept => {}
+        }
         self.send(chat);
     }
 
     fn tell_state(&self, state: TabState) {
+        self.doing.state(state);
         self.send(state);
+    }
+
+    fn tell_commands(&self, running: u32) {
+        self.doing.commands(running);
     }
 
     fn stop(&self, typed: Option<Typed>) {
@@ -562,6 +583,7 @@ struct TabReport {
     id: SessionId,
     /// The shell's bridge link, which a wrapped `claude` uses as its own.
     link: Option<(Bridge, String)>,
+    doing: Doing,
 }
 
 impl Report for TabReport {
@@ -586,6 +608,11 @@ impl Report for TabReport {
             },
             ended => ended.clone(),
         };
+        match &chat {
+            HandChat::Started { wrapped, .. } => self.doing.chat_started(*wrapped),
+            HandChat::Ended { .. } => self.doing.chat_ended(),
+            HandChat::Kept => {}
+        }
         if let Ok(body) = chat.body() {
             let _ = self.events.send(body);
         }
@@ -615,6 +642,7 @@ impl Report for TabReport {
     }
 
     fn state(&mut self, state: TabState) {
+        self.doing.state(state);
         if let Some((bridge, token)) = &self.link {
             bridge.working(token, state.mid_turn());
         }

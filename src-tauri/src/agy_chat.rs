@@ -51,6 +51,8 @@ pub trait Host: Send + Sync + 'static {
     fn tell_hand(&self, chat: HandChat);
     /// What the chat is doing, for the tab's mark and alerts.
     fn tell_state(&self, state: TabState);
+    /// How many background commands it runs now, for what closing the tab would end.
+    fn tell_commands(&self, running: u32);
     /// Ends the tab's program, or the `agy` typed in its shell, without waiting for it.
     fn stop(&self, typed: Option<Typed>);
     /// Whether Cerberus still has the tab's program open.
@@ -149,6 +151,7 @@ impl Follower {
         if state.stopped {
             return false;
         }
+        self.host.tell_commands(report.commands);
         // Counted by the lines' own times, since `agy` sends one about twice a second while a command runs.
         let idle = report.state == Some(AgentState::Idle);
         let held = state.hold.held(idle, Some(report.commands), report.at);
@@ -351,6 +354,7 @@ mod tests {
         other: Arc<Mutex<Option<(String, TabId)>>>,
         closed: Arc<AtomicBool>,
         states: Arc<Mutex<Vec<TabState>>>,
+        commands: Arc<Mutex<u32>>,
     }
 
     impl Fake {
@@ -391,6 +395,9 @@ mod tests {
         fn tell_state(&self, state: TabState) {
             self.states.lock().unwrap().push(state);
         }
+        fn tell_commands(&self, running: u32) {
+            *self.commands.lock().unwrap() = running;
+        }
         fn stop(&self, typed: Option<Typed>) {
             self.note(typed.map_or("stop".to_owned(), |t| format!("stop {}", t.pid)));
         }
@@ -418,6 +425,22 @@ mod tests {
     }
 
     const UP: &str = r#"{"agy":"up","title":null}"#;
+
+    #[test]
+    fn a_command_that_outlasts_its_turn_still_counts_as_running() {
+        let (fake, follower) = follow(Start::Fresh);
+        let says = |at, commands| {
+            follower.hear(&Report {
+                commands,
+                ..line(at, Some(FIRST), true)
+            });
+            *fake.commands.lock().unwrap()
+        };
+
+        assert_eq!(says(1, 2), 2);
+        assert_eq!(says(1 + 2 * COMMAND_HOLD_MS, 2), 2);
+        assert_eq!(says(2 + 2 * COMMAND_HOLD_MS, 0), 0);
+    }
 
     #[test]
     fn an_agy_too_slow_to_follow_is_told_to_its_tab() {

@@ -8,6 +8,7 @@ import {
   Switch,
 } from "solid-js";
 
+import { workSummary } from "./closing";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { SettingSwitch } from "./SettingSwitch";
 import type { Confirming, Updates } from "./updateState";
@@ -55,6 +56,9 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
         </Show>
         <Show when={endsText(props.asked.running)}>
           {(text) => <p>{text()}</p>}
+        </Show>
+        <Show when={workSummary(props.asked.running.work)}>
+          {(summary) => <p>Still running, and ends: {summary()}.</p>}
         </Show>
         <Show when={props.asked.running.services.length > 0}>
           <p>
