@@ -19,3 +19,7 @@ next step and waits, so pressing Enter again and again walks through all six dem
 
 What the page says about the app comes from the repo's readme and `docs/guide.md`, and the shortcuts
 in `js/board.js` from the readme's table. Change them here when they change there.
+
+The guide's pages are built from `docs/guide.md` and `docs/guide/` into `site/guide/`, which git
+ignores. Run `node scripts/siteGuide.js` to see them here. `.github/workflows/site.yml` does the same
+and puts the site on GitHub Pages when a change reaches main.
