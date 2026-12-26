@@ -122,6 +122,8 @@ export async function renderApp(
           return null;
         case "tab_has_chat":
           return true;
+        case "tabs_work":
+          return [];
         case "services_view":
           return { folded: false, services: [] };
         case "live_view":

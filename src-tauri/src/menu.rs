@@ -4,6 +4,16 @@ use tauri::{Builder, Runtime};
 #[cfg(target_os = "macos")]
 pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.menu(app_menu).on_menu_event(|app, event| {
+        if event.id() == QUIT {
+            use tauri::Manager;
+            // Closed as its button does, so quitting asks before it ends work.
+            let closing = app
+                .get_webview_window("main")
+                .is_some_and(|window| window.close().is_ok());
+            if !closing {
+                app.exit(0);
+            }
+        }
         if event.id() == SHORTCUTS {
             use tauri::Emitter;
             // Fails only once the window is gone, and then there is no sheet to show.
@@ -16,6 +26,10 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 #[cfg(target_os = "macos")]
 const SHORTCUTS: &str = "shortcuts";
 
+/// Cerberus's own item, since the system's ends the app with no chance to ask.
+#[cfg(target_os = "macos")]
+const QUIT: &str = "quit-app";
+
 #[cfg(not(target_os = "macos"))]
 pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder
@@ -25,6 +39,7 @@ pub fn with_app_menu<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
     let name = app.package_info().name.clone();
+    let quit = MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, Some("Cmd+Q"))?;
     let app_items = Submenu::with_items(
         app,
         name,
@@ -35,7 +50,7 @@ fn app_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu:
             &Item::hide(app, None)?,
             &Item::hide_others(app, None)?,
             &Item::separator(app)?,
-            &Item::quit(app, None)?,
+            &quit,
         ],
     )?;
     let edit = Submenu::with_items(

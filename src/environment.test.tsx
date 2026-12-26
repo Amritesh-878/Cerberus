@@ -16,6 +16,7 @@ import {
   SAVED,
   settle,
 } from "./harness";
+import { EMPTY_VIEW } from "./live";
 import type { SavedTree } from "./saved";
 
 afterEach(cleanup);
@@ -352,6 +353,41 @@ test("a new main folder restarts the tab there after the core carries the chat",
   expect(field(field(env.pty.spawned[1], "request"), "cwd")).toBe(BETA);
   expect(field(env.pty.spawned[1], "tab")).toBe(3);
   expect(lastSave(env.saves, 3)?.cwd).toBe(BETA);
+});
+
+test("an idle chat with background tasks asks before it moves", async () => {
+  const env = envCore([BETA]);
+  const task = { id: "a", kind: "shell", label: "shell", description: null };
+  const root = await renderApp(() => PROFILES, {
+    ...env.core,
+    live_view: () => ({
+      ...EMPTY_VIEW,
+      tabs: [
+        {
+          tab: 3,
+          account: 1,
+          context: null,
+          contextTokens: null,
+          cacheExpiresAt: null,
+          model: null,
+          keptTheirs: false,
+          outputs: [],
+          tasks: [{ ...task, since: 1, ended: null }],
+          done: [],
+          finished: 0,
+        },
+      ],
+    }),
+  });
+  await editEnvironment(root, "planner");
+
+  click(dialog(), "Change…");
+  await settle();
+  click(dialog(), "Save");
+  await settle();
+
+  expect(dialog().textContent).toContain("background tasks running");
+  expect(env.calls.some((c) => c.cmd === "tab_move_folder")).toBe(false);
 });
 
 test("a working chat asks before it moves, and Back leaves it running", async () => {

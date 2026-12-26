@@ -28,8 +28,8 @@ afterEach(async () => {
 });
 
 const ABOUT = { version: "1.1.2", packageManaged: false };
-const NOTHING = { tabs: [], services: [] };
-const ONE_TAB = { tabs: [4], services: [] };
+const NOTHING = { tabs: [], services: [], work: [] };
+const ONE_TAB = { tabs: [4], services: [], work: [] };
 
 type Answer = (args: unknown) => unknown;
 
@@ -200,6 +200,7 @@ test("the two steps have their own names, and the second takes the keyboard and 
         { id: 0, name: "api" },
         { id: 1, name: "tunnel" },
       ],
+      work: [{ tab: 4, chat: null, tasks: 2, command: false, unseen: false }],
     }),
   });
   click(root, "Check for updates");
@@ -215,6 +216,9 @@ test("the two steps have their own names, and the second takes the keyboard and 
     "Your tabs come back and resume their chats.",
   );
   expect(confirm?.textContent).toContain("Text you haven't sent is lost");
+  expect(confirm?.textContent).toContain(
+    "Still running, and ends: 2 background tasks.",
+  );
   expect(confirm?.textContent).toContain("Services that stop: api, tunnel.");
   expect(() => button(root, "Update to 1.1.3…")).toThrow();
   expect(document.activeElement).toBe(button(root, "Restart and update now"));

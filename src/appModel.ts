@@ -9,6 +9,7 @@ import { createCacheHints } from "./cacheHint";
 import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
 import { takeChat } from "./carry";
+import { createClosing } from "./closing";
 import type { Elsewhere } from "./chatSearch";
 import {
   applyEnvironment,
@@ -45,6 +46,7 @@ export function createAppModel() {
   const inputs = createChatInputs();
   const tabs = createTabs(setup, sidebar, inputs);
   const { shown, tabById, setAlert } = tabs;
+  const closing = createClosing(tabs);
   const messaging = createMessaging();
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
@@ -135,6 +137,7 @@ export function createAppModel() {
     limits.moveFailed() !== undefined ||
     tasks.handoffFailed() !== undefined ||
     finding() ||
+    closing.question() !== undefined ||
     stage.serviceForm() !== undefined ||
     sheet();
   // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
@@ -194,7 +197,7 @@ export function createAppModel() {
       if (id !== undefined) tabs.select(id);
     } else if (shortcut === "closeTab") {
       const id = shown();
-      if (id !== undefined) tabs.close(id);
+      if (id !== undefined) closing.tab(id);
     } else if (shortcut === "nextWaiting") {
       const id = nextWaiting(tabs.board(), tabOrder(tabs.tree()), shown());
       if (id !== undefined) tabs.select(id);
@@ -256,6 +259,7 @@ export function createAppModel() {
     sidebar,
     inputs,
     tabs,
+    closing,
     messaging,
     stage,
     launch,
