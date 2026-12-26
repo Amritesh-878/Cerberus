@@ -175,7 +175,6 @@ export function presses(
   keys: Keys,
   platform: Platform,
 ): boolean {
-  if (altGr(chord, platform)) return false;
   const held = {
     ctrl: chord.ctrlKey,
     alt: chord.altKey,

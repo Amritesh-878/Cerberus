@@ -86,12 +86,15 @@ export function createShortcutKeys(
   };
 
   if (platform === "mac") {
+    // In turn, or the end of a wait could reach the menu before its start.
+    let told: Promise<unknown> = Promise.resolve();
     createEffect(() => {
-      invoke("set_menu_keys", menuKeys(bindings(), waiting())).catch(
-        (error: unknown) => {
+      const next = menuKeys(bindings(), waiting());
+      told = told
+        .then(() => invoke("set_menu_keys", next))
+        .catch((error: unknown) => {
           console.error("menu keys not set:", error);
-        },
-      );
+        });
     });
   }
 

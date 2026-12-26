@@ -491,6 +491,7 @@ export function shortcutFor(
   platform: Platform = PLATFORM,
   bindings: readonly Binding[] = bindingsFor(undefined, platform),
 ): Shortcut | undefined {
+  if (altGr(chord, platform)) return undefined;
   const hits = bindings.filter((b) => matches(chord, b.keys, platform));
   return (hits.find((b) => b.keys !== b.usual) ?? hits[0])?.shortcut;
 }
