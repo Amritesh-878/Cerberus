@@ -6,8 +6,8 @@ import {
   type Profiles,
   savedColor,
 } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { backdropDismiss } from "./backdrop";
-import { AccountDot } from "./icons";
 import { type LimitHit, limitText, signedInOffers } from "./limits";
 import { percentText, readingTime, warningText } from "./live";
 import { keepInside } from "./ShortcutsSheet";
@@ -68,7 +68,8 @@ export function LimitPopup(props: {
       >
         <div class="sheet-head">
           <h2 id="limit-title">
-            <AccountDot
+            <AccountTag
+              name={name()}
               id={props.hit.account}
               color={savedColor(props.profiles, props.hit.account)}
             />
@@ -94,7 +95,7 @@ export function LimitPopup(props: {
         <div class="limit-actions env-actions">
           <For each={offered()}>
             {(account) => (
-              // Neutral, not accent-filled: the account's dot is its colour, and terracotta behind it clashes.
+              // Neutral, not accent-filled: the account's tag is its colour, and terracotta behind it clashes.
               <button
                 type="button"
                 class="secondary"
@@ -103,7 +104,11 @@ export function LimitPopup(props: {
                   props.onContinue(account);
                 }}
               >
-                <AccountDot id={account.id} color={account.color} />
+                <AccountTag
+                  name={account.name}
+                  id={account.id}
+                  color={account.color}
+                />
                 {account.name}
               </button>
             )}

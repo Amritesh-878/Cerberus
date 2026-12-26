@@ -1,5 +1,6 @@
 import { Match, Show, Switch } from "solid-js";
 
+import { SeveralAccounts } from "./AccountTag";
 import { createAppModel } from "./appModel";
 import { AppSidebar } from "./AppSidebar";
 import { Overlays } from "./Overlays";
@@ -36,27 +37,31 @@ export function App() {
       </Match>
       <Match when={app.tabs.restored() && setup.profiles()}>
         {(loaded) => (
-          <div
-            class="app"
-            classList={{
-              drawer: sidebar.drawer(),
-              "sidebar-rail": sidebar.railShown(),
-              "panel-over": sidebar.panelOver(),
-            }}
-            style={{
-              "--sidebar-width": `${String(
-                sidebar.railShown() ? RAIL_WIDTH : sidebar.sidebarWidth.value(),
-              )}px`,
-            }}
-          >
-            <AppSidebar app={app} profiles={loaded()} />
-            <section class="main">
-              <TopBar app={app} profiles={loaded()} />
-              <StageBars app={app} profiles={loaded()} />
-              <Stage app={app} profiles={loaded()} />
-            </section>
-            <Overlays app={app} profiles={loaded()} />
-          </div>
+          <SeveralAccounts.Provider value={() => loaded().accounts.length > 1}>
+            <div
+              class="app"
+              classList={{
+                drawer: sidebar.drawer(),
+                "sidebar-rail": sidebar.railShown(),
+                "panel-over": sidebar.panelOver(),
+              }}
+              style={{
+                "--sidebar-width": `${String(
+                  sidebar.railShown()
+                    ? RAIL_WIDTH
+                    : sidebar.sidebarWidth.value(),
+                )}px`,
+              }}
+            >
+              <AppSidebar app={app} profiles={loaded()} />
+              <section class="main">
+                <TopBar app={app} profiles={loaded()} />
+                <StageBars app={app} profiles={loaded()} />
+                <Stage app={app} profiles={loaded()} />
+              </section>
+              <Overlays app={app} profiles={loaded()} />
+            </div>
+          </SeveralAccounts.Provider>
         )}
       </Match>
     </Switch>

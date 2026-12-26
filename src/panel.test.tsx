@@ -808,3 +808,173 @@ test("a card dragged while other cards leave the panel still lands where it was 
     "context",
   ]);
 });
+
+test("a card's drag selects nothing, keeps the grabbing hand, and marks the end of the list", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  for (const section of root.querySelectorAll<HTMLElement>(
+    ".panel-cards > .card",
+  )) {
+    const top = 100 * Number(section.style.order);
+    section.getBoundingClientRect = () => new DOMRect(0, top, 300, 100);
+  }
+  const head = card(root, "Usage").querySelector<HTMLElement>(".card-head");
+  if (!head) throw new Error("no head");
+  const at = (type: string, y: number, buttons: number) => {
+    head.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, clientY: y, button: 0, buttons }),
+    );
+  };
+  const page = document.documentElement;
+
+  at("pointerdown", 450, 1);
+  expect(page.className).toBe("pressed");
+  at("pointermove", 600, 1);
+  expect(page.className).toBe("pressed grabbing");
+  at("pointermove", 790, 1);
+  await settle();
+  expect(page.className).toBe("pressed grabbing");
+  expect(card(root, "Connectors").classList.contains("drop-after")).toBe(true);
+  at("pointerup", 790, 0);
+  await settle();
+
+  expect(page.className).toBe("");
+  expect(root.querySelector(".drop-before, .drop-after")).toBeNull();
+  expect(core.saved.at(-1)?.order?.at(-1)).toBe("usage");
+});
+
+test("folding Skills keeps the starred ones in view, with a count for the rest, and is saved", async () => {
+  const core = panelCore(
+    withPanel({ open: true, favourites: { "1": ["notes"] } }),
+  );
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  expect(skillNames(root)).toEqual(["notes", "verify", "release"]);
+  expect(button(root, "2 more").getAttribute("aria-expanded")).toBe("true");
+
+  click(root, "2 more");
+  await settle();
+  expect(skillNames(root)).toEqual(["notes"]);
+  expect(button(root, "2 more").getAttribute("aria-expanded")).toBe("false");
+  expect(core.saved.at(-1)?.collapsed).toEqual(["skills"]);
+
+  // The card's own title is the same fold.
+  card(root, "Skills").querySelector<HTMLButtonElement>(".card-title")?.click();
+  await settle();
+  expect(skillNames(root)).toEqual(["notes", "verify", "release"]);
+  expect(core.saved.at(-1)?.collapsed).toEqual([]);
+});
+
+test("the keyboard stays on a star as its skill moves, and goes to the count when the skill is folded away", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  const star = (name: string) => button(root, `Favourite ${name}`);
+
+  for (const name of ["verify", "notes"]) {
+    star(name).focus();
+    star(name).click();
+    await settle();
+    expect(document.activeElement).toBe(star(name));
+  }
+  click(root, "1 more");
+  await settle();
+  star("notes").focus();
+  star("notes").click();
+  await settle();
+
+  expect(skillNames(root)).toEqual(["verify"]);
+  expect(document.activeElement).toBe(button(root, "2 more"));
+
+  // The last star leaves the folded card with only its title.
+  star("verify").focus();
+  star("verify").click();
+  await settle();
+  expect(document.activeElement).toBe(
+    card(root, "Skills").querySelector(".card-title"),
+  );
+});
+
+test("a star whose save fails goes back with the keyboard still on it", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, {
+    ...core.core,
+    set_panel: () => Promise.reject(new Error("disk full")),
+  });
+  await open(root, "planner");
+  const star = () => button(root, "Favourite notes");
+
+  star().focus();
+  star().click();
+  expect(skillNames(root)).toEqual(["notes", "verify", "release"]);
+  expect(document.activeElement).toBe(star());
+  await settle();
+
+  expect(skillNames(root)).toEqual(["verify", "release", "notes"]);
+  expect(document.activeElement).toBe(star());
+});
+
+/** The skills whose icon says a click would type them. */
+function typing(root: HTMLElement): (string | undefined)[] {
+  return [...root.querySelectorAll(".skill-main.types")].map(
+    (row) => row.querySelector(".row-main")?.textContent,
+  );
+}
+
+function shift(type: "keydown" | "keyup"): void {
+  window.dispatchEvent(
+    new KeyboardEvent(type, { key: "Shift", shiftKey: type === "keydown" }),
+  );
+}
+
+test("holding Shift over a skill or with the focus on it shows a click would type, until released or the window blurs", async () => {
+  const { core, ipc } = typingCore();
+  const root = await renderApp(core.profiles, ipc);
+  await open(root, "planner");
+  const verify = insertButton(skillRow(root, "verify"));
+  const icon = () => verify.querySelector("svg path")?.getAttribute("d");
+  const plain = icon();
+
+  shift("keydown");
+  expect(typing(root)).toEqual([]);
+  verify.dispatchEvent(new PointerEvent("pointerenter"));
+  expect(typing(root)).toEqual(["verify"]);
+  expect(icon()).not.toBe(plain);
+  shift("keyup");
+  expect(typing(root)).toEqual([]);
+  expect(icon()).toBe(plain);
+
+  shift("keydown");
+  expect(typing(root)).toEqual(["verify"]);
+  window.dispatchEvent(new Event("blur"));
+  expect(typing(root)).toEqual([]);
+
+  verify.dispatchEvent(new PointerEvent("pointerleave"));
+  insertButton(skillRow(root, "notes")).focus();
+  shift("keydown");
+  expect(typing(root)).toEqual(["notes"]);
+  shift("keyup");
+});
+
+test("Shift changes no skill's icon in a shell tab, where a click types nothing", async () => {
+  const { core, ipc } = typingCore();
+  const root = await renderApp(core.profiles, ipc);
+  await open(root, "notes shell");
+
+  insertButton(skillRow(root, "verify")).focus();
+  shift("keydown");
+
+  expect(typing(root)).toEqual([]);
+  shift("keyup");
+});
+
+test("a repo's row says its full name in its tooltip", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+
+  expect(root.querySelector(".repo-row")?.getAttribute("title")).toBe(
+    "alpha\nAgainst origin/main, uncommitted work included",
+  );
+});

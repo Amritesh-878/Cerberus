@@ -259,7 +259,7 @@ test("a row being renamed shows only Save and Cancel", async () => {
   if (!(row instanceof HTMLElement)) throw new Error("no account row");
   // The colour dot is a button on every row, beside the row's actions.
   const labels = () =>
-    [...row.querySelectorAll("button:not(.dot-button)")].map(
+    [...row.querySelectorAll("button:not(.tag-button)")].map(
       (b) => b.textContent,
     );
 

@@ -11,6 +11,7 @@ import {
 
 import { backdropDismiss } from "./backdrop";
 import { pickFolder, type Profiles, savedColor } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import {
   chatKey,
   closeFind,
@@ -21,7 +22,7 @@ import {
   whenText,
 } from "./chatSearch";
 import type { Mark } from "./fuzzy";
-import { AccountDot, CloseIcon, ProgramIcon, SearchIcon } from "./icons";
+import { CloseIcon, ProgramIcon, SearchIcon } from "./icons";
 import { keepInside } from "./ShortcutsSheet";
 import { matchTabs, type TabHit } from "./tabSearch";
 import { folderName, type Project, type TabId } from "./tree";
@@ -483,7 +484,8 @@ export function FindChat(props: {
                   <Show when={hit.tab.account}>
                     {(name) => (
                       <>
-                        <AccountDot
+                        <AccountTag
+                          name={name()}
                           id={hit.tab.accountId ?? 0}
                           color={savedColor(
                             props.profiles,
@@ -547,7 +549,8 @@ export function FindChat(props: {
                     }
                   >
                     <Show when={chat.account !== null}>
-                      <AccountDot
+                      <AccountTag
+                        name={accountName(chat.account)}
                         id={chat.account ?? 0}
                         color={savedColor(props.profiles, chat.account ?? 0)}
                       />

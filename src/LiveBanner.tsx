@@ -1,8 +1,9 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 
 import { type AccountId, type Profiles, savedColor } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { dismissAgyWarning } from "./agy";
-import { AccountDot, AntigravityIcon } from "./icons";
+import { AntigravityIcon } from "./icons";
 import { type LiveWarning, readingTime, warningText } from "./live";
 
 function createClock() {
@@ -62,7 +63,8 @@ export function LiveBanner(props: {
     <For each={props.warnings.filter((w) => w.resetsAt > now())}>
       {(warning) => (
         <div class="tab-alert live-warning" role="status">
-          <AccountDot
+          <AccountTag
+            name={nameOf(warning.account)}
             id={warning.account}
             color={savedColor(props.profiles, warning.account)}
           />

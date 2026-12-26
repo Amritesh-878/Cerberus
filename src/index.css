@@ -44,6 +44,24 @@ button {
   height: 100%;
 }
 
+/* From the press to the release, so a drag never selects the text it passes; !important, since some text asks to be selectable. */
+:root.pressed,
+:root.pressed * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* One pointer shape for a whole drag, whatever it passes over. */
+:root.grabbing,
+:root.grabbing * {
+  cursor: grabbing !important;
+}
+
+:root.resizing,
+:root.resizing * {
+  cursor: col-resize !important;
+}
+
 .sidebar-edge {
   position: absolute;
   top: 0;
@@ -108,6 +126,36 @@ button {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+}
+
+/* An account's letter in its colour on a quiet tint of it; opaque, so its contrast is the same on any row. */
+.account-tag {
+  box-sizing: border-box;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  text-indent: 0;
+  border-radius: 4px;
+}
+
+.account-tag[data-letter] {
+  color: var(--account);
+  background: color-mix(in srgb, var(--account) 16%, var(--side));
+}
+
+.account-tag[data-letter]::before {
+  content: attr(data-letter);
+}
+
+.account-tag.faint {
+  color: color-mix(in srgb, var(--account) 90%, var(--side));
+  background: color-mix(in srgb, var(--account) 5%, var(--side));
 }
 
 .icon-claude {
@@ -355,13 +403,10 @@ button {
   white-space: nowrap;
 }
 
-/* The same box and place as the close button, so the dot sits centred where the × appears. */
+/* Beside the title, away from the row's end where its state shows. */
 .tab-account {
   display: grid;
   flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
 }
 
 /* Laid over the row's end, so a hidden close button takes no room from the title. */
@@ -394,7 +439,7 @@ button {
   color: var(--faint);
 }
 
-.tab-row.removed :is(.badge, .tab-select > svg, .dot) {
+.tab-row.removed :is(.badge, .tab-select > svg, .account-tag) {
   opacity: 0.4;
 }
 
@@ -414,6 +459,18 @@ button {
 
 .task-row.done {
   color: var(--dim);
+}
+
+/* Steps aside for the close button, which would cover the row's state. */
+.tab-row:hover .mark,
+.tab-row:has(.close:focus-visible) .mark {
+  margin-right: 28px;
+}
+
+@media (hover: none) {
+  .tab-row.active .mark {
+    margin-right: 28px;
+  }
 }
 
 .mark.working {
@@ -507,20 +564,24 @@ button {
   border-top-width: 1px;
 }
 
-/* Where a dragged tab or project would land: a line between rows, or an outline on the row or header it goes under. */
-.tab-row.drop-before,
-section.drop-before {
-  box-shadow: 0 -2px 0 var(--accent);
+/* Where a dragged tab or project would land: a straight line between rows, or a faint outline on the row or header it goes under. */
+.tab-row:is(.drop-before, .drop-after),
+.tree section:is(.drop-before, .drop-after) {
+  background-image: linear-gradient(var(--dim), var(--dim));
+  background-repeat: no-repeat;
+  background-position: 8px 0;
+  background-size: calc(100% - 16px) 2px;
 }
 
 .tab-row.drop-after,
-section.drop-after {
-  box-shadow: 0 2px 0 var(--accent);
+.tree section.drop-after {
+  background-position: 8px 100%;
 }
 
 .tab-row.drop-into,
 .project.drop-into {
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background-color: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--faint);
 }
 
 .tab-row.dragging,
@@ -1166,7 +1227,7 @@ kbd {
   cursor: default;
 }
 
-.menu-item:disabled :is(svg, .dot) {
+.menu-item:disabled :is(svg, .account-tag) {
   opacity: 0.45;
 }
 
@@ -1587,7 +1648,7 @@ kbd {
   white-space: normal;
 }
 
-.dot-button {
+.tag-button {
   display: grid;
   flex: none;
   place-items: center;
@@ -1598,27 +1659,22 @@ kbd {
   cursor: pointer;
   background: none;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
 }
 
-.walkthrough .dot-button {
+.walkthrough .tag-button {
   width: 22px;
   height: 22px;
   padding: 0;
   background: none;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
 }
 
-.walkthrough .dot-button:hover:not(:disabled),
-.walkthrough .dot-button[aria-expanded="true"] {
+.walkthrough .tag-button:hover:not(:disabled),
+.walkthrough .tag-button[aria-expanded="true"] {
   background: #333;
   border: 0;
-}
-
-.dot-button .dot {
-  width: 9px;
-  height: 9px;
 }
 
 .swatches {
@@ -2115,9 +2171,23 @@ pre {
   opacity: 0.55;
 }
 
-/* Where a dragged card would land: a line along the top of the card it goes in front of. */
-.card.drop-before {
-  box-shadow: 0 -3px 0 var(--accent);
+/* Where a dragged card would land: a straight line in the gap beside a card, which its rounded corners don't bend. */
+.card:is(.drop-before, .drop-after)::before {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 2px;
+  content: "";
+  background: var(--dim);
+  border-radius: 1px;
+}
+
+.card.drop-before::before {
+  top: -6px;
+}
+
+.card.drop-after::before {
+  bottom: -6px;
 }
 
 .panel-error,
@@ -2156,6 +2226,7 @@ pre {
 }
 
 .card {
+  position: relative;
   flex: none;
   padding: 10px 12px;
   background: #1b1b1b;
@@ -2250,10 +2321,6 @@ button.card-row:hover {
   color: #b58ad6;
 }
 
-.row-icon .dot.none {
-  background: var(--faint);
-}
-
 .row-text {
   display: flex;
   flex: 1;
@@ -2336,6 +2403,40 @@ button.card-row:hover {
   border-radius: 4px;
 }
 
+.skill-main.types .row-icon {
+  color: var(--text);
+}
+
+.skills-more {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  align-self: stretch;
+  min-height: 26px;
+  padding: 0 8px;
+  margin: 0 -6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.skills-more:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.skills-more svg {
+  transition: transform 150ms ease;
+}
+
+.skills-more[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
 .card-subtitle {
   margin: 0 0 4px;
   font-size: 12px;
@@ -2378,6 +2479,7 @@ button.card-row:hover {
 }
 
 .card-title:focus-visible,
+.skills-more:focus-visible,
 button.card-row:focus-visible,
 .row-button:focus-visible,
 .skill-main:focus-visible,
@@ -2480,17 +2582,17 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-/* One run of text with a hanging indent the dot's width, so a wrapped name lines up under the account. */
+/* One run of text with a hanging indent the tag's width, so a wrapped name lines up under the account. */
 .approval-name {
   min-width: 0;
-  padding-left: 15px;
-  text-indent: -15px;
+  padding-left: 24px;
+  text-indent: -24px;
   overflow-wrap: anywhere;
 }
 
-.approval-name .dot {
+.approval-name .account-tag {
   margin-right: 8px;
-  vertical-align: 1px;
+  vertical-align: -3px;
 }
 
 .approval-account {
@@ -2639,8 +2741,8 @@ button.card-row:focus-visible,
   font-size: 13px;
   color: var(--dim);
   pointer-events: none;
-  background: rgb(217 119 87 / 6%);
-  border: 1px dashed var(--line);
+  background: rgb(255 255 255 / 2%);
+  border: 1px solid var(--line);
   border-radius: 8px;
 }
 
@@ -2650,8 +2752,8 @@ button.card-row:focus-visible,
 
 .split-drop.over {
   color: var(--text);
-  background: rgb(217 119 87 / 16%);
-  border-color: var(--accent);
+  background: rgb(255 255 255 / 7%);
+  border-color: var(--faint);
 }
 
 @media (width <= 720px) {
@@ -2981,16 +3083,20 @@ button.card-row:focus-visible,
   position: relative;
 }
 
-/* A written repo's name, branch and mark keep the full width; its counts and buttons go under them when short of room. */
-.repo-row.written {
+/* A repo's name keeps a readable width; its buttons, then its counts, go under it when short of room. */
+.repo-row {
   flex-wrap: wrap;
 }
 
-.repo-row.written .row-text {
-  min-width: 150px;
+.repo-row .row-text {
+  flex-basis: 90px;
 }
 
-.repo-row.written .row-meta {
+.repo-row.written .row-text {
+  flex-basis: 150px;
+}
+
+.repo-row .row-meta {
   margin-left: auto;
 }
 
@@ -3374,6 +3480,32 @@ button.card-row:focus-visible,
   border-radius: 6px;
 }
 
+/* The folder has no box of its own, so it needs the space the other fields bring. */
+.service-form .env-row {
+  margin-top: 10px;
+}
+
+/* Stays at the form's lower edge, so a short window never hides Save. */
+.service-foot {
+  position: sticky;
+  bottom: -20px;
+  padding: 14px 20px 20px;
+  margin: 0 -20px -20px;
+  background: #202020;
+}
+
+.service-foot .env-actions {
+  margin-top: 0;
+}
+
+.service-foot .discard-ask {
+  margin: 0 0 12px;
+}
+
+.service-foot .error {
+  margin: 0 0 12px;
+}
+
 .service-check {
   display: flex;
   gap: 8px;
@@ -3502,7 +3634,7 @@ button.card-row:focus-visible,
 /* One grid for every row, so the columns line up; spare width stays at the end. */
 .usage-rows {
   display: grid;
-  grid-template-columns: 7px minmax(0, max-content) 1fr auto auto auto;
+  grid-template-columns: auto minmax(0, max-content) 1fr auto auto auto;
   column-gap: 6px;
   max-width: 300px;
   margin-top: 6px;
@@ -3543,10 +3675,6 @@ button.card-row:focus-visible,
 .usage-row-head > span:nth-child(4),
 .usage-use {
   text-align: right;
-}
-
-.usage-row .dot {
-  margin: 0;
 }
 
 .usage-account {
@@ -3690,7 +3818,7 @@ button.card-row:focus-visible,
   white-space: nowrap;
 }
 
-.token-account-head .dot {
+.token-account-head .account-tag {
   align-self: center;
 }
 
@@ -4253,7 +4381,7 @@ button.card-row:focus-visible,
   border-radius: 4px;
 }
 
-/* The row takes the dialogs' action styles; its buttons also hold an account dot. */
+/* The row takes the dialogs' action styles; its buttons also hold an account tag. */
 .limit-actions button {
   display: inline-flex;
   gap: 6px;

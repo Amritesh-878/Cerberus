@@ -1,8 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { type Profiles, savedColor } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { Note } from "./Cards";
-import { AccountDot, ChevronIcon } from "./icons";
+import { ChevronIcon } from "./icons";
 import { readingTime } from "./live";
 import type { PanelState } from "./panelPrefs";
 import {
@@ -131,7 +132,8 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
               return (
                 <div class="token-account">
                   <div class="token-account-head">
-                    <AccountDot
+                    <AccountTag
+                      name={nameOf(account.account)}
                       id={account.account}
                       color={savedColor(props.profiles, account.account)}
                     />

@@ -11,25 +11,27 @@ import {
 
 import { AgyConnectorsCard, AgySkillsCard, AgyUsageCard } from "./AgyCards";
 import { type AccountId, type Profiles, savedColor } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { Card, Note, Row } from "./Cards";
 import {
-  AccountDot,
   BranchIcon,
+  ChevronIcon,
   CloseIcon,
   CodeIcon,
   DiffIcon,
   FolderIcon,
   GearIcon,
   MoreIcon,
+  PeopleIcon,
   PlugIcon,
   PlusIcon,
   SkillIcon,
   StarIcon,
+  TypeIcon,
 } from "./icons";
 import {
   type Changes,
   connectorScope,
-  favouritesFirst,
   noPullsText,
   openFolder,
   openPr,
@@ -52,6 +54,7 @@ import {
 import type { PanelState } from "./panelPrefs";
 import { type PrActions, PrList } from "./PrList";
 import { type MenuItem, RowMenu } from "./RowMenu";
+import { createShiftHeld } from "./shiftHeld";
 import type { LiveView } from "./live";
 import { ContextCard } from "./LiveCards";
 import { PanelEdge } from "./SidebarEdge";
@@ -192,16 +195,61 @@ export function Panel(props: {
   const accountName = (id: number, fallback: string) =>
     props.profiles.accounts.find((a) => a.id === id)?.name ?? fallback;
   const connectors = () => loadedValue(feed.connectors());
-  const skills = () => {
-    const found = loadedValue(feed.skills());
+  const skills = () => loadedValue(feed.skills());
+  const isStarred = (skill: Skill) => {
     const id = account()?.id;
-    if (found === undefined || id === undefined) return found;
-    return favouritesFirst(found, props.state.favourites(id));
+    return id !== undefined && props.state.favourites(id).includes(skill.name);
   };
+  const starred = () => (skills() ?? []).filter(isStarred);
+  const unstarred = () => (skills() ?? []).filter((s) => !isStarred(s));
+  let aside: HTMLElement | undefined;
+  // The star last toggled while it had the focus; its row is redrawn in the other group, and again if the save fails.
+  let toggled: { account: AccountId; name: string } | undefined;
+  createEffect(
+    on(
+      createMemo(() => JSON.stringify(starred().map((s) => s.name))),
+      () => {
+        // Only a focus the redraw dropped comes back, never one the user moved.
+        if (document.activeElement !== document.body) return;
+        if (toggled === undefined || toggled.account !== account()?.id) return;
+        const card = aside?.querySelector('[data-card="skills"]');
+        const label = favouriteLabel(toggled.name);
+        const star = [
+          ...(card?.querySelectorAll<HTMLElement>(".star") ?? []),
+        ].find((s) => s.getAttribute("aria-label") === label);
+        const next =
+          star ??
+          card?.querySelector<HTMLElement>(".skills-more") ??
+          card?.querySelector<HTMLElement>(".card-title");
+        next?.focus();
+      },
+      { defer: true },
+    ),
+  );
+  const shiftHeld = createShiftHeld();
+  const skillRow = (skill: Skill) => (
+    <SkillRow
+      skill={skill}
+      starred={isStarred(skill)}
+      account={account()?.id}
+      state={props.state}
+      canType={props.canType}
+      shiftHeld={shiftHeld()}
+      onToggled={(name, focused) => {
+        const id = account()?.id;
+        toggled =
+          focused && id !== undefined ? { account: id, name } : undefined;
+      }}
+      onType={props.onType}
+    />
+  );
 
   return (
     <aside
       class="panel"
+      ref={(el) => {
+        aside = el;
+      }}
       aria-label="Tab details"
       style={{ "--panel-width": `${String(props.state.width())}px` }}
     >
@@ -259,7 +307,7 @@ export function Panel(props: {
               when={account()}
               fallback={
                 <Show when={!otherCli()}>
-                  <Row icon={<span class="dot none" />} text="No account" />
+                  <Row icon={<PeopleIcon />} text="No account" />
                 </Show>
               }
             >
@@ -268,10 +316,16 @@ export function Panel(props: {
                 return (
                   <Row
                     icon={
-                      <AccountDot
-                        id={tabAccount().id}
-                        color={savedColor(props.profiles, tabAccount().id)}
-                      />
+                      <Show
+                        when={props.profiles.accounts.length > 1}
+                        fallback={<PeopleIcon />}
+                      >
+                        <AccountTag
+                          name={accountName(tabAccount().id, tabAccount().name)}
+                          id={tabAccount().id}
+                          color={savedColor(props.profiles, tabAccount().id)}
+                        />
+                      </Show>
                     }
                     text={accountName(tabAccount().id, tabAccount().name)}
                     detail={
@@ -431,6 +485,7 @@ export function Panel(props: {
               id="skills"
               title="Skills"
               meta={skills()?.length ? String(skills()?.length) : undefined}
+              keepsRows={starred().length > 0}
               state={props.state}
             >
               <Show
@@ -439,19 +494,26 @@ export function Panel(props: {
                   <Note>{loadedError(feed.skills()) ?? "Reading…"}</Note>
                 }
               >
-                {(found) => (
-                  <For each={found()} fallback={<Note>No skills</Note>}>
-                    {(skill) => (
-                      <SkillRow
-                        skill={skill}
-                        account={account()?.id}
-                        state={props.state}
-                        canType={props.canType}
-                        onType={props.onType}
-                      />
-                    )}
-                  </For>
-                )}
+                <For each={starred()}>{skillRow}</For>
+                <Show when={starred().length > 0 && unstarred().length > 0}>
+                  <button
+                    type="button"
+                    class="skills-more"
+                    aria-expanded={!props.state.collapsed("skills")}
+                    onClick={() => {
+                      props.state.toggleCard("skills");
+                    }}
+                  >
+                    <ChevronIcon />
+                    {unstarred().length} more
+                  </button>
+                </Show>
+                <Show when={!props.state.collapsed("skills")}>
+                  <For each={unstarred()}>{skillRow}</For>
+                </Show>
+                <Show when={skills()?.length === 0}>
+                  <Note>No skills</Note>
+                </Show>
               </Show>
             </Card>
             <Card
@@ -530,16 +592,25 @@ function skillTitle(skill: Skill, canType: boolean): string {
   return lines.filter((line) => line !== null).join("\n");
 }
 
+function favouriteLabel(name: string): string {
+  return `Favourite ${name}`;
+}
+
 function SkillRow(props: {
   skill: Skill;
+  starred: boolean;
   account: AccountId | undefined;
   state: PanelState;
   canType: boolean;
+  shiftHeld: boolean;
+  /** Before a star changes; whether the star had the focus. */
+  onToggled: (name: string, focused: boolean) => void;
   onType: (text: string) => void;
 }) {
-  const starred = () =>
-    props.account !== undefined &&
-    props.state.favourites(props.account).includes(props.skill.name);
+  const [pointed, setPointed] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+  const wouldType = () =>
+    props.canType && props.shiftHeld && (pointed() || focused());
   const insert = () => {
     if (props.canType) props.onType(skillCommand(props.skill.name));
   };
@@ -551,6 +622,11 @@ function SkillRow(props: {
       <button
         type="button"
         class="skill-main"
+        classList={{ types: wouldType() }}
+        onPointerEnter={() => setPointed(true)}
+        onPointerLeave={() => setPointed(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         // Keeps a shift-click from selecting text across the rows.
         onMouseDown={(event) => {
           if (event.shiftKey) event.preventDefault();
@@ -567,7 +643,9 @@ function SkillRow(props: {
         }}
       >
         <span class="row-icon">
-          <SkillIcon />
+          <Show when={wouldType()} fallback={<SkillIcon />}>
+            <TypeIcon />
+          </Show>
         </span>
         <span class="row-text">
           <span class="row-main">{props.skill.name}</span>
@@ -591,13 +669,16 @@ function SkillRow(props: {
         <button
           type="button"
           class="star"
-          aria-label={`Favourite ${props.skill.name}`}
-          aria-pressed={starred()}
-          title={starred() ? "Unpin from the top" : "Pin to the top"}
-          onClick={() => {
-            if (props.account !== undefined) {
-              props.state.toggleFavourite(props.account, props.skill.name);
-            }
+          aria-label={favouriteLabel(props.skill.name)}
+          aria-pressed={props.starred}
+          title={props.starred ? "Unpin from the top" : "Pin to the top"}
+          onClick={(event) => {
+            if (props.account === undefined) return;
+            props.onToggled(
+              props.skill.name,
+              document.activeElement === event.currentTarget,
+            );
+            props.state.toggleFavourite(props.account, props.skill.name);
           }}
         >
           <StarIcon />
@@ -644,8 +725,8 @@ function RepoRow(props: {
       classList={{ written: props.written }}
       title={
         props.repo.base === null
-          ? "Uncommitted work"
-          : `Against ${props.repo.base}, uncommitted work included`
+          ? `${props.repo.name}\nUncommitted work`
+          : `${props.repo.name}\nAgainst ${props.repo.base}, uncommitted work included`
       }
     >
       <span class="row-icon">
@@ -661,6 +742,8 @@ function RepoRow(props: {
       <span class="row-meta">
         <span class="added">+{props.repo.added}</span>
         <span class="removed">−{props.repo.removed}</span>
+      </span>
+      <span class="row-meta">
         {/* No GitHub repo to name means no PR to create; the card says why below. */}
         <Show
           when={props.repo.pulls.kind === "github" ? props.repo.pulls : null}

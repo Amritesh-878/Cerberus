@@ -20,10 +20,10 @@ import {
   savedColor,
   statusText,
 } from "./accounts";
+import { AccountTag } from "./AccountTag";
 import { type Mark, resetText, waitingText } from "./board";
 import { continueTargets, limitShortcut } from "./carry";
 import {
-  AccountDot,
   ChevronIcon,
   ClockIcon,
   CloseIcon,
@@ -340,6 +340,7 @@ export function Sidebar(props: {
                     <TabRow
                       row={row}
                       account={accountOf(row.tab)}
+                      tagged={props.profiles.accounts.length > 1}
                       color={
                         row.tab.launch.account
                           ? savedColor(
@@ -495,6 +496,8 @@ export function Sidebar(props: {
 function TabRow(props: {
   row: Row;
   account: TabAccount | null;
+  /** Whether the account's tag shows; with one account set up it would tell nothing. */
+  tagged: boolean;
   /** The account's saved colour, so a choice in Accounts reaches tabs already open. */
   color: string | undefined;
   status: (id: AccountId) => string;
@@ -593,20 +596,27 @@ function TabRow(props: {
               }}
             >
               {icon()}
+              <Show when={props.tagged && props.account}>
+                {(account) => (
+                  <span
+                    class="tab-account"
+                    role="img"
+                    aria-label={accountLabel(account().name, program())}
+                    title={`${accountLabel(account().name, program())}\n${props.status(account().id)}`}
+                  >
+                    <AccountTag
+                      faint={program() !== "claude"}
+                      name={account().name}
+                      id={account().id}
+                      color={props.color}
+                    />
+                  </span>
+                )}
+              </Show>
               <span class="tab-text">
                 <span class="tab-title">{shownTitle(tab())}</span>
               </span>
               <StateMark mark={props.mark} program={tab().launch.program} />
-              <Show when={props.account}>
-                {(account) => (
-                  <span
-                    class="tab-account"
-                    title={`${account().name} · ${props.status(account().id)}`}
-                  >
-                    <AccountDot id={account().id} color={props.color} />
-                  </span>
-                )}
-              </Show>
             </button>
           }
         >
@@ -692,6 +702,13 @@ function TabRow(props: {
       </Show>
     </>
   );
+}
+
+/** What the account's tag says; a shell runs no chat, so it says when the account counts. */
+function accountLabel(name: string, program: string): string {
+  return program === "claude"
+    ? `Account: ${name}`
+    : `Account: ${name}, used by a claude typed here`;
 }
 
 function StateMark(props: { mark: Mark | undefined; program: string }) {

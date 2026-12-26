@@ -30,7 +30,7 @@ export function panelOverlays(
 }
 
 // Whole characters, so an emoji or an accented letter is never cut in half.
-function graphemes(text: string): string[] {
+export function graphemes(text: string): string[] {
   return Array.from(new Intl.Segmenter().segment(text), (g) => g.segment);
 }
 

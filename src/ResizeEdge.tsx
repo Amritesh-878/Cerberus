@@ -1,5 +1,7 @@
 import { createSignal, onCleanup, onMount } from "solid-js";
 
+import { guardPress, holdCursor } from "./pressGuard";
+
 export interface EdgeLimits {
   min: number;
   max: (windowWidth: number) => number;
@@ -62,6 +64,8 @@ export function ResizeEdge(props: {
         event.preventDefault();
         if (dragging !== undefined) return;
         dragging = event.pointerId;
+        guardPress(event.pointerId);
+        holdCursor("resizing");
         // Captured, so the drag keeps going over the terminal's canvas.
         event.currentTarget.setPointerCapture(event.pointerId);
       }}

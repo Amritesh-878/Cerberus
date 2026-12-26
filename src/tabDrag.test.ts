@@ -183,3 +183,65 @@ test("a move with the button held keeps the drag, and the row's own move with no
 
   expect(seen).toEqual(["move 400", "cancel"]);
 });
+
+const held = () => document.documentElement.className;
+
+/** A press, move or release the window sees, as every real one is. */
+function seen(type: string, buttons: number): void {
+  window.dispatchEvent(new PointerEvent(type, { buttons }));
+}
+
+test("nothing can be selected from the press to the release, and the hand grabs only while dragging", () => {
+  const { button } = rowButton();
+  const { events } = recorder();
+  const drag = tabDrag();
+
+  drag.onPointerDown(press(button, 10));
+  expect(held()).toBe("pressed");
+  drag.onPointerMove(at("pointermove", button, 40), events);
+  seen("pointermove", 1);
+  expect(held()).toBe("pressed grabbing");
+  seen("pointerup", 0);
+  drag.onPointerUp(at("pointerup", button, 40), events);
+
+  expect(held()).toBe("");
+});
+
+test("another finger's tap ends nothing", () => {
+  const { button } = rowButton();
+  tabDrag().onPointerDown(press(button, 10));
+
+  window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7 }));
+  expect(held()).toBe("pressed");
+
+  seen("pointerup", 0);
+  expect(held()).toBe("");
+});
+
+test("a drag cancelled by a key drops the hand at once, and text is selectable after the release", () => {
+  const { button } = rowButton();
+  const { seen: calls, events } = recorder();
+  const drag = tabDrag();
+  drag.onPointerDown(press(button, 10));
+  drag.onPointerMove(at("pointermove", button, 40), events);
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(calls.at(-1)).toBe("cancel");
+  expect(held()).toBe("pressed");
+  seen("pointerup", 0);
+
+  expect(held()).toBe("");
+});
+
+test.each(["pointercancel", "pointermove"])(
+  "a press ended by %s with no button held leaves text selectable",
+  (type) => {
+    const { button } = rowButton();
+    tabDrag().onPointerDown(press(button, 10));
+    expect(held()).toBe("pressed");
+
+    seen(type, 0);
+
+    expect(held()).toBe("");
+  },
+);

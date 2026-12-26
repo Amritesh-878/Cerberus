@@ -258,15 +258,6 @@ export function noPullsText(pulls: Pulls): string | null {
   return null;
 }
 
-/** Starred skills first, each group kept in the core's use order. */
-export function favouritesFirst(
-  skills: readonly Skill[],
-  favourites: readonly string[],
-): Skill[] {
-  const starred = skills.filter((s) => favourites.includes(s.name));
-  return [...starred, ...skills.filter((s) => !favourites.includes(s.name))];
-}
-
 /** What a shift-click types into a chat: control characters dropped, so a name can never carry an Enter. */
 export function skillCommand(name: string): string {
   return `/${name.replace(/\p{Cc}/gu, "")}`;

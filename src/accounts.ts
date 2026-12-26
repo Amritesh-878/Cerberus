@@ -371,7 +371,7 @@ export function accountColor(id: AccountId, color: string | undefined): string {
   return swatchOf(id, color).hex;
 }
 
-/** An account's saved colour by id, a removed one included, for dots on tabs that only know the id. */
+/** An account's saved colour by id, a removed one included, for tags on tabs that only know the id. */
 export function savedColor(
   profiles: Profiles,
   id: AccountId,

@@ -60,9 +60,12 @@ and sets **New tabs use** (the account New tab and Start a task pick unless you 
 there), the shell the **Shell** button opens, where **New project** opens its folder picker, and
 whether alerts and shell suggestions are on.
 
-- **Colours.** Click an account's dot to pick its colour from eight. Every dot for that account
+- **Colours.** Each account has a tag: the first letter of its name in its colour. Click the tag here to
+  pick the colour from eight. Every tag for that account
   follows: the sidebar, the account pill, the new tab box and the menus. A new account gets the
   first colour no other account shows; an account from before colours keeps the one it had.
+  Point at a tab's tag to read whose it is ("Account: Work"). A shell tab has a fainter one, for the
+  account a `claude` typed there uses. With one account set up, no tag shows except the one here.
 - **One account per sign-in.** A folder already added is refused with "Already added as Work.",
   and a folder signed in to the same login as an account you have with "Same login as Work. Use
   that account." An account added before this check shows "Same login as `<name>`" on its row;
@@ -416,7 +419,7 @@ Ctrl+/ alone stays with the terminal. The start page lists the main ones.
 The panel button at the right of the top bar, or Ctrl+Shift+B (Cmd+Shift+B on macOS), shows the
 tab on screen in cards, and follows you as you switch tabs. Drag its left edge to resize it
 (double-click resets it); click a card's title to fold it, and drag a card by its title row to move
-it. **Reset card order**, at the foot of the panel once you have moved one, puts them back. Whether
+it; a line shows where it lands. **Reset card order**, at the foot of the panel once you have moved one, puts them back. Whether
 it is open, its width, the folded cards, their order, starred skills and dismissed PRs are kept in
 `profiles.json`.
 
@@ -499,8 +502,10 @@ it is open, its width, the folded cards, their order, starred skills and dismiss
   `.claude.json`, from which Cerberus reads only skill names and counts, the signed-in account and
   organization ids, and the login's email and plan; the email and plan are shown on Accounts and
   never sent anywhere). The star on a row pins it to the
-  top for that account. **Shift-click** a skill (or Shift+Enter on it) to type `/<skill>` into the
-  chat's input; nothing is sent until you press Enter, and shell tabs get nothing. Skills built
+  top for that account. Folding the card, by its title or by the count under the starred skills
+  ("12 more"), hides only the skills without a star; with none starred it folds whole. **Shift-click** a skill (or Shift+Enter on it) to type `/<skill>` into the
+  chat's input; nothing is sent until you press Enter, and shell tabs get nothing. While Shift is held, the icon
+  of the skill under the pointer or with the focus turns into a text cursor where that works. Skills built
   into Claude Code are not listed. Synced skills come from the folder of the organization and
   account signed in now, as Claude Code picks it; if that is unknown, every synced folder is listed.
 - **Connectors:** the MCP servers the tab's `claude` would load: the account's user servers, its

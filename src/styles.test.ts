@@ -38,3 +38,10 @@ test("class names come from selectors, never from comments", () => {
     new Set(["a-b", "c", "d"]),
   );
 });
+
+test("a held press stops selection on WebKit too, whatever the text asks for", () => {
+  const rule = /:root\.pressed \* \{([^}]*)\}/.exec(css)?.[1] ?? "";
+
+  expect(rule).toContain("-webkit-user-select: none !important");
+  expect(rule).toContain(" user-select: none !important");
+});

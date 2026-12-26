@@ -1,7 +1,7 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
 
 import type { AccountId } from "./accounts";
-import { AccountDot } from "./icons";
+import { AccountTag } from "./AccountTag";
 import { type Decided, type Decision, type PendingMessage } from "./messaging";
 
 /** How the popup names a tab: its account, with colour, and "project / tab". */
@@ -19,15 +19,19 @@ function TabLine(props: { label: string; name: TabName }) {
       <span class="approval-name">
         <Show
           when={
-            // Wrapped, since account 0 is falsy and would hide its dot.
+            // Wrapped, since account 0 is falsy and would hide its tag.
             props.name.accountId === undefined
               ? undefined
               : { id: props.name.accountId }
           }
-          fallback={<span class="dot" />}
+          fallback={<span class="account-tag" />}
         >
           {(account) => (
-            <AccountDot id={account().id} color={props.name.color} />
+            <AccountTag
+              name={props.name.account}
+              id={account().id}
+              color={props.name.color}
+            />
           )}
         </Show>
         <span class="approval-account">{props.name.account}</span>{" "}

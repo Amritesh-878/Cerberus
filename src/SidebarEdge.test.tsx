@@ -68,3 +68,16 @@ test("a cancelled drag is saved like a finished one", () => {
   expect(widths).toEqual([300]);
   expect(done()).toBe(1);
 });
+
+test("a divider's drag selects nothing and keeps one pointer shape until it ends", () => {
+  const { edge } = edgeAt(1280, 248);
+  edge.setPointerCapture = () => undefined;
+  edge.hasPointerCapture = () => false;
+  const page = document.documentElement;
+
+  edge.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  expect(page.className).toBe("pressed resizing");
+  edge.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }));
+
+  expect(page.className).toBe("");
+});

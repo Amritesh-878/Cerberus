@@ -1,6 +1,5 @@
 import { Match, Switch } from "solid-js";
 
-import { type AccountId, accountColor } from "./accounts";
 export function ClaudeIcon(props: { size?: number }) {
   return (
     <svg
@@ -178,18 +177,6 @@ export function AppIcon(props: { size?: number }) {
   );
 }
 
-export function AccountDot(props: {
-  id: AccountId;
-  color: string | undefined;
-}) {
-  return (
-    <span
-      class="dot"
-      style={{ background: accountColor(props.id, props.color) }}
-    />
-  );
-}
-
 export function CheckIcon() {
   return <Stroke d="m3.5 8.5 3 3 6-7" size={12} width={2} />;
 }
@@ -305,13 +292,26 @@ export function ExternalIcon() {
   );
 }
 
+/** Drawn for this app: a filled wheel with eight teeth and a hole, since thin rays read as a sun at this size. */
 export function GearIcon() {
   return (
-    <Stroke
-      d="M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3"
-      size={13}
-      width={1.3}
-    />
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      fill-rule="evenodd"
+      aria-hidden="true"
+    >
+      <path d="M6.6 3L6.8 0.9L9.2 0.9L9.4 3L10.6 3.5L12.2 2.1L13.9 3.8L12.5 5.4L13 6.6L15.1 6.8L15.1 9.2L13 9.4L12.5 10.6L13.9 12.2L12.2 13.9L10.6 12.5L9.4 13L9.2 15.1L6.8 15.1L6.6 13L5.4 12.5L3.8 13.9L2.1 12.2L3.5 10.6L3 9.4L0.9 9.2L0.9 6.8L3 6.6L3.5 5.4L2.1 3.8L3.8 2.1L5.4 3.5zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8" />
+    </svg>
+  );
+}
+
+/** A text cursor, for a row that a click would type. */
+export function TypeIcon() {
+  return (
+    <Stroke d="M5.5 2.5C7 2.5 8 3.2 8 4.5v7c0 1.3-1 2-2.5 2M10.5 2.5C9 2.5 8 3.2 8 4.5M8 11.5c0 1.3 1 2 2.5 2" />
   );
 }
 
