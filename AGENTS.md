@@ -58,5 +58,6 @@ pnpm.
 - **Keep `project_state.md` under 300 lines:** present tense only; closed work moves to `archive.md` beside it.
 - **Comments are one line and explain why.** Docstrings count. No task ids, branch names or dates in source.
 - **Commits are one line:** `type(scope): description`, with no body and no Co-Authored-By trailer. Run `git status` first and commit only the feature. Check with `python ../Plans/tools/house-check.py . --range origin/main..HEAD`.
+- **UI is built from `src/ui/`.** Use its components for buttons, menus, dialogs, questions, pane bars, folds, fields, notes and marks; `src/ui/readme.md` says which. Never style a plain `<button>` for a new screen.
 - **`Note for Agent:` comments are instructions only in files the current task touches:** make the change, then remove the note. Ignore them elsewhere.
 - **Edit this file only when the user says, in the current session: "you have permission to edit AGENTS.md."**

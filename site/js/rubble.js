@@ -12,18 +12,19 @@ const rubble = (() => {
   const SLICE = 35;
   const SLOW_START = 130;
   const SLOW_FRAME = 24;
-  /** Frames longer than this, first and later, and what moves is drawn smaller, as without a graphics chip. */
+  /** Frames longer than this, first and later, and what moves is drawn less sharp, if the drawing is what takes long. */
   const COARSE_START = 60;
   const COARSE_FRAME = 40;
-  const COARSE = 0.35;
+  /** Pixels for each CSS pixel, one step at a time; the first is as sharp as the page, or nearly. */
+  const SHARP = [1.5, 1, 0.75, 0.55];
   const PLAY = 3;
   const FAR = 70;
   /** How far above its place a head comes back, and how long it takes to go down behind the window's edge. */
   const ABOVE = 62;
   const SINK = 0.3;
   let running = false;
-  /** Kept for the next crash, which then starts at the right speed. */
-  let coarse = false;
+  /** The place in SHARP. The next crash starts one step sharper, so one bad moment doesn't blur them all. */
+  let blur = 0;
 
   function print(pen, p, sprite, alpha) {
     pen.globalAlpha = alpha;
@@ -373,6 +374,7 @@ const rubble = (() => {
     const bedPen = bed.getContext("2d");
     if (running || still.matches || !pen?.roundRect) return rebuilt();
     running = true;
+    blur = Math.max(0, blur - 1);
     const width = innerWidth;
     const height = innerHeight;
     const box = document.getElementById("enter").getBoundingClientRect();
@@ -415,6 +417,9 @@ const rubble = (() => {
     let frames = 0;
     /** The average frame in milliseconds, the newest ones counting most. */
     let pace = 0;
+    /** The part of it that is spent here and not on putting the picture on the screen. */
+    let ours = 0;
+    let blurredAt = 0;
     /** What lies on the lower canvas, in the order it was laid there. */
     let bedded = [];
     /** What can't be reached while the crash lies over it. */
@@ -427,7 +432,9 @@ const rubble = (() => {
     const next = (work) =>
       requestAnimationFrame((now) => {
         try {
+          const from = performance.now();
           work(now);
+          ours += (performance.now() - from - ours) / 8;
         } catch (error) {
           console.error("the crash stopped:", error);
           finish();
@@ -507,10 +514,14 @@ const rubble = (() => {
       if (frames < 5) return;
       const later = frames > 7;
       if (later && pace > SLOW_FRAME) light = true;
-      if (pace > (later ? COARSE_FRAME : COARSE_START)) coarse = true;
+      const slow = pace > (later ? COARSE_FRAME : COARSE_START);
+      // With a graphics chip the pixels cost next to nothing, and a blurred picture would be no faster.
+      if (slow && ours < pace / 2 && clock - blurredAt > 0.4) {
+        blur = Math.min(SHARP.length - 1, blur + 1);
+        blurredAt = clock;
+      }
       // By now everything moves, so nobody sees that it is less sharp.
-      if (coarse) setScale(COARSE);
-      else if (later) setScale(light ? 1 : Math.min(1.5, scale));
+      if (later || blur) setScale(Math.min(SHARP[blur], scale));
       if (time < clock * 0.65 - 0.3 && clock - thinnedAt > 0.5) {
         world.thin();
         thinnedAt = clock;
@@ -538,7 +549,7 @@ const rubble = (() => {
         if (t < 1) moving = true;
       }
       // As sharp as the page again when everything is about to lie still.
-      if (!moving || (clock > 1.05 && !coarse)) setScale(bedScale);
+      if (!moving || (clock > 1.05 && blur < 2)) setScale(bedScale);
       return moving;
     }
 
@@ -588,7 +599,7 @@ const rubble = (() => {
     function layDown(moving) {
       const holes = [];
       const fresh = [];
-      const now = !moving || frames % (coarse ? 12 : 4) === 0;
+      const now = !moving || frames % (blur > 1 ? 12 : 4) === 0;
       for (const p of list) {
         const rests =
           p.asleep &&
