@@ -5,12 +5,9 @@ import {
   h,
   LinkButton,
   LinkMenuItem,
-  MediaGallery,
-  MediaGalleryItem,
   OverflowMenu,
   OverflowMenuGroup,
   Section,
-  Separator,
   TextDisplay,
   Thumbnail,
   toComponentEmbedJson,
@@ -85,15 +82,6 @@ function homeRows() {
       `${ORIGIN}/`,
       "A free desktop terminal for running Claude Code on several of your own accounts, side by side.",
     ),
-    h(
-      MediaGallery,
-      null,
-      h(MediaGalleryItem, {
-        url: `${ORIGIN}/img/preview.png`,
-        description: "The Cerberus window with a planner and its coder",
-      }),
-    ),
-    h(Separator, null),
     h(
       TextDisplay,
       null,

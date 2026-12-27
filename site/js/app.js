@@ -590,7 +590,7 @@ const demo = (() => {
     draw();
   }
 
-  function crash(line = "Well.") {
+  function crash(line = "Well.", how) {
     pop = null;
     tell(line);
     // The page breaks and comes back as it was, so the window says that it closed only then.
@@ -609,7 +609,7 @@ const demo = (() => {
         tell("Everything is back, and nothing has started.");
         draw();
       }, 2100);
-    });
+    }, how);
     dead = "Cerberus closed unexpectedly.";
   }
 
@@ -1185,12 +1185,12 @@ const demo = (() => {
     services: kill,
     crash,
   };
-  function begin(name, words) {
+  function begin(name, words, how) {
     if (dead) return false;
     done.add(name);
     delete root.dataset.spot;
     emit("feature", name);
-    ACTIONS[name](words);
+    ACTIONS[name](words, how);
     return true;
   }
 

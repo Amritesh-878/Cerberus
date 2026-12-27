@@ -79,6 +79,10 @@ const pieces = (() => {
     end: 1,
     /** Seconds until it comes loose. */
     wait: 0,
+    /** For the black hole: how far off it starts, at what angle, and how many seconds its way in takes. */
+    far: 0,
+    turn: 0,
+    last: 0,
     vx: 0,
     vy: 0,
     va: 0,
