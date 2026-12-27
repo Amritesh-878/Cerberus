@@ -151,7 +151,7 @@ function prRow(root: HTMLElement, number: number): HTMLElement {
 async function menu(root: HTMLElement, number: number): Promise<HTMLElement> {
   click(prRow(root, number), `More for #${String(number)}`);
   await settle();
-  const found = prRow(root, number).querySelector<HTMLElement>(".pr-menu");
+  const found = prRow(root, number).querySelector<HTMLElement>(".row-menu");
   if (!found) throw new Error("no menu");
   return found;
 }
@@ -436,15 +436,15 @@ test("the ⋯ button closes its own menu, and another row's opens in its place",
 
   press(12);
   await settle();
-  expect(prRow(root, 12).querySelector(".pr-menu")).not.toBeNull();
+  expect(prRow(root, 12).querySelector(".row-menu")).not.toBeNull();
   press(12);
   await settle();
-  expect(prRow(root, 12).querySelector(".pr-menu")).toBeNull();
+  expect(prRow(root, 12).querySelector(".row-menu")).toBeNull();
 
   press(12);
   await settle();
   press(11);
   await settle();
-  expect(prRow(root, 12).querySelector(".pr-menu")).toBeNull();
-  expect(prRow(root, 11).querySelector(".pr-menu")).not.toBeNull();
+  expect(prRow(root, 12).querySelector(".row-menu")).toBeNull();
+  expect(prRow(root, 11).querySelector(".row-menu")).not.toBeNull();
 });

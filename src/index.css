@@ -2725,7 +2725,7 @@ button.card-row:focus-visible,
   color: #b58ad6;
 }
 
-.pr-menu {
+.row-menu {
   position: absolute;
   top: calc(100% - 2px);
   right: 0;

@@ -1,8 +1,6 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 
-import { backdropDismiss } from "./backdrop";
 import { ChevronIcon, MoreIcon, PlusIcon, ServicesIcon } from "./icons";
-import { placeBox } from "./place";
 import {
   type Action,
   isOn,
@@ -14,7 +12,7 @@ import {
   servicesSummary,
 } from "./services";
 import { Button, IconButton } from "./ui/Button";
-import { MenuItem } from "./ui/Menu";
+import { Menu, MenuItem } from "./ui/Menu";
 import { Actions } from "./ui/Ask";
 
 /** The host and port, which is what tells two addresses apart in a narrow row. */
@@ -44,96 +42,65 @@ function ServiceMenu(props: {
   onDismiss: () => void;
 }) {
   const [confirming, setConfirming] = createSignal(false);
-  const [place, setPlace] = createSignal({ left: 0, top: 0 });
-  let box: HTMLDivElement | undefined;
-  onMount(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") props.onDismiss();
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-    });
-    const size = {
-      width: box?.offsetWidth ?? 0,
-      height: box?.offsetHeight ?? 0,
-    };
-    setPlace(
-      placeBox(props.at, size, { width: innerWidth, height: innerHeight }),
-    );
-    box?.querySelector<HTMLButtonElement>("button")?.focus();
-  });
-
   return (
-    <div
-      class="popover-backdrop"
-      {...backdropDismiss(() => {
+    <Menu
+      label={`${props.service.name} menu`}
+      anchor={props.at}
+      class="service-menu"
+      onClose={() => {
         props.onDismiss();
-      })}
+      }}
     >
-      <div
-        class="popover menu service-menu"
-        role="menu"
-        aria-label={`${props.service.name} menu`}
-        style={{
-          left: `${String(place().left)}px`,
-          top: `${String(place().top)}px`,
-        }}
-        ref={(el) => {
-          box = el;
-        }}
+      <Show
+        when={confirming()}
+        fallback={
+          <For each={menuItems(props.service.phase)}>
+            {(item) => (
+              <MenuItem
+                onClick={() => {
+                  if (item === "remove") setConfirming(true);
+                  else props.onPick(item);
+                }}
+              >
+                {LABELS[item]}
+              </MenuItem>
+            )}
+          </For>
+        }
       >
-        <Show
-          when={confirming()}
-          fallback={
-            <For each={menuItems(props.service.phase)}>
-              {(item) => (
-                <MenuItem
-                  onClick={() => {
-                    if (item === "remove") setConfirming(true);
-                    else props.onPick(item);
-                  }}
-                >
-                  {LABELS[item]}
-                </MenuItem>
-              )}
-            </For>
-          }
+        <div
+          class="menu-confirm"
+          role="alertdialog"
+          ref={(el) => {
+            queueMicrotask(() => el.querySelector("button")?.focus());
+          }}
         >
-          <div
-            class="menu-confirm"
-            role="alertdialog"
-            ref={(el) => {
-              queueMicrotask(() => el.querySelector("button")?.focus());
-            }}
-          >
-            <p>
-              Remove {props.service.name}?
-              {isOn(props.service.phase) ? " It stops first." : ""}
-            </p>
-            <Actions>
-              <Button
-                kind="danger"
-                size="small"
-                onClick={() => {
-                  props.onPick("remove");
-                }}
-              >
-                Remove
-              </Button>
-              <Button
-                size="small"
-                onClick={() => {
-                  props.onDismiss();
-                }}
-              >
-                Cancel
-              </Button>
-            </Actions>
-          </div>
-        </Show>
-      </div>
-    </div>
+          <p>
+            Remove {props.service.name}?
+            {isOn(props.service.phase) ? " It stops first." : ""}
+          </p>
+          <Actions>
+            <Button
+              kind="danger"
+              size="small"
+              onClick={() => {
+                props.onPick("remove");
+              }}
+            >
+              Remove
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                props.onDismiss();
+              }}
+            >
+              Cancel
+            </Button>
+          </Actions>
+        </div>
+      </Show>
+    </Menu>
   );
 }
 
