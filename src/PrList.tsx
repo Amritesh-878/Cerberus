@@ -4,6 +4,7 @@ import { ExternalIcon, MoreIcon, PrIcon } from "./icons";
 import type { PrRow, PrSource } from "./panelData";
 import type { RepoPrs } from "./panelFeed";
 import { Button, IconButton } from "./ui/Button";
+import { MenuItem } from "./ui/Menu";
 
 /** Rows shown at first and added by each Show more. */
 export const PR_PAGE = 5;
@@ -57,9 +58,10 @@ function PrMenu(props: {
     });
     menu?.querySelector("button")?.focus();
   });
-  const pick = (action: () => void) => {
+  const run = (action: "copy" | "dismiss" | "ready") => {
     props.onClose();
-    action();
+    if (action === "dismiss") props.actions.dismiss(props.pr);
+    else props.actions[action](props.source, props.pr);
   };
   return (
     <div
@@ -73,64 +75,46 @@ function PrMenu(props: {
         when={confirming()}
         fallback={
           <>
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem
               onClick={() => {
-                pick(() => {
-                  props.actions.copy(props.source, props.pr);
-                });
+                run("copy");
               }}
             >
               Copy link
-            </button>
+            </MenuItem>
             <Show when={props.pr.state === "draft"}>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => setConfirming(true)}
-              >
+              <MenuItem onClick={() => setConfirming(true)}>
                 Ready for review…
-              </button>
+              </MenuItem>
             </Show>
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem
               title="Hidden until the PR changes"
               onClick={() => {
-                pick(() => {
-                  props.actions.dismiss(props.pr);
-                });
+                run("dismiss");
               }}
             >
               Dismiss
-            </button>
+            </MenuItem>
           </>
         }
       >
         <p class="pr-confirm">
           Mark #{props.pr.number} ready for review on GitHub?
         </p>
-        <button
-          type="button"
-          role="menuitem"
+        <MenuItem
           onClick={() => {
-            pick(() => {
-              props.actions.ready(props.source, props.pr);
-            });
+            run("ready");
           }}
         >
           Mark ready
-        </button>
-        <button
-          type="button"
-          role="menuitem"
+        </MenuItem>
+        <MenuItem
           onClick={() => {
             props.onClose();
           }}
         >
           Cancel
-        </button>
+        </MenuItem>
       </Show>
     </div>
   );

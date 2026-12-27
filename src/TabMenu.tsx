@@ -12,6 +12,7 @@ import { AccountTag } from "./AccountTag";
 import type { Target } from "./carry";
 import { placeBox } from "./place";
 import { Button } from "./ui/Button";
+import { MenuItem, MenuLine } from "./ui/Menu";
 
 export interface MenuPlace {
   x: number;
@@ -188,82 +189,68 @@ export function TabMenu(props: {
                       <span class="menu-text">{account().name}</span>
                       <span class="menu-key">{account().status}</span>
                     </div>
-                    <hr class="menu-sep" />
+                    <MenuLine />
                   </>
                 )}
               </Show>
               <Show when={props.startable}>
-                <button
-                  type="button"
-                  class="menu-item"
-                  role="menuitem"
+                <MenuItem
                   onClick={() => {
                     props.onStartAgain?.();
                   }}
                 >
-                  <span class="menu-text">Start again</span>
-                </button>
+                  Start again
+                </MenuItem>
                 <Show when={props.targets.length > 0}>
-                  <hr class="menu-sep" />
+                  <MenuLine />
                 </Show>
               </Show>
               <Show when={props.ended}>
-                <button
-                  type="button"
-                  class="menu-item"
-                  role="menuitem"
+                <MenuItem
                   disabled={props.busy}
                   onClick={() => {
                     props.onResume();
                   }}
                 >
-                  <span class="menu-text">Resume chat</span>
-                </button>
+                  Resume chat
+                </MenuItem>
                 <Show when={props.targets.length > 0}>
-                  <hr class="menu-sep" />
+                  <MenuLine />
                 </Show>
               </Show>
               <For each={props.targets}>
                 {(target) => (
-                  <button
-                    type="button"
-                    class="menu-item"
-                    role="menuitem"
+                  <MenuItem
                     disabled={!target.signedIn || props.busy}
                     title={target.signedIn ? undefined : "Signed out"}
                     onClick={() => {
                       pick(target.account);
                     }}
+                    icon={
+                      <AccountTag
+                        id={target.account.id}
+                        color={target.account.color}
+                      />
+                    }
+                    hint={!target.signedIn ? "signed out" : undefined}
                   >
-                    <AccountTag
-                      id={target.account.id}
-                      color={target.account.color}
-                    />
-                    <span class="menu-text">
-                      {continueLabel(props.ended, target.account.name)}
-                    </span>
-                    <Show when={!target.signedIn}>
-                      <span class="menu-key">signed out</span>
-                    </Show>
-                  </button>
+                    {continueLabel(props.ended, target.account.name)}
+                  </MenuItem>
                 )}
               </For>
               <Show when={props.handoff}>
                 {(handoff) => (
                   <>
                     <Show when={props.targets.length > 0 || props.ended}>
-                      <hr class="menu-sep" />
+                      <MenuLine />
                     </Show>
-                    <button
-                      type="button"
-                      class="menu-item"
-                      role="menuitem"
+                    <MenuItem
                       onClick={() => {
                         handoff().run();
                       }}
                     >
-                      <span class="menu-text">{handoff().label}</span>
-                    </button>
+                      {handoff().label}
+                    </MenuItem>
                   </>
                 )}
               </Show>
@@ -275,18 +262,15 @@ export function TabMenu(props: {
                     props.handoff !== undefined
                   }
                 >
-                  <hr class="menu-sep" />
+                  <MenuLine />
                 </Show>
-                <button
-                  type="button"
-                  class="menu-item"
-                  role="menuitem"
+                <MenuItem
                   onClick={() => {
                     props.onStartTask?.();
                   }}
                 >
-                  <span class="menu-text">Start a task…</span>
-                </button>
+                  Start a task…
+                </MenuItem>
               </Show>
               <Show when={props.onAccounts}>
                 <Show
@@ -297,18 +281,15 @@ export function TabMenu(props: {
                     props.onStartTask !== undefined
                   }
                 >
-                  <hr class="menu-sep" />
+                  <MenuLine />
                 </Show>
-                <button
-                  type="button"
-                  class="menu-item"
-                  role="menuitem"
+                <MenuItem
                   onClick={() => {
                     props.onAccounts?.();
                   }}
                 >
-                  <span class="menu-text">Settings</span>
-                </button>
+                  Settings
+                </MenuItem>
               </Show>
             </>
           }

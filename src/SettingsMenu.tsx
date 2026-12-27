@@ -6,6 +6,7 @@ import { type Anchor, placeBox } from "./place";
 import { useKeys } from "./shortcutKeys";
 import { moveFocus } from "./TabMenu";
 import { IconButton } from "./ui/Button";
+import { MenuItem } from "./ui/Menu";
 
 /** What the gear's menu does, as the macOS menu's items of the same names do. */
 export interface SettingsActions {
@@ -97,19 +98,16 @@ function Menu(props: {
       >
         <For each={items}>
           {(item) => (
-            <button
-              type="button"
-              class="menu-item"
-              role="menuitem"
+            <MenuItem
               onClick={() => {
                 // Closed first, since what it opens waits for any open menu.
                 props.onClose();
                 item.run();
               }}
+              hint={item.keys()}
             >
-              <span class="menu-text">{item.label}</span>
-              <span class="menu-key">{item.keys()}</span>
-            </button>
+              {item.label}
+            </MenuItem>
           )}
         </For>
       </div>

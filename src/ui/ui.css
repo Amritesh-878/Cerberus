@@ -207,3 +207,57 @@
   justify-content: flex-end;
   margin-top: 18px;
 }
+
+/* A menu's lines. */
+.menu-sep {
+  height: 1px;
+  border: 0;
+  margin: 8px -6px 6px;
+  background: #2e2e2e;
+}
+
+.menu-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+/* Lighter than the sidebar's hover, which is one shade off the popover's own background. */
+.menu-item:hover:not(:disabled),
+.menu-item:focus {
+  background: #2c2c2c;
+  outline: none;
+}
+
+.menu-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.menu-item:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.menu-item:disabled svg {
+  opacity: 0.45;
+}
+
+.menu-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-key {
+  font-size: 11px;
+  color: var(--faint);
+}

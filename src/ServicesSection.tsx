@@ -14,6 +14,7 @@ import {
   servicesSummary,
 } from "./services";
 import { Button, IconButton } from "./ui/Button";
+import { MenuItem } from "./ui/Menu";
 
 /** The host and port, which is what tells two addresses apart in a narrow row. */
 export function shortUrl(url: string): string {
@@ -86,17 +87,14 @@ function ServiceMenu(props: {
           fallback={
             <For each={menuItems(props.service.phase)}>
               {(item) => (
-                <button
-                  type="button"
-                  class="menu-item"
-                  role="menuitem"
+                <MenuItem
                   onClick={() => {
                     if (item === "remove") setConfirming(true);
                     else props.onPick(item);
                   }}
                 >
-                  <span class="menu-text">{LABELS[item]}</span>
-                </button>
+                  {LABELS[item]}
+                </MenuItem>
               )}
             </For>
           }

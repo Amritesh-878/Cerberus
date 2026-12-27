@@ -27,6 +27,7 @@ import { keepInside } from "./ui/Dialog";
 import { installed, isOtherCli } from "./tab";
 import type { Project, ProjectId, TabId, TreeTab } from "./tree";
 import { Button } from "./ui/Button";
+import { MenuItem, MenuLine } from "./ui/Menu";
 
 const WIDTH = 280;
 
@@ -229,24 +230,21 @@ export function NewTab(props: {
             </For>
           </div>
         </Show>
-        <hr class="menu-sep" />
+        <MenuLine />
         {/* Rows keep their buttons when the programs are listed again, so the focused one keeps focus. */}
         <Index each={entries()}>
           {(entry, at) => (
-            <button
-              type="button"
-              class="menu-item"
+            <MenuItem
               aria-label={entry().label}
               onClick={() => {
                 launch(entry());
               }}
+              icon={<ProgramIcon program={entry().choice.id} />}
+              hint={at === 0 ? "Enter" : undefined}
+              role={undefined}
             >
-              <ProgramIcon program={entry().choice.id} />
-              <span class="menu-text">{entry().label}</span>
-              <Show when={at === 0}>
-                <span class="menu-key">Enter</span>
-              </Show>
-            </button>
+              {entry().label}
+            </MenuItem>
           )}
         </Index>
         <Show when={!props.programs && props.programsError === undefined}>

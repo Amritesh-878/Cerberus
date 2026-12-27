@@ -1102,59 +1102,6 @@ kbd {
   padding: 0 8px;
 }
 
-.menu-sep {
-  height: 1px;
-  border: 0;
-  margin: 8px -6px 6px;
-  background: #2e2e2e;
-}
-
-.menu-item {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 30px;
-  padding: 0 8px;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-/* Lighter than the sidebar's hover, which is one shade off the popover's own background. */
-.menu-item:hover:not(:disabled),
-.menu-item:focus {
-  background: #2c2c2c;
-  outline: none;
-}
-
-.menu-item:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.menu-item:disabled {
-  color: var(--faint);
-  cursor: default;
-}
-
-.menu-item:disabled svg {
-  opacity: 0.45;
-}
-
-.menu-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.menu-key {
-  font-size: 11px;
-  color: var(--faint);
-}
-
 /* A path or an install command is one long word, so it breaks anywhere rather than widen the menu. */
 .popover .menu-note-line {
   margin: 6px 8px 2px;
@@ -2849,23 +2796,6 @@ button.card-row:focus-visible,
   border: 1px solid #353535;
   border-radius: 8px;
   box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
-}
-
-.pr-menu button {
-  height: 28px;
-  padding: 0 8px;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 5px;
-}
-
-.pr-menu button:hover,
-.pr-menu button:focus-visible {
-  background: var(--hover);
-  outline: none;
 }
 
 .pr-confirm {
