@@ -202,11 +202,11 @@ pub struct Found {
     downloaded: Mutex<Option<Vec<u8>>>,
     wound_down: Arc<AtomicBool>,
     installing: AtomicBool,
-    /// Set by the first check from Accounts, whose answer a check on start never replaces.
+    /// Set by the first check from Settings, whose answer a check on start never replaces.
     by_hand: AtomicBool,
 }
 
-/// Held from the download to the restart, so a reopened Accounts can't start a second install over the first.
+/// Held from the download to the restart, so a reopened Settings can't start a second install over the first.
 struct Installing<'a>(&'a AtomicBool);
 
 impl Installing<'_> {

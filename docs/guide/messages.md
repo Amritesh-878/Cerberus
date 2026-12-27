@@ -18,7 +18,9 @@ Sometimes Cerberus can't deliver the message that way, and it types the text int
 
 ## Wait for another chat
 
-A chat can also wait until another one is done and read its last reply. Claude Code asks you before it uses those two tools, the same way it asks for any other.
+A chat can also follow a tab on another account with two more tools. `wait_for_tab` waits until that tab is done, and `read_tab` gets its last finished reply.
+
+Cerberus shows no popup for these two. Claude Code asks you before it uses them, the same way it asks for any other tool, and if you tell it not to ask again, it won't. The tab that was read shows **Read by** and the other tab's name for a few seconds.
 
 ## Turn it off
 

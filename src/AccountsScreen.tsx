@@ -56,7 +56,8 @@ export function AccountsScreen(props: {
 }) {
   return (
     <main class="walkthrough">
-      <h1>Accounts</h1>
+      <h1>Settings</h1>
+      <h3>Accounts</h3>
       <AccountsStep
         profiles={props.profiles}
         programs={props.programs}

@@ -8,7 +8,7 @@ export interface Linked {
   pathLine: string | null;
 }
 
-/** Windows' installer puts `cerberus` on `PATH`; macOS and Linux link it from Accounts. */
+/** Windows' installer puts `cerberus` on `PATH`; macOS and Linux link it from Settings. */
 export function linksCli(platform: Platform): boolean {
   return platform !== "other";
 }

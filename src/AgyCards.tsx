@@ -40,7 +40,7 @@ export function AgyUsageCard(props: {
     >
       <Show
         when={props.liveOn}
-        fallback={<Note>Live cards are off in Accounts</Note>}
+        fallback={<Note>Live cards are off in Settings</Note>}
       >
         <div class="usage-pool">
           <PoolBar

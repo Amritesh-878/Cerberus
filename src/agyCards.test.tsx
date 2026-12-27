@@ -194,7 +194,7 @@ test("with live cards off, Context and Usage say so on an Antigravity tab", asyn
 
   for (const title of ["Context", "Usage"]) {
     expect(card(root, title).textContent).toContain(
-      "Live cards are off in Accounts",
+      "Live cards are off in Settings",
     );
   }
 });

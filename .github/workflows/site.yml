@@ -1,6 +1,6 @@
 name: site
 
-# Puts site/ on GitHub Pages, with the guide built from docs/guide/.
+# Puts site/ on GitHub Pages, with the guide built from docs/guide/, the link cards and the sitemap.
 on:
   push:
     branches: [main]
@@ -9,6 +9,7 @@ on:
       - docs/guide.md
       - docs/guide/**
       - scripts/siteGuide.js
+      - scripts/siteEmbed.js
       - package.json
       - pnpm-lock.yaml
       - .github/workflows/site.yml

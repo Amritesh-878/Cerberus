@@ -1,9 +1,10 @@
 # Cerberus guide
 
-Cerberus runs Claude Code under several of your own accounts, side by side. Start with the first two pages, and come back for the rest when you need it.
+Cerberus runs Claude Code under several of your own accounts, side by side. Start with the first three pages, and come back for the rest when you need it.
 
 ## Start here
 
+- [Install and uninstall](guide/install.md)
 - [Set up your accounts](guide/accounts.md)
 - [Projects and tabs](guide/tabs.md)
 

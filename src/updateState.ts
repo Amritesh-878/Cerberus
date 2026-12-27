@@ -55,7 +55,7 @@ interface CardButton {
   run: () => void;
 }
 
-/** The update's progress, kept for the whole window, so leaving Accounts never hides it. */
+/** The update's progress, kept for the whole window, so leaving Settings never hides it. */
 export function createUpdates(page: {
   shown: () => boolean;
   show: () => void;
@@ -67,7 +67,7 @@ export function createUpdates(page: {
   const [step, setStep] = createSignal<Step>({ kind: "idle" });
   // An update that failed while something else was on screen.
   const [failedUnseen, setFailedUnseen] = createSignal(false);
-  // The card in the corner, for news that needs him while Accounts isn't on screen.
+  // The card in the corner, for news that needs him while Settings isn't on screen.
   const [cardOpen, setCardOpen] = createSignal(false);
 
   // The one-time question, whether to check on start; a failed save shows its reason there.
@@ -99,7 +99,7 @@ export function createUpdates(page: {
   };
   const review = () => {
     page.show();
-    // Setup can't be left for Accounts, so the news stays until it can be read there.
+    // Setup can't be left for Settings, so the news stays until it can be read there.
     if (!page.shown()) return;
     setCardOpen(false);
     setFailedUnseen(false);
@@ -115,7 +115,7 @@ export function createUpdates(page: {
         const newer = choices !== asked;
         if (news.kind === "ask" && !newer) setAsking({});
         if (newer && !lastChoice) return;
-        // Whatever he has begun in Accounts meanwhile goes on.
+        // Whatever he has begun in Settings meanwhile goes on.
         if (news.kind !== "available" || step().kind !== "idle") return;
         setCardOpen(!page.shown());
         setStep(news);
@@ -256,7 +256,7 @@ export function createUpdates(page: {
         return page.clear()
           ? {
               title: `Cerberus was updated to ${updated}`,
-              text: "What's new stays in Accounts > About.",
+              text: "What's new stays in Settings > About.",
               yes: {
                 label: "What's new",
                 run: () => {
@@ -298,7 +298,7 @@ export function createUpdates(page: {
       if (turnedOff())
         return {
           title: "No checks on start",
-          text: "You can always check in Accounts > About, and turn this back on there.",
+          text: "You can always check in Settings > About, and turn this back on there.",
           yes: {
             label: "Got it",
             run: () => {
@@ -334,7 +334,7 @@ export function createUpdates(page: {
         : undefined;
     },
     review,
-    /** Accounts closed: an answer that needs nothing kept is asked for afresh next time. */
+    /** Settings closed: an answer that needs nothing kept is asked for afresh next time. */
     left: () => {
       setToAbout(false);
       setToNotes(false);

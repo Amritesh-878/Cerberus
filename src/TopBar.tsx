@@ -44,7 +44,7 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
         fallback={
           <span class="crumb-title">
             {app().setup.page() === "accounts"
-              ? "Accounts"
+              ? "Settings"
               : app().setup.page() === "walkthrough"
                 ? "Setup"
                 : "Cerberus"}
@@ -84,7 +84,7 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
           <button
             type="button"
             class="update-note"
-            title="Show the update in Accounts"
+            title="Show the update in Settings"
             onClick={app().updates.review}
           >
             {note()}

@@ -47,7 +47,7 @@ export function ContextCard(props: {
   const context = () => props.live?.context ?? null;
   // Why there is no meter yet, or nothing when there is one.
   const why = () => {
-    if (!props.liveOn) return "Live cards are off in Accounts";
+    if (!props.liveOn) return "Live cards are off in Settings";
     const live = props.live;
     if (!live) return "Restart the chat to show context";
     if (live.keptTheirs) {

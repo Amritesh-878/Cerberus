@@ -57,7 +57,7 @@ export function OutputsCard(props: {
     >
       <Show
         when={props.liveOn}
-        fallback={<Note>Live cards are off in Accounts</Note>}
+        fallback={<Note>Live cards are off in Settings</Note>}
       >
         <Show
           when={props.live}
@@ -196,7 +196,7 @@ export function TasksCard(props: {
     >
       <Show
         when={props.liveOn}
-        fallback={<Note>Live cards are off in Accounts</Note>}
+        fallback={<Note>Live cards are off in Settings</Note>}
       >
         <Show
           when={props.live}

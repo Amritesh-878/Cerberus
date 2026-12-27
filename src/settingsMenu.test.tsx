@@ -75,14 +75,14 @@ const WAYS = [
 ];
 
 test.each(WAYS)(
-  "Settings in $way shows Accounts and checks nothing",
+  "Settings in $way shows its page and checks nothing",
   async ({ settings }) => {
     const { root, checks } = await start();
 
     await settings(root);
     await settle();
 
-    expect(shownPage(root)).toBe("Accounts");
+    expect(shownPage(root)).toBe("Settings");
     expect(checks).toHaveLength(0);
   },
 );
@@ -97,7 +97,7 @@ test.each(WAYS)(
     await settle();
 
     const about = root.querySelector(".update-setting");
-    expect(shownPage(root)).toBe("Accounts");
+    expect(shownPage(root)).toBe("Settings");
     expect(checks).toHaveLength(1);
     expect(about?.textContent).toContain("Cerberus is up to date");
     expect(scrolled.mock.contexts).toContain(about);
@@ -116,7 +116,7 @@ test("a second ask while the first check runs only shows the screen", async () =
   await emitEvent("check-updates");
   await settle();
 
-  expect(shownPage(root)).toBe("Accounts");
+  expect(shownPage(root)).toBe("Settings");
   expect(check).toHaveBeenCalledTimes(1);
 });
 
@@ -146,7 +146,7 @@ test("an install its package manager updates never checks", async () => {
   );
 });
 
-test("opening Accounts later does not scroll to About again", async () => {
+test("opening Settings later does not scroll to About again", async () => {
   const { root, scrolled } = await start();
   await emitEvent("check-updates");
   await settle();
@@ -204,7 +204,7 @@ test("a dialog the window does not track itself holds them back too", async () =
   expect(shownPage(root)).toBe("Cerberus");
 });
 
-test("Ctrl+comma opens Accounts, but not over a dialog or in setup", async () => {
+test("Ctrl+comma opens Settings, but not over a dialog or in setup", async () => {
   const { root } = await start();
   press("?", { code: "Slash", ctrlKey: true, shiftKey: true });
   await settle();
@@ -217,7 +217,7 @@ test("Ctrl+comma opens Accounts, but not over a dialog or in setup", async () =>
   press(",", { ctrlKey: true });
   await settle();
 
-  expect(shownPage(root)).toBe("Accounts");
+  expect(shownPage(root)).toBe("Settings");
 });
 
 test("the gear's menu works by keyboard and gives the focus back", async () => {

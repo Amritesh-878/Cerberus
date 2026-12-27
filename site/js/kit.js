@@ -45,9 +45,47 @@ const store = {
   },
 };
 
+/**
+ * While nobody touches the page for a while, `quiet` on the root element stops what moves by itself.
+ * One timer at a time looks when the last touch was, since a pointer sends hundreds a second.
+ */
+const presence = (() => {
+  const QUIET = 20e3;
+  const root = document.documentElement;
+  let last = 0;
+  let timer = 0;
+  function check() {
+    const left = last + QUIET - Date.now();
+    timer = left > 0 ? setTimeout(check, left) : 0;
+    if (!timer) root.classList.add("quiet");
+  }
+  function touch() {
+    last = Date.now();
+    if (timer) return;
+    if (root.classList.contains("quiet")) {
+      root.classList.remove("quiet");
+      emit("awake");
+    }
+    timer = setTimeout(check, QUIET);
+  }
+  for (const type of [
+    "pointermove",
+    "pointerdown",
+    "keydown",
+    "wheel",
+    "scroll",
+  ])
+    addEventListener(type, touch, { passive: true, capture: true });
+  touch();
+  return { quiet: () => !timer };
+})();
+
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-/** Page-wide events: "tell" for the prompt's answer, "found" for a find, "enter" for a press. */
+/**
+ * Page-wide events: "tell" for the prompt's answer, "found" for a find, "enter" for a press,
+ * "awake" when someone is back at a quiet page.
+ */
 const bus = new EventTarget();
 const emit = (name, detail) =>
   bus.dispatchEvent(new CustomEvent(name, { detail }));

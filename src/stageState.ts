@@ -51,7 +51,7 @@ export function createStageState(
       }
     }),
   );
-  // A page such as Accounts takes the whole stage, so the output would cover it.
+  // A page such as Settings takes the whole stage, so the output would cover it.
   createEffect(
     on(setup.page, (open) => {
       if (open !== undefined) {

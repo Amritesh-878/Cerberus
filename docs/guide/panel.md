@@ -38,6 +38,8 @@ Click the gear on **Environment**. You can:
 - give the chat extra folders to work in
 - set environment variables for its program
 
+If you add a folder while the chat is running, Cerberus sends it to the chat as `/add-dir`, once the chat is idle and nothing is typed in its prompt. That's the one command Cerberus sends without your Enter. Claude Code handles it itself, so it isn't a prompt to Claude. If you add several folders at once, the chat gets the first one now and the others the next time it starts.
+
 Cerberus stores those variables as plain text on your computer, so don't put real keys in them.
 
 Claude Code asks whether you trust an extra folder each time it starts. To stop the question, open a tab on the same account in that folder once and accept it there.

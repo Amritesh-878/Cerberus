@@ -23,7 +23,7 @@ fn script_for(image: &Path, extracted: bool) -> String {
 appimage='{quoted}'
 if [ ! -x \"$appimage\" ]; then
   echo \"cerberus: the Cerberus AppImage is no longer at $appimage.\" >&2
-  echo \"Open Cerberus from where it is now and choose Install \\`cerberus\\` command in Accounts.\" >&2
+  echo \"Open Cerberus from where it is now and choose Install \\`cerberus\\` command in Settings.\" >&2
   exit 1
 fi
 {extract}{CLI_VAR}=1 exec \"$appimage\" \"$@\"

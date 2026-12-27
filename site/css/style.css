@@ -341,6 +341,13 @@ h2 {
   animation: parade 12s linear infinite;
   animation-delay: calc(var(--i, 0) * -1.5s);
 }
+/* Nobody has touched the page for a while. It has to win over the rules that point into the window. */
+.quiet :is(.head svg, .ghost i, .app *) {
+  animation: none !important;
+}
+.quiet.all-found .face {
+  animation-play-state: paused;
+}
 .app,
 .get-in {
   z-index: 1;
@@ -507,6 +514,24 @@ h2 {
   border-radius: 9px;
   font-size: 15px;
   font-weight: 550;
+}
+.pad[data-feature="limit"] {
+  --c: #4d94ff;
+}
+.pad[data-feature="message"] {
+  --c: #45d062;
+}
+.pad[data-feature="task"] {
+  --c: #a970ff;
+}
+.pad[data-feature="search"] {
+  --c: #ffc21a;
+}
+.pad[data-feature="services"] {
+  --c: #14d3c5;
+}
+.pad[data-feature="crash"] {
+  --c: #ff5c9d;
 }
 .pad svg {
   flex: none;
@@ -1666,6 +1691,14 @@ mark {
   .pop {
     padding: 14px;
   }
+  /* A long popup scrolls under its buttons, which always show. */
+  .pop .btns {
+    position: sticky;
+    bottom: -14px;
+    margin: 0 -14px -14px;
+    padding: 12px 14px 14px;
+    background: var(--raised);
+  }
 }
 
 @media (min-width: 1001px) and (max-width: 1260px) {
@@ -1695,11 +1728,14 @@ mark {
     gap: 2px 16px;
     font-size: 13px;
   }
-  .body {
-    grid-template-columns: 184px minmax(0, 1fr) 208px;
-  }
-  .body.no-panel {
-    grid-template-columns: 184px minmax(0, 1fr);
+  /* Not for the narrow window above, whose one part has the whole width. */
+  @container app (min-width: 700.02px) {
+    .body {
+      grid-template-columns: 184px minmax(0, 1fr) 208px;
+    }
+    .body.no-panel {
+      grid-template-columns: 184px minmax(0, 1fr);
+    }
   }
   .pad {
     flex-direction: column;
@@ -1903,8 +1939,8 @@ mark {
 }
 /* ---------- the crash ---------- */
 
-.crumbled body > :not(.rubble) {
-  visibility: hidden;
+.crumbled :is(.head svg, .face, .ghost i, .app *) {
+  animation-play-state: paused !important;
 }
 .rubble {
   position: fixed;
@@ -1912,9 +1948,12 @@ mark {
   z-index: 30;
   overflow: hidden;
   background: var(--page);
+  touch-action: none;
+  user-select: none;
 }
 .rubble canvas {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
 }
@@ -1971,4 +2010,12 @@ mark {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ---------- a page that isn't there ---------- */
+
+.lost {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 18vh var(--edge) 64px;
 }

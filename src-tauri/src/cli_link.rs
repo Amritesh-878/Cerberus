@@ -69,7 +69,7 @@ pub fn install(home: Option<PathBuf>) -> Result<Linked, LinkError> {
     Ok(linked(&done, &home, login_path(), shell.as_deref()))
 }
 
-/// What `~/.local/bin/cerberus` runs now, for Accounts to show before and after an install.
+/// What `~/.local/bin/cerberus` runs now, for Settings to show before and after an install.
 pub fn state(home: Option<PathBuf>) -> Result<String, LinkError> {
     if !cfg!(any(target_os = "macos", target_os = "linux")) {
         return Err(LinkError::Unsupported);

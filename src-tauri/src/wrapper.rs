@@ -266,7 +266,7 @@ impl Bin {
     }
 }
 
-/// Why `claude` typed in a shell tab runs without the tab's links, for Accounts to say; `None` when the wrapper is in place.
+/// Why `claude` typed in a shell tab runs without the tab's links, for Settings to say; `None` when the wrapper is in place.
 #[tauri::command]
 pub fn wrapper_failure(bin: tauri::State<'_, Bin>) -> Option<String> {
     bin.0.as_ref().err().cloned()
