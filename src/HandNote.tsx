@@ -3,6 +3,7 @@ import { createSignal, onCleanup, Show } from "solid-js";
 import { endsNow } from "./closing";
 import type { TabId } from "./tree";
 import { Button } from "./ui/Button";
+import { NoteBar } from "./ui/NoteBar";
 
 /** Says a chat started by hand can't send messages, and offers to reopen it as a Claude tab, asking first when that would end work. */
 export function HandNote(props: { tab: TabId; onReopen: () => void }) {
@@ -22,43 +23,44 @@ export function HandNote(props: { tab: TabId; onReopen: () => void }) {
     });
   };
   return (
-    <div class="hand-bar" role="status">
+    <NoteBar
+      role="status"
+      class="hand-bar"
+      text={
+        <Show
+          when={asking()}
+          fallback="Started by hand: messages need a Claude tab."
+        >
+          {(ending) => <>{ending()} Stop it and reopen?</>}
+        </Show>
+      }
+    >
       <Show
-        when={asking()}
+        when={asking() !== undefined}
         fallback={
-          <>
-            <span>Started by hand: messages need a Claude tab.</span>
-            <Button size="small" disabled={looking()} onClick={reopen}>
-              Reopen as Claude tab
-            </Button>
-          </>
+          <Button size="small" disabled={looking()} onClick={reopen}>
+            Reopen as Claude tab
+          </Button>
         }
       >
-        {(ending) => (
-          <>
-            <span>{ending()} Stop it and reopen?</span>
-            <span class="hand-actions">
-              <Button
-                kind="primary"
-                size="small"
-                onClick={() => {
-                  props.onReopen();
-                }}
-              >
-                Stop and reopen
-              </Button>
-              <Button
-                size="small"
-                onClick={() => {
-                  setAsking(undefined);
-                }}
-              >
-                Cancel
-              </Button>
-            </span>
-          </>
-        )}
+        <Button
+          kind="primary"
+          size="small"
+          onClick={() => {
+            props.onReopen();
+          }}
+        >
+          Stop and reopen
+        </Button>
+        <Button
+          size="small"
+          onClick={() => {
+            setAsking(undefined);
+          }}
+        >
+          Cancel
+        </Button>
       </Show>
-    </div>
+    </NoteBar>
   );
 }

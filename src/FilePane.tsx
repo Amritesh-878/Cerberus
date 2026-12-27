@@ -34,6 +34,7 @@ import {
 } from "./live";
 import type { TabId } from "./tree";
 import { Button } from "./ui/Button";
+import { NoteBar } from "./ui/NoteBar";
 
 /** How often the pane asks whether the file changed on disk. */
 export const POLL_MS = 500;
@@ -387,17 +388,22 @@ export default function FilePane(props: {
         }
       }}
     >
-      <div class="service-bar file-bar">
-        <span class="split-title file-name" title={props.path}>
-          {name()}
-        </span>
-        <Show when={diff() && untracked()}>
-          <span class="file-note">Not in git: all new</span>
-        </Show>
-        <Show when={diff() && sameAsHead()}>
-          <span class="file-note">No change since HEAD</span>
-        </Show>
-        <span class="spacer" />
+      <NoteBar
+        class="file-bar"
+        text={
+          <>
+            <span class="file-name" title={props.path}>
+              {name()}
+            </span>
+            <Show when={diff() && untracked()}>
+              <span class="file-note">Not in git: all new</span>
+            </Show>
+            <Show when={diff() && sameAsHead()}>
+              <span class="file-note">No change since HEAD</span>
+            </Show>
+          </>
+        }
+      >
         <Button
           size="small"
           aria-pressed={diff()}
@@ -422,7 +428,7 @@ export default function FilePane(props: {
         >
           Close
         </Button>
-      </div>
+      </NoteBar>
       <Show when={failed()}>
         {(message) => <p class="file-message">{message()}</p>}
       </Show>

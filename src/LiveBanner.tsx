@@ -6,6 +6,7 @@ import { dismissAgyWarning } from "./agy";
 import { AntigravityIcon } from "./icons";
 import { type LiveWarning, readingTime, warningText } from "./live";
 import { Button } from "./ui/Button";
+import { NoteBar } from "./ui/NoteBar";
 
 function createClock() {
   const [now, setNow] = createSignal(Date.now() / 1000);
@@ -24,13 +25,18 @@ export function AgyBanner(props: { warning: LiveWarning | null }) {
   return (
     <Show when={running()}>
       {(warning) => (
-        <div class="tab-alert live-warning" role="status">
-          <AntigravityIcon size={12} />
-          <span>
-            {warningText("Antigravity", warning())} · as of{" "}
-            {readingTime(warning().asOf)}
-          </span>
-          <span class="spacer" />
+        <NoteBar
+          tone="alert"
+          role="status"
+          class="tab-alert live-warning"
+          icon={<AntigravityIcon size={12} />}
+          text={
+            <>
+              {warningText("Antigravity", warning())} · as of{" "}
+              {readingTime(warning().asOf)}
+            </>
+          }
+        >
           <Button
             size="small"
             onClick={() => {
@@ -41,7 +47,7 @@ export function AgyBanner(props: { warning: LiveWarning | null }) {
           >
             Dismiss
           </Button>
-        </div>
+        </NoteBar>
       )}
     </Show>
   );
@@ -63,16 +69,23 @@ export function LiveBanner(props: {
   return (
     <For each={props.warnings.filter((w) => w.resetsAt > now())}>
       {(warning) => (
-        <div class="tab-alert live-warning" role="status">
-          <AccountTag
-            id={warning.account}
-            color={savedColor(props.profiles, warning.account)}
-          />
-          <span>
-            {warningText(nameOf(warning.account), warning)} · as of{" "}
-            {readingTime(warning.asOf)}
-          </span>
-          <span class="spacer" />
+        <NoteBar
+          tone="alert"
+          role="status"
+          class="tab-alert live-warning"
+          icon={
+            <AccountTag
+              id={warning.account}
+              color={savedColor(props.profiles, warning.account)}
+            />
+          }
+          text={
+            <>
+              {warningText(nameOf(warning.account), warning)} · as of{" "}
+              {readingTime(warning.asOf)}
+            </>
+          }
+        >
           <Show when={props.showable(warning)}>
             {(title) => (
               <Button
@@ -94,7 +107,7 @@ export function LiveBanner(props: {
           >
             Dismiss
           </Button>
-        </div>
+        </NoteBar>
       )}
     </For>
   );

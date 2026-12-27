@@ -3,6 +3,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { type AccountId, accountSignIn, type SignIn } from "./accounts";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
+import { NoteBar } from "./ui/NoteBar";
 
 // A file read in the core; Claude Code writes the login once the browser step is done.
 const CHECK_MS = 1500;
@@ -99,11 +100,11 @@ export function SignInBar(props: {
   });
   return (
     <Show when={props.shown}>
-      <div class="sign-in-bar">
-        <span>
-          Sign in, then press Done. Claude Code's own welcome screens can be
-          skipped.
-        </span>
+      <NoteBar
+        tone="wait"
+        class="sign-in-bar"
+        text="Sign in, then press Done. Claude Code's own welcome screens can be skipped."
+      >
         <Button
           kind="primary"
           size="small"
@@ -113,7 +114,7 @@ export function SignInBar(props: {
         >
           Done
         </Button>
-      </div>
+      </NoteBar>
       <Show when={popup()}>
         {(login) => (
           <SignedInPopup

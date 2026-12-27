@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { Button } from "./ui/Button";
+import { NoteBar } from "./ui/NoteBar";
 
 /** Antigravity CLI resumes the folder's newest chat with this, as its own help documents. */
 export const AGY_CONTINUE = "--continue";
@@ -21,57 +22,60 @@ export function ExitBar(props: {
   onStart: (args: string[]) => void;
 }) {
   return (
-    <div class="sign-in-bar exit-bar">
-      <span>
-        {props.failed ??
-          (props.lost
-            ? `Lost connection to ${props.label}.`
-            : props.unstarted
-              ? `${props.label} didn't start.`
-              : `${props.label} exited.`)}
-      </span>
-      <span class="exit-actions">
-        <Show when={props.failed !== undefined && props.onNewChat}>
-          {(onNewChat) => (
-            <Button
-              size="small"
-              title={
-                props.agy
-                  ? "A new chat in this folder; type /resume in agy to go back to the old one"
-                  : "A new chat in this folder and account; the old one stays on disk and in Find chat"
-              }
-              onClick={() => {
-                onNewChat()();
-              }}
-            >
-              New chat in this tab
-            </Button>
-          )}
-        </Show>
-        <Show when={props.canContinue}>
+    <NoteBar
+      tone="wait"
+      class="exit-bar"
+      text={
+        <>
+          {props.failed ??
+            (props.lost
+              ? `Lost connection to ${props.label}.`
+              : props.unstarted
+                ? `${props.label} didn't start.`
+                : `${props.label} exited.`)}
+        </>
+      }
+    >
+      <Show when={props.failed !== undefined && props.onNewChat}>
+        {(onNewChat) => (
           <Button
             size="small"
+            title={
+              props.agy
+                ? "A new chat in this folder; type /resume in agy to go back to the old one"
+                : "A new chat in this folder and account; the old one stays on disk and in Find chat"
+            }
             onClick={() => {
-              props.onStart([AGY_CONTINUE]);
+              onNewChat()();
             }}
           >
-            Continue last chat
+            New chat in this tab
           </Button>
-        </Show>
+        )}
+      </Show>
+      <Show when={props.canContinue}>
         <Button
-          kind="primary"
           size="small"
           onClick={() => {
-            props.onStart([]);
+            props.onStart([AGY_CONTINUE]);
           }}
         >
-          {props.failed !== undefined
-            ? "Try again"
-            : props.lost
-              ? "Restart"
-              : "Start again"}
+          Continue last chat
         </Button>
-      </span>
-    </div>
+      </Show>
+      <Button
+        kind="primary"
+        size="small"
+        onClick={() => {
+          props.onStart([]);
+        }}
+      >
+        {props.failed !== undefined
+          ? "Try again"
+          : props.lost
+            ? "Restart"
+            : "Start again"}
+      </Button>
+    </NoteBar>
   );
 }

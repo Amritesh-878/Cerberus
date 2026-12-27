@@ -10,6 +10,7 @@ import { AgyBanner, LiveBanner } from "./LiveBanner";
 import { SignInBar } from "./SignIn";
 import type { TabId } from "./tree";
 import { Button } from "./ui/Button";
+import { NoteBar } from "./ui/NoteBar";
 
 /** The notes over the shown tab: a stopped program, a sign-in, an alert, the cache hint, warnings, a split. */
 export function StageBars(props: { app: AppModel; profiles: Profiles }) {
@@ -106,9 +107,12 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
       </For>
       <Show when={alert()}>
         {(shownAlert) => (
-          <div class="tab-alert" role="alert">
-            <span>{shownAlert().text}</span>
-            <span class="spacer" />
+          <NoteBar
+            tone="alert"
+            role="alert"
+            class="tab-alert"
+            text={shownAlert().text}
+          >
             <Show when={shownAlert().action}>
               {(action) => (
                 <Button
@@ -131,14 +135,17 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             >
               Dismiss
             </Button>
-          </div>
+          </NoteBar>
         )}
       </Show>
       <Show when={loginChange()}>
         {(change) => (
-          <div class="tab-alert login-change" role="alert">
-            <span>{change().text}</span>
-            <span class="spacer" />
+          <NoteBar
+            tone="alert"
+            role="alert"
+            class="tab-alert login-change"
+            text={change().text}
+          >
             <Button
               size="small"
               onClick={() => {
@@ -147,14 +154,17 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             >
               Dismiss
             </Button>
-          </div>
+          </NoteBar>
         )}
       </Show>
       <Show when={cacheHint()}>
         {(hint) => (
-          <div class="tab-alert cache-hint" role="status">
-            <span>{hint()}</span>
-            <span class="spacer" />
+          <NoteBar
+            tone="alert"
+            role="status"
+            class="tab-alert cache-hint"
+            text={hint()}
+          >
             <Button
               size="small"
               title="Types /compact into the chat's input. You press Enter."
@@ -165,7 +175,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             >
               Type /compact
             </Button>
-          </div>
+          </NoteBar>
         )}
       </Show>
       <LiveBanner
@@ -200,12 +210,16 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
       </Show>
       <Show when={tabs().split.showing()}>
         {(pair) => (
-          <div class="split-bar">
-            <span class="split-title">
-              {tabs().tabName(pair()[0]).place} and{" "}
-              {tabs().tabName(pair()[1]).place}
-            </span>
-            <span class="spacer" />
+          <NoteBar
+            class="split-bar"
+            cut
+            text={
+              <>
+                {tabs().tabName(pair()[0]).place} and{" "}
+                {tabs().tabName(pair()[1]).place}
+              </>
+            }
+          >
             <Button
               size="small"
               aria-label="Swap sides"
@@ -224,7 +238,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             >
               Close split
             </Button>
-          </div>
+          </NoteBar>
         )}
       </Show>
     </>

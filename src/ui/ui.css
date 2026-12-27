@@ -261,3 +261,47 @@
   font-size: 11px;
   color: var(--faint);
 }
+
+/* A line across the top of a pane. */
+.note-bar {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--height-small);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+}
+
+.note-bar.wait {
+  color: var(--text);
+  background: #2b2720;
+}
+
+.note-bar.alert {
+  color: var(--text);
+  background: #2a1f1b;
+}
+
+.note-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note-bar-text.cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-bar-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  max-width: 60%;
+}
