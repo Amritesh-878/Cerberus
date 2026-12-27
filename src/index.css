@@ -3295,6 +3295,7 @@ button.card-row:focus-visible,
 
 .setting-number .input {
   width: 52px;
+  padding: 0 var(--space-2);
 }
 
 /* Find a chat: one search box over every account's chats. */

@@ -258,3 +258,17 @@ test("a long new name never pushes the account cards past the ones below", async
   if (!list) throw new Error("no accounts");
   expect(getComputedStyle(list).gridTemplateColumns).toBe("minmax(0, 1fr)");
 });
+
+test("the number of the limit warning fits its field, with the arrows beside it", async () => {
+  const root = await appWith(1).root;
+  openSettings(root);
+  await settle();
+
+  const field = root.querySelector(".setting-number input");
+  if (!field) throw new Error("no number");
+  const style = getComputedStyle(field);
+  // Two digits and the arrows, which show on hover.
+  expect(
+    px(style.width) - 2 - px(style.paddingLeft) - px(style.paddingRight),
+  ).toBeGreaterThanOrEqual(30);
+});
