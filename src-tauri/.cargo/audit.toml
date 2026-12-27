@@ -13,4 +13,7 @@ ignore = [
     "RUSTSEC-2026-0370",
     # zvariant_derive: unmaintained. Same zbus path as above.
     "RUSTSEC-2026-0372",
+    # zbus 5: one bad message on the user's own Linux session bus can stop desktop notifications and bringing the open window
+    # to the front, until a restart. Fixed only in 6.9, which Tauri's notification and single-instance plugins can't take yet.
+    "RUSTSEC-2026-0724",
 ]
