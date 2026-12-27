@@ -75,6 +75,7 @@ function view(tokens: number, cacheExpiresAt: number | null = null): LiveView {
       {
         tab: 3,
         account: 1,
+        chatName: null,
         context: 41,
         contextTokens: tokens,
         cacheExpiresAt,

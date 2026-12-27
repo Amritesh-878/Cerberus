@@ -6,6 +6,7 @@ import { createAddDirQueue } from "./addDirQueue";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
+import { chatNamed } from "./chatNames";
 import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
 import { takeChat } from "./carry";
@@ -68,6 +69,16 @@ export function createAppModel() {
     accounts: () => setup.profiles()?.accounts,
   });
   const live = limits.live;
+  createEffect(() => {
+    const now = tabs.tree();
+    const next = chatNamed(
+      now,
+      live().tabs,
+      setup.profiles()?.live === true,
+      tabs.ended(),
+    );
+    if (next !== now) tabs.setTree(next);
+  });
   // Once per run, after setup: a first run has enough questions of its own.
   let started = false;
   createEffect(() => {
