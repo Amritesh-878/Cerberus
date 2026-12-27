@@ -2,10 +2,12 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 
 import {
   cleanup,
+  emit,
   open,
   openSettings,
   ptyCore,
   renderApp,
+  row,
   SAVED,
   settle,
 } from "./harness";
@@ -138,4 +140,45 @@ test("the hover box of What's new in this version leaves room around its text", 
   expect(px(style.paddingRight)).toBeGreaterThanOrEqual(6);
   // The text still starts where the lines above and below it do.
   expect(px(style.marginLeft)).toBe(-px(style.paddingLeft));
+});
+
+test("a tab's mark sits where its close button's X does", async () => {
+  const { root: rendering, spawned } = appWith(1);
+  const root = await rendering;
+  await open(root, "planner");
+  await open(root, "coder");
+  emit(spawned, 0, { state: "working" });
+  emit(spawned, 1, { state: "working" });
+  await settle();
+
+  const centre = (mark: Element | null, select: Element | null) => {
+    if (!mark || !select) throw new Error("no mark");
+    const style = getComputedStyle(mark);
+    return (
+      px(getComputedStyle(select).paddingRight) +
+      px(style.marginRight) +
+      px(style.width) / 2
+    );
+  };
+  for (const title of ["planner", "coder"]) {
+    const line = row(root, title);
+    const close = line.querySelector(".close");
+    if (!close) throw new Error("no close button");
+    const style = getComputedStyle(close);
+
+    expect(
+      centre(line.querySelector(".mark"), line.querySelector(".tab-select")),
+    ).toBe(px(style.right) + px(style.width) / 2);
+  }
+
+  emit(spawned, 0, { state: "idle" });
+  await settle();
+  const waiting = row(root, "planner");
+  expect(waiting.querySelector(".mark.waiting")).not.toBeNull();
+  expect(
+    centre(
+      waiting.querySelector(".mark"),
+      waiting.querySelector(".tab-select"),
+    ),
+  ).toBe(17);
 });
