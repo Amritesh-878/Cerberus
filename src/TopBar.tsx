@@ -6,6 +6,7 @@ import { AccountTag } from "./AccountTag";
 import type { AppModel } from "./appModel";
 import { MenuIcon, PanelIcon } from "./icons";
 import { noteText } from "./messaging";
+import { Button, IconButton } from "./ui/Button";
 
 /** The bar over the stage: where the shown tab sits, what failed to save, its account and the panel button. */
 export function TopBar(props: { app: AppModel; profiles: Profiles }) {
@@ -30,15 +31,14 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
   ];
   return (
     <header class="bar">
-      <button
-        type="button"
-        class="icon-button menu-button"
-        aria-label="Show tabs"
+      <IconButton
+        class="menu-button"
+        label="Show tabs"
         aria-expanded={layout().drawer()}
         onClick={() => layout().setDrawer((open) => !open)}
       >
         <MenuIcon />
-      </button>
+      </IconButton>
       <Show
         when={tabs().shownTab()}
         fallback={
@@ -81,20 +81,20 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
       </For>
       <Show when={app().updates.note()}>
         {(note) => (
-          <button
-            type="button"
+          <Button
+            size="small"
             class="update-note"
             title="Show the update in Settings"
             onClick={app().updates.review}
           >
             {note()}
-          </button>
+          </Button>
         )}
       </Show>
       <Show when={app().tasks.readyHandoff()}>
         {(id) => (
-          <button
-            type="button"
+          <Button
+            size="small"
             class="handoff-ready"
             title="Tells the planner where the handoff is. You send it."
             onClick={() => {
@@ -104,7 +104,7 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
           >
             <span class="handoff-ready-state">Handoff ready · </span>
             Send to planner
-          </button>
+          </Button>
         )}
       </Show>
       <Show when={app().messaging.readBy(tabs().shown())}>
@@ -152,10 +152,8 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
         )}
       </Show>
       <Show when={!app().setup.inSetup()}>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="Right panel"
+        <IconButton
+          label="Right panel"
           aria-pressed={app().setup.panel.open()}
           title="Right panel"
           onClick={() => {
@@ -163,7 +161,7 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
           }}
         >
           <PanelIcon />
-        </button>
+        </IconButton>
       </Show>
     </header>
   );

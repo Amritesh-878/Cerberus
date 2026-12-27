@@ -32,6 +32,7 @@ import {
   type ProjectTasks,
   type TreeTab,
 } from "./tree";
+import { Button, IconButton } from "./ui/Button";
 
 const PLACEHOLDERS =
   "{task_file} {task_id} {folder} {branch} {handoff_file} {planner_tab}";
@@ -232,30 +233,21 @@ export function TaskDialog(props: {
       >
         <div class="sheet-head">
           <h2 id="task-title">Start a task</h2>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
-            onClick={close}
-          >
+          <IconButton label="Close" onClick={close}>
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
 
         <section class="sheet-section">
           <div class="env-row">
             <h3>Task file</h3>
             <span class="spacer" />
-            <button
-              type="button"
-              class="secondary small"
-              onClick={chooseFolder}
-            >
+            <Button size="small" onClick={chooseFolder}>
               {folder() ? "Change folder…" : "Choose folder…"}
-            </button>
-            <button type="button" class="secondary small" onClick={chooseFile}>
+            </Button>
+            <Button size="small" onClick={chooseFile}>
               Choose file…
-            </button>
+            </Button>
           </div>
           <Show when={folder()}>
             {(dir) => (
@@ -313,22 +305,20 @@ export function TaskDialog(props: {
           <section class="sheet-section">
             <h3>Who does it</h3>
             <div class="choices">
-              <button
-                type="button"
+              <Button
                 aria-pressed={program() === "claude"}
                 onClick={() => setChosen("claude")}
               >
                 <ClaudeIcon size={14} />
                 Claude Code
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
                 aria-pressed={program() === "agy"}
                 onClick={() => setChosen("agy")}
               >
                 <ProgramIcon program="agy" />
                 Antigravity CLI
-              </button>
+              </Button>
             </div>
           </section>
         </Show>
@@ -341,14 +331,13 @@ export function TaskDialog(props: {
             <div class="choices">
               <For each={props.profiles.accounts}>
                 {(a) => (
-                  <button
-                    type="button"
+                  <Button
                     aria-pressed={account() === a.id}
                     onClick={() => setAccount(a.id)}
                   >
                     <AccountTag id={a.id} color={a.color} />
                     {a.name}
-                  </button>
+                  </Button>
                 )}
               </For>
             </div>
@@ -358,20 +347,18 @@ export function TaskDialog(props: {
         <section class="sheet-section">
           <h3>Folder</h3>
           <div class="choices">
-            <button
-              type="button"
+            <Button
               aria-pressed={!inWorktree()}
               onClick={() => setInWorktree(false)}
             >
               {folderName(props.project.folder)}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               aria-pressed={inWorktree()}
               onClick={() => setInWorktree(true)}
             >
               New worktree
-            </button>
+            </Button>
           </div>
           <Show when={inWorktree()}>
             <label class="env-field">
@@ -422,14 +409,13 @@ export function TaskDialog(props: {
           <div class="env-row">
             <p class="env-note">Placeholders: {PLACEHOLDERS}</p>
             <span class="spacer" />
-            <button
-              type="button"
-              class="secondary small"
+            <Button
+              size="small"
               disabled={prompt() === null}
               onClick={() => setPrompt(null)}
             >
               Reset to default
-            </button>
+            </Button>
           </div>
         </details>
 
@@ -444,16 +430,14 @@ export function TaskDialog(props: {
           )}
         </Show>
         <div class="env-actions">
-          <button type="button" class="secondary" onClick={close}>
-            Cancel
-          </button>
-          <button
-            type="button"
+          <Button onClick={close}>Cancel</Button>
+          <Button
+            kind="primary"
             disabled={opening() || !taskFile() || namesPending()}
             onClick={openTask}
           >
             {opening() ? "Opening…" : "Open"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

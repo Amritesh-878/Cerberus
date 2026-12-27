@@ -26,6 +26,7 @@ import type { Statuses } from "./statuses";
 import { keepInside } from "./ShortcutsSheet";
 import { installed, isOtherCli } from "./tab";
 import type { Project, ProjectId, TabId, TreeTab } from "./tree";
+import { Button } from "./ui/Button";
 
 const WIDTH = 280;
 
@@ -192,15 +193,15 @@ export function NewTab(props: {
           <div class="choices">
             <For each={props.profiles.accounts}>
               {(account) => (
-                <button
-                  type="button"
+                <Button
+                  size="small"
                   aria-pressed={accountId() === account.id}
                   title={statusText(props.statuses.get(account.id))}
                   onClick={() => setAccountId(account.id)}
                 >
                   <AccountTag id={account.id} color={account.color} />
                   {account.name}
-                </button>
+                </Button>
               )}
             </For>
           </div>
@@ -208,22 +209,22 @@ export function NewTab(props: {
         <Show when={props.planners(project().id).length > 0}>
           <p class="menu-label">Place</p>
           <div class="choices">
-            <button
-              type="button"
+            <Button
+              size="small"
               aria-pressed={parentId() === null}
               onClick={() => setParentId(null)}
             >
               On its own
-            </button>
+            </Button>
             <For each={props.planners(project().id)}>
               {(planner) => (
-                <button
-                  type="button"
+                <Button
+                  size="small"
                   aria-pressed={parentId() === planner.id}
                   onClick={() => setParentId(planner.id)}
                 >
                   Under {planner.title}
-                </button>
+                </Button>
               )}
             </For>
           </div>

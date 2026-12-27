@@ -27,6 +27,7 @@ import {
   stepsFor,
 } from "./steps";
 import type { Tab } from "./tab";
+import { Button } from "./ui/Button";
 
 interface Props {
   profiles: Profiles;
@@ -78,22 +79,20 @@ export function Walkthrough(props: Props) {
     <main class="walkthrough setup">
       <header class="setup-head">
         <h1>Set up Cerberus</h1>
-        <button
-          type="button"
-          class="link"
+        <Button
+          kind="quiet"
           onClick={() => {
             leave();
           }}
         >
           Skip setup
-        </button>
+        </Button>
       </header>
       <ol class="steps">
         <For each={steps()}>
           {(s, i) => (
             <li classList={{ current: s === step(), done: done(s) }}>
-              <button
-                type="button"
+              <Button
                 aria-current={s === step() ? "step" : undefined}
                 onClick={() => {
                   go(s);
@@ -105,7 +104,7 @@ export function Walkthrough(props: Props) {
                   </Show>
                 </span>
                 <span class="step-name">{STEP_TITLES[s]}</span>
-              </button>
+              </Button>
             </li>
           )}
         </For>
@@ -157,23 +156,21 @@ export function Walkthrough(props: Props) {
       <nav class="step-nav">
         <Show when={previousStep(step(), steps())}>
           {(back) => (
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 go(back());
               }}
             >
               Back
-            </button>
+            </Button>
           )}
         </Show>
         <span class="spacer" />
         <Show
           when={nextStep(step(), steps())}
           fallback={
-            <button
-              type="button"
-              class="go"
+            <Button
+              kind="primary"
               title={finishBlocker(props.profiles, props.programs)}
               disabled={
                 finishBlocker(props.profiles, props.programs) !== undefined
@@ -183,19 +180,18 @@ export function Walkthrough(props: Props) {
               }}
             >
               Finish
-            </button>
+            </Button>
           }
         >
           {(next) => (
-            <button
-              type="button"
-              class="go"
+            <Button
+              kind="primary"
               onClick={() => {
                 go(next());
               }}
             >
               Next
-            </button>
+            </Button>
           )}
         </Show>
       </nav>

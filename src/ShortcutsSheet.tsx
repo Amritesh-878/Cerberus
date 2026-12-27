@@ -5,6 +5,7 @@ import { CloseIcon } from "./icons";
 import { shortcutSheet } from "./keys";
 import type { ShortcutKeysState } from "./shortcutKeys";
 import { createRecorder, ResetAll, ShortcutRow } from "./ShortcutRows";
+import { IconButton } from "./ui/Button";
 
 /** The sheet's controls Tab can reach: enabled, and not inside a closed `<details>` other than its summary. */
 function tabStops(sheet: HTMLElement): HTMLElement[] {
@@ -102,16 +103,14 @@ export function ShortcutsSheet(props: {
       >
         <header class="sheet-head">
           <h2 id="sheet-title">Keyboard shortcuts</h2>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
+          <IconButton
+            label="Close"
             onClick={() => {
               props.onClose();
             }}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         </header>
         <p class="sheet-lead">
           Press a shortcut to change it. The ones without a button are fixed.

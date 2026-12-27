@@ -12,6 +12,7 @@ import { type LimitHit, limitText, signedInOffers } from "./limits";
 import { percentText, readingTime, warningText } from "./live";
 import { keepInside } from "./ShortcutsSheet";
 import type { Statuses } from "./statuses";
+import { Button } from "./ui/Button";
 
 /** A chat hit its limit, or nears it: one click moves it to an account below the line, and nothing moves without that click. */
 export function LimitPopup(props: {
@@ -95,9 +96,7 @@ export function LimitPopup(props: {
           <For each={offered()}>
             {(account) => (
               // Neutral, not accent-filled: the account's tag is its colour, and terracotta behind it clashes.
-              <button
-                type="button"
-                class="secondary"
+              <Button
                 aria-label={`Move to ${account.name}`}
                 onClick={() => {
                   props.onContinue(account);
@@ -105,18 +104,16 @@ export function LimitPopup(props: {
               >
                 <AccountTag id={account.id} color={account.color} />
                 {account.name}
-              </button>
+              </Button>
             )}
           </For>
-          <button
-            type="button"
-            class="secondary"
+          <Button
             onClick={() => {
               props.onNotNow();
             }}
           >
             Not now
-          </button>
+          </Button>
         </div>
         <Show when={offered().length > 0}>
           <p id="limit-fine" class="limit-fine">

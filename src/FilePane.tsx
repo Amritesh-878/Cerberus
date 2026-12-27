@@ -33,6 +33,7 @@ import {
   readOutput,
 } from "./live";
 import type { TabId } from "./tree";
+import { Button } from "./ui/Button";
 
 /** How often the pane asks whether the file changed on disk. */
 export const POLL_MS = 500;
@@ -397,33 +398,30 @@ export default function FilePane(props: {
           <span class="file-note">No change since HEAD</span>
         </Show>
         <span class="spacer" />
-        <button
-          type="button"
-          class="secondary"
+        <Button
+          size="small"
           aria-pressed={diff()}
           title="Show the change against git HEAD"
           onClick={toggleDiff}
         >
           Diff
-        </button>
-        <button
-          type="button"
-          class="secondary"
+        </Button>
+        <Button
+          size="small"
           aria-pressed={follow()}
           title="Switch to each new file the chat writes"
           onClick={() => setFollow((was) => !was)}
         >
           Follow
-        </button>
-        <button
-          type="button"
-          class="secondary"
+        </Button>
+        <Button
+          size="small"
           onClick={() => {
             props.onClose();
           }}
         >
           Close
-        </button>
+        </Button>
       </div>
       <Show when={failed()}>
         {(message) => <p class="file-message">{message()}</p>}
@@ -437,9 +435,9 @@ export default function FilePane(props: {
                 <Show
                   when={read().kind === "tooBig" || read().kind === "binary"}
                 >
-                  <button type="button" class="secondary" onClick={vsCode}>
+                  <Button size="small" onClick={vsCode}>
                     Open in VS Code
-                  </button>
+                  </Button>
                 </Show>
               </div>
             )}

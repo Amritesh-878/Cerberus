@@ -16,6 +16,7 @@ import {
   shownFinished,
 } from "./taskFold";
 import type { TabId } from "./tree";
+import { Button, IconButton } from "./ui/Button";
 
 /** Milliseconds since the epoch, ticking each second so a running task's time moves. */
 function createSecondClock() {
@@ -94,17 +95,16 @@ export function OutputsCard(props: {
                       </Show>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    class="row-button icon"
-                    aria-label={`Open ${output.name} in VS Code`}
+                  <IconButton
+                    boxed
+                    label={`Open ${output.name} in VS Code`}
                     title="Open in VS Code"
                     onClick={() => {
                       vsCode(live().tab, output.path);
                     }}
                   >
                     <CodeIcon />
-                  </button>
+                  </IconButton>
                 </div>
               )}
             </For>
@@ -228,9 +228,8 @@ export function TasksCard(props: {
                   <ChevronIcon />
                 </button>
                 <span class="spacer" />
-                <button
-                  type="button"
-                  class="row-button"
+                <Button
+                  size="small"
                   title="Hides the tasks finished so far, in Cerberus only"
                   onClick={() => {
                     const tab = props.tab;
@@ -240,7 +239,7 @@ export function TasksCard(props: {
                   }}
                 >
                   Clear finished
-                </button>
+                </Button>
               </div>
               <Show when={open()}>
                 <For each={finished().rows}>

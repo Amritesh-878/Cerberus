@@ -2,6 +2,7 @@ import { createSignal, onCleanup, Show } from "solid-js";
 
 import { endsNow } from "./closing";
 import type { TabId } from "./tree";
+import { Button } from "./ui/Button";
 
 /** Says a chat started by hand can't send messages, and offers to reopen it as a Claude tab, asking first when that would end work. */
 export function HandNote(props: { tab: TabId; onReopen: () => void }) {
@@ -27,9 +28,9 @@ export function HandNote(props: { tab: TabId; onReopen: () => void }) {
         fallback={
           <>
             <span>Started by hand: messages need a Claude tab.</span>
-            <button type="button" disabled={looking()} onClick={reopen}>
+            <Button size="small" disabled={looking()} onClick={reopen}>
               Reopen as Claude tab
-            </button>
+            </Button>
           </>
         }
       >
@@ -37,23 +38,23 @@ export function HandNote(props: { tab: TabId; onReopen: () => void }) {
           <>
             <span>{ending()} Stop it and reopen?</span>
             <span class="hand-actions">
-              <button
-                type="button"
+              <Button
+                kind="primary"
+                size="small"
                 onClick={() => {
                   props.onReopen();
                 }}
               >
                 Stop and reopen
-              </button>
-              <button
-                type="button"
-                class="secondary"
+              </Button>
+              <Button
+                size="small"
                 onClick={() => {
                   setAsking(undefined);
                 }}
               >
                 Cancel
-              </button>
+              </Button>
             </span>
           </>
         )}

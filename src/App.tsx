@@ -9,6 +9,7 @@ import { RAIL_WIDTH } from "./sidebarLayout";
 import { Stage } from "./Stage";
 import { StageBars } from "./StageBars";
 import { TopBar } from "./TopBar";
+import { Button } from "./ui/Button";
 
 export function App() {
   const app = createAppModel();
@@ -25,14 +26,10 @@ export function App() {
               <Show
                 when={error().startFresh}
                 fallback={
-                  <button type="button" onClick={setup.readProfiles}>
-                    Try again
-                  </button>
+                  <Button onClick={setup.readProfiles}>Try again</Button>
                 }
               >
-                <button type="button" onClick={setup.startFresh}>
-                  Start fresh
-                </button>
+                <Button onClick={setup.startFresh}>Start fresh</Button>
               </Show>
             </main>
           )}

@@ -25,6 +25,7 @@ import { SettingSwitch } from "./SettingSwitch";
 import { shellChoice, type Tab } from "./tab";
 import { UpdateSetting } from "./UpdateSetting";
 import type { Updates } from "./updateState";
+import { Button } from "./ui/Button";
 
 /** Says, once, why `claude` typed in a shell tab runs without the tab's messages and live cards. */
 function WrapperNote() {
@@ -113,28 +114,26 @@ export function AccountsScreen(props: {
         <CliInstall />
       </Show>
       <h3>Keyboard shortcuts</h3>
-      <button
-        type="button"
+      <Button
         onClick={() => {
           props.onShortcuts();
         }}
       >
         See and change shortcuts…
-      </button>
+      </Button>
       <h3>About</h3>
       <UpdateSetting
         updates={props.updates}
         onStart={props.profiles.checkUpdates === true}
       />
       <nav class="step-nav">
-        <button
-          type="button"
+        <Button
           onClick={() => {
             props.onClose();
           }}
         >
           Done
-        </button>
+        </Button>
       </nav>
     </main>
   );
@@ -335,8 +334,7 @@ function StartFolderSetting(props: {
       <span class="program">
         {props.profiles.startFolder ?? "the last folder picked"}
       </span>{" "}
-      <button
-        type="button"
+      <Button
         onClick={() => {
           pickFolder()
             .then((dir) => {
@@ -348,17 +346,16 @@ function StartFolderSetting(props: {
         }}
       >
         Change…
-      </button>
+      </Button>
       <Show when={props.profiles.startFolder !== null}>
         {" "}
-        <button
-          type="button"
+        <Button
           onClick={() => {
             save(null);
           }}
         >
           Clear
-        </button>
+        </Button>
       </Show>
       <Show when={error()}>
         <p class="error">{error()}</p>
@@ -387,8 +384,7 @@ export function CliInstall() {
       <Show when={state()}>
         {(line) => <p class="hint cli-state">{line()}</p>}
       </Show>
-      <button
-        type="button"
+      <Button
         disabled={busy()}
         onClick={() => {
           setBusy(true);
@@ -408,7 +404,7 @@ export function CliInstall() {
         }}
       >
         Install <code>cerberus</code> command
-      </button>
+      </Button>
       <Show when={linked()}>
         {(result) => (
           <>

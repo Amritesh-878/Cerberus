@@ -9,6 +9,7 @@ import { HandNote } from "./HandNote";
 import { AgyBanner, LiveBanner } from "./LiveBanner";
 import { SignInBar } from "./SignIn";
 import type { TabId } from "./tree";
+import { Button } from "./ui/Button";
 
 /** The notes over the shown tab: a stopped program, a sign-in, an alert, the cache hint, warnings, a split. */
 export function StageBars(props: { app: AppModel; profiles: Profiles }) {
@@ -110,26 +111,26 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
             <span class="spacer" />
             <Show when={shownAlert().action}>
               {(action) => (
-                <button
-                  type="button"
-                  class="go"
+                <Button
+                  kind="primary"
+                  size="small"
                   onClick={() => {
                     action().run();
                   }}
                 >
                   {action().label}
-                </button>
+                </Button>
               )}
             </Show>
-            <button
-              type="button"
+            <Button
+              size="small"
               onClick={() => {
                 const id = tabs().shown();
                 if (id !== undefined) tabs().setAlert(id, undefined);
               }}
             >
               Dismiss
-            </button>
+            </Button>
           </div>
         )}
       </Show>
@@ -138,14 +139,14 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
           <div class="tab-alert login-change" role="alert">
             <span>{change().text}</span>
             <span class="spacer" />
-            <button
-              type="button"
+            <Button
+              size="small"
               onClick={() => {
                 app().logins.dismiss(change().account);
               }}
             >
               Dismiss
-            </button>
+            </Button>
           </div>
         )}
       </Show>
@@ -154,8 +155,8 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
           <div class="tab-alert cache-hint" role="status">
             <span>{hint()}</span>
             <span class="spacer" />
-            <button
-              type="button"
+            <Button
+              size="small"
               title="Types /compact into the chat's input. You press Enter."
               onClick={() => {
                 const id = tabs().shown();
@@ -163,7 +164,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               }}
             >
               Type /compact
-            </button>
+            </Button>
           </div>
         )}
       </Show>
@@ -205,9 +206,8 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               {tabs().tabName(pair()[1]).place}
             </span>
             <span class="spacer" />
-            <button
-              type="button"
-              class="secondary icon-only"
+            <Button
+              size="small"
               aria-label="Swap sides"
               title="Swap sides"
               onClick={() => {
@@ -215,16 +215,15 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               }}
             >
               ⇄
-            </button>
-            <button
-              type="button"
-              class="secondary"
+            </Button>
+            <Button
+              size="small"
               onClick={() => {
                 tabs().split.close();
               }}
             >
               Close split
-            </button>
+            </Button>
           </div>
         )}
       </Show>

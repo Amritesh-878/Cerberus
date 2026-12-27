@@ -4,6 +4,7 @@ import { AppIcon, ChevronIcon, WarnIcon } from "./icons";
 import { keyHelp } from "./keys";
 import { useKeys } from "./shortcutKeys";
 import { type Gap, GAP_TEXT } from "./steps";
+import { Button, type ButtonKind } from "./ui/Button";
 
 /** The start page: what to do next, what setup still lacks, and the keys. */
 export function Home(props: {
@@ -51,15 +52,13 @@ export function Home(props: {
                 )}
               </For>
             </ul>
-            <button
-              type="button"
-              class="secondary"
+            <Button
               onClick={() => {
                 props.onSetup(first());
               }}
             >
               Finish setup
-            </button>
+            </Button>
           </div>
         )}
       </Show>
@@ -72,7 +71,7 @@ export function Home(props: {
               A project is a folder. Every tab in it starts there.
             </p>
             <div class="home-actions">
-              <NewProjectButton class="primary" onClick={props.onNewProject} />
+              <NewProjectButton kind="primary" onClick={props.onNewProject} />
             </div>
           </>
         }
@@ -85,19 +84,20 @@ export function Home(props: {
                 split = el;
               }}
             >
-              <button
-                type="button"
-                class="primary"
+              <Button
+                kind="primary"
+                size="large"
                 title={`In ${project()}`}
                 onClick={() => {
                   props.onNewTab(split?.getBoundingClientRect());
                 }}
               >
                 {props.newTabLabel}
-              </button>
-              <button
-                type="button"
-                class="primary split-arrow"
+              </Button>
+              <Button
+                kind="primary"
+                size="large"
+                class="split-arrow"
                 aria-label="New tab options"
                 aria-haspopup="dialog"
                 title={keys.hint("New tab options", "pickTab")}
@@ -106,9 +106,9 @@ export function Home(props: {
                 }}
               >
                 <ChevronIcon />
-              </button>
+              </Button>
             </div>
-            <NewProjectButton class="secondary" onClick={props.onNewProject} />
+            <NewProjectButton kind="secondary" onClick={props.onNewProject} />
           </div>
         )}
       </Show>
@@ -129,16 +129,16 @@ export function Home(props: {
   );
 }
 
-function NewProjectButton(props: { class: string; onClick: () => void }) {
+function NewProjectButton(props: { kind: ButtonKind; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      class={props.class}
+    <Button
+      kind={props.kind}
+      size="large"
       onClick={() => {
         props.onClick();
       }}
     >
       New project
-    </button>
+    </Button>
   );
 }

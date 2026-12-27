@@ -13,6 +13,7 @@ import {
   type ServicesView,
   servicesSummary,
 } from "./services";
+import { Button, IconButton } from "./ui/Button";
 
 /** The host and port, which is what tells two addresses apart in a narrow row. */
 export function shortUrl(url: string): string {
@@ -112,23 +113,23 @@ function ServiceMenu(props: {
               {isOn(props.service.phase) ? " It stops first." : ""}
             </p>
             <div class="confirm-actions">
-              <button
-                type="button"
-                class="danger"
+              <Button
+                kind="danger"
+                size="small"
                 onClick={() => {
                   props.onPick("remove");
                 }}
               >
                 Remove
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="small"
                 onClick={() => {
                   props.onDismiss();
                 }}
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         </Show>
@@ -200,10 +201,9 @@ function ServiceItem(props: {
           Restart
         </button>
       </Show>
-      <button
-        type="button"
-        class="icon-button service-more"
-        aria-label={`${props.service.name} menu`}
+      <IconButton
+        class="service-more"
+        label={`${props.service.name} menu`}
         aria-haspopup="menu"
         aria-expanded={menu() !== undefined}
         onClick={(event) => {
@@ -211,7 +211,7 @@ function ServiceItem(props: {
         }}
       >
         <MoreIcon />
-      </button>
+      </IconButton>
       <Show when={props.service.url}>
         {(url) => (
           <span class="service-url">
@@ -316,17 +316,15 @@ export function ServicesSection(props: {
             </span>
           </Show>
         </button>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="New service"
+        <IconButton
+          label="New service"
           title="New service"
           onClick={() => {
             props.onAdd();
           }}
         >
           <PlusIcon />
-        </button>
+        </IconButton>
       </div>
       <Show when={!props.view.folded}>
         <ul class="services-list">

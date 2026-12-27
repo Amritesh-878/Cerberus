@@ -26,6 +26,7 @@ import { CloseIcon, ProgramIcon, SearchIcon } from "./icons";
 import { keepInside } from "./ShortcutsSheet";
 import { matchTabs, type TabHit } from "./tabSearch";
 import { folderName, type Project, type TabId } from "./tree";
+import { Button, IconButton } from "./ui/Button";
 
 // Long enough to skip the searches between quick keystrokes, short enough to feel live.
 const TYPING_MS = 120;
@@ -340,16 +341,14 @@ export function FindChat(props: {
               }}
             />
           </label>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
+          <IconButton
+            label="Close"
             onClick={() => {
               props.onClose();
             }}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
         <Show when={gone()}>
           {(chat) => (
@@ -359,24 +358,24 @@ export function FindChat(props: {
                 gone. Choose a folder to resume it in.
               </p>
               <div class="find-gone-actions">
-                <button
-                  type="button"
-                  class="secondary"
+                <Button
+                  size="small"
                   onClick={() => {
                     setGone(undefined);
                   }}
                 >
                   Back
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  kind="primary"
+                  size="small"
                   disabled={opening()}
                   onClick={() => {
                     choose(chat());
                   }}
                 >
                   Choose a folder…
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -411,34 +410,31 @@ export function FindChat(props: {
                 </select>
               </Show>
               <div class="find-gone-actions">
-                <button type="button" class="secondary" onClick={stopAsking}>
+                <Button size="small" onClick={stopAsking}>
                   Back
-                </button>
-                <button
-                  type="button"
-                  classList={{
-                    secondary: props.projects.length > 0,
-                    primary: props.projects.length === 0,
-                  }}
+                </Button>
+                <Button
+                  kind={props.projects.length > 0 ? "secondary" : "primary"}
+                  size="small"
                   disabled={opening()}
                   onClick={() => {
                     choose(chat());
                   }}
                 >
                   Choose a folder…
-                </button>
+                </Button>
                 <Show when={props.projects[into()]}>
                   {(project) => (
-                    <button
-                      type="button"
-                      class="primary"
+                    <Button
+                      kind="primary"
+                      size="small"
                       disabled={opening()}
                       onClick={() => {
                         open(chat(), project().folder);
                       }}
                     >
                       Open
-                    </button>
+                    </Button>
                   )}
                 </Show>
               </div>

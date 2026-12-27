@@ -4,6 +4,7 @@ import { backdropDismiss } from "./backdrop";
 import { type Closing, workText } from "./closing";
 import { keepInside } from "./ShortcutsSheet";
 import type { TabId } from "./tree";
+import { Button } from "./ui/Button";
 
 type Asked = NonNullable<ReturnType<Closing["question"]>>;
 
@@ -94,17 +95,15 @@ export function CloseAsk(props: {
           </Show>
         </div>
         <div class="env-actions">
-          <button
-            type="button"
-            class="secondary"
+          <Button
             onClick={() => {
               props.onEnd();
             }}
           >
             End and close
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            kind="primary"
             ref={(el) => {
               keep = el;
             }}
@@ -113,7 +112,7 @@ export function CloseAsk(props: {
             }}
           >
             Keep open
-          </button>
+          </Button>
         </div>
       </div>
     </div>

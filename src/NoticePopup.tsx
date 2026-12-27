@@ -2,6 +2,7 @@ import { onCleanup, onMount } from "solid-js";
 
 import { backdropDismiss } from "./backdrop";
 import { keepInside } from "./ShortcutsSheet";
+import { Button } from "./ui/Button";
 
 /** A message that must be read, such as why a chat could not move; OK, Enter or Escape closes it. */
 export function NoticePopup(props: {
@@ -50,8 +51,8 @@ export function NoticePopup(props: {
         <h2 id="notice-title">{props.title}</h2>
         <p>{props.message}</p>
         <div class="env-actions">
-          <button
-            type="button"
+          <Button
+            kind="primary"
             ref={(el) => {
               ok = el;
             }}
@@ -60,7 +61,7 @@ export function NoticePopup(props: {
             }}
           >
             Close
-          </button>
+          </Button>
         </div>
       </div>
     </div>

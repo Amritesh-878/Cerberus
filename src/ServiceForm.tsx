@@ -17,6 +17,7 @@ import {
 } from "./services";
 import { keepInside } from "./ShortcutsSheet";
 import { folderName } from "./tree";
+import { Button, IconButton } from "./ui/Button";
 
 /** Adds a service, or edits one; nothing is saved until Save. */
 export function ServiceForm(props: {
@@ -136,30 +137,27 @@ export function ServiceForm(props: {
           <h2 id="service-title">
             {start ? `Edit ${start.name}` : "New service"}
           </h2>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
-            onClick={close}
-          >
+          <IconButton label="Close" onClick={close}>
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
         <Show when={!start}>
           <div class="service-presets">
             <span>Start from</span>
-            <button
-              type="button"
-              class="secondary small preset"
+            <Button
+              size="small"
+              class="preset"
+
               aria-expanded={asking()}
               aria-pressed={presetOf(draft().command) === "tunnel"}
               onClick={() => setAsking((now) => !now)}
             >
               cloudflared tunnel
-            </button>
-            <button
-              type="button"
-              class="secondary small preset"
+            </Button>
+            <Button
+              size="small"
+              class="preset"
+
               aria-pressed={presetOf(draft().command) === "dev"}
               onClick={() => {
                 setAsking(false);
@@ -167,7 +165,7 @@ export function ServiceForm(props: {
               }}
             >
               Dev server
-            </button>
+            </Button>
           </div>
           <Show when={asking()}>
             <div class="service-port">
@@ -182,9 +180,9 @@ export function ServiceForm(props: {
                   }}
                 />
               </label>
-              <button type="button" class="secondary small" onClick={useTunnel}>
+              <Button size="small" onClick={useTunnel}>
                 Fill in
-              </button>
+              </Button>
             </div>
           </Show>
         </Show>
@@ -218,9 +216,9 @@ export function ServiceForm(props: {
               : folderName(draft().folder ?? "")}
           </span>
           <span class="spacer" />
-          <button type="button" class="secondary small" onClick={pick}>
+          <Button size="small" onClick={pick}>
             Choose folder…
-          </button>
+          </Button>
         </div>
         <label class="env-field">
           <span>Shell</span>
@@ -273,16 +271,14 @@ export function ServiceForm(props: {
             <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
           </Show>
           <div class="env-actions">
-            <button type="button" class="secondary" onClick={close}>
-              Cancel
-            </button>
-            <button
-              type="button"
+            <Button onClick={close}>Cancel</Button>
+            <Button
+              kind="primary"
               disabled={saving() || !loaded()}
               onClick={save}
             >
               Save
-            </button>
+            </Button>
           </div>
         </div>
       </div>

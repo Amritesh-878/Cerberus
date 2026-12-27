@@ -11,6 +11,7 @@ import {
 import { AccountTag } from "./AccountTag";
 import type { Target } from "./carry";
 import { placeBox } from "./place";
+import { Button } from "./ui/Button";
 
 export interface MenuPlace {
   x: number;
@@ -339,24 +340,24 @@ export function TabMenu(props: {
                 <p class="menu-confirm-note">{OTHER_ORGANIZATION}</p>
               </Show>
               <div class="confirm-actions">
-                <button
-                  type="button"
-                  class="go"
+                <Button
+                  kind="primary"
+                  size="small"
                   disabled={props.busy}
                   onClick={() => {
                     props.onContinue(account());
                   }}
                 >
                   Move
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  size="small"
                   onClick={() => {
                     props.onDismiss();
                   }}
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
           )}

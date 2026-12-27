@@ -5,6 +5,7 @@ import { CheckIcon, ChevronIcon, ProgramIcon } from "./icons";
 import { agyUpdate, type ProgramChoice } from "./pty";
 import { otherClis } from "./steps";
 import { installed, OTHER_CLIS, shellChoice, type Tab, tabFor } from "./tab";
+import { Button } from "./ui/Button";
 
 interface Props {
   profiles: Profiles;
@@ -42,14 +43,13 @@ export function InstallStep(props: Props) {
             fallback={<p class="hint">Looking for programs…</p>}
           >
             <p class="step-actions">
-              <button
-                type="button"
+              <Button
                 onClick={() => {
                   props.onRecheck();
                 }}
               >
                 Check again
-              </button>
+              </Button>
             </p>
           </Show>
         }
@@ -171,21 +171,19 @@ function InstallRow(
             </Show>
             <pre>{command()}</pre>
             <p class="step-actions">
-              <button
-                type="button"
+              <Button
                 disabled={shell() === undefined || command() === null}
                 onClick={openInstaller}
               >
                 Open in {shellLabel()}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
                 onClick={() => {
                   props.onRecheck();
                 }}
               >
                 Check again
-              </button>
+              </Button>
             </p>
             <p class="hint">
               The command is typed for you to run. Close the tab after.

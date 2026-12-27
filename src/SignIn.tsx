@@ -3,6 +3,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { type AccountId, accountSignIn, type SignIn } from "./accounts";
 import { backdropDismiss } from "./backdrop";
 import { keepInside } from "./ShortcutsSheet";
+import { Button } from "./ui/Button";
 
 // A file read in the core; Claude Code writes the login once the browser step is done.
 const CHECK_MS = 1500;
@@ -55,17 +56,15 @@ function SignedInPopup(props: {
           {props.shown === null ? "" : ` as ${props.shown}`}
         </h2>
         <div class="env-actions">
-          <button
-            type="button"
-            class="secondary"
+          <Button
             onClick={() => {
               props.onKeep();
             }}
           >
             Keep the tab open
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            kind="primary"
             ref={(el) => {
               done = el;
             }}
@@ -74,7 +73,7 @@ function SignedInPopup(props: {
             }}
           >
             Done
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -129,15 +128,15 @@ export function SignInBar(props: {
           Sign in, then press Done. Claude Code's own welcome screens can be
           skipped.
         </span>
-        <button
-          type="button"
-          class="go"
+        <Button
+          kind="primary"
+          size="small"
           onClick={() => {
             props.onDone(signedIn());
           }}
         >
           Done
-        </button>
+        </Button>
       </div>
       <Show when={popup()}>
         {(login) => (

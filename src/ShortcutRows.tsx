@@ -17,6 +17,7 @@ import {
   shownKeys,
 } from "./keys";
 import type { Rebinding, ShortcutKeysState } from "./shortcutKeys";
+import { Button } from "./ui/Button";
 
 type Slot = Pick<Binding, "shortcut" | "slot">;
 
@@ -262,8 +263,9 @@ export function ShortcutRow(props: { row: ChangeableRow; recorder: Recorder }) {
           )}
         </Index>
         <Show when={slots().some((slot) => slot.keys !== slot.usual)}>
-          <button
-            type="button"
+          <Button
+            kind="quiet"
+            size="small"
             class="key-reset"
             aria-label={`Reset ${props.row.does}`}
             onClick={() => {
@@ -271,7 +273,7 @@ export function ShortcutRow(props: { row: ChangeableRow; recorder: Recorder }) {
             }}
           >
             Reset
-          </button>
+          </Button>
         </Show>
       </dd>
       <Show
@@ -288,9 +290,8 @@ export function ShortcutRow(props: { row: ChangeableRow; recorder: Recorder }) {
             <Show when={said().take}>
               {(take) => (
                 <>
-                  <button
-                    type="button"
-                    class="secondary"
+                  <Button
+                    size="small"
                     ref={(el) => {
                       // Not in the page yet while the row is being built.
                       queueMicrotask(() => {
@@ -302,16 +303,15 @@ export function ShortcutRow(props: { row: ChangeableRow; recorder: Recorder }) {
                     }}
                   >
                     Use here instead
-                  </button>
-                  <button
-                    type="button"
-                    class="secondary"
+                  </Button>
+                  <Button
+                    size="small"
                     onClick={() => {
                       recorder().dismiss();
                     }}
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </>
               )}
             </Show>
@@ -334,15 +334,14 @@ export function ResetAll(props: {
       <Show
         when={props.asking}
         fallback={
-          <button
-            type="button"
-            class="secondary"
+          <Button
+            size="small"
             onClick={() => {
               props.onAsk(true);
             }}
           >
             Reset all
-          </button>
+          </Button>
         }
       >
         <span>Put every shortcut back to its default?</span>
@@ -363,9 +362,8 @@ export function ResetAll(props: {
           ]}
         >
           {(choice) => (
-            <button
-              type="button"
-              class="secondary"
+            <Button
+              size="small"
               ref={(el) => {
                 if (choice.label === "Cancel") {
                   queueMicrotask(() => {
@@ -378,7 +376,7 @@ export function ResetAll(props: {
               }}
             >
               {choice.label}
-            </button>
+            </Button>
           )}
         </For>
       </Show>

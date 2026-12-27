@@ -21,6 +21,7 @@ import { TerminalView } from "./Terminal";
 import type { TabId, TreeTab } from "./tree";
 import { trustHint } from "./trustPrompt";
 import { Walkthrough } from "./Walkthrough";
+import { Button } from "./ui/Button";
 
 // CodeMirror loads with the first file opened, so startup stays as small as before.
 const FilePane = lazy(() => import("./FilePane"));
@@ -304,15 +305,14 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
             <div class="service-bar">
               <span class="split-title">{stage().viewed()?.name} output</span>
               <span class="spacer" />
-              <button
-                type="button"
-                class="secondary"
+              <Button
+                size="small"
                 onClick={() => {
                   stage().setViewing(undefined);
                 }}
               >
                 Close
-              </button>
+              </Button>
             </div>
             <ServiceOutput
               service={Number(key)}

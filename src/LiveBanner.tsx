@@ -5,6 +5,7 @@ import { AccountTag } from "./AccountTag";
 import { dismissAgyWarning } from "./agy";
 import { AntigravityIcon } from "./icons";
 import { type LiveWarning, readingTime, warningText } from "./live";
+import { Button } from "./ui/Button";
 
 function createClock() {
   const [now, setNow] = createSignal(Date.now() / 1000);
@@ -30,8 +31,8 @@ export function AgyBanner(props: { warning: LiveWarning | null }) {
             {readingTime(warning().asOf)}
           </span>
           <span class="spacer" />
-          <button
-            type="button"
+          <Button
+            size="small"
             onClick={() => {
               dismissAgyWarning().catch((error: unknown) => {
                 console.error("could not dismiss the warning:", error);
@@ -39,7 +40,7 @@ export function AgyBanner(props: { warning: LiveWarning | null }) {
             }}
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
     </Show>
@@ -74,25 +75,25 @@ export function LiveBanner(props: {
           <span class="spacer" />
           <Show when={props.showable(warning)}>
             {(title) => (
-              <button
-                type="button"
+              <Button
+                size="small"
                 title={`Show the move options for ${title()}`}
                 onClick={() => {
                   props.onShow(warning);
                 }}
               >
                 Show
-              </button>
+              </Button>
             )}
           </Show>
-          <button
-            type="button"
+          <Button
+            size="small"
             onClick={() => {
               props.onDismiss(warning.account);
             }}
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
     </For>

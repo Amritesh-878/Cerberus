@@ -1,0 +1,150 @@
+/* The shared components' styles. A screen's own rules, in index.css, only place them. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --height-small: 26px;
+  --height: 30px;
+  --height-large: 34px;
+  --radius-small: 4px;
+  --radius: 6px;
+  --radius-large: 10px;
+  --text-small: 12px;
+  --text-tiny: 11px;
+  --control: #242424;
+  --control-line: #343434;
+  --control-hover: #2b2b2b;
+  --control-hover-line: #464646;
+  --picked: #2a201c;
+  --danger: #a8473a;
+  --danger-hover: #b9503f;
+}
+
+.button {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  height: var(--height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--control);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+}
+
+.button.small {
+  height: var(--height-small);
+  padding: 0 10px;
+  font-size: var(--text-small);
+}
+
+.button.large {
+  height: var(--height-large);
+  padding: 0 var(--space-4);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--control-hover);
+  border-color: var(--control-hover-line);
+}
+
+.button.primary {
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  filter: brightness(1.08);
+}
+
+.button.danger {
+  font-weight: 600;
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+.button.quiet {
+  padding: 0 var(--space-2);
+  color: var(--dim);
+  background: none;
+  border-color: transparent;
+}
+
+.button.quiet:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.button[aria-pressed="false"] {
+  color: var(--dim);
+}
+
+.button[aria-pressed="true"] {
+  background: var(--picked);
+  border-color: var(--accent);
+}
+
+.icon-button {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--height-small);
+  height: var(--height-small);
+  padding: 0;
+  color: var(--dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.icon-button.small {
+  width: 22px;
+  height: 22px;
+}
+
+.icon-button.boxed {
+  border: 1px solid var(--control-line);
+}
+
+.icon-button:hover:not(:disabled),
+.icon-button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.button:disabled,
+.icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* Outside the button, since an accent line on the accent fill would not show. */
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

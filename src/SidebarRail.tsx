@@ -3,6 +3,7 @@ import { For, type JSX, Show } from "solid-js";
 import { SidebarIcon } from "./icons";
 import { initials } from "./sidebarLayout";
 import type { Project, ProjectId } from "./tree";
+import { IconButton } from "./ui/Button";
 
 /** The collapsed sidebar: an expand button and one icon per project, with a dot where a chat waits on you. */
 export function SidebarRail(props: {
@@ -17,17 +18,16 @@ export function SidebarRail(props: {
 }) {
   return (
     <nav class="rail" aria-label="Projects">
-      <button
-        type="button"
-        class="icon-button rail-expand"
-        aria-label="Expand the sidebar"
+      <IconButton
+        class="rail-expand"
+        label="Expand the sidebar"
         title="Expand the sidebar"
         onClick={() => {
           props.onExpand();
         }}
       >
         <SidebarIcon />
-      </button>
+      </IconButton>
       <ul class="rail-projects">
         <For each={props.projects}>
           {(project) => (

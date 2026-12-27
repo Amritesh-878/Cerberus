@@ -31,6 +31,7 @@ import {
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import { installed, type Tab, tabFor } from "./tab";
+import { Button } from "./ui/Button";
 
 export function AccountsStep(props: {
   profiles: Profiles;
@@ -250,14 +251,14 @@ export function AccountsStep(props: {
                       {(deletes) => (
                         <span class="account-deletes">
                           {deletionText(deletes().days)}{" "}
-                          <button
-                            type="button"
+                          <Button
+                            size="small"
                             onClick={() => {
                               keep(account);
                             }}
                           >
                             Keep them
-                          </button>
+                          </Button>
                         </span>
                       )}
                     </Show>
@@ -278,15 +279,14 @@ export function AccountsStep(props: {
                     onInput={(event) => setDraft(event.currentTarget.value)}
                     aria-label="New name"
                   />
-                  <button type="submit">Save</button>
-                  <button
-                    type="button"
+                  <Button type="submit">Save</Button>
+                  <Button
                     onClick={() => {
                       setEditing(undefined);
                     }}
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </form>
               </Show>
               <Show when={editing() !== account.id}>
@@ -297,33 +297,30 @@ export function AccountsStep(props: {
                       installed(props.programs, "claude")
                     }
                   >
-                    <button
-                      type="button"
+                    <Button
                       onClick={() => {
                         signIn(account);
                       }}
                     >
                       Sign in
-                    </button>
+                    </Button>
                   </Show>
-                  <button
-                    type="button"
+                  <Button
                     onClick={() => {
                       setDraft(account.name);
                       setEditing(account.id);
                     }}
                   >
                     Rename
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
                     title="Forgets the account. Its folder stays."
                     onClick={() => {
                       remove(account, false);
                     }}
                   >
                     Remove
-                  </button>
+                  </Button>
                 </span>
               </Show>
               <Show when={asking()?.id === account.id && asking()}>
@@ -381,9 +378,8 @@ export function AccountsStep(props: {
                       )}
                     </Show>
                     <span class="row-confirm-actions">
-                      <button
-                        type="button"
-                        class="danger"
+                      <Button
+                        kind="danger"
                         disabled={movingOff() === account.id}
                         onClick={() => {
                           moveAndRemove(account);
@@ -392,15 +388,14 @@ export function AccountsStep(props: {
                         {props.onMoveTabs && target(account)
                           ? `Move and remove ${account.name}`
                           : `Remove ${account.name}`}
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
                         onClick={() => {
                           setAsking(undefined);
                         }}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </span>
                   </div>
                 )}
@@ -497,17 +492,15 @@ export function AccountsStep(props: {
             if (name.trim() !== "") suggest(name);
           }}
         />
-        <button type="submit" class="go" disabled={newName().trim() === ""}>
+        <Button kind="primary" type="submit" disabled={newName().trim() === ""}>
           Add
-        </button>
+        </Button>
       </form>
       <Show when={newDir()}>
         {(dir) => (
           <p class="folder">
             Saved in <span class="program">{dir()}</span>{" "}
-            <button type="button" onClick={pick}>
-              Change…
-            </button>
+            <Button onClick={pick}>Change…</Button>
           </p>
         )}
       </Show>

@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { Card } from "./Cards";
 import { percentText, type TabLive } from "./live";
 import type { PanelState } from "./panelPrefs";
+import { Button } from "./ui/Button";
 
 function Bar(props: {
   used: number;
@@ -86,9 +87,9 @@ export function ContextCard(props: {
         </Show>
       }
       action={
-        <button
-          type="button"
-          class="row-button card-compact"
+        <Button
+          size="small"
+          class="card-compact"
           disabled={!props.canType}
           title={
             props.canType
@@ -100,7 +101,7 @@ export function ContextCard(props: {
           }}
         >
           Compact
-        </button>
+        </Button>
       }
       note={why()}
       state={props.state}

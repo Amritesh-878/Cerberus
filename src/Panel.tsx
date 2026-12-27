@@ -64,6 +64,7 @@ import { folderName, type TabId, type TreeTab } from "./tree";
 import { UsageCard } from "./UsageCard";
 import { OutputsCard, TasksCard } from "./WorkCards";
 import { type TabKind, type WorktreeActions, WorktreeList } from "./Worktrees";
+import { Button, IconButton } from "./ui/Button";
 
 /** The value once loaded, so a card can show a note while loading or on an error. */
 function loadedValue<T>(loaded: Loaded<T>): T | undefined {
@@ -265,17 +266,15 @@ export function Panel(props: {
       <Show when={props.overlay}>
         <div class="panel-over-bar">
           <span>Tab details</span>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close the panel"
+          <IconButton
+            label="Close the panel"
             title="Close the panel"
             onClick={() => {
               props.onClose?.();
             }}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
       </Show>
       <div class="panel-cards">
@@ -289,17 +288,17 @@ export function Panel(props: {
             state={props.state}
             action={
               <Show when={props.tab?.projectId != null}>
-                <button
-                  type="button"
+                <IconButton
+                  size="small"
                   class="card-action"
-                  aria-label="Edit environment"
+                  label="Edit environment"
                   title="Edit environment: name, folders and variables"
                   onClick={() => {
                     props.onEditEnvironment();
                   }}
                 >
                   <GearIcon />
-                </button>
+                </IconButton>
               </Show>
             }
           >
@@ -561,15 +560,16 @@ export function Panel(props: {
             {(message) => <p class="panel-error">{message()}</p>}
           </Show>
           <Show when={props.state.reordered()}>
-            <button
-              type="button"
+            <Button
+              kind="quiet"
+              size="small"
               class="panel-reset"
               onClick={() => {
                 props.state.resetOrder();
               }}
             >
               Reset card order
-            </button>
+            </Button>
           </Show>
         </Show>
       </div>
@@ -748,9 +748,8 @@ function RepoRow(props: {
           when={props.repo.pulls.kind === "github" ? props.repo.pulls : null}
         >
           {(pulls) => (
-            <button
-              type="button"
-              class="row-button"
+            <Button
+              size="small"
               disabled={!props.repo.gh || props.repo.branch === null}
               title={
                 props.repo.gh
@@ -762,32 +761,30 @@ function RepoRow(props: {
               }}
             >
               Create PR
-            </button>
+            </Button>
           )}
         </Show>
         <Show when={props.repo.vscode}>
-          <button
-            type="button"
-            class="row-button icon"
-            aria-label="Open in VS Code"
+          <IconButton
+            boxed
+            label="Open in VS Code"
             title="Open in VS Code to see the diff"
             onClick={() => {
               props.onOpenVsCode(props.folder);
             }}
           >
             <CodeIcon />
-          </button>
+          </IconButton>
         </Show>
-        <button
-          type="button"
-          class="row-button icon"
-          aria-label={`More for ${props.repo.name}`}
+        <IconButton
+          boxed
+          label={`More for ${props.repo.name}`}
           aria-haspopup="menu"
           aria-expanded={menu()}
           onClick={() => setMenu((open) => !open)}
         >
           <MoreIcon />
-        </button>
+        </IconButton>
       </span>
       <Show when={menu()}>
         <RowMenu items={items()} onClose={() => setMenu(false)} />

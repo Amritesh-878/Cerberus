@@ -1,3 +1,5 @@
+@import "./ui/ui.css";
+
 :root {
   --bg: #1a1a1a;
   --side: #141414;
@@ -92,33 +94,8 @@ button {
   outline: none;
 }
 
-.icon-button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.icon-button:hover,
-.icon-button[aria-pressed="true"] {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.icon-button:focus-visible,
 .tab-select:focus-visible,
-.project-name:focus-visible,
-.foot-button:focus-visible,
-.choices button:focus-visible,
-.primary:focus-visible,
-.secondary:focus-visible {
+.project-name:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -340,22 +317,6 @@ button {
 .confirm-actions {
   display: flex;
   gap: 6px;
-}
-
-.confirm-actions button {
-  height: 26px;
-  padding: 0 10px;
-  cursor: pointer;
-  background: #2a2a2a;
-  border: 1px solid #3a3a3a;
-  border-radius: 6px;
-}
-
-.confirm-actions .danger,
-.confirm-actions .go {
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .tab-row {
@@ -624,22 +585,8 @@ section.dragging {
 }
 
 .foot-button {
-  display: flex;
   flex: 1;
-  gap: 6px;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.foot-button:hover {
-  color: var(--text);
-  background: var(--hover);
+  justify-content: flex-start;
 }
 
 .main {
@@ -718,21 +665,6 @@ section.dragging {
   border-bottom: 1px solid var(--line);
 }
 
-.sign-in-bar button {
-  padding: 2px 10px;
-  cursor: pointer;
-  background: #2a2a2a;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
-}
-
-.sign-in-bar .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
 /* A chat started by hand in a shell tab: it can't send messages until it reopens as a Claude tab. */
 .hand-bar {
   display: flex;
@@ -749,15 +681,6 @@ section.dragging {
 .hand-actions {
   display: flex;
   gap: 8px;
-}
-
-.hand-bar button {
-  width: auto;
-  color: var(--text);
-  height: 26px;
-  padding: 0 12px;
-  margin-top: 0;
-  font-size: 12px;
 }
 
 .stage {
@@ -856,22 +779,12 @@ section.dragging {
   text-decoration: underline;
 }
 
-.handoff-ready,
-.update-note {
+/* News in the top bar: a button in the accent's outline. */
+.bar .button {
   height: 24px;
-  padding: 0 10px;
-  font-size: 12px;
   color: var(--accent);
-  white-space: nowrap;
-  cursor: pointer;
   background: none;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-}
-
-.handoff-ready:hover,
-.update-note:hover {
-  background: var(--hover);
+  border-color: var(--accent);
 }
 
 /* A phone-width bar keeps room for the tab's title; the row below still says ready. */
@@ -903,24 +816,6 @@ section.dragging {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: center;
-}
-
-.removed-note .secondary,
-.removed-note .go {
-  width: auto;
-  padding: 0 14px;
-  margin: 0;
-}
-
-.removed-note .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.removed-note .go:hover {
-  filter: brightness(1.08);
 }
 
 .removed-fine {
@@ -974,16 +869,6 @@ section.dragging {
   color: var(--text);
   background: #2a1f1b;
   border-bottom: 1px solid var(--line);
-}
-
-.tab-alert button {
-  flex: none;
-  white-space: nowrap;
-}
-
-.cache-hint button {
-  flex: none;
-  white-space: nowrap;
 }
 
 .save-error {
@@ -1080,27 +965,18 @@ section.dragging {
   gap: 8px;
 }
 
-.home-actions .primary,
-.home-actions .secondary {
-  width: auto;
-  height: 34px;
-  padding: 0 16px;
-  margin: 0;
-  font-size: 13px;
-}
-
 .split-button {
   display: flex;
   gap: 1px;
 }
 
-.split-button .primary:first-child {
-  border-radius: 8px 0 0 8px;
+.split-button .button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
 }
 
 .split-button .split-arrow {
   padding: 0 9px;
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
 }
 
 .home .home-label {
@@ -1226,11 +1102,6 @@ kbd {
   padding: 0 8px;
 }
 
-.menu .choices button {
-  height: 28px;
-  padding: 0 10px;
-}
-
 .menu-sep {
   height: 1px;
   border: 0;
@@ -1332,71 +1203,6 @@ kbd {
   gap: 6px;
 }
 
-.choices button {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: #1f1f1f;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.choices button[aria-pressed="true"] {
-  color: var(--text);
-  background: #2a201c;
-  border-color: var(--accent);
-}
-
-.primary,
-.secondary {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.primary {
-  height: 38px;
-  margin-top: 14px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border: 0;
-}
-
-.primary .icon-claude {
-  color: var(--bg);
-}
-
-.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
-.secondary {
-  height: 34px;
-  margin-top: 8px;
-  background: none;
-  border: 1px solid var(--line);
-}
-
-.secondary:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.primary:disabled,
-.secondary:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 .popover .hint,
 .popover .error {
   margin: 10px 0 0;
@@ -1473,10 +1279,8 @@ kbd {
   margin: 0 0 12px;
 }
 
-.walkthrough button,
 .walkthrough input,
-.walkthrough select,
-.start-folder button {
+.walkthrough select {
   box-sizing: border-box;
   height: 30px;
   padding: 0 12px;
@@ -1491,54 +1295,9 @@ kbd {
   padding: 0 10px;
 }
 
-.walkthrough button {
-  cursor: pointer;
-}
-
-.walkthrough button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.walkthrough button:hover:not(:disabled) {
-  background: #2b2b2b;
-  border-color: #464646;
-}
-
 .walkthrough :is(input, select):focus {
   border-color: var(--accent);
   outline: none;
-}
-
-.walkthrough button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.walkthrough .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.walkthrough .go:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  filter: brightness(1.08);
-}
-
-.walkthrough .link {
-  height: auto;
-  padding: 4px 6px;
-  color: var(--dim);
-  background: none;
-  border: 0;
-}
-
-.walkthrough .link:hover:not(:disabled) {
-  color: var(--text);
-  background: none;
 }
 
 .setup-head {
@@ -1578,6 +1337,7 @@ kbd {
   height: 28px;
   padding: 0 10px 0 3px;
   color: var(--dim);
+  cursor: pointer;
   background: none;
   border: 0;
   border-radius: 14px;
@@ -1670,6 +1430,7 @@ kbd {
   height: auto;
   padding: 8px 14px;
   text-align: left;
+  cursor: pointer;
   background: none;
   border: 0;
   border-radius: 8px;
@@ -1853,16 +1614,24 @@ kbd {
 }
 
 .walkthrough .swatch {
+  box-sizing: border-box;
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
   padding: 0;
   color: var(--bg);
+  cursor: pointer;
   background: var(--swatch);
   background-clip: padding-box;
   border: 2px solid transparent;
   border-radius: 50%;
+}
+
+.walkthrough
+  :is(.swatch, .tag-button, .install-head, .steps button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .walkthrough .swatch:hover:not(:disabled) {
@@ -1910,18 +1679,6 @@ kbd {
   display: flex;
   gap: 8px;
   margin-top: 10px;
-}
-
-.walkthrough .danger {
-  font-weight: 600;
-  color: #fff;
-  background: #a8473a;
-  border-color: #a8473a;
-}
-
-.walkthrough .danger:hover:not(:disabled) {
-  background: #b9503f;
-  border-color: #b9503f;
 }
 
 .walkthrough .row-error {
@@ -2012,37 +1769,8 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.update-card button {
-  height: 28px;
-  padding: 0 12px;
-  background: #242424;
-  border: 1px solid #343434;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.update-card button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 .update-card .quiet-button {
-  padding: 0 4px;
   margin-left: auto;
-  color: var(--dim);
-  background: none;
-  border: 0;
-}
-
-.update-card .quiet-button:hover {
-  color: var(--text);
-}
-
-.update-card .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .update-offer {
@@ -2217,13 +1945,6 @@ kbd {
   color: #d6b45a;
 }
 
-.home-setup .secondary {
-  width: auto;
-  height: 30px;
-  padding: 0 12px;
-  margin: 0;
-}
-
 .hint {
   font-size: 13px;
   color: var(--dim);
@@ -2370,39 +2091,18 @@ pre {
   border-color: var(--accent);
 }
 
-.sheet-keys .key-reset {
-  height: auto;
-  min-height: 24px;
-  padding: 2px 8px;
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--dim);
-  background: none;
-  border: none;
-}
-
-.sheet-keys .key-button:focus-visible,
-.sheet-keys .key-reset:focus-visible {
+.sheet-keys .key-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.sheet-keys .key-reset:hover {
-  color: var(--text);
+.sheet-keys .key-reset {
+  margin-left: auto;
 }
 
 .sheet-keys .key-note {
   grid-column: 1 / -1;
   align-items: center;
-  font-size: 12px;
-}
-
-.sheet-keys .key-note .secondary,
-.key-reset-all .secondary {
-  width: auto;
-  height: 26px;
-  margin: 0;
-  padding: 0 10px;
   font-size: 12px;
 }
 
@@ -2485,18 +2185,6 @@ pre {
 
 .panel-reset {
   align-self: center;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 4px;
-}
-
-.panel-reset:hover {
-  color: var(--text);
-  background: var(--hover);
 }
 
 .panel-empty {
@@ -2646,35 +2334,6 @@ button.card-row:hover {
   color: var(--removed);
 }
 
-.row-button {
-  height: 24px;
-  padding: 0 8px;
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 1px solid #333;
-  border-radius: 6px;
-}
-
-.row-button:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.row-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.row-button.icon {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  padding: 0;
-}
-
 .skill-main {
   display: flex;
   flex: 1;
@@ -2769,7 +2428,6 @@ button.card-row:hover {
 .card-title:focus-visible,
 .skills-more:focus-visible,
 button.card-row:focus-visible,
-.row-button:focus-visible,
 .skill-main:focus-visible,
 .star:focus-visible {
   outline: 2px solid var(--accent);
@@ -2926,14 +2584,6 @@ button.card-row:focus-visible,
   justify-content: flex-end;
 }
 
-.approval-actions button {
-  width: auto;
-  min-width: 96px;
-  height: 34px;
-  padding: 0 16px;
-  margin-top: 0;
-}
-
 .messages-note {
   font-size: 12px;
   color: var(--dim);
@@ -2948,20 +2598,6 @@ button.card-row:focus-visible,
   font-size: 12px;
   color: var(--dim);
   border-bottom: 1px solid var(--line);
-}
-
-.split-bar button {
-  width: auto;
-  height: 26px;
-  padding: 0 12px;
-  margin-top: 0;
-  font-size: 12px;
-}
-
-.split-bar button.icon-only {
-  min-width: 30px;
-  padding: 0 8px;
-  font-size: 14px;
 }
 
 .split-title {
@@ -3067,19 +2703,8 @@ button.card-row:focus-visible,
   }
 }
 
-/* Edit environment: the shown tab's name, folders and variables. */
 .card-action {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
   margin-left: auto;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 5px;
 }
 
 .card.fixed .card-title {
@@ -3107,15 +2732,6 @@ button.card-row:focus-visible,
 
 .card-meta + .card-action {
   margin-left: 0;
-}
-
-.card-action:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.card-action:focus-visible {
-  outline: 2px solid var(--accent);
 }
 
 .env-dialog input {
@@ -3185,15 +2801,7 @@ button.card-row:focus-visible,
   color: var(--faint);
 }
 
-.env-dialog .secondary.small {
-  width: auto;
-  height: 28px;
-  padding: 0 10px;
-  margin-top: 0;
-  font-size: 12px;
-}
-
-.env-dialog section > .secondary.small {
+.env-dialog section > .button {
   margin-top: 6px;
 }
 
@@ -3247,27 +2855,6 @@ button.card-row:focus-visible,
   align-items: center;
   justify-content: flex-end;
   margin-top: 18px;
-}
-
-.env-actions button {
-  width: auto;
-  height: 30px;
-  padding: 0 14px;
-  margin: 0;
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-.env-actions button:not(.secondary) {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border: 0;
-}
-
-.env-actions button:disabled {
-  cursor: default;
-  opacity: 0.6;
 }
 
 .env-confirm {
@@ -3349,20 +2936,7 @@ button.card-row:focus-visible,
 
 .show-more {
   align-self: flex-start;
-  height: 24px;
-  padding: 0 6px;
   margin-left: 20px;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 5px;
-}
-
-.show-more:hover {
-  color: var(--text);
-  background: var(--hover);
 }
 
 /* A repo row's ⋯ menu, and its worktrees listed under it when asked for. */
@@ -3405,7 +2979,7 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-.worktrees-head .row-button {
+.worktrees-head .button {
   margin-left: auto;
 }
 
@@ -3473,10 +3047,6 @@ button.card-row:focus-visible,
 .worktree-confirm-buttons {
   display: flex;
   gap: 6px;
-}
-
-.worktree-confirm-buttons .row-button {
-  margin-left: 0;
 }
 
 /* Services: background programs at the foot of the sidebar, their form and their output. */
@@ -3691,12 +3261,6 @@ button.card-row:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.service-empty .secondary {
-  width: auto;
-  padding: 0 14px;
-  margin: 0;
-}
-
 .service-bar {
   display: flex;
   flex: none;
@@ -3706,14 +3270,6 @@ button.card-row:focus-visible,
   font-size: 12px;
   color: var(--dim);
   border-bottom: 1px solid var(--line);
-}
-
-.service-bar button {
-  width: auto;
-  height: 26px;
-  padding: 0 12px;
-  margin-top: 0;
-  font-size: 12px;
 }
 
 @media (width <= 720px) {
@@ -3734,12 +3290,6 @@ button.card-row:focus-visible,
   margin-bottom: 12px;
   font-size: 12px;
   color: var(--dim);
-}
-
-.service-presets .preset[aria-pressed="true"] {
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  border-color: var(--accent);
 }
 
 .service-port label {
@@ -3806,24 +3356,6 @@ button.card-row:focus-visible,
 .service-check input {
   margin: 0;
   accent-color: var(--accent);
-}
-
-/* Live cards: context, usage, the threshold and the low-limit warning. */
-.card-action.text {
-  width: auto;
-  padding: 0 8px;
-  font: inherit;
-  font-size: 12px;
-}
-
-.card-action.text:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.card-action.text:disabled:hover {
-  color: var(--dim);
-  background: none;
 }
 
 .meter {
@@ -4248,14 +3780,6 @@ button.card-row:focus-visible,
   justify-content: flex-end;
 }
 
-.find-gone-actions button {
-  width: auto;
-  height: 28px;
-  padding: 0 12px;
-  margin: 0;
-  font-size: 12px;
-}
-
 .find-ask {
   background: #242424;
 }
@@ -4515,11 +4039,6 @@ button.card-row:focus-visible,
   white-space: nowrap;
 }
 
-.file-bar button[aria-pressed="true"] {
-  color: var(--text);
-  border-color: var(--accent);
-}
-
 .file-code {
   flex: 1;
   min-height: 0;
@@ -4537,12 +4056,6 @@ button.card-row:focus-visible,
 
 .file-message p {
   margin: 0 0 12px;
-}
-
-.file-message button {
-  width: auto;
-  height: 28px;
-  padding: 0 12px;
 }
 
 /* The services' icon sits at the foot of the rail, below the projects. */
@@ -4627,11 +4140,6 @@ button.card-row:focus-visible,
   margin-top: 14px;
 }
 
-.task-prompt .secondary.small {
-  flex: none;
-  white-space: nowrap;
-}
-
 .task-prompt summary {
   font-size: 13px;
   color: var(--text);
@@ -4679,16 +4187,4 @@ button.card-row:focus-visible,
   color: var(--text);
   background: var(--bg);
   border-radius: 4px;
-}
-
-/* The row takes the dialogs' action styles; its buttons also hold an account tag. */
-.limit-actions button {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-
-/* The offer sits in a refusal's red line but is an action, not part of the error. */
-.same-login-offer button {
-  color: var(--text);
 }

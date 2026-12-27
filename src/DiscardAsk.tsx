@@ -1,4 +1,5 @@
 import { onCleanup, onMount } from "solid-js";
+import { Button } from "./ui/Button";
 
 /** Asks before a dialog with unsaved changes closes by Escape or its backdrop. */
 export function DiscardAsk(props: {
@@ -18,9 +19,9 @@ export function DiscardAsk(props: {
     <div class="discard-ask" role="alertdialog" aria-label="Unsaved changes">
       <p>Discard your changes?</p>
       <div class="confirm-actions">
-        <button
-          type="button"
-          class="go"
+        <Button
+          kind="primary"
+          size="small"
           ref={(el) => {
             keep = el;
           }}
@@ -29,15 +30,15 @@ export function DiscardAsk(props: {
           }}
         >
           Keep editing
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="small"
           onClick={() => {
             props.onDiscard();
           }}
         >
           Discard
-        </button>
+        </Button>
       </div>
     </div>
   );

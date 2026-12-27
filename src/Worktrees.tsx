@@ -11,6 +11,7 @@ import {
   type WorktreeView,
 } from "./panelData";
 import { type MenuItem, RowMenu } from "./RowMenu";
+import { Button, IconButton } from "./ui/Button";
 
 export type TabKind = "shell" | "claude";
 
@@ -194,15 +195,14 @@ export function WorktreeList(props: {
           {(found) => <span class="faint">{found().length}</span>}
         </Show>
         <Show when={stale().length > 0 && asking() === undefined}>
-          <button
-            type="button"
-            class="row-button"
+          <Button
+            size="small"
             onClick={() => {
               ask(stale());
             }}
           >
             Remove stale ({stale().length})
-          </button>
+          </Button>
         </Show>
       </div>
       <Show
@@ -256,26 +256,24 @@ export function WorktreeList(props: {
                     </For>
                   </ul>
                   <div class="worktree-confirm-buttons">
-                    <button
-                      type="button"
-                      class="row-button"
+                    <Button
+                      size="small"
                       disabled={busy()}
                       onClick={() => {
                         confirm(list());
                       }}
                     >
                       Remove
-                    </button>
-                    <button
-                      type="button"
-                      class="row-button"
+                    </Button>
+                    <Button
+                      size="small"
                       disabled={busy()}
                       onClick={() => {
                         setAsking(undefined);
                       }}
                     >
                       Cancel
-                    </button>
+                    </Button>
                   </div>
                 </>
               }
@@ -291,15 +289,14 @@ export function WorktreeList(props: {
                     .
                   </p>
                   <div class="worktree-confirm-buttons">
-                    <button
-                      type="button"
-                      class="row-button"
+                    <Button
+                      size="small"
                       onClick={() => {
                         setAsking(undefined);
                       }}
                     >
                       Close
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}
@@ -339,10 +336,9 @@ export function WorktreeList(props: {
                     {worktreeDetail(worktree(), names(worktree()))}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  class="row-button icon"
-                  aria-label={`More for ${worktree().name}`}
+                <IconButton
+                  boxed
+                  label={`More for ${worktree().name}`}
                   aria-haspopup="menu"
                   aria-expanded={menuFor() === path}
                   onClick={() =>
@@ -350,7 +346,7 @@ export function WorktreeList(props: {
                   }
                 >
                   <MoreIcon />
-                </button>
+                </IconButton>
                 <Show when={menuFor() === path}>
                   <RowMenu
                     items={menuItems(worktree())}

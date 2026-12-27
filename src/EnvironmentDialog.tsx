@@ -24,6 +24,7 @@ import { panelChanges } from "./panelData";
 import { keepInside } from "./ShortcutsSheet";
 import { takesFolders } from "./tab";
 import { folderName, type TreeTab } from "./tree";
+import { Button, IconButton } from "./ui/Button";
 
 /** The folder's branch, or nothing for a folder outside git or one that cannot be read. */
 function FolderBranch(props: { folder: string }) {
@@ -133,6 +134,12 @@ export function EnvironmentDialog(props: {
         setError(`Could not open the picker: ${String(failure)}`),
     );
   };
+  const addDir = (folder: string) => {
+    if (folder === cwd() || dirs().includes(folder)) return;
+    const full = dirsFull(dirs());
+    setError(full);
+    if (full === undefined) setDirs((all) => [...all, folder]);
+  };
   const addVar = () => {
     const name = varName().trim();
     if (name === "") return;
@@ -195,14 +202,9 @@ export function EnvironmentDialog(props: {
       >
         <div class="sheet-head">
           <h2 id="env-title">Edit environment</h2>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
-            onClick={close}
-          >
+          <IconButton label="Close" onClick={close}>
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
         <label class="env-field">
           <span>Name</span>
@@ -223,9 +225,8 @@ export function EnvironmentDialog(props: {
               {(folder) => <FolderBranch folder={folder()} />}
             </Show>
             <span class="spacer" />
-            <button
-              type="button"
-              class="secondary small"
+            <Button
+              size="small"
               onClick={() => {
                 pick((folder) => {
                   setCwd(folder);
@@ -234,7 +235,7 @@ export function EnvironmentDialog(props: {
               }}
             >
               Change…
-            </button>
+            </Button>
           </div>
           <For each={dirs()}>
             {(dir) => (
@@ -245,32 +246,24 @@ export function EnvironmentDialog(props: {
                 </span>
                 <FolderBranch folder={dir} />
                 <span class="spacer" />
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label={`Remove ${folderName(dir)}`}
+                <IconButton
+                  label={`Remove ${folderName(dir)}`}
                   onClick={() => setDirs((all) => all.filter((d) => d !== dir))}
                 >
                   <CloseIcon />
-                </button>
+                </IconButton>
               </div>
             )}
           </For>
           <Show when={takesFolders(props.tab.launch.program)}>
-            <button
-              type="button"
-              class="secondary small"
+            <Button
+              size="small"
               onClick={() => {
-                pick((folder) => {
-                  if (folder === cwd() || dirs().includes(folder)) return;
-                  const full = dirsFull(dirs());
-                  setError(full);
-                  if (full === undefined) setDirs((all) => [...all, folder]);
-                });
+                pick(addDir);
               }}
             >
               Add folder…
-            </button>
+            </Button>
           </Show>
           <Show when={plan().restart}>
             <p class="env-note">
@@ -301,16 +294,14 @@ export function EnvironmentDialog(props: {
                 <code class="env-name">{name}</code>
                 <span class="env-hidden">value hidden</span>
                 <span class="spacer" />
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label={`Remove ${name}`}
+                <IconButton
+                  label={`Remove ${name}`}
                   onClick={() => {
                     removeVar(name);
                   }}
                 >
                   <CloseIcon />
-                </button>
+                </IconButton>
               </div>
             )}
           </For>
@@ -333,9 +324,9 @@ export function EnvironmentDialog(props: {
                 if (event.key === "Enter") addVar();
               }}
             />
-            <button type="button" class="secondary small" onClick={addVar}>
+            <Button size="small" onClick={addVar}>
               Add
-            </button>
+            </Button>
           </div>
           <p class="env-note">
             Set when the tab starts. Saved in plain text, so keep secrets
@@ -357,30 +348,26 @@ export function EnvironmentDialog(props: {
             when={confirming() !== undefined}
             fallback={
               <>
-                <button type="button" class="secondary" onClick={close}>
-                  Cancel
-                </button>
-                <button type="button" disabled={saving()} onClick={save}>
+                <Button onClick={close}>Cancel</Button>
+                <Button kind="primary" disabled={saving()} onClick={save}>
                   Save
-                </button>
+                </Button>
               </>
             }
           >
             <span class="env-confirm" role="alert">
               {confirming()} Restart it in the new folder?
             </span>
-            <button
-              type="button"
-              class="secondary"
+            <Button
               onClick={() => {
                 setConfirming(undefined);
               }}
             >
               Back
-            </button>
-            <button type="button" disabled={saving()} onClick={save}>
+            </Button>
+            <Button kind="primary" disabled={saving()} onClick={save}>
               Restart
-            </button>
+            </Button>
           </Show>
         </div>
       </div>

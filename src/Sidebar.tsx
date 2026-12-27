@@ -62,6 +62,7 @@ import {
   type TreeTab,
   shownTitle,
 } from "./tree";
+import { Button, IconButton } from "./ui/Button";
 
 export function Sidebar(props: {
   tree: Tree;
@@ -266,17 +267,16 @@ export function Sidebar(props: {
             <span>Search tabs and chats</span>
           </button>
           <Show when={props.onCollapse}>
-            <button
-              type="button"
-              class="icon-button sidebar-collapse"
-              aria-label="Collapse the sidebar"
+            <IconButton
+              class="sidebar-collapse"
+              label="Collapse the sidebar"
               title="Collapse the sidebar"
               onClick={() => {
                 props.onCollapse?.();
               }}
             >
               <SidebarIcon />
-            </button>
+            </IconButton>
           </Show>
         </div>
       </Show>
@@ -478,15 +478,15 @@ export function Sidebar(props: {
       </Show>
       <Show when={!props.locked}>{props.services}</Show>
       <footer class="sidebar-foot" hidden={props.locked}>
-        <button
-          type="button"
+        <Button
+          kind="quiet"
           class="foot-button"
           onClick={() => {
             props.onNewProject();
           }}
         >
           <FolderIcon /> New project
-        </button>
+        </Button>
         <SettingsButton
           actions={props.settingsActions}
           onMenuOpen={setGearOpen}
@@ -631,17 +631,16 @@ function TabRow(props: {
             </span>
           </div>
         </Show>
-        <button
-          type="button"
-          class="icon-button close"
-          aria-label={`Close ${shownTitle(tab())}`}
+        <IconButton
+          class="close"
+          label={`Close ${shownTitle(tab())}`}
           title={keys.hint("Close", "closeTab")}
           onClick={() => {
             props.onClose();
           }}
         >
           <CloseIcon />
-        </button>
+        </IconButton>
       </div>
       <Show when={props.movingTo}>
         {(to) => (
@@ -863,22 +862,20 @@ function ProjectHeader(props: {
         <Show when={props.group.project}>
           {(project) => (
             <>
-              <button
-                type="button"
-                class="icon-button add"
-                aria-label={`${props.newTabLabel} in ${project().name}`}
+              <IconButton
+                class="add"
+                label={`${props.newTabLabel} in ${project().name}`}
                 title={keys.hint(props.newTabLabel, "newTab")}
                 onClick={() => {
                   props.onNewTab(project().id);
                 }}
               >
                 <PlusIcon />
-              </button>
-              <button
-                type="button"
-                class="icon-button add-options"
+              </IconButton>
+              <IconButton
+                class="add-options"
                 data-new-tab={project().id}
-                aria-label={`New tab options in ${project().name}`}
+                label={`New tab options in ${project().name}`}
                 aria-haspopup="dialog"
                 title={keys.hint("New tab options", "pickTab")}
                 onClick={(event) => {
@@ -889,11 +886,10 @@ function ProjectHeader(props: {
                 }}
               >
                 <ChevronIcon />
-              </button>
-              <button
-                type="button"
-                class="icon-button remove"
-                aria-label={`Remove ${project().name}`}
+              </IconButton>
+              <IconButton
+                class="remove"
+                label={`Remove ${project().name}`}
                 title="Remove project (the folder stays)"
                 onClick={() => {
                   const { id } = project();
@@ -907,7 +903,7 @@ function ProjectHeader(props: {
                 }}
               >
                 <CloseIcon />
-              </button>
+              </IconButton>
             </>
           )}
         </Show>
@@ -919,9 +915,9 @@ function ProjectHeader(props: {
               Close {tabs()} and remove {project().name}? The folder stays.
             </p>
             <div class="confirm-actions">
-              <button
-                type="button"
-                class="danger"
+              <Button
+                kind="danger"
+                size="small"
                 onClick={() => {
                   const id = project().id;
                   setConfirming(false);
@@ -929,10 +925,10 @@ function ProjectHeader(props: {
                 }}
               >
                 Remove
-              </button>
-              <button type="button" onClick={() => setConfirming(false)}>
+              </Button>
+              <Button size="small" onClick={() => setConfirming(false)}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         )}

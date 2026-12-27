@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { Button } from "./ui/Button";
 
 /** Antigravity CLI resumes the folder's newest chat with this, as its own help documents. */
 export const AGY_CONTINUE = "--continue";
@@ -32,8 +33,8 @@ export function ExitBar(props: {
       <span class="exit-actions">
         <Show when={props.failed !== undefined && props.onNewChat}>
           {(onNewChat) => (
-            <button
-              type="button"
+            <Button
+              size="small"
               title={
                 props.agy
                   ? "A new chat in this folder; type /resume in agy to go back to the old one"
@@ -44,22 +45,22 @@ export function ExitBar(props: {
               }}
             >
               New chat in this tab
-            </button>
+            </Button>
           )}
         </Show>
         <Show when={props.canContinue}>
-          <button
-            type="button"
+          <Button
+            size="small"
             onClick={() => {
               props.onStart([AGY_CONTINUE]);
             }}
           >
             Continue last chat
-          </button>
+          </Button>
         </Show>
-        <button
-          type="button"
-          class="go"
+        <Button
+          kind="primary"
+          size="small"
           onClick={() => {
             props.onStart([]);
           }}
@@ -69,7 +70,7 @@ export function ExitBar(props: {
             : props.lost
               ? "Restart"
               : "Start again"}
-        </button>
+        </Button>
       </span>
     </div>
   );

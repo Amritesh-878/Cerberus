@@ -9,6 +9,7 @@ import { PLATFORM } from "./keys";
 import { type ServiceId, watchOutput } from "./services";
 import { createRenderer } from "./Terminal";
 import { throttle } from "./throttle";
+import { Button } from "./ui/Button";
 
 const FIT_INTERVAL_MS = 30;
 
@@ -96,15 +97,13 @@ export function ServiceOutput(props: {
         <div class="service-empty">
           <p>{props.name} isn't running.</p>
           <Show when={props.problem}>{(problem) => <p>{problem()}</p>}</Show>
-          <button
-            type="button"
-            class="secondary"
+          <Button
             onClick={() => {
               props.onStart();
             }}
           >
             Start
-          </button>
+          </Button>
         </div>
       </Show>
     </>

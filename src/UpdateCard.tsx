@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 
 import type { Updates } from "./updateState";
+import { Button } from "./ui/Button";
 
 /** Update news that needs an answer, over whatever is on screen; it stays until answered and never takes the keyboard. */
 export function UpdateCard(props: { updates: Updates }) {
@@ -11,33 +12,31 @@ export function UpdateCard(props: { updates: Updates }) {
           <strong>{card().title}</strong>
           <p>{card().text}</p>
           <div class="update-actions">
-            <button
-              type="button"
+            <Button
+              kind="primary"
               disabled={props.updates.saving()}
-              class="go"
               onClick={() => {
                 card().yes.run();
               }}
             >
               {card().yes.label}
-            </button>
+            </Button>
             <Show when={card().no}>
               {(no) => (
-                <button
-                  type="button"
+                <Button
                   disabled={props.updates.saving()}
                   onClick={() => {
                     no().run();
                   }}
                 >
                   {no().label}
-                </button>
+                </Button>
               )}
             </Show>
             <Show when={card().off}>
               {(off) => (
-                <button
-                  type="button"
+                <Button
+                  kind="quiet"
                   disabled={props.updates.saving()}
                   class="quiet-button"
                   onClick={() => {
@@ -45,7 +44,7 @@ export function UpdateCard(props: { updates: Updates }) {
                   }}
                 >
                   {off().label}
-                </button>
+                </Button>
               )}
             </Show>
           </div>

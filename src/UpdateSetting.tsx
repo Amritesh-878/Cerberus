@@ -16,6 +16,7 @@ import { ReleaseNotes } from "./ReleaseNotes";
 import { SettingSwitch } from "./SettingSwitch";
 import type { Confirming, Updates } from "./updateState";
 import { type Running, updateAbout } from "./updates";
+import { Button } from "./ui/Button";
 
 // Longer than a double-click, so its second click never reaches the restart button that took the first one's place.
 const CLICK_GUARD_MS = 600;
@@ -72,9 +73,8 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
         </Show>
       </div>
       <div class="update-actions">
-        <button
-          type="button"
-          class="go"
+        <Button
+          kind="primary"
           ref={(el) => {
             restart = el;
           }}
@@ -88,15 +88,14 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
           }}
         >
           Restart and update now
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() => {
             props.updates.cancel(props.asked);
           }}
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -136,8 +135,7 @@ function UpdateSteps(props: { updates: Updates }) {
           {(update) => (
             <div class="update-offer">
               <p role="status">{update().version} is available</p>
-              <button
-                type="button"
+              <Button
                 ref={(el) => {
                   // The offer opens at the page's end, so its notes would start below the window.
                   queueMicrotask(() => {
@@ -149,7 +147,7 @@ function UpdateSteps(props: { updates: Updates }) {
                 }}
               >
                 Update to {update().version}…
-              </button>
+              </Button>
             </div>
           )}
         </Match>
@@ -181,14 +179,13 @@ function UpdateSteps(props: { updates: Updates }) {
         )}
       </Show>
       <Show when={props.updates.canCheck()}>
-        <button
-          type="button"
+        <Button
           onClick={() => {
             props.updates.check();
           }}
         >
           Check for updates
-        </button>
+        </Button>
       </Show>
     </>
   );

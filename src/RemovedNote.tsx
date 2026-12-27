@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { type Account, OTHER_ORGANIZATION } from "./accounts";
+import { Button } from "./ui/Button";
 
 /** A tab whose account was removed: one click moves it to the default account, or another picked below. */
 export function RemovedNote(props: {
@@ -26,41 +27,36 @@ export function RemovedNote(props: {
       <div class="removed-actions">
         <Show when={props.to}>
           {(to) => (
-            <button
-              type="button"
-              class="go"
+            <Button
+              kind="primary"
               onClick={() => {
                 props.onMove(to());
               }}
             >
               Move to {to().name}
-            </button>
+            </Button>
           )}
         </Show>
         <Show when={others().length > 0}>
-          <button
-            type="button"
-            class="secondary"
+          <Button
             aria-expanded={choosing()}
             onClick={() => setChoosing((open) => !open)}
           >
             Other account…
-          </button>
+          </Button>
         </Show>
       </div>
       <Show when={choosing()}>
         <div class="removed-actions">
           <For each={others()}>
             {(account) => (
-              <button
-                type="button"
-                class="secondary"
+              <Button
                 onClick={() => {
                   props.onMove(account);
                 }}
               >
                 Move to {account.name}
-              </button>
+              </Button>
             )}
           </For>
         </div>

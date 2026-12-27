@@ -9,6 +9,7 @@ import {
   sameLoginAccount,
   setAccountFolder,
 } from "./accounts";
+import { Button } from "./ui/Button";
 
 /** A refused folder whose login an account already has, so that account can take the folder instead. */
 export interface Offer {
@@ -41,9 +42,9 @@ export function SameLoginOffer(props: {
   };
   return (
     <span class="same-login-offer">
-      <button type="button" onClick={take}>
+      <Button onClick={take}>
         Use this folder for {props.offer.account.name}
-      </button>
+      </Button>
       <Show when={error()}>
         {(text) => (
           <span class="error" role="alert">
@@ -139,14 +140,13 @@ export function FoundFolders(props: {
                 <span class="program">{candidate.configDir}</span>
               </span>
               <span class="actions">
-                <button
-                  type="button"
+                <Button
                   onClick={() => {
                     importFolder(candidate);
                   }}
                 >
                   Import
-                </button>
+                </Button>
               </span>
               <Show when={refusalFor(candidate)}>
                 {(refused) => (

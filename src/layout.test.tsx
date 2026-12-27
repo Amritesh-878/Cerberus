@@ -11,15 +11,17 @@ import {
   SAVED,
   settle,
 } from "./harness";
-import css from "./index.css?raw";
+import screens from "./index.css?raw";
 import type { Segment } from "./live";
 import type { SavedTab } from "./saved";
+import shared from "./ui/ui.css?raw";
 
 let sheet: HTMLStyleElement;
 
 beforeEach(() => {
   sheet = document.createElement("style");
-  sheet.textContent = css;
+  // The import is inlined by the build, which these tests go without.
+  sheet.textContent = shared + screens.replace(/^@import.*$/m, "");
   document.head.append(sheet);
 });
 
