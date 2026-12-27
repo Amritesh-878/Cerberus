@@ -5,12 +5,13 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::live::event::{MOST_INPUT, Status, Window, number, session_like, short_name, text};
+use crate::live::event::{
+    MOST_INPUT, MOST_TITLE, Status, Window, number, session_like, short_name, text,
+};
 use crate::live::settings::posix_quote;
 
 /// The helper's mode for Antigravity's status line.
 pub const MODE: &str = "agy";
-const MOST_TITLE: usize = 80;
 const MOST_MODE: usize = 24;
 
 /// What an `agy` is doing, from the words it uses; any other word says nothing new.
@@ -243,6 +244,7 @@ impl Report {
         Status {
             at: self.at,
             session: None,
+            name: None,
             model: None,
             context: None,
             context_tokens: None,

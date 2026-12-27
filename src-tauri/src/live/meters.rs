@@ -490,6 +490,7 @@ mod tests {
         Status {
             at,
             session: None,
+            name: None,
             model: None,
             context: None,
             context_tokens: None,

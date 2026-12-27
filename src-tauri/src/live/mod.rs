@@ -67,6 +67,8 @@ pub struct TabLive {
     pub tab: TabId,
     /// `None` in an Antigravity tab.
     pub account: Option<AccountId>,
+    /// A Claude chat's own name, for the tab's; chat text, so it is held in memory only.
+    pub chat_name: Option<String>,
     /// Share in use, 0 to 100, as Claude Code gives it; `None` until the first reply.
     pub context: Option<f64>,
     /// Tokens in the context window, which the next reply rereads once the cache has expired.
@@ -159,9 +161,16 @@ impl Heard {
     }
 }
 
+/// A chat's name, kept with the chat it names so no other chat ever shows it.
+struct Named {
+    session: String,
+    name: String,
+}
+
 impl TabLive {
     /// Empties what belonged to the last chat, until the next one reports.
     fn forget_chat(&mut self) {
+        self.chat_name = None;
         self.context = None;
         self.context_tokens = None;
         self.cache_expires_at = None;
@@ -177,6 +186,8 @@ struct State {
     /// Each tab's last finished reply, only from tabs with messages on, in memory only.
     replies: HashMap<TabId, String>,
     heard: HashMap<TabId, Heard>,
+    /// Kept across the tab's restarts, so a chat that moves accounts keeps its name until it reports again.
+    names: HashMap<TabId, Named>,
     meters: Meters,
     /// Per tab, from its running `claude`.
     last_reply: HashMap<TabId, LastReply>,
@@ -186,6 +197,33 @@ struct State {
     agy: Meters,
     agy_written: Vec<KeptUsage>,
     agy_warner: Warner,
+}
+
+impl State {
+    /// The tab's chat name after a report; one with no name says nothing new about the same chat.
+    fn named(&mut self, tab: TabId, status: &Status) -> Option<String> {
+        let Some(session) = &status.session else {
+            return self.names.get(&tab).map(|n| n.name.clone());
+        };
+        if let Some(name) = &status.name {
+            let named = Named {
+                session: session.clone(),
+                name: name.clone(),
+            };
+            self.names.insert(tab, named);
+        }
+        self.keep_name(tab, Some(session))
+    }
+
+    /// Drops the tab's kept name unless it is `chat`'s.
+    fn keep_name(&mut self, tab: TabId, chat: Option<&str>) -> Option<String> {
+        let named = self.names.get(&tab)?;
+        if chat != Some(named.session.as_str()) {
+            self.names.remove(&tab);
+            return None;
+        }
+        Some(named.name.clone())
+    }
 }
 
 struct Core {
@@ -236,6 +274,13 @@ impl Live {
         Ok(Self { core: Some(core) })
     }
 
+    /// The tab's next program is about to start, on `chat` when it resumes one; any other chat's name goes.
+    pub fn starting(&self, tab: TabId, chat: Option<&str>) {
+        if let Some(core) = &self.core {
+            core.state().keep_name(tab, chat);
+        }
+    }
+
     /// Readies a tab's `claude`; `None` when live cards are off or its settings file can't be written.
     pub fn register(
         &self,
@@ -283,11 +328,13 @@ impl Live {
             *folder = cwd.to_path_buf();
             // A restart can register before the old exit lands, and that exit then finds no link to end its tasks.
             work.ended(now_ms());
+            let chat_name = state.names.get(&tab).map(|n| n.name.clone());
             state.tabs.insert(
                 tab,
                 TabLive {
                     tab,
                     account: Some(account),
+                    chat_name,
                     kept_theirs: command.is_none(),
                     ..TabLive::default()
                 },
@@ -379,6 +426,7 @@ impl Live {
             let now = now_ms();
             state.last_reply.remove(&tab);
             state.replies.remove(&tab);
+            state.names.remove(&tab);
             state.heard.insert(tab, Heard::ended(now));
             if let Some(shown) = state.tabs.get_mut(&tab) {
                 shown.forget_chat();
@@ -633,10 +681,12 @@ impl Core {
             if new_chat && heard.reply_at <= status.at {
                 state.replies.remove(&tab);
             }
+            let chat_name = state.named(tab, &status);
             if let Some(shown) = state.tabs.get_mut(&tab) {
                 if new_chat {
                     shown.forget_chat();
                 }
+                shown.chat_name = chat_name;
                 shown.context = status.context.or(shown.context);
                 shown.context_tokens = status.context_tokens.or(shown.context_tokens);
                 shown.cache_expires_at = status.cache_expires_at.or(shown.cache_expires_at);

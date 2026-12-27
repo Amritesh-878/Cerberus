@@ -11,6 +11,7 @@ pub const MOST_INPUT: usize = 1024 * 1024;
 pub const MOST_LINE: u64 = 512 * 1024;
 const MOST_SESSION: usize = 128;
 const MOST_MODEL: usize = 64;
+pub(super) const MOST_TITLE: usize = 80;
 // No model's window is near this; a larger count is garbage.
 const MOST_CONTEXT_TOKENS: f64 = 100_000_000.0;
 // Unix seconds past this are milliseconds or garbage, not a reset time.
@@ -42,6 +43,9 @@ pub struct Status {
     /// Milliseconds since the Unix epoch, when the helper ran.
     pub at: u64,
     pub session: Option<String>,
+    /// The chat's name, given by the user or by Claude Code; `None` while it has neither.
+    #[serde(default)]
+    pub name: Option<String>,
     pub model: Option<String>,
     /// Share in use, 0 to 100, as Claude Code gives it: of the auto-compact window when there is one.
     pub context: Option<f64>,
@@ -69,6 +73,8 @@ pub struct Window {
 struct StatusIn {
     #[serde(default, deserialize_with = "text")]
     session_id: Option<String>,
+    #[serde(default, deserialize_with = "text")]
+    session_name: Option<String>,
     #[serde(default)]
     model: Option<ModelIn>,
     #[serde(default)]
@@ -199,6 +205,10 @@ pub fn status_from(input: &[u8], at: u64) -> Option<Status> {
     if input.len() > MOST_INPUT {
         return None;
     }
+    // Only an object is an input: serde would also fill the struct from an array by position.
+    if input.trim_ascii_start().first() != Some(&b'{') {
+        return None;
+    }
     let parsed: StatusIn = serde_json::from_slice(input).ok()?;
     let limits = parsed.rate_limits;
     let model = parsed.model.and_then(|m| m.display_name.or(m.id));
@@ -212,6 +222,7 @@ pub fn status_from(input: &[u8], at: u64) -> Option<Status> {
     Some(Status {
         at,
         session: parsed.session_id.filter(|s| session_like(s)),
+        name: parsed.session_name.as_deref().and_then(chat_name),
         model: model.as_deref().and_then(model_name),
         context: share,
         // A missing usage beside a share is the empty context after `/compact`, as the docs say to read it.
@@ -235,6 +246,7 @@ impl Status {
         Self {
             at: self.at,
             session: self.session.filter(|s| session_like(s)),
+            name: self.name.as_deref().and_then(chat_name),
             model: self.model.as_deref().and_then(model_name),
             context: self.context.filter(|c| c.is_finite()).map(percent),
             context_tokens: self.context_tokens.and_then(|t| tokens(t as f64)),
@@ -291,6 +303,10 @@ pub(super) fn session_like(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn chat_name(s: &str) -> Option<String> {
+    short_name(s, MOST_TITLE)
+}
+
 fn model_name(s: &str) -> Option<String> {
     short_name(s, MOST_MODEL)
 }
@@ -309,7 +325,7 @@ pub(crate) mod tests {
     // A fake status line input shaped like the real one, with fake secrets in every dropped field.
     pub const FAKE_INPUT: &str = r#"{
         "session_id": "b1fe1f2e-f7e7-4e25-922d-0596af0123fb",
-        "session_name": "FAKE-SECRET-name-sk-ant-000",
+        "session_name": "Fake chat name",
         "transcript_path": "C:\\Users\\someone\\FAKE-SECRET-transcript.jsonl",
         "cwd": "C:\\FAKE-SECRET-cwd",
         "prompt_id": "FAKE-SECRET-prompt",
@@ -338,6 +354,7 @@ pub(crate) mod tests {
             Status {
                 at: 7,
                 session: Some("b1fe1f2e-f7e7-4e25-922d-0596af0123fb".into()),
+                name: Some("Fake chat name".into()),
                 model: Some("Opus 5.5".into()),
                 context: Some(42.5),
                 context_tokens: Some(85_000),
@@ -449,9 +466,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_chat_name_is_one_short_line_or_nothing() {
+        let long = "x".repeat(200);
+        let cases = [
+            (r#""Fake\r\n\u001b[31m name\u0000""#, Some("Fake[31m name")),
+            (r#""  Fake name  ""#, Some("Fake name")),
+            (&format!(r#""{long}""#), Some(&long[..MOST_TITLE])),
+            (r#""\n\t ""#, None),
+            (r#""""#, None),
+            ("null", None),
+            ("7", None),
+            (r#"{"a":"Fake"}"#, None),
+        ];
+        for (given, kept) in cases {
+            let input = format!(r#"{{"session_id":"abc","session_name":{given}}}"#);
+            let status = status_from(input.as_bytes(), 1).unwrap();
+            assert_eq!(status.name.as_deref(), kept, "{given}");
+            assert_eq!(status.session.as_deref(), Some("abc"), "{given}");
+        }
+    }
+
+    #[test]
     fn what_is_not_a_status_input_is_nothing() {
         assert_eq!(status_from(b"not json", 1), None);
         assert_eq!(status_from(b"[1,2]", 1), None);
+        assert_eq!(status_from(br#"["abc","Fake name"]"#, 1), None);
         assert_eq!(status_from(&vec![b' '; MOST_INPUT + 1], 1), None);
     }
 
@@ -460,6 +499,7 @@ pub(crate) mod tests {
         let forged = Status {
             at: 1,
             session: Some("x y".into()),
+            name: Some(format!("\u{1b}]0;Fake\n{}", "x".repeat(200))),
             model: Some(String::new()),
             context: Some(f64::NAN),
             context_tokens: Some(u64::MAX),
@@ -477,6 +517,7 @@ pub(crate) mod tests {
         let checked = forged.checked();
 
         assert_eq!(checked.session, None);
+        assert_eq!(checked.name, Some(format!("]0;Fake{}", "x".repeat(73))));
         assert_eq!(checked.model, None);
         assert_eq!(checked.context, None);
         assert_eq!(checked.context_tokens, None);
