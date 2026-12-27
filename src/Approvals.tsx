@@ -4,6 +4,7 @@ import type { AccountId } from "./accounts";
 import { AccountTag } from "./AccountTag";
 import { type Decided, type Decision, type PendingMessage } from "./messaging";
 import { Button } from "./ui/Button";
+import { Actions } from "./ui/Ask";
 
 /** How the popup names a tab: its account, with colour, and "project / tab". */
 export interface TabName {
@@ -192,7 +193,7 @@ export function Approvals(props: {
               <Show when={error()}>
                 <p class="error">{error()}</p>
               </Show>
-              <div class="approval-actions">
+              <Actions end>
                 <Button
                   disabled={busy()}
                   onClick={() => {
@@ -214,7 +215,7 @@ export function Approvals(props: {
                 >
                   {edited() ? "Approve edited" : "Approve"}
                 </Button>
-              </div>
+              </Actions>
             </section>
           )}
         </Show>
@@ -226,7 +227,7 @@ export function Approvals(props: {
           <Show when={error()}>
             <p class="error">{error()}</p>
           </Show>
-          <div class="approval-actions">
+          <Actions end>
             <Show when={said().typeIn}>
               {(target) => (
                 <Button
@@ -253,7 +254,7 @@ export function Approvals(props: {
             >
               Close
             </Button>
-          </div>
+          </Actions>
         </section>
       )}
     </Show>

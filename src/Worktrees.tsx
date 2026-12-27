@@ -12,6 +12,7 @@ import {
 } from "./panelData";
 import { type MenuItem, RowMenu } from "./RowMenu";
 import { Button, IconButton } from "./ui/Button";
+import { Actions, Ask } from "./ui/Ask";
 
 export type TabKind = "shell" | "claude";
 
@@ -232,7 +233,7 @@ export function WorktreeList(props: {
       <For each={view()?.cleaned ?? []}>{(line) => <Note>{line}</Note>}</For>
       <Show when={asking()}>
         {(list) => (
-          <div class="worktree-confirm" role="alertdialog">
+          <Ask role="alertdialog" class="worktree-confirm">
             <Show
               when={
                 list().length === 1 && list()[0]?.refusal != null
@@ -255,7 +256,7 @@ export function WorktreeList(props: {
                       )}
                     </For>
                   </ul>
-                  <div class="worktree-confirm-buttons">
+                  <Actions>
                     <Button
                       size="small"
                       disabled={busy()}
@@ -274,7 +275,7 @@ export function WorktreeList(props: {
                     >
                       Cancel
                     </Button>
-                  </div>
+                  </Actions>
                 </>
               }
             >
@@ -288,7 +289,7 @@ export function WorktreeList(props: {
                     )}
                     .
                   </p>
-                  <div class="worktree-confirm-buttons">
+                  <Actions>
                     <Button
                       size="small"
                       onClick={() => {
@@ -297,11 +298,11 @@ export function WorktreeList(props: {
                     >
                       Close
                     </Button>
-                  </div>
+                  </Actions>
                 </>
               )}
             </Show>
-          </div>
+          </Ask>
         )}
       </Show>
       <Show when={results()}>

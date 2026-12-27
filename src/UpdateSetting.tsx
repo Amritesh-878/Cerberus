@@ -17,6 +17,7 @@ import { SettingSwitch } from "./SettingSwitch";
 import type { Confirming, Updates } from "./updateState";
 import { type Running, updateAbout } from "./updates";
 import { Button } from "./ui/Button";
+import { Actions } from "./ui/Ask";
 
 // Longer than a double-click, so its second click never reaches the restart button that took the first one's place.
 const CLICK_GUARD_MS = 600;
@@ -72,7 +73,7 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
           </p>
         </Show>
       </div>
-      <div class="update-actions">
+      <Actions>
         <Button
           kind="primary"
           ref={(el) => {
@@ -96,7 +97,7 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
         >
           Cancel
         </Button>
-      </div>
+      </Actions>
     </div>
   );
 }

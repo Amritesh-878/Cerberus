@@ -6,6 +6,7 @@ import { agyUpdate, type ProgramChoice } from "./pty";
 import { otherClis } from "./steps";
 import { installed, OTHER_CLIS, shellChoice, type Tab, tabFor } from "./tab";
 import { Button } from "./ui/Button";
+import { Actions } from "./ui/Ask";
 
 interface Props {
   profiles: Profiles;
@@ -42,7 +43,7 @@ export function InstallStep(props: Props) {
             when={props.programsError !== undefined}
             fallback={<p class="hint">Looking for programs…</p>}
           >
-            <p class="step-actions">
+            <Actions>
               <Button
                 onClick={() => {
                   props.onRecheck();
@@ -50,7 +51,7 @@ export function InstallStep(props: Props) {
               >
                 Check again
               </Button>
-            </p>
+            </Actions>
           </Show>
         }
       >
@@ -170,7 +171,7 @@ function InstallRow(
               {(searched) => <p class="hint">{searched()}</p>}
             </Show>
             <pre>{command()}</pre>
-            <p class="step-actions">
+            <Actions>
               <Button
                 disabled={shell() === undefined || command() === null}
                 onClick={openInstaller}
@@ -184,7 +185,7 @@ function InstallRow(
               >
                 Check again
               </Button>
-            </p>
+            </Actions>
             <p class="hint">
               The command is typed for you to run. Close the tab after.
               {props.update === null && " Still missing? Restart Cerberus."}

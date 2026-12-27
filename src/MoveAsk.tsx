@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 
 import { folderName, type TreeTab, shownTitle } from "./tree";
 import { Button } from "./ui/Button";
+import { Actions, Ask } from "./ui/Ask";
 
 /** Asks before a tab moves to a project whose folder it, or a sub-tab it carries, doesn't run in; each keeps its own folder, and its chat with it. */
 export function MoveAsk(props: {
@@ -22,12 +23,12 @@ export function MoveAsk(props: {
   return (
     <Show when={props.tab}>
       {(tab) => (
-        <div class="confirm" role="alert">
+        <Ask role="alert" class="confirm">
           <p>
             Move {shownTitle(tab())} to {props.project}? {reason(tab())}
             <span title={props.folder}>{folderName(props.folder)}</span>.
           </p>
-          <div class="confirm-actions">
+          <Actions>
             <Button
               kind="primary"
               size="small"
@@ -45,8 +46,8 @@ export function MoveAsk(props: {
             >
               Cancel
             </Button>
-          </div>
-        </div>
+          </Actions>
+        </Ask>
       )}
     </Show>
   );

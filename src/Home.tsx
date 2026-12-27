@@ -5,6 +5,7 @@ import { keyHelp } from "./keys";
 import { useKeys } from "./shortcutKeys";
 import { type Gap, GAP_TEXT } from "./steps";
 import { Button, type ButtonKind } from "./ui/Button";
+import { Actions } from "./ui/Ask";
 
 /** The start page: what to do next, what setup still lacks, and the keys. */
 export function Home(props: {
@@ -70,14 +71,14 @@ export function Home(props: {
             <p class="hint">
               A project is a folder. Every tab in it starts there.
             </p>
-            <div class="home-actions">
+            <Actions>
               <NewProjectButton kind="primary" onClick={props.onNewProject} />
-            </div>
+            </Actions>
           </>
         }
       >
         {(project) => (
-          <div class="home-actions">
+          <Actions>
             <div
               class="split-button"
               ref={(el) => {
@@ -109,7 +110,7 @@ export function Home(props: {
               </Button>
             </div>
             <NewProjectButton kind="secondary" onClick={props.onNewProject} />
-          </div>
+          </Actions>
         )}
       </Show>
       <p class="home-label">Keys</p>

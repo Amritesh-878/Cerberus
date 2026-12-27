@@ -63,6 +63,7 @@ import {
   shownTitle,
 } from "./tree";
 import { Button, IconButton } from "./ui/Button";
+import { Actions, Ask } from "./ui/Ask";
 
 export function Sidebar(props: {
   tree: Tree;
@@ -910,11 +911,11 @@ function ProjectHeader(props: {
       </div>
       <Show when={confirming() && props.group.project}>
         {(project) => (
-          <div class="confirm" role="alert">
+          <Ask role="alert" class="confirm">
             <p>
               Close {tabs()} and remove {project().name}? The folder stays.
             </p>
-            <div class="confirm-actions">
+            <Actions>
               <Button
                 kind="danger"
                 size="small"
@@ -929,8 +930,8 @@ function ProjectHeader(props: {
               <Button size="small" onClick={() => setConfirming(false)}>
                 Cancel
               </Button>
-            </div>
-          </div>
+            </Actions>
+          </Ask>
         )}
       </Show>
     </>

@@ -27,6 +27,7 @@ import { keepInside } from "./ui/Dialog";
 import { matchTabs, type TabHit } from "./tabSearch";
 import { folderName, type Project, type TabId } from "./tree";
 import { Button, IconButton } from "./ui/Button";
+import { Actions, Ask } from "./ui/Ask";
 
 // Long enough to skip the searches between quick keystrokes, short enough to feel live.
 const TYPING_MS = 120;
@@ -352,12 +353,12 @@ export function FindChat(props: {
         </div>
         <Show when={gone()}>
           {(chat) => (
-            <div class="find-gone" role="alert">
+            <Ask role="alert" class="find-gone">
               <p title={chat().folder ?? undefined}>
                 Its folder, {folderName(chat().folder ?? "") || "unknown"}, is
                 gone. Choose a folder to resume it in.
               </p>
-              <div class="find-gone-actions">
+              <Actions end>
                 <Button
                   size="small"
                   onClick={() => {
@@ -376,17 +377,13 @@ export function FindChat(props: {
                 >
                   Choose a folder…
                 </Button>
-              </div>
-            </div>
+              </Actions>
+            </Ask>
           )}
         </Show>
         <Show when={asking()}>
           {(chat) => (
-            <div
-              class="find-gone find-ask"
-              role="group"
-              aria-label="Where to open the chat"
-            >
+            <Ask role="group" label="Where to open the chat" class="find-ask">
               <p>
                 {props.projects.length > 0
                   ? "Open it in which project? "
@@ -409,7 +406,7 @@ export function FindChat(props: {
                   </For>
                 </select>
               </Show>
-              <div class="find-gone-actions">
+              <Actions end>
                 <Button size="small" onClick={stopAsking}>
                   Back
                 </Button>
@@ -437,8 +434,8 @@ export function FindChat(props: {
                     </Button>
                   )}
                 </Show>
-              </div>
-            </div>
+              </Actions>
+            </Ask>
           )}
         </Show>
         <ul

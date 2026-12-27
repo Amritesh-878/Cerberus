@@ -15,6 +15,7 @@ import {
 } from "./services";
 import { Button, IconButton } from "./ui/Button";
 import { MenuItem } from "./ui/Menu";
+import { Actions } from "./ui/Ask";
 
 /** The host and port, which is what tells two addresses apart in a narrow row. */
 export function shortUrl(url: string): string {
@@ -110,7 +111,7 @@ function ServiceMenu(props: {
               Remove {props.service.name}?
               {isOn(props.service.phase) ? " It stops first." : ""}
             </p>
-            <div class="confirm-actions">
+            <Actions>
               <Button
                 kind="danger"
                 size="small"
@@ -128,7 +129,7 @@ function ServiceMenu(props: {
               >
                 Cancel
               </Button>
-            </div>
+            </Actions>
           </div>
         </Show>
       </div>

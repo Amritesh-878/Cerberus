@@ -32,6 +32,7 @@ import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import { installed, type Tab, tabFor } from "./tab";
 import { Button } from "./ui/Button";
+import { Actions, Ask } from "./ui/Ask";
 
 export function AccountsStep(props: {
   profiles: Profiles;
@@ -325,7 +326,7 @@ export function AccountsStep(props: {
               </Show>
               <Show when={asking()?.id === account.id && asking()}>
                 {(ask) => (
-                  <div class="row-confirm" role="alertdialog">
+                  <Ask role="alertdialog" class="row-confirm">
                     <p>
                       {ask().tabs.length === 1
                         ? "1 tab uses"
@@ -377,7 +378,7 @@ export function AccountsStep(props: {
                         </>
                       )}
                     </Show>
-                    <span class="row-confirm-actions">
+                    <Actions>
                       <Button
                         kind="danger"
                         disabled={movingOff() === account.id}
@@ -396,8 +397,8 @@ export function AccountsStep(props: {
                       >
                         Cancel
                       </Button>
-                    </span>
-                  </div>
+                    </Actions>
+                  </Ask>
                 )}
               </Show>
               <Show when={picking() === account.id}>

@@ -302,21 +302,8 @@ button {
   flex: 1;
 }
 
-.confirm {
-  padding: 8px 10px;
+.tree .confirm {
   margin: 2px 0 6px;
-  background: #221c1a;
-  border: 1px solid #3a2a24;
-  border-radius: 6px;
-}
-
-.confirm p {
-  margin: 0 0 8px;
-}
-
-.confirm-actions {
-  display: flex;
-  gap: 6px;
 }
 
 .tab-row {
@@ -783,9 +770,6 @@ section.dragging {
 }
 
 .removed-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   justify-content: center;
 }
 
@@ -820,15 +804,15 @@ section.dragging {
   margin: 6px 8px 10px;
 }
 
+.menu-confirm .actions {
+  padding: 0 8px 4px;
+}
+
 .menu-confirm p.menu-confirm-note {
   max-width: 280px;
   margin-top: -4px;
   font-size: 12px;
   color: var(--dim);
-}
-
-.menu-confirm .confirm-actions {
-  padding: 0 6px 4px;
 }
 
 .save-error {
@@ -917,12 +901,6 @@ section.dragging {
 
 .home .hint {
   margin-top: -6px;
-}
-
-.home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .split-button {
@@ -1305,12 +1283,6 @@ kbd {
   margin-top: 24px;
 }
 
-.walkthrough .step-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .install-list {
   padding: 0;
   margin: 0 0 16px;
@@ -1565,27 +1537,15 @@ kbd {
   flex-wrap: wrap;
 }
 
-.walkthrough .row-confirm,
+.walkthrough .row-confirm {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
 .walkthrough .row-error {
   flex-basis: 100%;
   margin: 2px 0 0;
-}
-
-.row-confirm {
-  padding: 12px 14px;
-  background: #2a201c;
-  border: 1px solid #4a3328;
-  border-radius: 6px;
-}
-
-.walkthrough .row-confirm p {
-  margin: 0 0 6px;
-}
-
-.row-confirm-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
 }
 
 .walkthrough .row-error {
@@ -1759,12 +1719,6 @@ kbd {
   color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
-}
-
-.update-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .setting-warning {
@@ -2439,12 +2393,6 @@ button.card-row:focus-visible,
   color: var(--accent);
 }
 
-.approval-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
 .messages-note {
   font-size: 12px;
   color: var(--dim);
@@ -2670,22 +2618,22 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
+/* One line while it fits: the question, then its answers. */
 .discard-ask {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
   margin-top: 14px;
-  font-size: 12px;
-  background: #2a1f1b;
-  border: 1px solid var(--line);
-  border-radius: 6px;
 }
 
-.discard-ask p {
+.discard-ask .actions {
   margin: 0;
+}
+
+.service-foot .discard-ask {
+  margin: 0 0 12px;
 }
 
 .env-confirm {
@@ -2835,16 +2783,7 @@ button.card-row:focus-visible,
 }
 
 .worktree-confirm {
-  padding: 8px;
   margin: 4px 0;
-  font-size: 12px;
-  background: #1d1d1d;
-  border: 1px solid #353535;
-  border-radius: 6px;
-}
-
-.worktree-confirm p {
-  margin: 0 0 6px;
 }
 
 .worktree-confirm ul {
@@ -2856,11 +2795,6 @@ button.card-row:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.worktree-confirm-buttons {
-  display: flex;
-  gap: 6px;
 }
 
 /* Services: background programs at the foot of the sidebar, their form and their output. */
@@ -3137,10 +3071,6 @@ button.card-row:focus-visible,
 
 .service-foot .dialog-actions {
   margin-top: 0;
-}
-
-.service-foot .discard-ask {
-  margin: 0 0 12px;
 }
 
 .service-foot .error {
@@ -3557,31 +3487,13 @@ button.card-row:focus-visible,
   height: 34px;
 }
 
-.find-gone {
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  background: #2a1f1b;
-  border-radius: 8px;
-}
-
-.find-gone p {
-  margin: 0 0 8px;
-}
-
-.find-gone-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
+.find-gone,
 .find-ask {
-  background: #242424;
+  margin-bottom: 8px;
 }
 
 .find-ask select {
   height: 30px;
-  margin-bottom: 8px;
 }
 
 .find-list {

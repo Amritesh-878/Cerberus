@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 
 import { type Account, OTHER_ORGANIZATION } from "./accounts";
 import { Button } from "./ui/Button";
+import { Actions } from "./ui/Ask";
 
 /** A tab whose account was removed: one click moves it to the default account, or another picked below. */
 export function RemovedNote(props: {
@@ -24,7 +25,7 @@ export function RemovedNote(props: {
           ? `${props.name} was removed. This chat is saved.`
           : `${props.name} was removed.`}
       </p>
-      <div class="removed-actions">
+      <Actions class="removed-actions">
         <Show when={props.to}>
           {(to) => (
             <Button
@@ -45,9 +46,9 @@ export function RemovedNote(props: {
             Other account…
           </Button>
         </Show>
-      </div>
+      </Actions>
       <Show when={choosing()}>
-        <div class="removed-actions">
+        <Actions class="removed-actions">
           <For each={others()}>
             {(account) => (
               <Button
@@ -59,7 +60,7 @@ export function RemovedNote(props: {
               </Button>
             )}
           </For>
-        </div>
+        </Actions>
       </Show>
       <Show when={props.chat && props.to && props.crosses(props.to)}>
         <p class="removed-fine">{OTHER_ORGANIZATION}</p>

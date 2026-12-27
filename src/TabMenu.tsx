@@ -13,6 +13,7 @@ import type { Target } from "./carry";
 import { placeBox } from "./place";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuLine } from "./ui/Menu";
+import { Actions } from "./ui/Ask";
 
 export interface MenuPlace {
   x: number;
@@ -320,7 +321,7 @@ export function TabMenu(props: {
               <Show when={props.crosses?.(account())}>
                 <p class="menu-confirm-note">{OTHER_ORGANIZATION}</p>
               </Show>
-              <div class="confirm-actions">
+              <Actions>
                 <Button
                   kind="primary"
                   size="small"
@@ -339,7 +340,7 @@ export function TabMenu(props: {
                 >
                   Cancel
                 </Button>
-              </div>
+              </Actions>
             </div>
           )}
         </Show>

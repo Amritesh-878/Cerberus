@@ -305,3 +305,35 @@
   justify-content: flex-end;
   max-width: 60%;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actions.end {
+  justify-content: flex-end;
+}
+
+/* A question inside a list, card or form. */
+.ask {
+  padding: 10px var(--space-3);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+  background: var(--picked);
+  border: 1px solid #4a3328;
+  border-radius: var(--radius);
+}
+
+.ask > p {
+  margin: 0 0 6px;
+}
+
+.ask .actions {
+  margin-top: 10px;
+}
+
+.ask.discard-ask p {
+  margin: 0;
+}
