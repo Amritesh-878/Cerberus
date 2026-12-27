@@ -40,6 +40,8 @@ export interface TabLive {
   tab: TabId;
   /** `null` in an Antigravity tab. */
   account: AccountId | null;
+  /** A Claude chat's own name, for the tab's; never saved, since it is chat text. */
+  chatName: string | null;
   /** 0 to 100; `null` until the chat's first reply. */
   context: number | null;
   /** Tokens in the context window; `null` until the chat's first reply. */

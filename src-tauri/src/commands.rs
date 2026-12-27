@@ -228,6 +228,10 @@ pub async fn pty_spawn(
         }
         let bridge = Bridge::clone(&app.state::<Bridge>());
         let live = Live::clone(&app.state::<Live>());
+        if let Some(tab) = tab {
+            let chat = resumed.as_ref().filter(|_| runs_claude);
+            live.starting(tab, chat.map(|chat| chat.id.as_str()));
+        }
         let doing = tab.map_or_else(Doing::default, |tab| app.state::<Doings>().started(tab));
         let host = tab.map(|tab| TabHost {
             app: app.clone(),

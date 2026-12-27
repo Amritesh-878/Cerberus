@@ -38,7 +38,7 @@ From these files, Cerberus takes only what the tables name. It drops the rest, s
 
 | What | Why | What it keeps |
 |---|---|---|
-| Claude Code's status line and hooks | For the context, usage, written files and background tasks in the panel, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
+| Claude Code's status line and hooks | For the context, usage, written files and background tasks in the panel, the chat's name on its tab, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
 | `claude auth status` | To show if an account is signed in, with its email, organization and plan | Nothing |
 | Antigravity's status line | To resume its chat and show its usage | The chat's id and folder, and the last usage numbers |
 | Antigravity's lists of chats, plugins and MCP servers, from `agy` | To find chats by title and fill the panel | Nothing |
@@ -61,7 +61,7 @@ When you move a chat, Cerberus copies its file without reading what's in it. The
 
 Cerberus starts each Claude tab with a small settings file of its own that adds the status line and hooks. Your own status line and hooks keep working beside it.
 
-You can switch off **Live cards** in Settings if you don't want that. Context, usage and written files then stop updating.
+You can switch off **Live cards** in Settings if you don't want that. Context, usage and written files then stop updating, and Claude Code tabs don't show their chat's name.
 
 ## Where it stores things
 

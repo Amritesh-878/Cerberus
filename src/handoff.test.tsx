@@ -296,6 +296,7 @@ test("a coder tab started by hand sends a handoff it chooses, starting at the ne
       {
         tab: 4,
         account: 1,
+        chatName: null,
         context: null,
         model: null,
         keptTheirs: false,

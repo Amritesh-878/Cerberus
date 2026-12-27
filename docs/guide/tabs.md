@@ -16,7 +16,7 @@ Drag a tab or a project to move it. You can also focus a row and press Alt+Up or
 
 A tab at the top of a project can be a **planner**, and other tabs can sit under it. Drop a tab on the lower half of a planner to put it there. That's also where [Start a task](tasks.md) opens its tabs.
 
-Double-click a name or press F2 to rename it.
+A Claude Code or Antigravity CLI tab shows the name of its chat once the chat has one. Claude Code tabs need **Live cards** switched on in Settings for this. Double-click a name or press F2 to give a tab your own name, which then stays.
 
 ## See two tabs side by side
 

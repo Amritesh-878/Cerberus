@@ -4,6 +4,7 @@ import type { Tab } from "./tab";
 import {
   addProject,
   addTab,
+  withAccountNames,
   closeTab,
   defaultTitle,
   emptyTree,
@@ -270,4 +271,27 @@ test("a renamed tab keeps its name when it moves to another account", () => {
   const moved = moveToAccount(renamed, 2, { id: 4, name: "Spare" });
 
   expect(moved.tabs.find((t) => t.id === 2)?.title).toBe("planner");
+});
+
+test("an account's new name reaches its tabs and their default titles only", () => {
+  const accounts = [
+    { id: 1, name: "Client" },
+    { id: 9, name: "Spare" },
+  ];
+  const place = { projectId: 1, parentId: null };
+  const [other, otherId] = addTab(renameTab(sample(), 2, "planner"), place, {
+    ...launch("agy", null),
+    label: "Antigravity CLI",
+    shellAccount: { id: 1, name: "Work" },
+  });
+
+  const next = withAccountNames(other, accounts);
+
+  const tab = (id: number) => next.tabs.find((t) => t.id === id);
+  expect(tab(2)?.title).toBe("planner");
+  expect(tab(2)?.launch.account).toEqual({ id: 1, name: "Client" });
+  expect(tab(otherId)?.title).toBe("Antigravity CLI");
+  expect(tab(otherId)?.launch.account).toBeNull();
+  expect(tab(otherId)?.launch.shellAccount).toEqual({ id: 1, name: "Client" });
+  expect(withAccountNames(next, accounts), "nothing left to change").toBe(next);
 });

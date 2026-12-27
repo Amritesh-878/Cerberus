@@ -19,6 +19,7 @@ struct FakeSink {
     agy_full: Arc<AtomicBool>,
     views: Sender<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
+    kept: Arc<Mutex<Vec<KeptUsage>>>,
     warn_at: u8,
 }
 
@@ -31,6 +32,9 @@ impl Sink for FakeSink {
     }
     fn changed(&self, view: View) {
         let _ = self.views.send(view);
+    }
+    fn keep(&self, usage: Vec<KeptUsage>) {
+        *self.kept.lock().unwrap() = usage;
     }
     fn agy_warned(&self, warning: Warning) {
         self.agy_warnings.lock().unwrap().push(warning);
@@ -54,6 +58,7 @@ pub(super) struct Fixture {
     pub(super) live: Live,
     pub(super) views: Receiver<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
+    kept: Arc<Mutex<Vec<KeptUsage>>>,
     agy_warnings: Arc<Mutex<Vec<Warning>>>,
     agy_kept: Arc<Mutex<Option<KeptAgyUsage>>>,
     agy_full: Arc<AtomicBool>,
@@ -74,9 +79,11 @@ fn start_with(warn_at: u8, shell: Shell, agy: Option<KeptAgyUsage>) -> Fixture {
     let dir = TestDir::new();
     let (tx, views) = mpsc::channel();
     let warnings = Arc::default();
+    let kept = Arc::default();
     let sink = FakeSink {
         views: tx,
         warnings: Arc::clone(&warnings),
+        kept: Arc::clone(&kept),
         agy_warnings: Arc::clone(&agy_warnings),
         agy_kept: Arc::clone(&agy_kept),
         agy_full: Arc::clone(&agy_full),
@@ -88,6 +95,7 @@ fn start_with(warn_at: u8, shell: Shell, agy: Option<KeptAgyUsage>) -> Fixture {
         live,
         views,
         warnings,
+        kept,
         agy_warnings,
         agy_kept,
         agy_full,
@@ -1179,4 +1187,129 @@ fn a_line_dated_in_the_future_does_not_hold_back_the_next_ones() {
     agy_said(&fx, &ticket, now_ms(), 0.5);
 
     assert_eq!(agy_used(&fx.live.view()), Some(50.0));
+}
+
+/// Hands the app one `claude` status line of `session` as if it had been sent at `at`.
+fn claude_said(fx: &Fixture, ticket: &Ticket, at: u64, session: &str, name: Option<&str>) {
+    let input = json!({"session_id": session, "session_name": name});
+    let status = event::status_from(input.to_string().as_bytes(), at).unwrap();
+    fx.live.core.as_ref().unwrap().receive(Line {
+        token: ticket.token.clone(),
+        event: Event::Status(status),
+    });
+}
+
+fn chat_name(fx: &Fixture) -> Option<String> {
+    fx.live.view().tabs[0].chat_name.clone()
+}
+
+fn claude_tab(fx: &Fixture) -> Ticket {
+    let dir = fx.dir.path();
+    fx.live.register(7, 2, dir, dir).unwrap()
+}
+
+#[test]
+fn a_chats_name_follows_the_chat_the_tab_shows() {
+    let fx = start(85);
+    let ticket = claude_tab(&fx);
+    assert_eq!(chat_name(&fx), None);
+
+    claude_said(&fx, &ticket, 10, "a", Some("Fake one"));
+    assert_eq!(chat_name(&fx).as_deref(), Some("Fake one"));
+    claude_said(&fx, &ticket, 20, "a", Some("Fake two"));
+    assert_eq!(chat_name(&fx).as_deref(), Some("Fake two"));
+    claude_said(&fx, &ticket, 30, "a", None);
+    assert_eq!(chat_name(&fx).as_deref(), Some("Fake two"));
+
+    claude_said(&fx, &ticket, 40, "b", None);
+    assert_eq!(chat_name(&fx), None, "`/clear` starts a chat with no name");
+    claude_said(&fx, &ticket, 35, "a", Some("Fake two"));
+    assert_eq!(chat_name(&fx), None, "a late line of the old chat");
+    claude_said(&fx, &ticket, 50, "c", Some("Fake three"));
+    assert_eq!(
+        chat_name(&fx).as_deref(),
+        Some("Fake three"),
+        "`/resume` opens a named one"
+    );
+}
+
+#[test]
+fn a_restart_keeps_the_name_only_when_it_resumes_the_same_chat() {
+    let fx = start(85);
+    for (next, kept) in [
+        (Some("a"), Some("Fake one")),
+        (Some("b"), None),
+        (None, None),
+    ] {
+        let ticket = claude_tab(&fx);
+        claude_said(&fx, &ticket, now_ms(), "a", Some("Fake one"));
+        fx.live.closed(&ticket.token);
+        assert!(fx.live.view().tabs.is_empty());
+
+        fx.live.starting(7, next);
+        claude_tab(&fx);
+
+        assert_eq!(chat_name(&fx).as_deref(), kept, "resuming {next:?}");
+    }
+}
+
+#[test]
+fn a_late_line_of_the_old_chat_never_names_the_next_one() {
+    let fx = start(85);
+    for (next, kept) in [
+        (None, None),
+        (Some("b"), None),
+        (Some("a"), Some("Fake one")),
+    ] {
+        fx.live.starting(7, Some("a"));
+        let old = claude_tab(&fx);
+        claude_said(&fx, &old, now_ms(), "a", Some("Fake one"));
+
+        fx.live.starting(7, next);
+        // The old exit hasn't landed, so its link still reports.
+        claude_said(&fx, &old, now_ms(), "a", Some("Fake one"));
+        claude_tab(&fx);
+
+        assert_eq!(chat_name(&fx).as_deref(), kept, "resuming {next:?}");
+    }
+}
+
+#[test]
+fn a_chat_typed_in_a_shell_takes_its_name_with_it_when_it_ends() {
+    let fx = start(85);
+    let shell = claude_tab(&fx);
+    claude_said(&fx, &shell, 10, "a", Some("Fake one"));
+    assert_eq!(chat_name(&fx).as_deref(), Some("Fake one"));
+
+    fx.live.chat_ended(7);
+    assert_eq!(chat_name(&fx), None);
+    claude_said(&fx, &shell, 20, "a", Some("Fake one"));
+    assert_eq!(chat_name(&fx), None, "sent before the chat ended");
+}
+
+#[test]
+fn a_chats_name_goes_to_its_tabs_view_and_nowhere_else() {
+    let fx = start(85);
+    let ticket = claude_tab(&fx);
+
+    status_line(&env_of(&ticket), FAKE_INPUT, false);
+    let mut view = next_view_where(&fx.views, |v| !v.warnings.is_empty());
+    until(|| !fx.warnings.lock().unwrap().is_empty());
+
+    let name = view.tabs[0].chat_name.take();
+    assert_eq!(name.as_deref(), Some("Fake chat name"));
+    let kept = fx.kept.lock().unwrap().clone();
+    assert!(!kept.is_empty());
+    let mut texts = vec![
+        serde_json::to_string(&view).unwrap(),
+        serde_json::to_string(&*fx.warnings.lock().unwrap()).unwrap(),
+        serde_json::to_string(&kept).unwrap(),
+        format!("{:?} {:?}", ticket.arg, ticket.env),
+    ];
+    for file in std::fs::read_dir(fx.dir.path().join("live")).unwrap() {
+        texts.push(std::fs::read_to_string(file.unwrap().path()).unwrap());
+    }
+    for text in texts {
+        assert!(!text.contains("Fake chat name"), "{text}");
+    }
 }

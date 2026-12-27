@@ -50,6 +50,7 @@ import {
   type TabId,
   type Tree,
   type TreeTab,
+  withAccountNames,
 } from "./tree";
 
 export interface Opening {
@@ -130,7 +131,12 @@ export function createTabs(
   let saving: Promise<void> = Promise.resolve();
   createEffect(
     on(
-      () => hands.toSave(tree()),
+      () => {
+        const kept = hands.toSave(tree());
+        // A shell is saved as it was before the chat typed in it, which may be from before a rename.
+        const current = untrack(profiles);
+        return current ? withAccountNames(kept, current.accounts) : kept;
+      },
       (current) => {
         if (!restored() || treeError() !== undefined) return;
         const next = toSaved(current);
@@ -324,7 +330,8 @@ export function createTabs(
     const current = profiles();
     if (!current) return;
     const now = tree();
-    const next = repointed(now, current);
+    // A renamed account's tabs take its new name, also when a chat handing its tab back brings the old one.
+    const next = withAccountNames(repointed(now, current), current.accounts);
     if (next !== now) setTree(next);
   });
   // A tab starting may follow a `/login` in its folder, so its account's sign-in and login are read again then.

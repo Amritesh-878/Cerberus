@@ -73,6 +73,7 @@ function liveView(outputs: Output[]): LiveView {
       {
         tab: 3,
         account: 1,
+        chatName: null,
         context: null,
         contextTokens: null,
         cacheExpiresAt: null,

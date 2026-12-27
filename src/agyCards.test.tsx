@@ -76,6 +76,7 @@ const VIEW: LiveView = {
     {
       tab: 2,
       account: null,
+      chatName: null,
       context: 20,
       contextTokens: null,
       cacheExpiresAt: null,

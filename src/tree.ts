@@ -213,6 +213,38 @@ export function moveToAccount(
   };
 }
 
+/** The tree with each tab's account named as in `accounts`; a title never renamed follows, as in `moveToAccount`. */
+export function withAccountNames(
+  tree: Tree,
+  accounts: readonly TabAccount[],
+): Tree {
+  const nameOf = (account: TabAccount | null | undefined) => {
+    const name = accounts.find((a) => a.id === account?.id)?.name;
+    return account && name !== undefined && name !== account.name
+      ? { id: account.id, name }
+      : account;
+  };
+  let next = tree;
+  for (const tab of tree.tabs) {
+    const account = nameOf(tab.launch.account) ?? null;
+    const shell = nameOf(tab.launch.shellAccount);
+    if (account === tab.launch.account && shell === tab.launch.shellAccount)
+      continue;
+    const launch: Tab = {
+      ...tab.launch,
+      account,
+      ...(shell === undefined ? {} : { shellAccount: shell }),
+    };
+    const title =
+      tab.title === defaultTitle(tab.launch) ? defaultTitle(launch) : tab.title;
+    next = {
+      ...next,
+      tabs: next.tabs.map((t) => (t === tab ? { ...t, title, launch } : t)),
+    };
+  }
+  return next;
+}
+
 export function setHandoff(tree: Tree, id: TabId, handoff: TabHandoff): Tree {
   return {
     ...tree,
