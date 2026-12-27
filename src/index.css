@@ -574,6 +574,7 @@ section.dragging {
 
 .account-pill {
   display: flex;
+  min-width: 60px;
   gap: 6px;
   align-items: center;
   height: 24px;
@@ -584,6 +585,11 @@ section.dragging {
   background: #222;
   border: 1px solid transparent;
   border-radius: 12px;
+}
+
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .account-pill:hover,
@@ -754,7 +760,17 @@ section.dragging {
   padding: 0 8px;
 }
 
+/* One line; short of room, the login beside the name is cut first. */
+.menu-account .menu-text {
+  flex: 1 0 auto;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .menu-account .menu-key {
+  min-width: 0;
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1041,6 +1057,13 @@ kbd {
 
 .popover .menu-note-line.error {
   color: #f07070;
+}
+
+/* A name longer than the box is cut at its edge. */
+.choices .button {
+  justify-content: flex-start;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .choices {

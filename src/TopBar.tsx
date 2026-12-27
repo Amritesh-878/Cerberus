@@ -147,7 +147,7 @@ export function TopBar(props: { app: AppModel; profiles: Profiles }) {
               id={account().id}
               color={savedColor(props.profiles, account().id)}
             />
-            {accountName()}
+            <span class="account-name">{accountName()}</span>
           </button>
         )}
       </Show>
