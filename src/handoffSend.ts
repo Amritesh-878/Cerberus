@@ -46,6 +46,7 @@ interface ApprovalWait {
 
 type Wait = { on: "message" } | PlannerWait | ApprovalWait;
 
+const NOT_SENT = "Handoff not sent.";
 const SEND_AGAIN = "press Send to planner again";
 
 const endOf = (tab: TreeTab): End => ({
@@ -100,7 +101,7 @@ export function createHandoffSend(deps: {
     const wait = untrack(waits).get(id);
     if (wait?.on === "planner") prefills.drop(wait.planner, wait.line);
     setWait(id, undefined);
-    if (tabById(id)) tabs.setAlert(id, `Handoff not sent. ${why}.`);
+    if (tabById(id)) tabs.setAlert(id, `${NOT_SENT} ${why}.`);
     else if (wait?.on === "planner" && tabById(wait.planner)) deps.failed(why);
   };
 
@@ -286,6 +287,9 @@ export function createHandoffSend(deps: {
       if (!tab || !planner || waits().has(id)) return;
       const known = tab.handoff?.file === file ? tab.handoff : undefined;
       setWait(id, { on: "message" });
+      // About the last try, which this one replaces.
+      if (tabs.alerts().get(id)?.text.startsWith(NOT_SENT))
+        tabs.setAlert(id, undefined);
       handoffMessage(tab.launch.spec.cwd ?? "", file, known?.taskId ?? null)
         .then((message) => {
           batch(() => {

@@ -29,7 +29,7 @@ const CODER = "TASK-026 · Handoff back";
 const READY = "TASK-026 · handoff ready · Send";
 const WAITING = "TASK-026 · waiting for the planner";
 const SENT = "TASK-026 · handoff sent";
-const ASKS = "TASK-026 · waiting for your approval";
+const ASKS = "TASK-026 · waiting for approval";
 const TYPED = {
   chat: "started",
   cwd: String.raw`C:\code\alpha`,
@@ -276,6 +276,11 @@ test("a line for a typed chat that ends unsaved is never typed into the next one
   await settle();
   expect(env.writes).toEqual([]);
   expect(line(root)).toBe(READY);
+
+  await send(root);
+  expect(env.writes).toEqual([{ id: 1, data: PASTED }]);
+  expect(line(root)).toBe(SENT);
+  expect(alertText(root)).toBeUndefined();
 });
 
 test("a line for a planner's ended chat is not typed into one started in its shell", async () => {

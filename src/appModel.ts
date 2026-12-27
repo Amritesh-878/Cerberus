@@ -353,8 +353,7 @@ export function createAppModel() {
       prefills.reported(
         id,
         state,
-        // A moving chat is about to stop, and what is typed there would go with it.
-        inputs.typers.has(id) && !limits.moving().has(id)
+        inputs.typers.has(id)
           ? (text) => {
               inputs.typeLine(id, text);
             }

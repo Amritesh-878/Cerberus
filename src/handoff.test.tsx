@@ -150,7 +150,7 @@ test("on another account the line goes to the approval popup, and nothing is typ
     { from: 4, to: 3, text: LINE },
   ]);
   expect(env.writes).toEqual([]);
-  expect(line(root)).toBe("TASK-026 · waiting for your approval");
+  expect(line(root)).toBe("TASK-026 · waiting for approval");
   expect(savedHandoff(env)?.state).toBe("ready");
 });
 
@@ -321,7 +321,7 @@ test.each(["claude", "agy"])(
     } else {
       expect(env.writes).toEqual([]);
       expect(offers).toEqual([{ from: 4, to: 3, text: LINE }]);
-      expect(line(root)).toBe("TASK-026 · waiting for your approval");
+      expect(line(root)).toBe("TASK-026 · waiting for approval");
       expect(savedHandoff(env)?.state).toBe("ready");
     }
   },

@@ -48,7 +48,7 @@ export type HandoffWait = "planner" | "approval";
 
 const WAIT_TEXT: Record<HandoffWait, string> = {
   planner: "waiting for the planner",
-  approval: "waiting for your approval",
+  approval: "waiting for approval",
 };
 
 /** "TASK-026 · handoff ready", for the tab's row. */
