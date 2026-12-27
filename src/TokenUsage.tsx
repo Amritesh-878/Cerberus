@@ -18,6 +18,7 @@ import {
 } from "./tokens";
 import { Fold } from "./ui/Fold";
 import { Note } from "./ui/Form";
+import { Chip } from "./ui/Chip";
 
 /** Read again this often while shown, since chats keep writing. */
 export const TOKENS_EVERY_MS = 5 * 60_000;
@@ -103,14 +104,13 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
           <span class="token-ranges" role="group" aria-label="Range">
             <For each={RANGES}>
               {(choice) => (
-                <button
-                  type="button"
-                  class="token-range"
+                <Chip
+                  kind="quiet"
                   aria-pressed={range() === choice.id}
                   onClick={() => setRange(choice.id)}
                 >
                   {choice.label}
-                </button>
+                </Chip>
               )}
             </For>
           </span>

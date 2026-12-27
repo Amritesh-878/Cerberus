@@ -65,6 +65,7 @@ import {
 import { Button, IconButton } from "./ui/Button";
 import { Actions, Ask } from "./ui/Ask";
 import { StatusMark } from "./ui/StatusMark";
+import { Hint } from "./ui/Form";
 
 export function Sidebar(props: {
   tree: Tree;
@@ -258,9 +259,8 @@ export function Sidebar(props: {
     >
       <Show when={!props.locked}>
         <div class="sidebar-top">
-          <button
-            type="button"
-            class="search search-open"
+          <Button
+            class="search"
             aria-label="Search tabs and chats"
             title={keys.hint("Search tabs and chats", "findChat")}
             onClick={() => {
@@ -269,7 +269,7 @@ export function Sidebar(props: {
           >
             <SearchIcon />
             <span>Search tabs and chats</span>
-          </button>
+          </Button>
           <Show when={props.onCollapse}>
             <IconButton
               class="sidebar-collapse"
@@ -286,9 +286,9 @@ export function Sidebar(props: {
       </Show>
       <nav class="tree" aria-label="Tabs" ref={drag.setList}>
         <Show when={props.locked}>
-          <p class="hint tree-empty">
+          <Hint class="tree-empty">
             Your projects and tabs show here once setup is done.
-          </p>
+          </Hint>
         </Show>
         <Index
           each={

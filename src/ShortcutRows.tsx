@@ -18,6 +18,7 @@ import {
 } from "./keys";
 import type { Rebinding, ShortcutKeysState } from "./shortcutKeys";
 import { Button } from "./ui/Button";
+import { Chip } from "./ui/Chip";
 
 type Slot = Pick<Binding, "shortcut" | "slot">;
 
@@ -234,8 +235,8 @@ export function ShortcutRow(props: { row: ChangeableRow; recorder: Recorder }) {
       <dd>
         <Index each={slots()}>
           {(slot) => (
-            <button
-              type="button"
+            <Chip
+              kind="key"
               class="key-button"
               classList={{
                 waiting: recorder().waitsAt(slot()),
@@ -259,7 +260,7 @@ export function ShortcutRow(props: { row: ChangeableRow; recorder: Recorder }) {
               {recorder().waitsAt(slot())
                 ? "Press keys…"
                 : shownKeys(slot().keys) || "No keys"}
-            </button>
+            </Chip>
           )}
         </Index>
         <Show when={slots().some((slot) => slot.keys !== slot.usual)}>

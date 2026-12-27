@@ -31,7 +31,7 @@ import {
 } from "./tree";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
-import { Field, Note } from "./ui/Form";
+import { Field, Input, Note, Select, TextArea } from "./ui/Form";
 
 const PLACEHOLDERS =
   "{task_file} {task_id} {folder} {branch} {handoff_file} {planner_tab}";
@@ -299,7 +299,7 @@ export function TaskDialog(props: {
                   onClick={() => setAccount(a.id)}
                 >
                   <AccountTag id={a.id} color={a.color} />
-                  {a.name}
+                  <span class="cut">{a.name}</span>
                 </Button>
               )}
             </For>
@@ -314,7 +314,7 @@ export function TaskDialog(props: {
             aria-pressed={!inWorktree()}
             onClick={() => setInWorktree(false)}
           >
-            {folderName(props.project.folder)}
+            <span class="cut">{folderName(props.project.folder)}</span>
           </Button>
           <Button
             aria-pressed={inWorktree()}
@@ -325,17 +325,17 @@ export function TaskDialog(props: {
         </div>
         <Show when={inWorktree()}>
           <Field label="Base branch">
-            <select
+            <Select
               value={base()}
               onChange={(e) => setBase(e.currentTarget.value)}
             >
               <For each={branches()?.names ?? []}>
                 {(name) => <option value={name}>{name}</option>}
               </For>
-            </select>
+            </Select>
           </Field>
           <Field label="Worktree folder">
-            <input
+            <Input
               value={wtFolder()}
               onInput={(e) => {
                 setTypedFolder(true);
@@ -344,7 +344,7 @@ export function TaskDialog(props: {
             />
           </Field>
           <Field label="New branch">
-            <input
+            <Input
               value={wtBranch()}
               onInput={(e) => {
                 setTypedBranch(true);
@@ -360,7 +360,7 @@ export function TaskDialog(props: {
 
       <details class="sheet-section task-prompt">
         <summary>Task prompt</summary>
-        <textarea
+        <TextArea
           aria-label="Task prompt"
           rows={5}
           value={shownPrompt()}

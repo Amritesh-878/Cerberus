@@ -4,13 +4,11 @@ import {
   createSignal,
   For,
   Index,
-  onCleanup,
   onMount,
   Show,
   untrack,
 } from "solid-js";
 
-import { backdropDismiss } from "./backdrop";
 import {
   type AccountId,
   preselectedAccount,
@@ -20,7 +18,7 @@ import {
 import { AccountTag } from "./AccountTag";
 import { ProgramIcon } from "./icons";
 import { type NewTabEntry, pickerEntries } from "./newTabs";
-import { type Anchor, placeBox, type Side } from "./place";
+import type { Anchor, Side } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import { keepInside } from "./ui/Dialog";
@@ -34,8 +32,8 @@ import {
 } from "./tree";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuLine } from "./ui/Menu";
-
-const WIDTH = 280;
+import { Popover } from "./ui/Popover";
+import { Note } from "./ui/Form";
 
 export interface Launch {
   choice: ProgramChoice;
@@ -74,20 +72,6 @@ export function NewTab(props: {
   const entries = createMemo((): NewTabEntry[] =>
     pickerEntries(props.profiles, props.programs),
   );
-  const [height, setHeight] = createSignal(0);
-  const [viewport, setViewport] = createSignal({
-    width: innerWidth,
-    height: innerHeight,
-  });
-  const position = () => {
-    const place = placeBox(
-      props.anchor,
-      { width: WIDTH, height: height() },
-      viewport(),
-      props.side,
-    );
-    return { left: `${String(place.left)}px`, top: `${String(place.top)}px` };
-  };
   const launch = (entry: NewTabEntry | undefined) => {
     if (entry)
       props.onLaunch(project().id, {
@@ -123,24 +107,6 @@ export function NewTab(props: {
 
   let box: HTMLDivElement | undefined;
   onMount(() => {
-    const onResize = () => {
-      setViewport({ width: innerWidth, height: innerHeight });
-    };
-    window.addEventListener("resize", onResize);
-    // Measured once drawn, so a box near the bottom moves up to stay in the window.
-    const observer = new ResizeObserver(() => {
-      setHeight(box?.offsetHeight ?? 0);
-    });
-    if (box) observer.observe(box);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") props.onDismiss();
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-      observer.disconnect();
-      window.removeEventListener("resize", onResize);
-    });
     if (entries().length === 0)
       box?.querySelector<HTMLElement>("button, select")?.focus();
   });
@@ -151,144 +117,138 @@ export function NewTab(props: {
   });
 
   return (
-    <div
-      class="popover-backdrop"
-      {...backdropDismiss(() => {
+    <Popover
+      role="dialog"
+      label={`New tab in ${project().name}`}
+      anchor={props.anchor}
+      side={props.side}
+      class="new-tab"
+      ref={(el) => {
+        box = el;
+      }}
+      onKeyDown={onKeyDown}
+      onClose={() => {
         props.onDismiss();
-      })}
+      }}
     >
-      <div
-        class="popover menu new-tab"
-        ref={(el) => {
-          box = el;
-        }}
-        role="dialog"
-        aria-label={`New tab in ${project().name}`}
-        style={position()}
-        onKeyDown={onKeyDown}
-      >
-        <p class="menu-title">
-          New tab in{" "}
-          <Show
-            when={others().length > 0}
-            fallback={<strong>{project().name}</strong>}
+      <p class="menu-title">
+        New tab in{" "}
+        <Show
+          when={others().length > 0}
+          fallback={<strong>{project().name}</strong>}
+        >
+          <select
+            class="menu-project"
+            aria-label="Project"
+            onChange={(event) => {
+              setPicked(Number(event.currentTarget.value));
+              // Planners belong to one project, so the place starts over.
+              setParentId(null);
+            }}
           >
-            <select
-              class="menu-project"
-              aria-label="Project"
-              onChange={(event) => {
-                setPicked(Number(event.currentTarget.value));
-                // Planners belong to one project, so the place starts over.
-                setParentId(null);
-              }}
-            >
-              <For each={[props.project, ...others()]}>
-                {(option) => (
-                  <option
-                    value={option.id}
-                    selected={option.id === project().id}
-                  >
-                    {option.name}
-                  </option>
-                )}
-              </For>
-            </select>
-          </Show>
-        </p>
-        <Show when={props.profiles.accounts.length > 0}>
-          <p class="menu-label">Account</p>
-          <div class="choices">
-            <For each={props.profiles.accounts}>
-              {(account) => (
-                <Button
-                  size="small"
-                  aria-pressed={accountId() === account.id}
-                  title={statusText(props.statuses.get(account.id))}
-                  onClick={() => setAccountId(account.id)}
-                >
-                  <AccountTag id={account.id} color={account.color} />
-                  {account.name}
-                </Button>
+            <For each={[props.project, ...others()]}>
+              {(option) => (
+                <option value={option.id} selected={option.id === project().id}>
+                  {option.name}
+                </option>
               )}
             </For>
-          </div>
+          </select>
         </Show>
-        <Show when={props.planners(project().id).length > 0}>
-          <p class="menu-label">Place</p>
-          <div class="choices">
-            <Button
-              size="small"
-              aria-pressed={parentId() === null}
-              onClick={() => setParentId(null)}
-            >
-              On its own
-            </Button>
-            <For each={props.planners(project().id)}>
-              {(planner) => (
-                <Button
-                  size="small"
-                  aria-pressed={parentId() === planner.id}
-                  onClick={() => setParentId(planner.id)}
-                >
-                  Under {shownTitle(planner)}
-                </Button>
-              )}
-            </For>
-          </div>
-        </Show>
-        <MenuLine />
-        {/* Rows keep their buttons when the programs are listed again, so the focused one keeps focus. */}
-        <Index each={entries()}>
-          {(entry, at) => (
-            <MenuItem
-              aria-label={entry().label}
-              onClick={() => {
-                launch(entry());
-              }}
-              icon={<ProgramIcon program={entry().choice.id} />}
-              hint={at === 0 ? "Enter" : undefined}
-              role={undefined}
-            >
-              {entry().label}
-            </MenuItem>
-          )}
-        </Index>
-        <Show when={!props.programs && props.programsError === undefined}>
-          <p class="menu-note-line">Looking for programs…</p>
-        </Show>
-        <Show when={props.programs && !claude()}>
-          <InstallNote
-            label="Claude Code"
-            choice={claudeChoice()}
-            programs={props.programs ?? []}
-          />
-        </Show>
-        <Show when={missingClis().length > 0}>
-          <details class="menu-install">
-            <summary>
-              Install{" "}
-              {missingClis()
-                .map((p) => p.label)
-                .join(" or ")}
-            </summary>
-            <For each={missingClis()}>
-              {(choice) => (
-                <InstallNote
-                  label={choice.label}
-                  choice={choice}
-                  programs={props.programs ?? []}
-                />
-              )}
-            </For>
-          </details>
-        </Show>
-        <Show when={props.programsError !== undefined}>
-          <p class="menu-note-line error">
-            Could not list programs: {String(props.programsError)}
-          </p>
-        </Show>
-      </div>
-    </div>
+      </p>
+      <Show when={props.profiles.accounts.length > 0}>
+        <p class="menu-label">Account</p>
+        <div class="choices">
+          <For each={props.profiles.accounts}>
+            {(account) => (
+              <Button
+                size="small"
+                aria-pressed={accountId() === account.id}
+                title={statusText(props.statuses.get(account.id))}
+                onClick={() => setAccountId(account.id)}
+              >
+                <AccountTag id={account.id} color={account.color} />
+                <span class="cut">{account.name}</span>
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={props.planners(project().id).length > 0}>
+        <p class="menu-label">Place</p>
+        <div class="choices">
+          <Button
+            size="small"
+            aria-pressed={parentId() === null}
+            onClick={() => setParentId(null)}
+          >
+            On its own
+          </Button>
+          <For each={props.planners(project().id)}>
+            {(planner) => (
+              <Button
+                size="small"
+                aria-pressed={parentId() === planner.id}
+                onClick={() => setParentId(planner.id)}
+              >
+                <span class="cut">Under {shownTitle(planner)}</span>
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <MenuLine />
+      {/* Rows keep their buttons when the programs are listed again, so the focused one keeps focus. */}
+      <Index each={entries()}>
+        {(entry, at) => (
+          <MenuItem
+            aria-label={entry().label}
+            onClick={() => {
+              launch(entry());
+            }}
+            icon={<ProgramIcon program={entry().choice.id} />}
+            hint={at === 0 ? "Enter" : undefined}
+            role={undefined}
+          >
+            {entry().label}
+          </MenuItem>
+        )}
+      </Index>
+      <Show when={!props.programs && props.programsError === undefined}>
+        <Note class="menu-note-line">Looking for programs…</Note>
+      </Show>
+      <Show when={props.programs && !claude()}>
+        <InstallNote
+          label="Claude Code"
+          choice={claudeChoice()}
+          programs={props.programs ?? []}
+        />
+      </Show>
+      <Show when={missingClis().length > 0}>
+        <details class="menu-install">
+          <summary>
+            Install{" "}
+            {missingClis()
+              .map((p) => p.label)
+              .join(" or ")}
+          </summary>
+          <For each={missingClis()}>
+            {(choice) => (
+              <InstallNote
+                label={choice.label}
+                choice={choice}
+                programs={props.programs ?? []}
+              />
+            )}
+          </For>
+        </details>
+      </Show>
+      <Show when={props.programsError !== undefined}>
+        <Note class="menu-note-line error">
+          Could not list programs: {String(props.programsError)}
+        </Note>
+      </Show>
+    </Popover>
   );
 }
 
@@ -302,15 +262,15 @@ function InstallNote(props: {
     "a shell";
   return (
     <>
-      <p class="menu-note-line">
+      <Note class="menu-note-line">
         {props.label} isn't installed. {props.choice?.searched}
-      </p>
+      </Note>
       <Show when={props.choice?.installCommand}>
         {(command) => (
-          <p class="menu-note-line">
+          <Note class="menu-note-line">
             To install it, run <code class="menu-command">{command()}</code> in{" "}
             {shellLabel()}.
-          </p>
+          </Note>
         )}
       </Show>
     </>

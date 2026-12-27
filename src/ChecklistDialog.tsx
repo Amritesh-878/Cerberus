@@ -23,7 +23,7 @@ import type { TabId } from "./tree";
 import { Actions } from "./ui/Ask";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-import { Note } from "./ui/Form";
+import { Input, Note, TextArea } from "./ui/Form";
 
 type Mark = "before" | "after";
 
@@ -98,6 +98,7 @@ function ItemRow(props: {
         <EditIcon />
       </IconButton>
       <IconButton
+        flush
         size="small"
         data-control="remove"
         label={`Remove ${props.item.text}`}
@@ -122,7 +123,7 @@ function ItemEditor(props: {
 }) {
   return (
     <li class="check-item editing">
-      <textarea
+      <TextArea
         rows={2}
         aria-label="Item"
         autocomplete="off"
@@ -445,7 +446,7 @@ export function ChecklistDialog(props: {
             add();
           }}
         >
-          <input
+          <Input
             aria-label="New item"
             placeholder="Add an item"
             autocomplete="off"
@@ -480,6 +481,7 @@ export function ChecklistDialog(props: {
           </Note>
           <Show when={ticked().length > 0}>
             <Button
+              flush
               size="small"
               kind="quiet"
               onClick={() => {

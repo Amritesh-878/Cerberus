@@ -3,6 +3,7 @@ import { createSignal, Show } from "solid-js";
 import type { Profiles } from "./accounts";
 import { setLive, setWarnAt } from "./live";
 import { SettingSwitch } from "./SettingSwitch";
+import { Input } from "./ui/Form";
 
 /** The "Live cards" switch and the low-limit threshold, both saved in the core. */
 export function LiveSetting(props: {
@@ -43,7 +44,8 @@ export function LiveSetting(props: {
     >
       <label class="setting-number">
         <span>Warn when an account passes</span>
-        <input
+        <Input
+          page
           type="number"
           min="50"
           max="99"

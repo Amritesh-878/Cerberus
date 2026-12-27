@@ -26,6 +26,7 @@ import { shellChoice, type Tab } from "./tab";
 import { UpdateSetting } from "./UpdateSetting";
 import type { Updates } from "./updateState";
 import { Button } from "./ui/Button";
+import { Field, Hint, Note, Select } from "./ui/Form";
 
 /** Says, once, why `claude` typed in a shell tab runs without the tab's messages and live cards. */
 function WrapperNote() {
@@ -33,10 +34,10 @@ function WrapperNote() {
   return (
     <Show when={failure()}>
       {(reason) => (
-        <p class="setting-warning" role="note">
+        <Note class="setting-warning" role="note">
           Typing <code>claude</code> in a shell tab won't have messages:{" "}
           {reason()}
-        </p>
+        </Note>
       )}
     </Show>
   );
@@ -151,9 +152,9 @@ function SavedSelect(props: {
 
   return (
     <>
-      <label>
-        {props.label}
-        <select
+      <Field page label={props.label}>
+        <Select
+          page
           onChange={(event) => {
             props
               .save(event.currentTarget.value)
@@ -176,8 +177,8 @@ function SavedSelect(props: {
               </option>
             )}
           </For>
-        </select>
-      </label>
+        </Select>
+      </Field>
       <Show when={error()}>
         <p class="error">{error()}</p>
       </Show>
@@ -238,10 +239,10 @@ function NewTabProgramSetting(props: {
       />
       <Show when={missingDefault(props.profiles, props.programs)}>
         {(missing) => (
-          <p class="hint">
+          <Hint>
             {missing()} isn't installed, so new tabs open{" "}
             {shown()?.label ?? "the picker"} until it is.
-          </p>
+          </Hint>
         )}
       </Show>
     </>
@@ -382,7 +383,7 @@ export function CliInstall() {
   return (
     <div class="cli-install">
       <Show when={state()}>
-        {(line) => <p class="hint cli-state">{line()}</p>}
+        {(line) => <Hint class="cli-state">{line()}</Hint>}
       </Show>
       <Button
         disabled={busy()}

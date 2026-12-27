@@ -2,6 +2,7 @@ import { For, onMount } from "solid-js";
 
 import { type AccountId, PALETTE, swatchOf } from "./accounts";
 import { CheckIcon } from "./icons";
+import { IconButton } from "./ui/Button";
 
 const STEPS: Readonly<Record<string, number>> = {
   ArrowRight: 1,
@@ -57,12 +58,11 @@ export function ColorPicker(props: {
     >
       <For each={PALETTE}>
         {(swatch) => (
-          <button
-            type="button"
+          <IconButton
             role="radio"
             class="swatch"
             aria-checked={swatch.name === chosen()}
-            aria-label={swatch.label}
+            label={swatch.label}
             title={swatch.label}
             tabIndex={swatch.name === chosen() ? 0 : -1}
             style={{ "--swatch": swatch.hex }}
@@ -71,7 +71,7 @@ export function ColorPicker(props: {
             }}
           >
             <CheckIcon />
-          </button>
+          </IconButton>
         )}
       </For>
     </div>

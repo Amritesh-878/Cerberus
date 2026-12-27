@@ -28,6 +28,7 @@ import {
 } from "./steps";
 import type { Tab } from "./tab";
 import { Button } from "./ui/Button";
+import { Hint } from "./ui/Form";
 
 interface Props {
   profiles: Profiles;
@@ -81,6 +82,7 @@ export function Walkthrough(props: Props) {
         <h1>Set up Cerberus</h1>
         <Button
           kind="quiet"
+          flush
           onClick={() => {
             leave();
           }}
@@ -103,7 +105,7 @@ export function Walkthrough(props: Props) {
                     <CheckIcon />
                   </Show>
                 </span>
-                <span class="step-name">{STEP_TITLES[s]}</span>
+                <span class="step-name cut">{STEP_TITLES[s]}</span>
               </Button>
             </li>
           )}
@@ -136,9 +138,9 @@ export function Walkthrough(props: Props) {
               <Show
                 when={props.profiles.accounts.length > 0}
                 fallback={
-                  <p class="hint">
+                  <Hint>
                     No accounts yet. Add one in Accounts, then pick it here.
-                  </p>
+                  </Hint>
                 }
               >
                 <DefaultAccountPicker

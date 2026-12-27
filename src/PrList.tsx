@@ -1,10 +1,10 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import { ExternalIcon, MoreIcon, PrIcon } from "./icons";
 import type { PrRow, PrSource } from "./panelData";
 import type { RepoPrs } from "./panelFeed";
 import { Button, IconButton } from "./ui/Button";
-import { MenuItem } from "./ui/Menu";
+import { MenuItem, RowMenu } from "./ui/Menu";
 
 /** Rows shown at first and added by each Show more. */
 export const PR_PAGE = 5;
@@ -31,44 +31,15 @@ function PrMenu(props: {
   onClose: () => void;
 }) {
   const [confirming, setConfirming] = createSignal(false);
-  let menu: HTMLDivElement | undefined;
-  onMount(() => {
-    const onDown = (event: PointerEvent) => {
-      // This row's own ⋯ toggles the menu on its click, so its press is not an outside click.
-      const trigger = menu?.parentElement?.querySelector(
-        '[aria-haspopup="menu"]',
-      );
-      if (
-        menu &&
-        event.target instanceof Node &&
-        !menu.contains(event.target) &&
-        !trigger?.contains(event.target)
-      ) {
-        props.onClose();
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") props.onClose();
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey);
-    });
-    menu?.querySelector("button")?.focus();
-  });
   const run = (action: "copy" | "dismiss" | "ready") => {
     props.onClose();
     if (action === "dismiss") props.actions.dismiss(props.pr);
     else props.actions[action](props.source, props.pr);
   };
   return (
-    <div
-      class="pr-menu"
-      role="menu"
-      ref={(el) => {
-        menu = el;
+    <RowMenu
+      onClose={() => {
+        props.onClose();
       }}
     >
       <Show
@@ -116,7 +87,7 @@ function PrMenu(props: {
           Cancel
         </MenuItem>
       </Show>
-    </div>
+    </RowMenu>
   );
 }
 

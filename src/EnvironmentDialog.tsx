@@ -16,7 +16,7 @@ import { takesFolders } from "./tab";
 import { folderName, type TreeTab } from "./tree";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
-import { Field, Note } from "./ui/Form";
+import { Field, Input, Note } from "./ui/Form";
 
 /** The folder's branch, or nothing for a folder outside git or one that cannot be read. */
 function FolderBranch(props: { folder: string }) {
@@ -173,7 +173,7 @@ export function EnvironmentDialog(props: {
       focus={(sheet) => sheet.querySelector<HTMLElement>("input")}
     >
       <Field label="Name">
-        <input
+        <Input
           value={title()}
           onInput={(event) => setTitle(event.currentTarget.value)}
         />
@@ -212,6 +212,7 @@ export function EnvironmentDialog(props: {
               <FolderBranch folder={dir} />
               <span class="spacer" />
               <IconButton
+                flush
                 label={`Remove ${folderName(dir)}`}
                 onClick={() => setDirs((all) => all.filter((d) => d !== dir))}
               >
@@ -260,6 +261,7 @@ export function EnvironmentDialog(props: {
               <span class="env-hidden">value hidden</span>
               <span class="spacer" />
               <IconButton
+                flush
                 label={`Remove ${name}`}
                 onClick={() => {
                   removeVar(name);
@@ -271,14 +273,14 @@ export function EnvironmentDialog(props: {
           )}
         </For>
         <div class="env-add">
-          <input
+          <Input
             placeholder="NAME"
             aria-label="Variable name"
             spellcheck={false}
             value={varName()}
             onInput={(event) => setVarName(event.currentTarget.value)}
           />
-          <input
+          <Input
             type="password"
             placeholder="value"
             aria-label="Variable value"

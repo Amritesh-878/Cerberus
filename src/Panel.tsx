@@ -53,7 +53,7 @@ import {
 } from "./panelFeed";
 import type { PanelState } from "./panelPrefs";
 import { type PrActions, PrList } from "./PrList";
-import { type MenuItem, RowMenu } from "./RowMenu";
+import { type RowAction, RowActions } from "./RowActions";
 import { createShiftHeld } from "./shiftHeld";
 import type { LiveView } from "./live";
 import { ContextCard } from "./LiveCards";
@@ -656,10 +656,10 @@ function SkillRow(props: {
       </button>
       {/* An id, which may be 0, so the check is against undefined rather than truthiness. */}
       <Show when={props.account !== undefined}>
-        <button
-          type="button"
+        <IconButton
+          size="small"
           class="star"
-          aria-label={favouriteLabel(props.skill.name)}
+          label={favouriteLabel(props.skill.name)}
           aria-pressed={props.starred}
           title={props.starred ? "Unpin from the top" : "Pin to the top"}
           onClick={(event) => {
@@ -672,7 +672,7 @@ function SkillRow(props: {
           }}
         >
           <StarIcon />
-        </button>
+        </IconButton>
       </Show>
     </div>
   );
@@ -692,8 +692,8 @@ function RepoRow(props: {
   onOpenVsCode: (folder: string) => void;
 }) {
   const [menu, setMenu] = createSignal(false);
-  const items = (): MenuItem[] => {
-    const all: MenuItem[] = [
+  const items = (): RowAction[] => {
+    const all: RowAction[] = [
       {
         label: props.worktreesShown ? "Hide worktrees" : "Worktrees",
         pick: props.onWorktrees,
@@ -778,7 +778,7 @@ function RepoRow(props: {
         </IconButton>
       </span>
       <Show when={menu()}>
-        <RowMenu items={items()} onClose={() => setMenu(false)} />
+        <RowActions items={items()} onClose={() => setMenu(false)} />
       </Show>
     </div>
   );

@@ -102,6 +102,7 @@ export function Dialog(props: {
           <Show when={props.onClose}>
             {(close) => (
               <IconButton
+                flush
                 label="Close"
                 onClick={() => {
                   close()();

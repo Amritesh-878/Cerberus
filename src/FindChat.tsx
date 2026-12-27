@@ -28,6 +28,7 @@ import { matchTabs, type TabHit } from "./tabSearch";
 import { folderName, type Project, type TabId } from "./tree";
 import { Button, IconButton } from "./ui/Button";
 import { Actions, Ask } from "./ui/Ask";
+import { Select } from "./ui/Form";
 
 // Long enough to skip the searches between quick keystrokes, short enough to feel live.
 const TYPING_MS = 120;
@@ -343,6 +344,7 @@ export function FindChat(props: {
             />
           </label>
           <IconButton
+            flush
             label="Close"
             onClick={() => {
               props.onClose();
@@ -392,7 +394,7 @@ export function FindChat(props: {
                 keeps working in its own, and can use the one you pick too.
               </p>
               <Show when={props.projects.length > 0}>
-                <select
+                <Select
                   aria-label="Project"
                   title={props.projects[into()]?.folder}
                   onChange={(event) =>
@@ -404,7 +406,7 @@ export function FindChat(props: {
                       <option selected={at() === into()}>{project.name}</option>
                     )}
                   </For>
-                </select>
+                </Select>
               </Show>
               <Actions end>
                 <Button size="small" onClick={stopAsking}>

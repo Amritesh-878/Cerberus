@@ -6,6 +6,7 @@ import { useKeys } from "./shortcutKeys";
 import { type Gap, GAP_TEXT } from "./steps";
 import { Button, type ButtonKind } from "./ui/Button";
 import { Actions } from "./ui/Ask";
+import { Hint } from "./ui/Form";
 
 /** The start page: what to do next, what setup still lacks, and the keys. */
 export function Home(props: {
@@ -31,9 +32,7 @@ export function Home(props: {
         <AppIcon size={32} />
         <h1>Cerberus</h1>
       </header>
-      <Show when={props.treeNotice}>
-        {(notice) => <p class="hint">{notice()}</p>}
-      </Show>
+      <Show when={props.treeNotice}>{(notice) => <Hint>{notice()}</Hint>}</Show>
       <Show when={props.treeError}>
         {(error) => (
           <p class="error">{error()}. Tabs opened now won't be saved.</p>
@@ -68,9 +67,7 @@ export function Home(props: {
         fallback={
           <>
             <p class="home-lead">Add a project</p>
-            <p class="hint">
-              A project is a folder. Every tab in it starts there.
-            </p>
+            <Hint>A project is a folder. Every tab in it starts there.</Hint>
             <Actions>
               <NewProjectButton kind="primary" onClick={props.onNewProject} />
             </Actions>

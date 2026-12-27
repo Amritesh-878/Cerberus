@@ -121,7 +121,7 @@ function dialog(): HTMLElement {
 function input(label: string): HTMLInputElement {
   const found =
     dialog().querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ??
-    dialog().querySelector<HTMLInputElement>(".env-field input");
+    dialog().querySelector<HTMLInputElement>(".field input");
   if (!found) throw new Error(`no ${label} input`);
   return found;
 }

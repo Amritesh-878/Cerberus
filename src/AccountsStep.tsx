@@ -31,8 +31,9 @@ import {
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
 import { installed, type Tab, tabFor } from "./tab";
-import { Button } from "./ui/Button";
+import { Button, IconButton } from "./ui/Button";
 import { Actions, Ask } from "./ui/Ask";
+import { Hint, Input, Select } from "./ui/Form";
 
 export function AccountsStep(props: {
   profiles: Profiles;
@@ -204,10 +205,10 @@ export function AccountsStep(props: {
         <For each={props.profiles.accounts}>
           {(account) => (
             <li>
-              <button
-                type="button"
+              <IconButton
+                size="small"
                 class="tag-button"
-                aria-label={`Colour: ${swatchOf(account.id, account.color).label}. Change ${account.name}'s colour`}
+                label={`Colour: ${swatchOf(account.id, account.color).label}. Change ${account.name}'s colour`}
                 aria-expanded={picking() === account.id}
                 title="Change colour"
                 onClick={() => {
@@ -222,7 +223,7 @@ export function AccountsStep(props: {
                     "--swatch": swatchOf(account.id, account.color).hex,
                   }}
                 />
-              </button>
+              </IconButton>
               <Show
                 when={editing() === account.id}
                 fallback={
@@ -274,7 +275,8 @@ export function AccountsStep(props: {
                     });
                   }}
                 >
-                  <input
+                  <Input
+                    page
                     name="name"
                     value={draft()}
                     onInput={(event) => setDraft(event.currentTarget.value)}
@@ -336,17 +338,18 @@ export function AccountsStep(props: {
                     <Show
                       when={props.onMoveTabs && target(account)}
                       fallback={
-                        <p class="hint">
+                        <Hint>
                           Removing it stops them. The tabs stay, ready to move
                           to another account. Nothing is deleted.
-                        </p>
+                        </Hint>
                       }
                     >
                       {(to) => (
                         <>
                           <label class="move-to">
                             Move them to
-                            <select
+                            <Select
+                              page
                               onChange={(event) => {
                                 setMoveTo(Number(event.currentTarget.value));
                               }}
@@ -361,11 +364,9 @@ export function AccountsStep(props: {
                                   </option>
                                 )}
                               </For>
-                            </select>
+                            </Select>
                           </label>
-                          <p class="hint">
-                            Its folder stays. Nothing is deleted.
-                          </p>
+                          <Hint>Its folder stays. Nothing is deleted.</Hint>
                           <Show
                             when={crossesOrganization(
                               logins(),
@@ -373,7 +374,7 @@ export function AccountsStep(props: {
                               to().id,
                             )}
                           >
-                            <p class="hint">{OTHER_ORGANIZATION}</p>
+                            <Hint>{OTHER_ORGANIZATION}</Hint>
                           </Show>
                         </>
                       )}
@@ -480,7 +481,8 @@ export function AccountsStep(props: {
             );
         }}
       >
-        <input
+        <Input
+          page
           placeholder="Name"
           aria-label="Name"
           value={newName()}
@@ -505,9 +507,9 @@ export function AccountsStep(props: {
           </p>
         )}
       </Show>
-      <p class="hint">
+      <Hint>
         Add makes a new, empty folder and opens Claude Code to sign in.
-      </p>
+      </Hint>
       <Show when={error()}>
         <p class="error">
           {error()}{" "}

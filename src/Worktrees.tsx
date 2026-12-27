@@ -9,7 +9,7 @@ import {
   type Worktree,
   type WorktreeView,
 } from "./panelData";
-import { type MenuItem, RowMenu } from "./RowMenu";
+import { type RowAction, RowActions } from "./RowActions";
 import { Button, IconButton } from "./ui/Button";
 import { Actions, Ask } from "./ui/Ask";
 import { Note } from "./ui/Form";
@@ -143,8 +143,8 @@ export function WorktreeList(props: {
       )
       .finally(() => setBusy(false));
   };
-  const menuItems = (worktree: Worktree): MenuItem[] => {
-    const items: MenuItem[] = [];
+  const menuItems = (worktree: Worktree): RowAction[] => {
+    const items: RowAction[] = [];
     if (!worktree.missing) {
       if (props.vscode) {
         items.push({
@@ -349,7 +349,7 @@ export function WorktreeList(props: {
                   <MoreIcon />
                 </IconButton>
                 <Show when={menuFor() === path}>
-                  <RowMenu
+                  <RowActions
                     items={menuItems(worktree())}
                     onClose={() => {
                       setMenuFor(undefined);
