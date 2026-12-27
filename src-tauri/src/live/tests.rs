@@ -1254,6 +1254,27 @@ fn a_restart_keeps_the_name_only_when_it_resumes_the_same_chat() {
 }
 
 #[test]
+fn a_late_line_of_the_old_chat_never_names_the_next_one() {
+    let fx = start(85);
+    for (next, kept) in [
+        (None, None),
+        (Some("b"), None),
+        (Some("a"), Some("Fake one")),
+    ] {
+        fx.live.starting(7, Some("a"));
+        let old = claude_tab(&fx);
+        claude_said(&fx, &old, now_ms(), "a", Some("Fake one"));
+
+        fx.live.starting(7, next);
+        // The old exit hasn't landed, so its link still reports.
+        claude_said(&fx, &old, now_ms(), "a", Some("Fake one"));
+        claude_tab(&fx);
+
+        assert_eq!(chat_name(&fx).as_deref(), kept, "resuming {next:?}");
+    }
+}
+
+#[test]
 fn a_chat_typed_in_a_shell_takes_its_name_with_it_when_it_ends() {
     let fx = start(85);
     let shell = claude_tab(&fx);

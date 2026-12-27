@@ -188,6 +188,8 @@ struct State {
     heard: HashMap<TabId, Heard>,
     /// Kept across the tab's restarts, so a chat that moves accounts keeps its name until it reports again.
     names: HashMap<TabId, Named>,
+    /// The chat each starting tab resumes, until its program is registered.
+    resuming: HashMap<TabId, String>,
     meters: Meters,
     /// Per tab, from its running `claude`.
     last_reply: HashMap<TabId, LastReply>,
@@ -277,7 +279,12 @@ impl Live {
     /// The tab's next program is about to start, on `chat` when it resumes one; any other chat's name goes.
     pub fn starting(&self, tab: TabId, chat: Option<&str>) {
         if let Some(core) = &self.core {
-            core.state().keep_name(tab, chat);
+            let mut state = core.state();
+            state.keep_name(tab, chat);
+            match chat {
+                Some(chat) => state.resuming.insert(tab, chat.to_owned()),
+                None => state.resuming.remove(&tab),
+            };
         }
     }
 
@@ -328,7 +335,9 @@ impl Live {
             *folder = cwd.to_path_buf();
             // A restart can register before the old exit lands, and that exit then finds no link to end its tasks.
             work.ended(now_ms());
-            let chat_name = state.names.get(&tab).map(|n| n.name.clone());
+            // Checked again now the old link is gone, since its last line can bring the old chat's name back.
+            let resuming = state.resuming.remove(&tab);
+            let chat_name = state.keep_name(tab, resuming.as_deref());
             state.tabs.insert(
                 tab,
                 TabLive {
