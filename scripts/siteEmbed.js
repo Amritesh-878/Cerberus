@@ -53,6 +53,7 @@ const more = () =>
     h(
       OverflowMenuGroup,
       { label: "Project" },
+      item(REPO, "Source code", "On GitHub"),
       item(`${REPO}/releases`, "All releases", "What changed in each version"),
       item(`${REPO}/issues`, "Report a problem", "GitHub issues"),
     ),
@@ -104,7 +105,7 @@ function homeRows() {
       null,
       button(`${REPO}/releases/latest`, "Download"),
       button(guideUrl("index"), "Guide"),
-      button(REPO, "GitHub"),
+      // A third button would push the dots to a second line on a phone.
       more(),
     ),
   ];

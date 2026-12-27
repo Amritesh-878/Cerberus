@@ -35,7 +35,7 @@ test("every card is within Discord's 3,000 bytes, and has its page's text and bu
   for (const [name, json] of cards)
     expect(Buffer.byteLength(json), name).toBeLessThan(3000);
   const home = built.get("embeds/home.json") ?? "";
-  for (const label of ["Download", "Guide", "GitHub"])
+  for (const label of ["Download", "Guide", "Source code"])
     expect(home).toContain(`"label":"${label}"`);
   for (const system of ["windows", "macos", "linux"])
     expect(built.get("guide/install.html")).toContain(`id="${system}"`);
