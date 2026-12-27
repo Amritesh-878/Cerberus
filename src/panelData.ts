@@ -101,7 +101,7 @@ export interface Removed {
 export interface Connector {
   name: string;
   kind: "stdio" | "http" | "sse" | "ws" | "other";
-  /** `app` is Cerberus's own server for messages between accounts, and plugin servers are named `<plugin>:<server>`. */
+  /** `app` is Cerberus's own server for checklists and messages, and plugin servers are named `<plugin>:<server>`. */
   scope: "plugin" | "user" | "project" | "local" | "app";
 }
 

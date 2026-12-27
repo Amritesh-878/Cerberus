@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn cerberus_is_listed_only_when_messages_are_on_and_wins_over_a_server_of_its_name() {
+    fn cerberus_is_listed_only_when_the_tab_has_its_server_and_wins_over_a_server_of_its_name() {
         let dir = TestDir::new();
         let config = dir.path().join(".claude.json");
         write(
