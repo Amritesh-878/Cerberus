@@ -17,6 +17,7 @@ import {
 import { folderName } from "./tree";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
+import { Field, Note } from "./ui/Form";
 
 /** Adds a service, or edits one; nothing is saved until Save. */
 export function ServiceForm(props: {
@@ -158,17 +159,15 @@ export function ServiceForm(props: {
           </div>
         </Show>
       </Show>
-      <label class="env-field">
-        <span>Name</span>
+      <Field label="Name">
         <input
           value={draft().name}
           onInput={(event) => {
             set({ name: event.currentTarget.value });
           }}
         />
-      </label>
-      <label class="env-field">
-        <span>Command</span>
+      </Field>
+      <Field label="Command">
         <input
           class="service-command"
           spellcheck={false}
@@ -179,7 +178,7 @@ export function ServiceForm(props: {
             set({ command: event.currentTarget.value });
           }}
         />
-      </label>
+      </Field>
       <div class="env-row">
         <FolderIcon />
         <span class="env-name" title={draft().folder ?? "Your home folder"}>
@@ -192,8 +191,7 @@ export function ServiceForm(props: {
           Choose folder…
         </Button>
       </div>
-      <label class="env-field">
-        <span>Shell</span>
+      <Field label="Shell">
         <select
           value={draft().shell ?? ""}
           onChange={(event) => {
@@ -206,7 +204,7 @@ export function ServiceForm(props: {
             {(shell) => <option value={shell.id}>{shell.label}</option>}
           </For>
         </select>
-      </label>
+      </Field>
       <label class="service-check">
         <input
           type="checkbox"
@@ -227,10 +225,10 @@ export function ServiceForm(props: {
         />
         <span>Restart if it stops</span>
       </label>
-      <p class="env-note">
+      <Note>
         Runs hidden and stops when Cerberus closes. The command is saved with
         Cerberus's settings.
-      </p>
+      </Note>
       <div class="service-foot">
         <Show when={error()}>
           {(message) => (

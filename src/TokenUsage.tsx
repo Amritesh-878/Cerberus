@@ -2,8 +2,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { type Profiles, savedColor } from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { Note } from "./Cards";
-import { ChevronIcon } from "./icons";
+
 import { readingTime } from "./live";
 import type { PanelState } from "./panelPrefs";
 import {
@@ -17,6 +16,8 @@ import {
   tokensText,
   usageTokens,
 } from "./tokens";
+import { Fold } from "./ui/Fold";
+import { Note } from "./ui/Form";
 
 /** Read again this often while shown, since chats keep writing. */
 export const TOKENS_EVERY_MS = 5 * 60_000;
@@ -83,21 +84,21 @@ export function TokenUsage(props: { profiles: Profiles; state: PanelState }) {
       aria-label="Tokens"
     >
       <div class="token-head">
-        <button
-          type="button"
+        <Fold
           class="token-fold"
-          aria-expanded={open()}
+          open={open()}
           title={counted()}
-          onClick={() => {
+          onToggle={() => {
             props.state.toggleCard("tokens");
           }}
+          after={
+            <Show when={!open() && summary()}>
+              {(text) => <span class="token-summary">{text()}</span>}
+            </Show>
+          }
         >
           Tokens
-          <ChevronIcon />
-          <Show when={!open() && summary()}>
-            {(text) => <span class="token-summary">{text()}</span>}
-          </Show>
-        </button>
+        </Fold>
         <Show when={open()}>
           <span class="token-ranges" role="group" aria-label="Range">
             <For each={RANGES}>

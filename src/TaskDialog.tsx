@@ -31,6 +31,7 @@ import {
 } from "./tree";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
+import { Field, Note } from "./ui/Form";
 
 const PLACEHOLDERS =
   "{task_file} {task_id} {folder} {branch} {handoff_file} {planner_tab}";
@@ -220,16 +221,10 @@ export function TaskDialog(props: {
           </Button>
         </div>
         <Show when={folder()}>
-          {(dir) => (
-            <p class="env-note" title={dir()}>
-              In {folderName(dir())}
-            </p>
-          )}
+          {(dir) => <Note title={dir()}>In {folderName(dir())}</Note>}
         </Show>
         <Show when={folder() === null && !picked()}>
-          <p class="env-note">
-            No tasks folder found. Choose one, or a single file.
-          </p>
+          <Note>No tasks folder found. Choose one, or a single file.</Note>
         </Show>
         <div class="task-files" role="radiogroup" aria-label="Task file">
           <Show when={picked() && !files()?.some((f) => f.path === picked())}>
@@ -248,9 +243,9 @@ export function TaskDialog(props: {
             fallback={
               <Show when={folder() ? listing() : undefined}>
                 {(read) => (
-                  <p class="env-note">
+                  <Note>
                     {read().error ?? "No Markdown files in this folder."}
-                  </p>
+                  </Note>
                 )}
               </Show>
             }
@@ -329,8 +324,7 @@ export function TaskDialog(props: {
           </Button>
         </div>
         <Show when={inWorktree()}>
-          <label class="env-field">
-            <span>Base branch</span>
+          <Field label="Base branch">
             <select
               value={base()}
               onChange={(e) => setBase(e.currentTarget.value)}
@@ -339,9 +333,8 @@ export function TaskDialog(props: {
                 {(name) => <option value={name}>{name}</option>}
               </For>
             </select>
-          </label>
-          <label class="env-field">
-            <span>Worktree folder</span>
+          </Field>
+          <Field label="Worktree folder">
             <input
               value={wtFolder()}
               onInput={(e) => {
@@ -349,9 +342,8 @@ export function TaskDialog(props: {
                 setWtFolder(e.currentTarget.value);
               }}
             />
-          </label>
-          <label class="env-field">
-            <span>New branch</span>
+          </Field>
+          <Field label="New branch">
             <input
               value={wtBranch()}
               onInput={(e) => {
@@ -359,10 +351,10 @@ export function TaskDialog(props: {
                 setWtBranch(e.currentTarget.value);
               }}
             />
-          </label>
-          <p class="env-note">
+          </Field>
+          <Note>
             {folderName(props.project.folder)} is added to the chat too.
-          </p>
+          </Note>
         </Show>
       </section>
 
@@ -375,7 +367,7 @@ export function TaskDialog(props: {
           onInput={(e) => setPrompt(e.currentTarget.value)}
         />
         <div class="env-row">
-          <p class="env-note">Placeholders: {PLACEHOLDERS}</p>
+          <Note>Placeholders: {PLACEHOLDERS}</Note>
           <span class="spacer" />
           <Button
             size="small"
@@ -387,7 +379,7 @@ export function TaskDialog(props: {
         </div>
       </details>
 
-      <p class="env-note">Typed into the chat when it's ready. You send it.</p>
+      <Note>Typed into the chat when it's ready. You send it.</Note>
       <Show when={error()}>
         {(message) => (
           <p class="error" role="alert">

@@ -4,6 +4,7 @@ import type { PanelCard } from "./accounts";
 import { ChevronIcon } from "./icons";
 import type { PanelState } from "./panelPrefs";
 import { dropCursor, guardPress, holdCursor } from "./pressGuard";
+import { Note } from "./ui/Form";
 
 // Past this many pixels a press on a card's header moves the card, not toggles it.
 const CARD_DRAG_PX = 6;
@@ -205,15 +206,17 @@ export function Card(props: {
   );
 }
 
+/** A card's line: an icon, its words and what is at the end. With `onClick` the whole line is a button. */
 export function Row(props: {
   icon: JSX.Element;
   text: string;
   detail?: string | null;
   meta?: JSX.Element;
   title?: string;
+  onClick?: () => void;
 }) {
-  return (
-    <div class="card-row" title={props.title}>
+  const line = () => (
+    <>
       <span class="row-icon">{props.icon}</span>
       <span class="row-text">
         <span class="row-main">{props.text}</span>
@@ -224,10 +227,29 @@ export function Row(props: {
       <Show when={props.meta}>
         <span class="row-meta">{props.meta}</span>
       </Show>
-    </div>
+    </>
   );
-}
-
-export function Note(props: { children: JSX.Element }) {
-  return <p class="card-note">{props.children}</p>;
+  return (
+    <Show
+      when={props.onClick}
+      fallback={
+        <div class="card-row" title={props.title}>
+          {line()}
+        </div>
+      }
+    >
+      {(click) => (
+        <button
+          type="button"
+          class="card-row"
+          title={props.title}
+          onClick={() => {
+            click()();
+          }}
+        >
+          {line()}
+        </button>
+      )}
+    </Show>
+  );
 }

@@ -1,6 +1,5 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 
-import { Note } from "./Cards";
 import { BranchIcon, MoreIcon } from "./icons";
 import {
   panelWorktrees,
@@ -13,6 +12,7 @@ import {
 import { type MenuItem, RowMenu } from "./RowMenu";
 import { Button, IconButton } from "./ui/Button";
 import { Actions, Ask } from "./ui/Ask";
+import { Note } from "./ui/Form";
 
 export type TabKind = "shell" | "claude";
 

@@ -12,10 +12,9 @@ import {
 import { AgyConnectorsCard, AgySkillsCard, AgyUsageCard } from "./AgyCards";
 import { type AccountId, type Profiles, savedColor } from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { Card, Note, Row } from "./Cards";
+import { Card, Row } from "./Cards";
 import {
   BranchIcon,
-  ChevronIcon,
   CloseIcon,
   CodeIcon,
   DiffIcon,
@@ -65,6 +64,8 @@ import { UsageCard } from "./UsageCard";
 import { OutputsCard, TasksCard } from "./WorkCards";
 import { type TabKind, type WorktreeActions, WorktreeList } from "./Worktrees";
 import { Button, IconButton } from "./ui/Button";
+import { Fold } from "./ui/Fold";
+import { Note } from "./ui/Form";
 
 /** The value once loaded, so a card can show a note while loading or on an error. */
 function loadedValue<T>(loaded: Loaded<T>): T | undefined {
@@ -341,64 +342,41 @@ export function Panel(props: {
               fallback={<Row icon={<FolderIcon />} text="Home folder" />}
             >
               {(folder) => (
-                <button
-                  type="button"
-                  class="card-row action"
+                <Row
+                  icon={<FolderIcon />}
+                  text={folderName(folder())}
                   title={`${folder()}\nOpen in the file manager`}
                   onClick={() => {
                     act(openFolder(folder()));
                   }}
-                >
-                  <span class="row-icon">
-                    <FolderIcon />
-                  </span>
-                  <span class="row-text">
-                    <span class="row-main">{folderName(folder())}</span>
-                  </span>
-                </button>
+                />
               )}
             </Show>
             <For each={props.tab?.launch.spec.dirs ?? []}>
               {(dir) => (
-                <button
-                  type="button"
-                  class="card-row action"
+                <Row
+                  icon={<FolderIcon />}
+                  text={folderName(dir)}
+                  detail={branchText(changesOf(dir))}
                   title={`${dir}\nOpen in the file manager`}
                   onClick={() => {
                     act(openFolder(dir));
                   }}
-                >
-                  <span class="row-icon">
-                    <FolderIcon />
-                  </span>
-                  <span class="row-text">
-                    <span class="row-main">{folderName(dir)}</span>
-                    <Show when={branchText(changesOf(dir))}>
-                      {(branch) => <span class="row-detail">{branch()}</span>}
-                    </Show>
-                  </span>
-                </button>
+                />
               )}
             </For>
             <Show when={branchText(changes())}>
               {(branch) => <Row icon={<BranchIcon />} text={branch()} />}
             </Show>
             <Show when={props.onStartTask !== undefined}>
-              <button
-                type="button"
-                class="card-row action"
+              <Row
+                icon={<PlusIcon />}
+                text={"Start a task…"}
                 title="Opens a coder tab with the task's prompt typed in"
                 onClick={() => {
                   props.onStartTask?.();
                 }}
-              >
-                <span class="row-icon">
-                  <PlusIcon />
-                </span>
-                <span class="row-text">
-                  <span class="row-main">Start a task…</span>
-                </span>
-              </button>
+              />
             </Show>
           </Card>
           <Show when={props.tab?.launch.program === "claude"}>
@@ -494,17 +472,15 @@ export function Panel(props: {
               >
                 <For each={starred()}>{skillRow}</For>
                 <Show when={starred().length > 0 && unstarred().length > 0}>
-                  <button
-                    type="button"
+                  <Fold
                     class="skills-more"
-                    aria-expanded={!props.state.collapsed("skills")}
-                    onClick={() => {
+                    open={!props.state.collapsed("skills")}
+                    onToggle={() => {
                       props.state.toggleCard("skills");
                     }}
                   >
-                    <ChevronIcon />
                     {unstarred().length} more
-                  </button>
+                  </Fold>
                 </Show>
                 <Show when={!props.state.collapsed("skills")}>
                   <For each={unstarred()}>{skillRow}</For>
@@ -548,9 +524,7 @@ export function Panel(props: {
                     <For each={found().unreadable}>
                       {(file) => <Note>Could not read {file}</Note>}
                     </For>
-                    <p class="card-note faint">
-                      Connectors from claude.ai aren't listed
-                    </p>
+                    <Note faint>Connectors from claude.ai aren't listed</Note>
                   </>
                 )}
               </Show>

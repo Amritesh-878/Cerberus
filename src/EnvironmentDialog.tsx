@@ -16,6 +16,7 @@ import { takesFolders } from "./tab";
 import { folderName, type TreeTab } from "./tree";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
+import { Field, Note } from "./ui/Form";
 
 /** The folder's branch, or nothing for a folder outside git or one that cannot be read. */
 function FolderBranch(props: { folder: string }) {
@@ -171,13 +172,12 @@ export function EnvironmentDialog(props: {
       onClose={close}
       focus={(sheet) => sheet.querySelector<HTMLElement>("input")}
     >
-      <label class="env-field">
-        <span>Name</span>
+      <Field label="Name">
         <input
           value={title()}
           onInput={(event) => setTitle(event.currentTarget.value)}
         />
-      </label>
+      </Field>
       <section class="sheet-section">
         <h3>Folders</h3>
         <div class="env-row">
@@ -231,24 +231,24 @@ export function EnvironmentDialog(props: {
           </Button>
         </Show>
         <Show when={plan().restart}>
-          <p class="env-note">
+          <Note>
             {takesFolders(props.tab.launch.program)
               ? "The tab restarts there and resumes the chat."
               : "The tab restarts there."}
-          </p>
+          </Note>
         </Show>
         <Show when={plan().added.length > 0 && props.chatRunning}>
-          <p class="env-note">
+          <Note>
             {plan().added.length === 1
               ? "Sent as /add-dir once the chat is idle."
               : "The first is sent as /add-dir once the chat is idle. The rest apply on the next start."}
-          </p>
+          </Note>
         </Show>
         <Show when={plan().added.length > 0 && !props.chatRunning}>
-          <p class="env-note">Added folders apply on the next start.</p>
+          <Note>Added folders apply on the next start.</Note>
         </Show>
         <Show when={plan().removed.length > 0}>
-          <p class="env-note">Removing a folder applies on the next start.</p>
+          <Note>Removing a folder applies on the next start.</Note>
         </Show>
       </section>
       <section class="sheet-section">
@@ -293,10 +293,10 @@ export function EnvironmentDialog(props: {
             Add
           </Button>
         </div>
-        <p class="env-note">
+        <Note>
           Set when the tab starts. Saved in plain text, so keep secrets
           elsewhere.
-        </p>
+        </Note>
       </section>
       <Show when={error()}>
         {(message) => (

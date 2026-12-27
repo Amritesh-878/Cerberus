@@ -4,6 +4,7 @@ import { SidebarIcon } from "./icons";
 import { initials } from "./sidebarLayout";
 import type { Project, ProjectId } from "./tree";
 import { IconButton } from "./ui/Button";
+import { StatusMark } from "./ui/StatusMark";
 
 /** The collapsed sidebar: an expand button and one icon per project, with a dot where a chat waits on you. */
 export function SidebarRail(props: {
@@ -49,7 +50,7 @@ export function SidebarRail(props: {
               >
                 {initials(project.name)}
                 <Show when={props.waiting(project.id)}>
-                  <span class="mark waiting rail-dot" />
+                  <StatusMark kind="waiting" class="rail-dot" />
                 </Show>
               </button>
             </li>

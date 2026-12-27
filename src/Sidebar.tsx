@@ -64,6 +64,7 @@ import {
 } from "./tree";
 import { Button, IconButton } from "./ui/Button";
 import { Actions, Ask } from "./ui/Ask";
+import { StatusMark } from "./ui/StatusMark";
 
 export function Sidebar(props: {
   tree: Tree;
@@ -715,25 +716,12 @@ function StateMark(props: { mark: Mark | undefined }) {
   return (
     <Switch>
       <Match when={props.mark?.kind === "working"}>
-        <span
-          class="mark working"
-          role="img"
-          aria-label="Working"
-          title="Working"
-        />
+        <StatusMark kind="working" label="Working" />
       </Match>
       <Match when={props.mark?.kind === "waiting" && props.mark}>
-        {(mark) => {
-          const says = () => waitingText(mark().asking);
-          return (
-            <span
-              class="mark waiting"
-              role="img"
-              aria-label={says()}
-              title={says()}
-            />
-          );
-        }}
+        {(mark) => (
+          <StatusMark kind="waiting" label={waitingText(mark().asking)} />
+        )}
       </Match>
       <Match when={props.mark?.kind === "limited" && props.mark}>
         {(mark) => {

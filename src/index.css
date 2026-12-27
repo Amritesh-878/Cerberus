@@ -392,20 +392,6 @@ button {
   opacity: 0.4;
 }
 
-.mark {
-  display: inline-flex;
-  flex: none;
-  gap: 3px;
-  align-items: center;
-}
-
-.task-row .mark.idle {
-  width: 7px;
-  height: 7px;
-  background: var(--faint);
-  border-radius: 50%;
-}
-
 .task-row.done {
   color: var(--dim);
 }
@@ -430,24 +416,6 @@ button {
   margin: 0 6px;
 }
 
-.mark.working {
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--faint);
-  border-top-color: var(--dim);
-  border-radius: 50%;
-  animation: spin 0.9s linear infinite;
-}
-
-/* Neutral, because every saturated hue is already an account's colour. */
-.mark.waiting {
-  width: 6px;
-  height: 6px;
-  background: var(--text);
-  border-radius: 50%;
-}
-
 .tab-row.waiting .tab-title {
   font-weight: 600;
   color: var(--text);
@@ -462,13 +430,6 @@ button {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mark.working {
-    animation: none;
-    border-style: dotted;
   }
 }
 
@@ -1365,6 +1326,10 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+.install-body .actions {
+  margin-bottom: 12px;
+}
+
 /* A command longer than the card wraps, so all of it can be read before it is run. */
 .install-body pre {
   margin: 0 0 12px;
@@ -1533,6 +1498,17 @@ kbd {
   visibility: visible;
 }
 
+/* A narrow row puts its buttons under the text, which would break a folder name anywhere. */
+@media (width <= 720px) {
+  .accounts li {
+    flex-wrap: wrap;
+  }
+
+  .account-text {
+    flex-basis: 200px;
+  }
+}
+
 .accounts li:has(.row-confirm, .row-error, .swatches) {
   flex-wrap: wrap;
 }
@@ -1613,6 +1589,10 @@ kbd {
   font-size: 13px;
 }
 
+.update-setting .setting-switch {
+  margin-top: 8px;
+}
+
 /* Under the top bar and over the right panel, but below any dialog. */
 .update-card {
   position: fixed;
@@ -1663,21 +1643,9 @@ kbd {
 }
 
 .update-setting .own-notes {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-
-  /* Pulled left by its own padding, so the text stays in line with the page's. */
-  padding: 0 8px;
-  margin: 0 0 12px -8px;
+  margin-bottom: 8px;
+  font-size: 13px;
   color: var(--accent);
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.own-notes[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
 }
 
 .notes-of {
@@ -2169,36 +2137,6 @@ button.card-row:hover {
   color: var(--text);
 }
 
-.skills-more {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  align-self: stretch;
-  min-height: 26px;
-  padding: 0 8px;
-  margin: 0 -6px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.skills-more:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.skills-more svg {
-  transition: transform 150ms ease;
-}
-
-.skills-more[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
-}
-
 .card-subtitle {
   margin: 0 0 4px;
   font-size: 12px;
@@ -2241,23 +2179,11 @@ button.card-row:hover {
 }
 
 .card-title:focus-visible,
-.skills-more:focus-visible,
 button.card-row:focus-visible,
 .skill-main:focus-visible,
 .star:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-.card-note {
-  margin: 2px 0;
-  font-size: 12px;
-  color: var(--dim);
-}
-
-.card-note.faint {
-  margin-top: 6px;
-  color: var(--faint);
 }
 
 .row-tag {
@@ -2527,34 +2453,8 @@ button.card-row:focus-visible,
   margin-left: 0;
 }
 
-.env-dialog input {
-  box-sizing: border-box;
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  font: inherit;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid #333;
-  border-radius: 6px;
-}
-
-.env-dialog input:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.env-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--dim);
-}
-
-.env-field input {
-  font-size: 13px;
+.env-dialog .note {
+  margin: 8px 0 0;
 }
 
 .env-row {
@@ -2603,12 +2503,6 @@ button.card-row:focus-visible,
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
   gap: 6px;
   margin-top: 6px;
-}
-
-.env-note {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--dim);
 }
 
 .notice-popup p {
@@ -3039,22 +2933,6 @@ button.card-row:focus-visible,
   width: 72px;
 }
 
-.service-form .service-command {
-  font-family: "Cascadia Mono", Consolas, monospace;
-}
-
-.service-form select {
-  box-sizing: border-box;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  font: inherit;
-  color: var(--text);
-  background: #111;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
 /* The folder has no box of its own, so it needs the space the other fields bring. */
 .service-form .env-row {
   margin-top: 10px;
@@ -3075,6 +2953,10 @@ button.card-row:focus-visible,
 
 .service-foot .error {
   margin: 0 0 12px;
+}
+
+.service-form .service-command {
+  font-family: "Cascadia Mono", Consolas, monospace;
 }
 
 .service-check {
@@ -3301,38 +3183,11 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-.token-fold {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 2px 4px;
-  margin: -2px -4px;
-  font: inherit;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: none;
-  border-radius: 4px;
-}
-
-.token-fold:hover {
-  color: var(--text);
-}
-
-.token-fold svg {
-  transition: transform 150ms ease;
-}
-
 .task-fold {
   display: flex;
   align-items: center;
   margin: 6px 0 2px;
   font-size: 12px;
-}
-
-.token-usage.folded .token-fold svg,
-.task-fold.folded .token-fold svg {
-  transform: rotate(-90deg);
 }
 
 .token-summary {
@@ -3490,10 +3345,6 @@ button.card-row:focus-visible,
 .find-gone,
 .find-ask {
   margin-bottom: 8px;
-}
-
-.find-ask select {
-  height: 30px;
 }
 
 .find-list {
@@ -3832,33 +3683,8 @@ button.card-row:focus-visible,
   white-space: nowrap;
 }
 
-.task-dialog select,
-.find-ask select,
-.task-prompt textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid #333;
-  border-radius: 6px;
-}
-
-.task-dialog select {
-  height: 30px;
-}
-
 .task-prompt {
   margin-top: 14px;
-}
-
-.task-prompt summary {
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
 }
 
 .task-prompt textarea {
@@ -3866,10 +3692,10 @@ button.card-row:focus-visible,
   resize: vertical;
 }
 
-.task-dialog select:focus,
-.task-prompt textarea:focus {
-  border-color: var(--accent);
-  outline: none;
+.task-prompt summary {
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
 }
 
 .limit-popup {

@@ -337,3 +337,114 @@
 .ask.discard-ask p {
   margin: 0;
 }
+
+/* Its words start where the lines above and below it do, with the hover box around them. */
+.button.fold {
+  align-self: flex-start;
+  margin-left: -8px;
+}
+
+.fold svg {
+  transition: transform 150ms ease;
+}
+
+.fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold svg {
+    transition: none;
+  }
+}
+
+.note {
+  margin: 2px 0;
+  font-size: var(--text-small);
+  color: var(--dim);
+}
+
+.note.faint {
+  margin-top: 6px;
+  color: var(--faint);
+}
+
+.env-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: var(--text-small);
+  color: var(--dim);
+}
+
+/* Fields in dialogs; a checkbox or radio keeps its own size. */
+.env-dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+.find-ask select {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--height);
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+}
+
+.env-dialog textarea {
+  height: auto;
+  padding: 6px var(--space-2);
+}
+
+:is(.env-field, .find-ask) select,
+.env-dialog textarea {
+  width: 100%;
+}
+
+.env-dialog :is(input, select, textarea):focus,
+.find-ask select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* What a chat or task is doing. */
+.mark {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+}
+
+.mark.working {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--faint);
+  border-top-color: var(--dim);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+/* Neutral, because every saturated hue is already an account's colour. */
+.mark.waiting {
+  width: 6px;
+  height: 6px;
+  background: var(--text);
+  border-radius: 50%;
+}
+
+.mark.idle {
+  width: 7px;
+  height: 7px;
+  background: var(--faint);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark.working {
+    animation: none;
+    border-style: dotted;
+  }
+}

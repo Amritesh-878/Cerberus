@@ -16,7 +16,7 @@ import {
   savedColor,
 } from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { Card, Note } from "./Cards";
+import { Card } from "./Cards";
 import {
   currentUse,
   meterLevel,
@@ -35,6 +35,7 @@ import {
   usageRow,
   usageRowTitle,
 } from "./usageRows";
+import { Note } from "./ui/Form";
 
 /** Seconds since the epoch, ticking once a minute so a window that resets leaves the meter. */
 export function createClock() {
