@@ -58,12 +58,31 @@ pub fn listen(core: &Arc<Core>) -> io::Result<()> {
 fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
     let mut line = String::new();
     BufReader::new((&stream).take(MOST_LINE)).read_line(&mut line)?;
-    let ask: Ask = serde_json::from_str(&line)?;
-    let Some(tab) = core.state().links.get(&ask.token).map(|l| l.tab) else {
+    // The reader's own error would quote the line, which can hold a message or an item.
+    let ask: Ask =
+        serde_json::from_str(&line).map_err(|_| io::Error::other("its line does not read"))?;
+    let link = core
+        .state()
+        .links
+        .get(&ask.token)
+        .map(|l| (l.tab, l.messages));
+    let Some((tab, messages)) = link else {
         // A wrong token learns nothing, not even that the pipe is Cerberus.
         return Ok(());
     };
     let reply = match ask.kind {
+        AskKind::ReadChecklist => {
+            let (text, error) = core.hooks.read_checklist(tab);
+            Reply::Told { text, error }
+        }
+        AskKind::UpdateChecklist { changes } => {
+            let (text, error) = core.hooks.update_checklist(tab, &changes);
+            Reply::Told { text, error }
+        }
+        // The helper leaves these tools out, but anything the chat starts has the token too.
+        _ if !messages => Reply::Refused {
+            reason: "messages between accounts are off in this tab".to_owned(),
+        },
         AskKind::Listen {
             messaging,
             pipe,

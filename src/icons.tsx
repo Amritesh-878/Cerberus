@@ -181,6 +181,30 @@ export function CheckIcon() {
   return <Stroke d="m3.5 8.5 3 3 6-7" size={12} width={2} />;
 }
 
+export function ChecklistIcon() {
+  return (
+    <Stroke
+      d="m2 4.2 1.2 1.2L5.4 3M2 11.2l1.2 1.2L5.4 10M8 4.5h6M8 11.5h6"
+      size={14}
+      width={1.5}
+    />
+  );
+}
+
+export function EditIcon() {
+  return <Stroke d="M10.8 3.2 12.8 5.2 5.6 12.4 3 13l.6-2.6z" size={14} />;
+}
+
+export function GripIcon() {
+  return (
+    <Stroke
+      d="M6 4h0M10 4h0M6 8h0M10 8h0M6 12h0M10 12h0"
+      size={14}
+      width={1.8}
+    />
+  );
+}
+
 export function WarnIcon() {
   return (
     <Stroke

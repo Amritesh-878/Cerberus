@@ -52,6 +52,17 @@ Your settings files stay as they are, with one exception. If you press [Keep the
 
 When you move a chat, Cerberus copies its file without reading what's in it. The text of a message between accounts is never saved.
 
+## The checklists
+
+A tab's [checklist](panel.md#keep-a-checklist) is the only text from a chat that Cerberus saves, and only what Claude or you put on the list.
+
+- **What it stores:** each item's text, its number, its place in the list and whether it's ticked, with the number of its tab.
+- **Where:** in `checklists.json`, as plain text on this computer. Don't put passwords or keys on a list.
+- **When it goes:** an item when you or Claude remove it, and the whole list when you close its tab.
+- **Who sees it:** only the chat in that tab, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
+
+If `checklists.json` or the file with your tabs is damaged or your tabs are gone, Cerberus starts with empty lists and keeps the old file beside it as `checklists.json.bad`. It never deletes that file. If it can't open one of the two at all, it leaves both alone and switches checklists off until the next start.
+
 ## What goes over the network
 
 - **GitHub's releases page**, when you check for updates or have said yes to automatic checks
@@ -71,6 +82,6 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 | Mac | `~/Library/Application Support/com.cerberus.terminal` |
 | Linux | `~/.config/com.cerberus.terminal` and `~/.local/share/com.cerberus.terminal` |
 
-In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
+In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `checklists.json` (your tabs' checklists), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
 [Uninstalling Cerberus](install.md#uninstall) leaves these folders unless you delete them.

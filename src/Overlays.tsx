@@ -4,6 +4,7 @@ import { accountState, crossesOrganization, type Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { Approvals } from "./Approvals";
 import { continueTargets } from "./carry";
+import { ChecklistDialog } from "./ChecklistDialog";
 import { CloseAsk } from "./CloseAsk";
 import { EnvironmentDialog } from "./EnvironmentDialog";
 import { FindChat } from "./FindChat";
@@ -190,6 +191,10 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             if (id !== undefined && !app().applying().has(id))
               app().setEditing(id);
           }}
+          checklist={app().checklistRow()}
+          onOpenChecklist={() => {
+            app().setChecklistOpen(tabs().shown());
+          }}
           onStartTask={(() => {
             const id = tabs().shown();
             return id !== undefined && tasks().canStartTask(id)
@@ -208,6 +213,19 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             onSave={(change) => app().saveEnvironment(tab().id, change)}
             onClose={() => {
               app().setEditing(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={app().checklistOpen()} keyed>
+        {(id) => (
+          <ChecklistDialog
+            tab={id}
+            items={app().checklists.items(id)}
+            notice={app().checklists.notice()}
+            off={app().checklists.off()}
+            onClose={() => {
+              app().setChecklistOpen(undefined);
             }}
           />
         )}

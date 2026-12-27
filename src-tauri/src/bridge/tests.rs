@@ -12,17 +12,23 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::accounts::testdir::TestDir;
 use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
 use crate::bridge::mcp::{self, Env};
 #[cfg(windows)]
 use crate::bridge::wire::Written;
-use crate::bridge::wire::{Ask, AskKind, BRIDGE_VAR, Order, Outcome, Reply, TOKEN_VAR};
+use crate::bridge::wire::{
+    Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR,
+};
 use crate::bridge::{
     Bridge, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote, Ticket, Why,
     link, lock,
 };
+use crate::checklist::chat::Changes;
+use crate::checklist::list::{Change, Raw};
+use crate::checklist::{Checklists, Tabs};
 use crate::saved::TabId;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -33,13 +39,30 @@ type Typed = Arc<Mutex<Vec<(u32, Vec<u8>)>>>;
 #[cfg(windows)]
 const ARRIVAL: &[u8] = b"\x1b[1m\xe2\x80\xba Message\x1b[1Cfrom @a-p-t1: hi";
 
-/// Each tab's last reply as the live cards would hold it, and each read as (read tab, reader).
-#[derive(Clone, Default)]
+/// Each tab's last reply as the live cards would hold it, each read as (read tab, reader), and the checklists.
+#[derive(Clone)]
 struct Peeks {
+    lists: Arc<Checklists>,
+    _dir: Arc<TestDir>,
     replies: Arc<Mutex<HashMap<TabId, String>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
     /// Tabs whose chat waits for an answer.
     asking: Arc<Mutex<Vec<TabId>>>,
+}
+
+impl Default for Peeks {
+    fn default() -> Self {
+        let dir = TestDir::new();
+        let path = dir.path().join("checklists.json");
+        let tabs = Tabs::Saved((1..=5).collect());
+        Self {
+            lists: Arc::new(Checklists::open(&path, &tabs, |_| true, |_, _| {})),
+            _dir: Arc::new(dir),
+            replies: Arc::default(),
+            reads: Arc::default(),
+            asking: Arc::default(),
+        }
+    }
 }
 
 struct TestHooks(Mutex<Sender<Snapshot>>, Peeks);
@@ -68,6 +91,14 @@ impl Hooks for TestHooks {
     fn read_by(&self, tab: TabId, reader: TabId) {
         lock(&self.1.reads).push((tab, reader));
     }
+
+    fn read_checklist(&self, tab: TabId) -> (String, bool) {
+        self.1.lists.read_by_chat(tab)
+    }
+
+    fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
+        self.1.lists.changed_by_chat(tab, changes)
+    }
 }
 
 /// A helper run in this process, as Claude Code would run it, with its stdio in reach.
@@ -92,6 +123,7 @@ impl Helper {
             socket: socket.map(str::to_owned),
             child_token: socket.map(|_| format!("child-{}", &ticket.token[..6])),
             config_dir: config_dir.map(Path::to_path_buf),
+            messages: env_of("CERBERUS_MESSAGES").is_some(),
         };
         let (stdin_r, stdin) = io::pipe().unwrap();
         let (stdout_r, stdout_w) = io::pipe().unwrap();
@@ -200,7 +232,7 @@ impl World {
         ] {
             let (socket, inbox) = fake_inbox();
             let dir = config_dir(home, &socket, version);
-            let ticket = bridge.register(tab, Path::new(home)).unwrap();
+            let ticket = bridge.register(tab, Path::new(home), true).unwrap();
             bridge.attach(&ticket.token, 100 + tab);
             let helper = Helper::start(&ticket, Some(&socket), Some(&dir));
             tabs.insert(
@@ -812,7 +844,7 @@ fn a_helper_that_never_says_hello_turns_its_tab_off() {
     let (tx, snapshots) = mpsc::channel();
     let bridge = Bridge::start(TestHooks(Mutex::new(tx), Peeks::default())).unwrap();
 
-    bridge.register(5, Path::new("acc-a")).unwrap();
+    bridge.register(5, Path::new("acc-a"), true).unwrap();
 
     let deadline = Instant::now() + WAIT;
     loop {
@@ -836,7 +868,7 @@ fn a_shell_tabs_link_stays_quiet_while_no_claude_has_been_typed() {
     let bridge = Bridge::start(TestHooks(Mutex::new(tx), Peeks::default())).unwrap();
 
     let born = Instant::now();
-    bridge.register_shell(5, Path::new("acc-a")).unwrap();
+    bridge.register_shell(5, Path::new("acc-a"), true).unwrap();
 
     // Every snapshot up to and including the one the hello wait sends, past which a plain tab is off, shows no note.
     loop {
@@ -852,7 +884,10 @@ fn a_shell_tabs_link_stays_quiet_while_no_claude_has_been_typed() {
 fn message_to_a_shell(world: &mut World) -> (TabId, String, u64) {
     let (socket, _inbox) = fake_inbox();
     let dir = config_dir("shell", &socket, "2.1.300");
-    let ticket = world.bridge.register_shell(4, Path::new("acc-b")).unwrap();
+    let ticket = world
+        .bridge
+        .register_shell(4, Path::new("acc-b"), true)
+        .unwrap();
     world.bridge.attach(&ticket.token, 104);
     let _helper = Helper::start(&ticket, Some(&socket), Some(&dir));
     world.until(|state| state.by_tab(4).is_some_and(|l| l.facts.is_some()));
@@ -973,7 +1008,7 @@ fn a_tab_is_linked_from_its_start_until_its_program_ends() {
     let (tx, _snapshots) = mpsc::channel();
     let bridge = Bridge::start(TestHooks(Mutex::new(tx), Peeks::default())).unwrap();
 
-    let ticket = bridge.register(5, Path::new("acc-a")).unwrap();
+    let ticket = bridge.register(5, Path::new("acc-a"), true).unwrap();
 
     assert!(bridge.linked(5));
     assert!(!bridge.linked(6));
@@ -1383,6 +1418,7 @@ fn bridge_test_helper() {
     let env = Env {
         bridge: var(BRIDGE_VAR),
         token: var(TOKEN_VAR),
+        messages: var(MESSAGES_VAR).is_some(),
         ..Env::default()
     };
     mcp::run(io::stdin().lock(), io::stdout(), env);
@@ -1391,7 +1427,7 @@ fn bridge_test_helper() {
 #[test]
 fn a_killed_helpers_message_leaves_the_popup_and_its_late_sends_are_refused() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register(5, Path::new("acc-a")).unwrap();
+    let ticket = world.bridge.register(5, Path::new("acc-a"), true).unwrap();
     let mut helper = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "bridge::tests::bridge_test_helper"])
         .env(AS_HELPER, "1")
@@ -1473,6 +1509,14 @@ impl Hooks for HeldHooks {
     }
 
     fn read_by(&self, _: TabId, _: TabId) {}
+
+    fn read_checklist(&self, _tab: TabId) -> (String, bool) {
+        (String::new(), false)
+    }
+
+    fn update_checklist(&self, _tab: TabId, _changes: &Changes) -> (String, bool) {
+        (String::new(), false)
+    }
 }
 
 #[test]
@@ -1506,4 +1550,91 @@ fn snapshots_go_out_in_the_order_they_are_taken() {
 
     let order: Vec<Vec<u64>> = sent.try_iter().map(|s| s.sender_gone).collect();
     assert_eq!(order, [vec![], vec![7]]);
+}
+
+#[test]
+fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
+    let mut world = World::new("2.1.317");
+    let theirs = Change::Add {
+        text: Raw("FAKE-SECRET of tab 2".to_owned()),
+    };
+    world.peeks.lists.by_user(2, &theirs).unwrap();
+
+    world
+        .helper(1)
+        .call("update_checklist", &json!({"add": ["mine"]}));
+    let (mine, error) = world.helper(1).result();
+    assert!(!error);
+    assert!(mine.ends_with("1 [ ] mine"), "{mine}");
+    // Item 1 is in both lists, and the call names a tab as another chat might try to.
+    world
+        .helper(1)
+        .call("update_checklist", &json!({"tab": 2, "remove": [1]}));
+    assert!(world.helper(1).result().1);
+    world
+        .helper(1)
+        .call("update_checklist", &json!({"remove": [1]}));
+    assert!(!world.helper(1).result().1);
+    world.helper(1).call("read_checklist", &json!({"tab": "2"}));
+    assert_eq!(world.helper(1).result().0, "The checklist is empty.");
+
+    world.helper(2).call("read_checklist", &json!({}));
+    let (text, _) = world.helper(2).result();
+    assert!(text.ends_with("1 [ ] FAKE-SECRET of tab 2"), "{text}");
+}
+
+#[test]
+fn with_messages_off_a_tab_has_its_checklist_and_nothing_else() {
+    let mut world = World::new("2.1.317");
+    let ticket = world.bridge.register(5, Path::new("acc-b"), false).unwrap();
+    assert!(!ticket.env.iter().any(|(name, _)| *name == MESSAGES_VAR));
+    let mut helper = Helper::start(&ticket, None, None);
+
+    helper.call("update_checklist", &json!({"add": ["still here"]}));
+    assert!(helper.result().0.ends_with("1 [ ] still here"));
+    helper.send_to_tab("1", "hi");
+    assert!(helper.result().1);
+
+    // Past the helper, with the token alone, as any program the chat starts could.
+    let name = world.bridge.0.as_ref().unwrap().name.clone();
+    let asks = [
+        AskKind::List,
+        AskKind::Read { to: "1".to_owned() },
+        AskKind::Send {
+            call: "1".to_owned(),
+            to: "1".to_owned(),
+            message: "hi".to_owned(),
+        },
+        AskKind::Listen {
+            messaging: true,
+            pipe: None,
+            run: "r".to_owned(),
+        },
+    ];
+    for kind in asks {
+        let stream = link::connect(&name).unwrap().unwrap();
+        let ask = Ask {
+            token: ticket.token.clone(),
+            kind,
+        };
+        let mut out = &stream;
+        writeln!(out, "{}", serde_json::to_string(&ask).unwrap()).unwrap();
+        let mut answer = String::new();
+        BufReader::new(&stream).read_line(&mut answer).unwrap();
+        let reply: Reply = serde_json::from_str(&answer).unwrap();
+        assert!(matches!(reply, Reply::Refused { .. }), "{answer}");
+    }
+
+    world.helper(1).call("list_tabs", &json!({}));
+    assert!(!world.helper(1).result().0.contains("\"5\""));
+    world.helper(1).send_to_tab("5", "hi");
+    assert!(world.helper(1).result().1);
+    thread::sleep(HELLO_WAIT + Duration::from_millis(100));
+    let snapshot = world.bridge.snapshot();
+    assert!(snapshot.pending.is_empty());
+    assert!(
+        !snapshot.notes.iter().any(|n| n.tab == 5),
+        "no fault to show"
+    );
+    assert!(world.bridge.linked(5));
 }

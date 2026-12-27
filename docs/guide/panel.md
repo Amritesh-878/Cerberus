@@ -4,7 +4,7 @@ Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The
 
 | Card | What it shows |
 |---|---|
-| **Environment** | The tab's account, folders and branch, and **Start a task…** |
+| **Environment** | The tab's account, folders and branch, its **Checklist**, and **Start a task…** |
 | **Context** | How full the chat is |
 | **Outputs** | The files that the chat wrote |
 | **Background tasks** | Its background commands and subagents |
@@ -12,6 +12,18 @@ Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The
 | **Changes** | What changed in each repo, and its pull requests |
 | **Skills** | The skills that the chat can use |
 | **Connectors** | The MCP servers it's set up with |
+
+## Keep a checklist
+
+Each Claude Code tab has a checklist for what you want to keep in sight, like open questions and things to test. Click **Checklist** on **Environment** to open it. The row shows how many items are ticked.
+
+Ask Claude to put something on the list, or add it yourself. You can both add, tick, edit and remove items. Claude changes the list without asking you first, and you see each change at once. To be asked, or to block it, add `mcp__cerberus__update_checklist` to `ask` or `deny` in Claude Code's own permission settings.
+
+Drag an item by its dots to move it. You can also Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes the ticked ones.
+
+Cerberus types nothing into the chat when you change the list. Claude sees your changes the next time it reads the list, so tell it to look if they matter now.
+
+The list belongs to the tab. It stays when you type `/clear`, restart Cerberus or move the chat to another account, and it's deleted when you close the tab. It holds up to 100 items of 200 characters each.
 
 ## Read what a chat wrote
 

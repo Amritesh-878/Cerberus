@@ -24,11 +24,14 @@ pub struct Env {
 
 impl Env {
     pub fn from_process() -> Self {
+        Self::read(|name| std::env::var_os(name))
+    }
+
+    fn read(var: impl Fn(&str) -> Option<OsString>) -> Self {
         Self {
-            pipe: std::env::var_os(PIPE_VAR),
-            token: std::env::var_os(TOKEN_VAR),
-            messages: std::env::var_os(crate::bridge::wire::TOKEN_VAR)
-                .is_some_and(|v| !v.is_empty()),
+            pipe: var(PIPE_VAR),
+            token: var(TOKEN_VAR),
+            messages: var(crate::bridge::wire::MESSAGES_VAR).is_some_and(|v| !v.is_empty()),
         }
     }
 }
@@ -92,4 +95,20 @@ fn send(env: &Env, event: Event) -> io::Result<()> {
     bytes.push(b'\n');
     (&stream).write_all(&bytes)?;
     link::finish(&stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tab_with_only_a_checklist_never_sends_its_replies() {
+        let messages = |set: &[&str]| {
+            Env::read(|name| set.contains(&name).then(|| OsString::from("1"))).messages
+        };
+        let token = crate::bridge::wire::TOKEN_VAR;
+
+        assert!(!messages(&[PIPE_VAR, TOKEN_VAR, token]));
+        assert!(messages(&[token, crate::bridge::wire::MESSAGES_VAR]));
+    }
 }

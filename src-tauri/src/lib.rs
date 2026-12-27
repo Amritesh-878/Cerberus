@@ -6,6 +6,7 @@ mod bash;
 mod blocking;
 mod bridge;
 mod cards;
+mod checklist;
 mod cli_link;
 mod cli_script;
 mod commands;
@@ -49,7 +50,7 @@ use tauri::{Emitter, Manager, RunEvent};
 
 use crate::accounts::Accounts;
 use crate::bridge::Bridge;
-use crate::bridge::spawn::Messages;
+use crate::bridge::spawn::Server;
 use crate::findchat::ChatFinder;
 use crate::handover::{LAST_LOOK_WAIT, RunningTabs};
 use crate::live::Live;
@@ -129,7 +130,7 @@ pub fn run() {
             let config_dir = paths.app_config_dir()?;
             app.manage(Accounts::new(&config_dir, paths.home_dir()?));
             app.manage(Suggestions::new(&paths.app_data_dir()?));
-            app.manage(Messages::prepare(&paths.app_data_dir()?));
+            app.manage(Server::prepare(&paths.app_data_dir()?));
             // Without it shell tabs start as before, and Settings says why.
             let bin = wrapper::install(&paths.app_data_dir()?).map_err(|e| e.to_string());
             if let Err(e) = &bin {
@@ -149,7 +150,16 @@ pub fn run() {
                 // Fails only once the window is gone, and then nobody is left to show it.
                 let _ = handle.emit("tree-save", failure);
             };
-            app.manage(Saved::open(&config_dir.join(saved::FILE_NAME), report));
+            let tabs_file = config_dir.join(saved::FILE_NAME);
+            let had_tabs = tabs_file.exists();
+            let saved = Saved::open(&tabs_file, report);
+            app.manage(checklist::app::open(
+                app.handle(),
+                &config_dir,
+                &saved,
+                had_tabs,
+            ));
+            app.manage(saved);
             app.manage(tokens::app::TokenLedger(std::sync::Mutex::new(
                 tokens::Ledger::new(paths.app_data_dir()?.join("usage.db")),
             )));
@@ -262,6 +272,8 @@ pub fn run() {
             panel::agy::panel_agy_plugins,
             panel::agy::panel_agy_servers,
             messages::set_messages,
+            checklist::app::checklists_view,
+            checklist::app::checklist_change,
             cards::live_view,
             tokens::app::usage_tokens,
             cards::live_dismiss,

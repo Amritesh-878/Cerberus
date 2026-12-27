@@ -13,19 +13,93 @@ use crate::bridge::inbox::{self, Letter};
 use crate::bridge::link;
 use crate::bridge::lock;
 use crate::bridge::wire::{
-    Ask, AskKind, BRIDGE_VAR, CHILD_TOKEN_VAR, MOST_LINE, MOST_MESSAGE, MOST_WAIT_S, Order,
-    Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
+    Ask, AskKind, BRIDGE_VAR, CHILD_TOKEN_VAR, MESSAGES_VAR, MOST_LINE, MOST_MESSAGE, MOST_WAIT_S,
+    Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
 };
+use crate::checklist::list::{MOST_ITEMS, MOST_TEXT};
 
 const PROTOCOL: &str = "2025-06-18";
 const FACTS_TRIES: u32 = 300;
 const FACTS_GAP: Duration = Duration::from_secs(1);
 const DEFAULT_WAIT_S: u64 = 600;
 
-const INSTRUCTIONS: &str = "Cerberus runs this chat in a tab. To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
+pub const READ_CHECKLIST: &str = "read_checklist";
+pub const UPDATE_CHECKLIST: &str = "update_checklist";
 
-fn tools() -> Value {
-    json!([
+const CHECKLIST: &str = "Cerberus runs this chat in a tab, and the tab has a checklist that the user can open beside the chat and edit too. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
+
+const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
+
+fn instructions(messages: bool) -> String {
+    if messages {
+        format!("{CHECKLIST} {MESSAGES}")
+    } else {
+        CHECKLIST.to_owned()
+    }
+}
+
+fn tools(messages: bool) -> Vec<Value> {
+    let mut tools = if messages {
+        message_tools()
+    } else {
+        Vec::new()
+    };
+    tools.extend(checklist_tools());
+    tools
+}
+
+fn checklist_tools() -> Vec<Value> {
+    let numbers = |what: &str| {
+        json!({
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 },
+            "description": format!("Numbers of the items to {what}, from read_checklist.")
+        })
+    };
+    vec![
+        json!({
+            "name": READ_CHECKLIST,
+            "description": "Read this tab's checklist: each item's number, tick and text, and what the user changed since you last looked. The user keeps the list open beside the chat and edits it too.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true }
+        }),
+        json!({
+            "name": UPDATE_CHECKLIST,
+            "description": "Change this tab's checklist: what the user wants to keep in sight across the chat, such as open questions, things to test and follow-ups. Not for the steps of your current work; your own to-do list has those. One call can do several changes, and either all of them happen or none. Returns the list as it is after.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "add": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": format!("New items, put at the end. One line each, at most {MOST_TEXT} characters; the list holds {MOST_ITEMS}.")
+                    },
+                    "tick": numbers("mark done"),
+                    "untick": numbers("mark not done"),
+                    "edit": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "integer", "minimum": 1, "description": "The item's number." },
+                                "text": { "type": "string", "description": "Its new text, whole." }
+                            },
+                            "required": ["id", "text"],
+                            "additionalProperties": false
+                        },
+                        "description": "Items to reword."
+                    },
+                    "remove": numbers("take off the list")
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        }),
+    ]
+}
+
+fn message_tools() -> Vec<Value> {
+    let Value::Array(tools) = json!([
         {
             "name": "send_to_tab",
             "description": "Send a message to a Claude chat in another Cerberus tab, on another account. The user approves, edits or rejects it before it is delivered; the result says which, and a reply comes back as a new message.",
@@ -72,7 +146,10 @@ fn tools() -> Value {
             },
             "annotations": { "readOnlyHint": true }
         }
-    ])
+    ]) else {
+        return Vec::new();
+    };
+    tools
 }
 
 /// What the helper is given by Cerberus and by Claude Code, read once at start.
@@ -83,6 +160,8 @@ pub struct Env {
     pub socket: Option<String>,
     pub child_token: Option<String>,
     pub config_dir: Option<PathBuf>,
+    /// Without it the chat gets only its checklist.
+    pub messages: bool,
 }
 
 impl Env {
@@ -96,6 +175,7 @@ impl Env {
             config_dir: var("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
                 .or_else(|| dirs::home_dir().map(|home| home.join(".claude"))),
+            messages: var(MESSAGES_VAR).is_some(),
         }
     }
 
@@ -161,7 +241,7 @@ enum Step {
     Nothing,
 }
 
-fn step(message: &Value) -> Step {
+fn step(message: &Value, messages: bool) -> Step {
     let id = message.get("id").cloned();
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let result = |id: Value, result: Value| {
@@ -176,12 +256,12 @@ fn step(message: &Value) -> Step {
                     "protocolVersion": asked.unwrap_or(PROTOCOL),
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "cerberus", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": INSTRUCTIONS
+                    "instructions": instructions(messages)
                 }),
             )
         }
         (Some("ping"), Some(id)) => result(id, json!({})),
-        (Some("tools/list"), Some(id)) => result(id, json!({ "tools": tools() })),
+        (Some("tools/list"), Some(id)) => result(id, json!({ "tools": tools(messages) })),
         (Some("tools/call"), Some(id)) => Step::Call {
             id,
             name: params
@@ -206,7 +286,17 @@ fn text_result(text: &str, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
 
-fn call_tool(client: Option<&Client>, call: String, name: &str, args: &Value) -> Value {
+fn call_tool(
+    client: Option<&Client>,
+    messages: bool,
+    call: String,
+    name: &str,
+    args: &Value,
+) -> Value {
+    if name == READ_CHECKLIST || name == UPDATE_CHECKLIST {
+        return checklist(client, name, args);
+    }
+    let client = client.filter(|_| messages);
     let Some(client) = client else {
         return text_result(
             "Cerberus messages are off in this tab: it was not started by Cerberus with messages on.",
@@ -253,6 +343,38 @@ fn call_tool(client: Option<&Client>, call: String, name: &str, args: &Value) ->
             }
         }
         other => text_result(&format!("There is no tool named {other}."), true),
+    }
+}
+
+fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
+    let Some(client) = client else {
+        return text_result(
+            "This chat was not started by Cerberus, so it has no checklist.",
+            true,
+        );
+    };
+    let kind = if name == READ_CHECKLIST {
+        AskKind::ReadChecklist
+    } else {
+        if args.to_string().len() > MOST_MESSAGE {
+            let reason = format!(
+                "That is too much for one call. Nothing was changed. An item is at most {MOST_TEXT} characters, and the list holds {MOST_ITEMS}."
+            );
+            return text_result(&reason, true);
+        }
+        // Not the reader's own error, which would quote the text.
+        let Ok(changes) = serde_json::from_value(args.clone()) else {
+            return text_result(
+                "update_checklist could not read that. Nothing was changed. It takes add (a list of texts), tick, untick and remove (lists of item numbers) and edit (a list of id and text).",
+                true,
+            );
+        };
+        AskKind::UpdateChecklist { changes }
+    };
+    match client.ask(kind) {
+        Ok(Reply::Told { text, error }) => text_result(&text, error),
+        Ok(_) => text_result("Cerberus sent an answer this helper cannot read.", true),
+        Err(e) => text_result(&format!("Cerberus is not reachable: {e}"), true),
     }
 }
 
@@ -401,7 +523,9 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
     let env = Arc::new(env);
     // Call ids start over in each run, so the bridge sees them under this run's own tag.
     let run_tag = link::random_hex(8).unwrap_or_else(|_| std::process::id().to_string());
-    if let Some(client) = &client {
+    let messages = env.messages;
+    // Without messages the app has no orders for this tab.
+    if let Some(client) = client.as_ref().filter(|_| messages) {
         let (client, env, run) = (Arc::clone(client), Arc::clone(&env), run_tag.clone());
         thread::spawn(move || {
             if let Err(e) = follow_orders(&client, &env, run) {
@@ -422,7 +546,7 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
             );
             continue;
         };
-        match step(&message) {
+        match step(&message, messages) {
             Step::Reply(reply) => send(&out, &reply),
             Step::Call { id, name, args } => {
                 let key = id.to_string();
@@ -431,7 +555,7 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
                 let (out, client, cancelled) =
                     (Arc::clone(&out), client.clone(), Arc::clone(&cancelled));
                 thread::spawn(move || {
-                    let result = call_tool(client.as_deref(), call, &name, &args);
+                    let result = call_tool(client.as_deref(), messages, call, &name, &args);
                     // A cancelled request gets no response.
                     if lock(&cancelled).remove(&key) == Some(false) {
                         send(&out, &json!({"jsonrpc": "2.0", "id": id, "result": result}));
@@ -441,7 +565,7 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
             Step::Cancel(key) => {
                 if let Some(flag) = lock(&cancelled).get_mut(&key) {
                     *flag = true;
-                    if let Some(client) = client.clone() {
+                    if let Some(client) = client.clone().filter(|_| messages) {
                         let call = format!("{run_tag}:{key}");
                         thread::spawn(move || {
                             let _ = client.ask(AskKind::Cancel { call });
@@ -460,10 +584,13 @@ mod tests {
 
     #[test]
     fn initialize_names_the_tool_and_says_how_to_reply() {
-        let Step::Reply(reply) = step(&json!({
-            "jsonrpc": "2.0", "id": 0, "method": "initialize",
-            "params": { "protocolVersion": "2025-03-26", "capabilities": {} }
-        })) else {
+        let Step::Reply(reply) = step(
+            &json!({
+                "jsonrpc": "2.0", "id": 0, "method": "initialize",
+                "params": { "protocolVersion": "2025-03-26", "capabilities": {} }
+            }),
+            true,
+        ) else {
             panic!("no reply");
         };
 
@@ -477,9 +604,11 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_are_send_list_wait_and_read() {
-        let Step::Reply(reply) = step(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
-        else {
+    fn the_tools_are_the_message_ones_and_the_checklist() {
+        let Step::Reply(reply) = step(
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            true,
+        ) else {
             panic!("no reply");
         };
 
@@ -491,15 +620,77 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["send_to_tab", "list_tabs", "wait_for_tab", "read_tab"]
+            [
+                "send_to_tab",
+                "list_tabs",
+                "wait_for_tab",
+                "read_tab",
+                "read_checklist",
+                "update_checklist"
+            ]
         );
+    }
+
+    #[test]
+    fn with_messages_off_only_the_checklist_is_offered_or_mentioned() {
+        let names: Vec<_> = tools(false).iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(names, ["read_checklist", "update_checklist"]);
+        let said = instructions(false);
+        assert!(said.contains("read_checklist") && !said.contains("send_to_tab"));
+        let client = Client {
+            name: link::name_for("nobody-listens"),
+            token: "t".to_owned(),
+        };
+
+        let refused = call_tool(
+            Some(&client),
+            false,
+            "1".to_owned(),
+            "send_to_tab",
+            &json!({"tab": "2", "message": "hi"}),
+        );
+
+        let text = refused["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("off in this tab"), "{text}");
+    }
+
+    #[test]
+    fn no_checklist_tool_takes_a_tab() {
+        for tool in checklist_tools() {
+            assert!(tool["inputSchema"]["properties"].get("tab").is_none());
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        }
+    }
+
+    #[test]
+    fn a_checklist_call_that_does_not_read_is_refused_without_its_text() {
+        let client = Client {
+            name: link::name_for("nobody-listens"),
+            token: "t".to_owned(),
+        };
+        let long = "FAKE-SECRET".repeat(MOST_MESSAGE);
+        for args in [
+            json!({"add": "FAKE-SECRET"}),
+            json!({"tick": ["FAKE-SECRET"]}),
+            json!({"tab": 4, "add": ["FAKE-SECRET"]}),
+            json!({"add": [long]}),
+        ] {
+            let result = checklist(Some(&client), UPDATE_CHECKLIST, &args);
+
+            let text = result["content"][0]["text"].as_str().unwrap();
+            assert_eq!(result["isError"], true);
+            assert!(text.contains("Nothing was changed") && !text.contains("FAKE"));
+        }
     }
 
     #[test]
     fn calls_cancels_and_unknown_methods_are_told_apart() {
         assert_eq!(
-            step(&json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
-                "params": {"name": "send_to_tab", "arguments": {"tab": "2", "message": "hi"}}})),
+            step(
+                &json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": {"name": "send_to_tab", "arguments": {"tab": "2", "message": "hi"}}}),
+                true
+            ),
             Step::Call {
                 id: json!(4),
                 name: "send_to_tab".to_owned(),
@@ -508,17 +699,22 @@ mod tests {
         );
         assert_eq!(
             step(
-                &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 4}})
+                &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 4}}),
+                true
             ),
             Step::Cancel("4".to_owned())
         );
         assert_eq!(
-            step(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})),
+            step(
+                &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                true
+            ),
             Step::Nothing
         );
-        let Step::Reply(reply) =
-            step(&json!({"jsonrpc": "2.0", "id": 9, "method": "resources/list"}))
-        else {
+        let Step::Reply(reply) = step(
+            &json!({"jsonrpc": "2.0", "id": 9, "method": "resources/list"}),
+            true,
+        ) else {
             panic!("no reply");
         };
         assert_eq!(reply["error"]["code"], -32601);
@@ -526,7 +722,7 @@ mod tests {
 
     #[test]
     fn a_tab_not_started_by_cerberus_says_messages_are_off() {
-        let result = call_tool(None, "1".to_owned(), "send_to_tab", &json!({}));
+        let result = call_tool(None, true, "1".to_owned(), "send_to_tab", &json!({}));
 
         assert_eq!(result["isError"], true);
         assert!(

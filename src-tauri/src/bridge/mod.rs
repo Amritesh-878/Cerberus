@@ -29,6 +29,7 @@ use crate::bridge::check::Sighting;
 use crate::bridge::deliver::{Landed, land, prefill_into};
 use crate::bridge::queue::{Pending, PendingView, Queue};
 use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
+use crate::checklist::chat::Changes;
 use crate::pty::SessionId;
 use crate::saved::TabId;
 
@@ -94,6 +95,9 @@ pub trait Hooks: Send + Sync + 'static {
     fn asks(&self, tab: TabId) -> bool;
     /// Another tab's chat read this tab's reply, so the tab can say so.
     fn read_by(&self, tab: TabId, reader: TabId);
+    /// The tab's checklist for its own chat, and whether the answer reads as an error.
+    fn read_checklist(&self, tab: TabId) -> (String, bool);
+    fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -198,10 +202,15 @@ struct TabLink {
     ended: VecDeque<String>,
     /// A shell tab's link, held for a `claude` that may never be typed, so no hello is no fault.
     waits: bool,
+    /// Without messages the tab has only its checklist: it can neither send nor be seen by others.
+    messages: bool,
 }
 
 impl TabLink {
     fn note(&self) -> Option<(Note, Option<Why>)> {
+        if !self.messages {
+            return None;
+        }
         let Some(hello) = &self.hello else {
             let late = !self.waits && self.born.elapsed() >= HELLO_WAIT;
             return late.then_some((Note::Off, None));
@@ -361,16 +370,16 @@ impl Bridge {
     }
 
     /// Links a `claude` tab about to start under the account whose config dir is `home`.
-    pub fn register(&self, tab: TabId, home: &Path) -> Option<Ticket> {
-        self.link(tab, home, false)
+    pub fn register(&self, tab: TabId, home: &Path, messages: bool) -> Option<Ticket> {
+        self.link(tab, home, false, messages)
     }
 
     /// Links a shell tab, for a `claude` typed in it through the wrapper.
-    pub fn register_shell(&self, tab: TabId, home: &Path) -> Option<Ticket> {
-        self.link(tab, home, true)
+    pub fn register_shell(&self, tab: TabId, home: &Path, messages: bool) -> Option<Ticket> {
+        self.link(tab, home, true, messages)
     }
 
-    fn link(&self, tab: TabId, home: &Path, waits: bool) -> Option<Ticket> {
+    fn link(&self, tab: TabId, home: &Path, waits: bool, messages: bool) -> Option<Ticket> {
         let core = self.0.as_ref()?;
         let token = match link::random_hex(32) {
             Ok(token) => token,
@@ -394,6 +403,7 @@ impl Bridge {
                 sighting: None,
                 ended: VecDeque::new(),
                 waits,
+                messages,
             },
         );
         let weak = Arc::downgrade(core);
@@ -404,13 +414,14 @@ impl Bridge {
                 core.changed();
             }
         });
-        Some(Ticket {
-            env: vec![
-                (wire::BRIDGE_VAR, OsString::from(&core.name)),
-                (wire::TOKEN_VAR, OsString::from(&token)),
-            ],
-            token,
-        })
+        let mut env = vec![
+            (wire::BRIDGE_VAR, OsString::from(&core.name)),
+            (wire::TOKEN_VAR, OsString::from(&token)),
+        ];
+        if messages {
+            env.push((wire::MESSAGES_VAR, OsString::from("1")));
+        }
+        Some(Ticket { token, env })
     }
 
     /// Whether the tab's running chat was started with the `cerberus` server.

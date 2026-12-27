@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::checklist::chat::Changes;
+
 /// The longest message a tab may send; it must fit Claude Code's 1 MiB inbox line once escaped.
 pub const MOST_MESSAGE: usize = 64 * 1024;
 /// The most of a reply `read_tab` hands back.
@@ -13,6 +15,8 @@ pub const MOST_LINE: u64 = 1024 * 1024;
 
 pub const BRIDGE_VAR: &str = "CERBERUS_BRIDGE";
 pub const TOKEN_VAR: &str = "CERBERUS_BRIDGE_TOKEN";
+/// Set only with messages on; the token alone reaches just the tab's checklist.
+pub const MESSAGES_VAR: &str = "CERBERUS_MESSAGES";
 pub const SOCKET_VAR: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 pub const CHILD_TOKEN_VAR: &str = "CLAUDE_CODE_MESSAGING_TOKEN";
 
@@ -62,6 +66,11 @@ pub enum AskKind {
     /// The tab's last finished reply; nothing is typed or sent.
     Read {
         to: String,
+    },
+    /// The tab's own checklist; which tab is known by the token alone.
+    ReadChecklist,
+    UpdateChecklist {
+        changes: Changes,
     },
     /// The answer to `Order::Deliver` with the same id.
     Delivered {
