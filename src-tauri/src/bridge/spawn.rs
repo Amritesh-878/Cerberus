@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 pub const SEND_TOOL: &str = "mcp__cerberus__send_to_tab";
+/// Run without Claude Code's question, since they touch only the list the user sees; never the whole server.
+const CHECKLIST_TOOLS: &str = "mcp__cerberus__read_checklist,mcp__cerberus__update_checklist";
 const CONFIG_FILE: &str = "mcp.json";
 // Claude Code caps a server's call timeout at the largest 32-bit millisecond count, ~24 days.
 const CALL_TIMEOUT_MS: u64 = 2_147_483_647;
@@ -47,10 +49,14 @@ impl Server {
             return args.to_vec();
         };
         // The `=` form, since both flags take several values and would swallow what follows.
-        let mut with = vec![format!("--mcp-config={}", config.display())];
+        let mut allowed = CHECKLIST_TOOLS.to_owned();
         if messages {
-            with.push(format!("--allowedTools={SEND_TOOL}"));
+            allowed = format!("{allowed},{SEND_TOOL}");
         }
+        let mut with = vec![
+            format!("--mcp-config={}", config.display()),
+            format!("--allowedTools={allowed}"),
+        ];
         with.extend_from_slice(args);
         with
     }
@@ -98,7 +104,7 @@ mod tests {
             args,
             [
                 "--mcp-config=/data/mcp.json",
-                "--allowedTools=mcp__cerberus__send_to_tab",
+                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__send_to_tab",
                 "--model",
                 "opus"
             ]
@@ -114,9 +120,14 @@ mod tests {
 
         let args = server.args(&["--continue".to_owned()], false);
 
-        assert_eq!(args.first().unwrap(), "--mcp-config=/data/mcp.json");
-        assert_eq!(args.last().unwrap(), "--continue");
-        assert!(!args.iter().any(|a| a.contains(SEND_TOOL)));
+        assert_eq!(
+            args,
+            [
+                "--mcp-config=/data/mcp.json",
+                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist",
+                "--continue"
+            ]
+        );
     }
 
     #[test]
