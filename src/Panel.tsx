@@ -15,6 +15,7 @@ import { AccountTag } from "./AccountTag";
 import { Card, Row } from "./Cards";
 import {
   BranchIcon,
+  ChecklistIcon,
   CloseIcon,
   CodeIcon,
   DiffIcon,
@@ -102,6 +103,9 @@ export function Panel(props: {
   onEditEnvironment: () => void;
   /** Set for a planner tab, or a tab under one, which can open a task's coder tab. */
   onStartTask?: () => void;
+  /** What the shown tab's Checklist row says at its end; none for a tab without a checklist. */
+  checklist?: string;
+  onOpenChecklist?: () => void;
   /** A new shell or Claude tab in a folder, beside the shown tab. */
   onOpenTab: (folder: string, kind: TabKind) => void;
   /** Saves a folder to the shown tab, as Edit environment's Add folder does. */
@@ -367,6 +371,19 @@ export function Panel(props: {
             </For>
             <Show when={branchText(changes())}>
               {(branch) => <Row icon={<BranchIcon />} text={branch()} />}
+            </Show>
+            <Show when={props.checklist}>
+              {(count) => (
+                <Row
+                  icon={<ChecklistIcon />}
+                  text="Checklist"
+                  meta={count()}
+                  title="What you and Claude keep in sight for this tab"
+                  onClick={() => {
+                    props.onOpenChecklist?.();
+                  }}
+                />
+              )}
             </Show>
             <Show when={props.onStartTask !== undefined}>
               <Row

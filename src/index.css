@@ -2531,6 +2531,126 @@ button.card-row:focus-visible,
   margin-top: 6px;
 }
 
+/* A tab's checklist: only the list scrolls, so the field to add one stays in view. */
+.check-list {
+  max-height: min(52vh, 440px);
+  padding: 0;
+  margin: 4px -6px 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.check-item {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+  padding: 4px 6px;
+  border-radius: var(--radius);
+}
+
+.check-item:not(.editing):hover {
+  background: #262626;
+}
+
+.check-item.dragging {
+  opacity: 0.5;
+}
+
+.check-item:is(.drop-before, .drop-after)::before {
+  position: absolute;
+  right: 6px;
+  left: 6px;
+  height: 2px;
+  content: "";
+  background: var(--dim);
+  border-radius: 1px;
+}
+
+.check-item.drop-before::before {
+  top: 0;
+}
+
+.check-item.drop-after::before {
+  bottom: 0;
+}
+
+.check-grip {
+  color: var(--faint);
+  cursor: grab;
+  touch-action: none;
+}
+
+.check-label {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: flex-start;
+  min-width: 0;
+  padding: 2px 0;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.check-label input {
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.check-label input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.check-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.check-item.done .check-text {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.check-item.editing {
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.check-item.editing textarea {
+  resize: vertical;
+}
+
+.check-item.editing .note {
+  margin: 0;
+}
+
+.check-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.checklist .error {
+  margin: 8px 0 0;
+}
+
+.check-foot {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--height-small);
+  margin-top: 10px;
+}
+
+.check-foot .note {
+  margin: 0;
+}
+
 .notice-popup p {
   margin: 0;
   font-size: 13px;
