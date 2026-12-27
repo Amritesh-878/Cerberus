@@ -2062,8 +2062,10 @@ kbd {
   display: flex;
   gap: 6px;
   align-items: center;
-  padding: 0;
-  margin-bottom: 12px;
+
+  /* Pulled left by its own padding, so the text stays in line with the page's. */
+  padding: 0 8px;
+  margin: 0 0 12px -8px;
   color: var(--accent);
   background: none;
   border: 0;

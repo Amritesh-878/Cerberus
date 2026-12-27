@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import { cleanup, open, ptyCore, renderApp, SAVED } from "./harness";
+import {
+  cleanup,
+  open,
+  openSettings,
+  ptyCore,
+  renderApp,
+  SAVED,
+  settle,
+} from "./harness";
 import css from "./index.css?raw";
 import type { Segment } from "./live";
 import type { SavedTab } from "./saved";
@@ -65,6 +73,7 @@ function appWith(accounts: number) {
       agy: { fiveHour: [], sevenDay: [] },
       agyWarning: null,
     }),
+    update_about: () => ({ version: "1.0.0", packageManaged: false }),
     tree_load: () => ({
       tree: {
         projects: [{ id: 1, name: "alpha", folder: String.raw`C:\alpha` }],
@@ -76,6 +85,10 @@ function appWith(accounts: number) {
     }),
   });
   return { root, spawned: pty.spawned };
+}
+
+function px(value: string): number {
+  return Number.parseFloat(value) || 0;
 }
 
 /** The text of each cell under the column its style puts it in; a cell the grid would place by its order has none. */
@@ -109,3 +122,20 @@ test.each([1, 2])(
     }
   },
 );
+
+test("the hover box of What's new in this version leaves room around its text", async () => {
+  const root = await appWith(1).root;
+  openSettings(root);
+  await settle();
+
+  const toggle = [...root.querySelectorAll("button")].find((b) =>
+    b.textContent.startsWith("What's new"),
+  );
+  if (!toggle) throw new Error("no notes button");
+  const style = getComputedStyle(toggle);
+
+  expect(px(style.paddingLeft)).toBeGreaterThanOrEqual(6);
+  expect(px(style.paddingRight)).toBeGreaterThanOrEqual(6);
+  // The text still starts where the lines above and below it do.
+  expect(px(style.marginLeft)).toBe(-px(style.paddingLeft));
+});
