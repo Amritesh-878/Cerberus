@@ -24,4 +24,4 @@ Cerberus shows no popup for these two. Claude Code asks you before it uses them,
 
 ## Turn it off
 
-Switch off **Messages between accounts** in Settings. Tabs you open after that start without the tools.
+Switch off **Messages between accounts** in Settings. Tabs you open after that start without the message tools. They keep their [checklist](panel.md#keep-a-checklist).
