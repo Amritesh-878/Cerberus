@@ -7,7 +7,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -272,7 +272,11 @@ struct Live {
     /// Set once the app starts to quit; a chat that exits after that was closed with it, not ended.
     quitting: AtomicBool,
     cases: Mutex<Cases>,
+    on_disk: Arc<OnDisk>,
 }
+
+/// Told every tab the file holds, each time it is up to date.
+type OnDisk = OnceLock<Box<dyn Fn(&HashSet<TabId>) + Send + Sync>>;
 
 /// Each folder's spelling on disk, looked up once per folder text while a tab or project still uses it.
 #[derive(Default)]
@@ -346,7 +350,9 @@ impl Saved {
         let (tx, rx) = mpsc::channel();
         let shared = Arc::clone(&snapshot);
         let written = lock(&snapshot).clone();
-        let thread = thread::spawn(move || save_loop(store, &shared, written, &rx, report));
+        let on_disk = Arc::<OnDisk>::default();
+        let told = Arc::clone(&on_disk);
+        let thread = thread::spawn(move || save_loop(store, &shared, written, &rx, report, &told));
         Live {
             snapshot,
             notice,
@@ -354,6 +360,7 @@ impl Saved {
             thread: Mutex::new(Some(thread)),
             quitting: AtomicBool::new(false),
             cases: Mutex::default(),
+            on_disk,
         }
     }
 
@@ -362,6 +369,13 @@ impl Saved {
             .as_ref()
             .as_ref()
             .map_err(|e| TreeError::Unavailable(e.clone()))
+    }
+
+    /// For what goes with a tab: a tab is gone for good only once the file says so. Set once.
+    pub fn when_on_disk(&self, hear: impl Fn(&HashSet<TabId>) + Send + Sync + 'static) {
+        if let Ok(live) = self.live() {
+            let _ = live.on_disk.set(Box::new(hear));
+        }
     }
 
     pub fn load(&self) -> Result<Loaded, TreeError> {
@@ -745,6 +759,7 @@ fn save_loop(
     mut written: Snapshot,
     rx: &Receiver<Message>,
     report: impl Fn(Option<&str>),
+    on_disk: &OnDisk,
 ) {
     let mut failure: Option<String> = None;
     loop {
@@ -779,6 +794,11 @@ fn save_loop(
         if outcome != failure {
             report(outcome.as_deref());
             failure = outcome;
+        }
+        if failure.is_none()
+            && let Some(hear) = on_disk.get()
+        {
+            hear(&written.tree.tabs.iter().map(|t| t.id).collect());
         }
         for reply in waiting {
             let _ = reply.send(());
@@ -1269,6 +1289,25 @@ pub(crate) mod tests {
         );
         assert_eq!(reports.recv_timeout(wait).unwrap(), None);
         assert_eq!(lock(&kept).as_ref().map(|s| &s.tree), Some(&two_projects()));
+    }
+
+    #[test]
+    fn what_goes_with_a_tab_hears_of_it_only_once_the_file_has_it() {
+        let (saved, kept, reports) = flaky(1);
+        let (tx, heard) = mpsc::channel();
+        let disk = Arc::clone(&kept);
+        saved.when_on_disk(move |tabs| {
+            let written = lock(&disk).is_some();
+            let _ = tx.send((written, tabs.len()));
+        });
+
+        saved.save(two_projects()).unwrap();
+
+        let wait = RETRY * 3;
+        assert!(reports.recv_timeout(wait).unwrap().is_some());
+        assert!(heard.try_recv().is_err(), "told before it was saved");
+        let tabs = two_projects().tabs.len();
+        assert_eq!(heard.recv_timeout(wait).unwrap(), (true, tabs));
     }
 
     #[test]

@@ -56,7 +56,7 @@ impl Default for Peeks {
         let path = dir.path().join("checklists.json");
         let tabs = Tabs::Saved((1..=5).collect());
         Self {
-            lists: Arc::new(Checklists::open(&path, &tabs, |_, _| {})),
+            lists: Arc::new(Checklists::open(&path, &tabs, |_| true, |_, _| {})),
             _dir: Arc::new(dir),
             replies: Arc::default(),
             reads: Arc::default(),

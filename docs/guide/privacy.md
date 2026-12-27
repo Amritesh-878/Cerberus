@@ -59,9 +59,9 @@ A tab's [checklist](panel.md#keep-a-checklist) is the only text from a chat that
 - **What it stores:** each item's text, its number, its place in the list and whether it's ticked, with the number of its tab.
 - **Where:** in `checklists.json`, as plain text on this computer. Don't put passwords or keys on a list.
 - **When it goes:** an item when you or Claude remove it, and the whole list when you close its tab.
-- **Who sees it:** only the chat in that tab can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
+- **Who sees it:** only the chat in that tab, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
 
-If Cerberus can't read `checklists.json` or your saved tabs, it starts with empty lists and keeps the old file beside it as `checklists.json.bad`. It never deletes that file.
+If `checklists.json` or the file with your tabs is damaged or your tabs are gone, Cerberus starts with empty lists and keeps the old file beside it as `checklists.json.bad`. It never deletes that file. If it can't open one of the two at all, it leaves both alone and switches checklists off until the next start.
 
 ## What goes over the network
 

@@ -7,8 +7,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::accounts::{Accounts, AccountsError, Profiles};
 use crate::blocking::blocking;
 use crate::bridge::{Bridge, BridgeError, Decided, Decision, Hooks, Label, Snapshot};
+use crate::checklist::Checklists;
 use crate::checklist::chat::Changes;
-use crate::checklist::{self, Checklists};
 use crate::live::Live;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
@@ -52,16 +52,10 @@ impl Hooks for AppHooks {
     }
 
     fn read_checklist(&self, tab: TabId) -> (String, bool) {
-        if self.0.state::<Saved>().tab(tab).is_none() {
-            return checklist::no_tab();
-        }
         self.0.state::<Checklists>().read_by_chat(tab)
     }
 
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
-        if self.0.state::<Saved>().tab(tab).is_none() {
-            return checklist::no_tab();
-        }
         self.0.state::<Checklists>().changed_by_chat(tab, changes)
     }
 }

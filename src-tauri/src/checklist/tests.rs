@@ -14,7 +14,7 @@ fn saved(ids: &[TabId]) -> Tabs {
 }
 
 fn open(dir: &TestDir, tabs: &Tabs) -> Checklists {
-    Checklists::open(&file(dir), tabs, |_, _| {})
+    Checklists::open(&file(dir), tabs, |_| true, |_, _| {})
 }
 
 fn add(text: &str) -> Change {
@@ -102,6 +102,7 @@ fn changes_at_the_same_moment_all_stay_and_are_told_in_order() {
     let lists = Arc::new(Checklists::open(
         &file(&dir),
         &saved(&[3]),
+        |_| true,
         move |_, items| {
             let _ = tx.lock().unwrap().send(items.len());
         },
@@ -219,7 +220,13 @@ fn a_list_goes_with_its_tab_only_when_the_saved_tabs_were_read() {
     assert_eq!(fs::read(&kept).unwrap(), both, "tabs started over");
     fs::rename(&kept, file(&dir)).unwrap();
 
-    let lists = open(&dir, &saved(&[4]));
+    drop(Checklists::open(
+        &file(&dir),
+        &saved(&[4]),
+        |tab| tab == 4,
+        |_, _| {},
+    ));
+    let lists = Checklists::open(&file(&dir), &saved(&[4]), |_| false, |_, _| {});
     assert_eq!(lists.view().lists.keys().collect::<Vec<_>>(), [&4]);
     lists.keep(&HashSet::new());
     let text = fs::read_to_string(file(&dir)).unwrap();
@@ -229,13 +236,79 @@ fn a_list_goes_with_its_tab_only_when_the_saved_tabs_were_read() {
 #[test]
 fn a_change_that_cannot_be_saved_is_not_shown_either() {
     let dir = TestDir::new();
-    let lists = Checklists::open(&dir.path().join("gone").join(FILE_NAME), &saved(&[3]), {
-        |_, _| panic!("nothing changed")
-    });
+    let lists = Checklists::open(
+        &dir.path().join("gone").join(FILE_NAME),
+        &saved(&[3]),
+        |_| true,
+        |_, _| panic!("nothing changed"),
+    );
 
     let refused = lists.by_user(3, &add("FAKE-SECRET")).unwrap_err();
 
     assert!(matches!(refused, ChecklistError::Io(_)));
     assert!(!format!("{refused} {refused:?}").contains("FAKE"));
     assert!(texts(&lists, 3).is_empty());
+}
+
+/// Lists for tabs 3 and 4, each with an item, and the tabs the window holds.
+fn two_tabs(dir: &TestDir) -> (Checklists, Arc<Mutex<HashSet<TabId>>>) {
+    let window = Arc::new(Mutex::new(HashSet::from([3, 4])));
+    let now = Arc::clone(&window);
+    let lists = Checklists::open(
+        &file(dir),
+        &saved(&[3, 4]),
+        move |tab| now.lock().unwrap().contains(&tab),
+        |_, _| {},
+    );
+    lists.by_user(3, &add("three")).unwrap();
+    lists.by_user(4, &add("four")).unwrap();
+    (lists, window)
+}
+
+#[test]
+fn a_list_stays_until_the_tabs_file_says_its_tab_is_gone() {
+    let dir = TestDir::new();
+    let (lists, window) = two_tabs(&dir);
+
+    window.lock().unwrap().remove(&3);
+    lists.keep(&HashSet::from([3, 4]));
+    assert_eq!(texts(&open(&dir, &saved(&[3, 4])), 3), ["three"]);
+
+    // A tab opened since the file was written is no closed tab either.
+    lists.keep(&HashSet::new());
+    let kept = lists.view().lists;
+    assert_eq!(kept.keys().collect::<Vec<_>>(), [&4]);
+    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("three"));
+}
+
+#[test]
+fn a_late_change_never_brings_a_closed_tabs_list_back() {
+    let dir = TestDir::new();
+    let (lists, window) = two_tabs(&dir);
+    window.lock().unwrap().remove(&3);
+    lists.keep(&HashSet::from([4]));
+
+    let by_user = lists.by_user(3, &add("late"));
+    let (by_chat, error) = lists.changed_by_chat(3, &adds("late"));
+
+    assert!(matches!(by_user, Err(ChecklistError::NoTab)));
+    assert!(error && by_chat.contains("Nothing was changed"));
+    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("late"));
+}
+
+#[test]
+fn a_closed_tabs_list_that_could_not_be_removed_is_removed_at_the_next_save() {
+    let dir = TestDir::new();
+    let (lists, window) = two_tabs(&dir);
+    window.lock().unwrap().remove(&3);
+    // A folder where the temporary file goes makes the write fail.
+    let temp = file(&dir).with_extension(format!("json.{}.tmp", std::process::id()));
+    fs::create_dir(&temp).unwrap();
+    lists.keep(&HashSet::from([4]));
+    assert!(fs::read_to_string(file(&dir)).unwrap().contains("three"));
+    assert!(texts(&lists, 3).is_empty());
+
+    fs::remove_dir(&temp).unwrap();
+    lists.keep(&HashSet::from([4]));
+    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("three"));
 }

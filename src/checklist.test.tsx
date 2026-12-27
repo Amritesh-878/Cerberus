@@ -64,6 +64,7 @@ function checklistCore(
   let items = structuredClone(first);
   const changes: { tab: unknown; change: CheckChange }[] = [];
   let refuse: string | undefined;
+  let held: Promise<void> | undefined;
   const tell = async (next: CheckItem[], id = 3) => {
     if (id === 3) items = next;
     // The page keeps what it is sent, so each event is its own copy, as from the real core.
@@ -79,6 +80,10 @@ function checklistCore(
     refuse: (why: string | undefined) => {
       refuse = why;
     },
+    /** Holds every change until the promise settles, as a slow disk would. */
+    hold: (until: Promise<void>) => {
+      held = until;
+    },
     core: {
       ...ptyCore().core,
       tree_load: () => ({ tree: TREE, notice: null }),
@@ -93,6 +98,7 @@ function checklistCore(
       checklist_change: async (args: unknown) => {
         const change = field(args, "change") as CheckChange;
         changes.push({ tab: field(args, "tab"), change });
+        await held;
         if (refuse !== undefined) throw new Error(refuse);
         await tell(applied(items, change));
       },
@@ -364,6 +370,38 @@ test("Enter saves an edit and Escape drops it, with the popup still open", async
   await key(editor(root), "Escape");
   expect(texts(root)).toEqual(["uno", "two", "three"]);
   expect(core.changes).toHaveLength(1);
+});
+
+test("what is typed while an edit is being saved stays in the field", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  click(popup(root), "Edit three");
+  await settle();
+  const typing = editor(root);
+  await type(typing, "three a");
+  let written: () => void = () => undefined;
+  core.hold(
+    new Promise((resolve) => {
+      written = resolve;
+    }),
+  );
+  await key(typing, "Enter");
+  await type(typing, "three a b");
+
+  written();
+  await settle();
+  await settle();
+  expect(editor(root)).toBe(typing);
+  expect(typing.value).toBe("three a b");
+  expect(popup(root).textContent).not.toContain("meanwhile");
+
+  await key(typing, "Enter");
+  await settle();
+  expect(core.changes.map((c) => c.change)).toEqual([
+    { kind: "edit", id: 3, text: "three a" },
+    { kind: "edit", id: 3, text: "three a b" },
+  ]);
+  expect(texts(root)).toEqual(["one", "two", "three a b"]);
 });
 
 test("a refused change says why, keeps the text and puts the tick back", async () => {

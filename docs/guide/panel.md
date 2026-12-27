@@ -19,7 +19,7 @@ Each Claude Code tab has a checklist for what you want to keep in sight, like op
 
 Ask Claude to put something on the list, or add it yourself. You can both add, tick, edit and remove items. Claude changes the list without asking you first, and you see each change at once. To be asked, or to block it, add `mcp__cerberus__update_checklist` to `ask` or `deny` in Claude Code's own permission settings.
 
-Drag an item by its dots to move it, or press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes the ticked ones.
+Drag an item by its dots to move it. You can also Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes the ticked ones.
 
 Cerberus types nothing into the chat when you change the list. Claude sees your changes the next time it reads the list, so tell it to look if they matter now.
 

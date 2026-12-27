@@ -298,7 +298,10 @@ export function ChecklistDialog(props: {
       has(id) ? { kind: "edit", id, text } : { kind: "add", text },
     ).then((saved) => {
       saving = false;
-      if (saved) endEdit();
+      if (!saved || untrack(editing) !== now) return;
+      if (untrack(draft) === text) endEdit();
+      // Typed on while it was saved, so the field stays with what is newer.
+      else setEditing({ ...now, was: text });
     });
   };
 

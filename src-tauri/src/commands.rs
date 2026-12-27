@@ -16,7 +16,6 @@ use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Server;
-use crate::checklist::Checklists;
 use crate::cli_link::{self, LinkError, Linked};
 use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
@@ -1285,10 +1284,8 @@ pub async fn tree_load(app: AppHandle) -> Result<Loaded, TreeError> {
 #[tauri::command]
 pub async fn tree_save(app: AppHandle, tree: SavedTree) -> Result<(), TreeError> {
     blocking(move || {
-        let tabs = tree.tabs.iter().map(|t| t.id).collect();
-        app.state::<Saved>().save(tree)?;
-        app.state::<Checklists>().keep(&tabs);
-        Ok(())
+        let saved = app.state::<Saved>();
+        saved.save(tree)
     })
     .await
 }

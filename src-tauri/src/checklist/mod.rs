@@ -85,6 +85,8 @@ struct State {
     lists: Result<Lists, String>,
     /// What each tab's chat was last shown, in memory only.
     seen: HashMap<TabId, Vec<Item>>,
+    /// A closed tab's list is still in the file, because it could not be written.
+    owed: bool,
 }
 
 /// What the page shows at its start.
@@ -98,11 +100,14 @@ pub struct View {
 }
 
 type Sink = Box<dyn Fn(TabId, &[Item]) + Send + Sync>;
+type Known = Box<dyn Fn(TabId) -> bool + Send + Sync>;
 
 pub struct Checklists {
     path: PathBuf,
     notice: Option<String>,
     state: Mutex<State>,
+    /// Whether a tab is saved now; asked under the lock, so no late change brings a closed tab's list back.
+    known: Known,
     changed: Sink,
 }
 
@@ -183,6 +188,7 @@ impl Checklists {
     pub fn open(
         path: &Path,
         tabs: &Tabs,
+        known: impl Fn(TabId) -> bool + Send + Sync + 'static,
         changed: impl Fn(TabId, &[Item]) + Send + Sync + 'static,
     ) -> Self {
         let (lists, notice) = load(path, tabs);
@@ -192,7 +198,9 @@ impl Checklists {
             state: Mutex::new(State {
                 lists,
                 seen: HashMap::new(),
+                owed: false,
             }),
+            known: Box::new(known),
             changed: Box::new(changed),
         };
         if let Tabs::Saved(ids) = tabs {
@@ -219,17 +227,22 @@ impl Checklists {
         }
     }
 
-    /// Drops the lists of tabs that are gone; `tabs` is every tab now saved.
-    pub fn keep(&self, tabs: &HashSet<TabId>) {
+    /// Drops the lists of tabs that are gone from the tabs file, which holds `on_disk`, and from the window.
+    pub fn keep(&self, on_disk: &HashSet<TabId>) {
         let mut state = self.state();
-        state.seen.retain(|tab, _| tabs.contains(tab));
-        let Ok(lists) = &mut state.lists else { return };
+        let State { lists, seen, owed } = &mut *state;
+        let Ok(lists) = lists else { return };
+        let stays = |tab: &TabId| on_disk.contains(tab) || (self.known)(*tab);
+        seen.retain(|tab, _| stays(tab));
         let before = lists.len();
-        lists.retain(|tab, _| tabs.contains(tab));
-        if lists.len() != before
-            && let Err(e) = write(&self.path, lists)
-        {
-            // The next save writes them out, and so does the next start.
+        lists.retain(|tab, _| stays(tab));
+        if lists.len() == before && !*owed {
+            return;
+        }
+        let written = write(&self.path, lists);
+        *owed = written.is_err();
+        if let Err(e) = written {
+            // Tried again at the next save of the tabs, and at the next start.
             eprintln!(
                 "checklists: a closed tab's list is still saved: {}",
                 e.kind()
@@ -248,6 +261,9 @@ impl Checklists {
             Ok(lists) => lists,
             Err(why) => return Err(ChecklistError::Off(why.clone())),
         };
+        if !(self.known)(tab) {
+            return Err(ChecklistError::NoTab);
+        }
         let mut next = lists.get(&tab).cloned().unwrap_or_default();
         edit(&mut next)?;
         let items = next.items.clone();
@@ -256,6 +272,7 @@ impl Checklists {
             all.insert(tab, next);
             write(&self.path, &all).map_err(|e| ChecklistError::Io(e.kind()))?;
             *lists = all;
+            state.owed = false;
             // Under the lock, so the page hears changes in the order they were made.
             (self.changed)(tab, &items);
         }
@@ -306,11 +323,6 @@ impl Checklists {
         }
         (text, false)
     }
-}
-
-/// The answer for a chat whose tab isn't saved, such as one still signing in.
-pub fn no_tab() -> (String, bool) {
-    (ChecklistError::NoTab.for_chat(), true)
 }
 
 #[cfg(test)]
