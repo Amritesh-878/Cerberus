@@ -58,9 +58,12 @@ const deck = (() => {
 
   /** Offers the next step, unless someone is typing their own line. */
   function offer(force = false) {
+    const line = demo.next(wanted);
+    // A key stays lit only while its own feature runs; the text about it stays to be read.
+    if (!wanted && demo.startsNew(line)) press(null);
     const busy = input.value || document.activeElement === input;
     if (mine && busy && !force) return;
-    const text = demo.next(wanted) ?? "download";
+    const text = line ?? "download";
     if (text === offered && !force) return;
     if (text === "download" && !toured) {
       toured = true;
@@ -73,9 +76,12 @@ const deck = (() => {
   const say = (text) => (answer.textContent = text);
   on("tell", say);
 
-  function light(name) {
+  function press(name) {
     for (const k of keys)
       k.setAttribute("aria-pressed", String(k.dataset.feature === name));
+  }
+  function light(name) {
+    press(name);
     for (const el of about) el.hidden = el.dataset.about !== name;
   }
   on("feature", (name) => {

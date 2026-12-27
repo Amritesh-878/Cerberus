@@ -1232,6 +1232,12 @@ const demo = (() => {
     return left ? FIRST[left] : null;
   }
 
+  /** Whether a suggested line starts something new, so the last feature is over. */
+  const startsNew = (line) =>
+    line === null ||
+    line === "open the planner" ||
+    Object.values(FIRST).includes(line);
+
   /** Runs a step someone typed or accepted. False when there is nothing it applies to. */
   function step(verb, word = "") {
     if (dead) return false;
@@ -1285,6 +1291,7 @@ const demo = (() => {
     begin,
     aim,
     next,
+    startsNew,
     step,
     back,
     projects: () => [...new Set(s.tabs.map((t) => t.project))],
