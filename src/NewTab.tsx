@@ -23,9 +23,11 @@ import { type NewTabEntry, pickerEntries } from "./newTabs";
 import { type Anchor, placeBox, type Side } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
-import { keepInside } from "./ShortcutsSheet";
+import { keepInside } from "./ui/Dialog";
 import { installed, isOtherCli } from "./tab";
 import type { Project, ProjectId, TabId, TreeTab } from "./tree";
+import { Button } from "./ui/Button";
+import { MenuItem, MenuLine } from "./ui/Menu";
 
 const WIDTH = 280;
 
@@ -192,15 +194,15 @@ export function NewTab(props: {
           <div class="choices">
             <For each={props.profiles.accounts}>
               {(account) => (
-                <button
-                  type="button"
+                <Button
+                  size="small"
                   aria-pressed={accountId() === account.id}
                   title={statusText(props.statuses.get(account.id))}
                   onClick={() => setAccountId(account.id)}
                 >
                   <AccountTag id={account.id} color={account.color} />
                   {account.name}
-                </button>
+                </Button>
               )}
             </For>
           </div>
@@ -208,44 +210,41 @@ export function NewTab(props: {
         <Show when={props.planners(project().id).length > 0}>
           <p class="menu-label">Place</p>
           <div class="choices">
-            <button
-              type="button"
+            <Button
+              size="small"
               aria-pressed={parentId() === null}
               onClick={() => setParentId(null)}
             >
               On its own
-            </button>
+            </Button>
             <For each={props.planners(project().id)}>
               {(planner) => (
-                <button
-                  type="button"
+                <Button
+                  size="small"
                   aria-pressed={parentId() === planner.id}
                   onClick={() => setParentId(planner.id)}
                 >
                   Under {planner.title}
-                </button>
+                </Button>
               )}
             </For>
           </div>
         </Show>
-        <hr class="menu-sep" />
+        <MenuLine />
         {/* Rows keep their buttons when the programs are listed again, so the focused one keeps focus. */}
         <Index each={entries()}>
           {(entry, at) => (
-            <button
-              type="button"
-              class="menu-item"
+            <MenuItem
               aria-label={entry().label}
               onClick={() => {
                 launch(entry());
               }}
+              icon={<ProgramIcon program={entry().choice.id} />}
+              hint={at === 0 ? "Enter" : undefined}
+              role={undefined}
             >
-              <ProgramIcon program={entry().choice.id} />
-              <span class="menu-text">{entry().label}</span>
-              <Show when={at === 0}>
-                <span class="menu-key">Enter</span>
-              </Show>
-            </button>
+              {entry().label}
+            </MenuItem>
           )}
         </Index>
         <Show when={!props.programs && props.programsError === undefined}>

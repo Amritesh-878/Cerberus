@@ -3,6 +3,8 @@ import { createEffect, createSignal, on, Show } from "solid-js";
 import type { AccountId } from "./accounts";
 import { AccountTag } from "./AccountTag";
 import { type Decided, type Decision, type PendingMessage } from "./messaging";
+import { Button } from "./ui/Button";
+import { Actions } from "./ui/Ask";
 
 /** How the popup names a tab: its account, with colour, and "project / tab". */
 export interface TabName {
@@ -191,20 +193,17 @@ export function Approvals(props: {
               <Show when={error()}>
                 <p class="error">{error()}</p>
               </Show>
-              <div class="approval-actions">
-                <button
-                  type="button"
-                  class="secondary"
+              <Actions end>
+                <Button
                   disabled={busy()}
                   onClick={() => {
                     choose(message(), { kind: "reject" });
                   }}
                 >
                   Reject
-                </button>
-                <button
-                  type="button"
-                  class="primary"
+                </Button>
+                <Button
+                  kind="primary"
                   disabled={busy() || text().trim() === ""}
                   onKeyDown={(event) => {
                     // Only a click or Space approves, so an Enter meant for a chat never sends a message.
@@ -215,8 +214,8 @@ export function Approvals(props: {
                   }}
                 >
                   {edited() ? "Approve edited" : "Approve"}
-                </button>
-              </div>
+                </Button>
+              </Actions>
             </section>
           )}
         </Show>
@@ -228,24 +227,21 @@ export function Approvals(props: {
           <Show when={error()}>
             <p class="error">{error()}</p>
           </Show>
-          <div class="approval-actions">
+          <Actions end>
             <Show when={said().typeIn}>
               {(target) => (
-                <button
-                  type="button"
-                  class="secondary"
+                <Button
                   disabled={busy()}
                   onClick={() => {
                     typeInstead(target());
                   }}
                 >
                   Type it in instead
-                </button>
+                </Button>
               )}
             </Show>
-            <button
-              type="button"
-              class="primary"
+            <Button
+              kind="primary"
               onClick={() => {
                 const kept = said().typeIn;
                 setNotice(undefined);
@@ -257,8 +253,8 @@ export function Approvals(props: {
               }}
             >
               Close
-            </button>
-          </div>
+            </Button>
+          </Actions>
         </section>
       )}
     </Show>

@@ -1,3 +1,5 @@
+@import "./ui/ui.css";
+
 :root {
   --bg: #1a1a1a;
   --side: #141414;
@@ -92,33 +94,8 @@ button {
   outline: none;
 }
 
-.icon-button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.icon-button:hover,
-.icon-button[aria-pressed="true"] {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.icon-button:focus-visible,
 .tab-select:focus-visible,
-.project-name:focus-visible,
-.foot-button:focus-visible,
-.choices button:focus-visible,
-.primary:focus-visible,
-.secondary:focus-visible {
+.project-name:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -325,37 +302,8 @@ button {
   flex: 1;
 }
 
-.confirm {
-  padding: 8px 10px;
+.tree .confirm {
   margin: 2px 0 6px;
-  background: #221c1a;
-  border: 1px solid #3a2a24;
-  border-radius: 6px;
-}
-
-.confirm p {
-  margin: 0 0 8px;
-}
-
-.confirm-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.confirm-actions button {
-  height: 26px;
-  padding: 0 10px;
-  cursor: pointer;
-  background: #2a2a2a;
-  border: 1px solid #3a3a3a;
-  border-radius: 6px;
-}
-
-.confirm-actions .danger,
-.confirm-actions .go {
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .tab-row {
@@ -380,7 +328,7 @@ button {
   align-items: center;
   min-width: 0;
   min-height: 36px;
-  padding: 4px 4px 4px 8px;
+  padding: 4px 8px;
   text-align: left;
   cursor: pointer;
   background: none;
@@ -444,51 +392,28 @@ button {
   opacity: 0.4;
 }
 
-.mark {
-  display: inline-flex;
-  flex: none;
-  gap: 3px;
-  align-items: center;
-}
-
-.task-row .mark.idle {
-  width: 7px;
-  height: 7px;
-  background: var(--faint);
-  border-radius: 50%;
-}
-
 .task-row.done {
   color: var(--dim);
 }
 
 /* Steps aside for the close button, which would cover the row's state. */
-.tab-row:hover .mark,
-.tab-row:has(.close:focus-visible) .mark {
-  margin-right: 28px;
+.tab-row:is(:hover, :has(.close:focus-visible)) .tab-select:has(.mark) {
+  padding-right: 30px;
 }
 
 @media (hover: none) {
-  .tab-row.active .mark {
-    margin-right: 28px;
+  .tab-row.active .tab-select:has(.mark) {
+    padding-right: 30px;
   }
 }
 
-.mark.working {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--faint);
-  border-top-color: var(--dim);
-  border-radius: 50%;
-  animation: spin 0.9s linear infinite;
+/* An 18px slot, which centres the mark where the close button's X shows. */
+.tab-row .mark.working {
+  margin: 0 3px;
 }
 
-/* Neutral, because every saturated hue is already an account's colour. */
-.mark.waiting {
-  width: 6px;
-  height: 6px;
-  background: var(--text);
-  border-radius: 50%;
+.tab-row .mark.waiting {
+  margin: 0 6px;
 }
 
 .tab-row.waiting .tab-title {
@@ -505,13 +430,6 @@ button {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mark.working {
-    animation: none;
-    border-style: dotted;
   }
 }
 
@@ -535,7 +453,7 @@ button {
 
 .tab-row.sub .tab-select {
   min-height: 30px;
-  padding: 0 4px 0 22px;
+  padding: 0 8px 0 22px;
 }
 
 /* The tree line from a planner down to each of its sub-tabs. */
@@ -615,22 +533,8 @@ section.dragging {
 }
 
 .foot-button {
-  display: flex;
   flex: 1;
-  gap: 6px;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.foot-button:hover {
-  color: var(--text);
-  background: var(--hover);
+  justify-content: flex-start;
 }
 
 .main {
@@ -670,6 +574,7 @@ section.dragging {
 
 .account-pill {
   display: flex;
+  min-width: 60px;
   gap: 6px;
   align-items: center;
   height: 24px;
@@ -680,6 +585,11 @@ section.dragging {
   background: #222;
   border: 1px solid transparent;
   border-radius: 12px;
+}
+
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .account-pill:hover,
@@ -696,59 +606,6 @@ section.dragging {
 
 .menu-button {
   display: none;
-}
-
-.sign-in-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px 4px 12px;
-  background: #2b2720;
-  border-bottom: 1px solid var(--line);
-}
-
-.sign-in-bar button {
-  padding: 2px 10px;
-  cursor: pointer;
-  background: #2a2a2a;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
-}
-
-.sign-in-bar .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-/* A chat started by hand in a shell tab: it can't send messages until it reopens as a Claude tab. */
-.hand-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px 4px 12px;
-  font-size: 12px;
-  color: var(--dim);
-  border-bottom: 1px solid var(--line);
-}
-
-.hand-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.hand-bar button {
-  width: auto;
-  color: var(--text);
-  height: 26px;
-  padding: 0 12px;
-  margin-top: 0;
-  font-size: 12px;
 }
 
 .stage {
@@ -847,22 +704,12 @@ section.dragging {
   text-decoration: underline;
 }
 
-.handoff-ready,
-.update-note {
+/* News in the top bar: a button in the accent's outline. */
+.bar .button {
   height: 24px;
-  padding: 0 10px;
-  font-size: 12px;
   color: var(--accent);
-  white-space: nowrap;
-  cursor: pointer;
   background: none;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-}
-
-.handoff-ready:hover,
-.update-note:hover {
-  background: var(--hover);
+  border-color: var(--accent);
 }
 
 /* A phone-width bar keeps room for the tab's title; the row below still says ready. */
@@ -890,28 +737,7 @@ section.dragging {
 }
 
 .removed-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   justify-content: center;
-}
-
-.removed-note .secondary,
-.removed-note .go {
-  width: auto;
-  padding: 0 14px;
-  margin: 0;
-}
-
-.removed-note .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.removed-note .go:hover {
-  filter: brightness(1.08);
 }
 
 .removed-fine {
@@ -934,7 +760,17 @@ section.dragging {
   padding: 0 8px;
 }
 
+/* One line; short of room, the login beside the name is cut first. */
+.menu-account .menu-text {
+  flex: 1 0 auto;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .menu-account .menu-key {
+  min-width: 0;
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -945,36 +781,15 @@ section.dragging {
   margin: 6px 8px 10px;
 }
 
+.menu-confirm .actions {
+  padding: 0 8px 4px;
+}
+
 .menu-confirm p.menu-confirm-note {
   max-width: 280px;
   margin-top: -4px;
   font-size: 12px;
   color: var(--dim);
-}
-
-.menu-confirm .confirm-actions {
-  padding: 0 6px 4px;
-}
-
-.tab-alert {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--text);
-  background: #2a1f1b;
-  border-bottom: 1px solid var(--line);
-}
-
-.tab-alert button {
-  flex: none;
-  white-space: nowrap;
-}
-
-.cache-hint button {
-  flex: none;
-  white-space: nowrap;
 }
 
 .save-error {
@@ -1065,33 +880,18 @@ section.dragging {
   margin-top: -6px;
 }
 
-.home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.home-actions .primary,
-.home-actions .secondary {
-  width: auto;
-  height: 34px;
-  padding: 0 16px;
-  margin: 0;
-  font-size: 13px;
-}
-
 .split-button {
   display: flex;
   gap: 1px;
 }
 
-.split-button .primary:first-child {
-  border-radius: 8px 0 0 8px;
+.split-button .button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
 }
 
 .split-button .split-arrow {
   padding: 0 9px;
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
 }
 
 .home .home-label {
@@ -1217,64 +1017,6 @@ kbd {
   padding: 0 8px;
 }
 
-.menu .choices button {
-  height: 28px;
-  padding: 0 10px;
-}
-
-.menu-sep {
-  height: 1px;
-  border: 0;
-  margin: 8px -6px 6px;
-  background: #2e2e2e;
-}
-
-.menu-item {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 30px;
-  padding: 0 8px;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-/* Lighter than the sidebar's hover, which is one shade off the popover's own background. */
-.menu-item:hover:not(:disabled),
-.menu-item:focus {
-  background: #2c2c2c;
-  outline: none;
-}
-
-.menu-item:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.menu-item:disabled {
-  color: var(--faint);
-  cursor: default;
-}
-
-.menu-item:disabled svg {
-  opacity: 0.45;
-}
-
-.menu-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.menu-key {
-  font-size: 11px;
-  color: var(--faint);
-}
-
 /* A path or an install command is one long word, so it breaks anywhere rather than widen the menu. */
 .popover .menu-note-line {
   margin: 6px 8px 2px;
@@ -1317,75 +1059,17 @@ kbd {
   color: #f07070;
 }
 
+/* A name longer than the box is cut at its edge. */
+.choices .button {
+  justify-content: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .choices {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.choices button {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: #1f1f1f;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.choices button[aria-pressed="true"] {
-  color: var(--text);
-  background: #2a201c;
-  border-color: var(--accent);
-}
-
-.primary,
-.secondary {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.primary {
-  height: 38px;
-  margin-top: 14px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border: 0;
-}
-
-.primary .icon-claude {
-  color: var(--bg);
-}
-
-.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
-.secondary {
-  height: 34px;
-  margin-top: 8px;
-  background: none;
-  border: 1px solid var(--line);
-}
-
-.secondary:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.primary:disabled,
-.secondary:disabled {
-  cursor: default;
-  opacity: 0.45;
 }
 
 .popover .hint,
@@ -1464,10 +1148,8 @@ kbd {
   margin: 0 0 12px;
 }
 
-.walkthrough button,
 .walkthrough input,
-.walkthrough select,
-.start-folder button {
+.walkthrough select {
   box-sizing: border-box;
   height: 30px;
   padding: 0 12px;
@@ -1482,54 +1164,9 @@ kbd {
   padding: 0 10px;
 }
 
-.walkthrough button {
-  cursor: pointer;
-}
-
-.walkthrough button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.walkthrough button:hover:not(:disabled) {
-  background: #2b2b2b;
-  border-color: #464646;
-}
-
 .walkthrough :is(input, select):focus {
   border-color: var(--accent);
   outline: none;
-}
-
-.walkthrough button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.walkthrough .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.walkthrough .go:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  filter: brightness(1.08);
-}
-
-.walkthrough .link {
-  height: auto;
-  padding: 4px 6px;
-  color: var(--dim);
-  background: none;
-  border: 0;
-}
-
-.walkthrough .link:hover:not(:disabled) {
-  color: var(--text);
-  background: none;
 }
 
 .setup-head {
@@ -1569,6 +1206,7 @@ kbd {
   height: 28px;
   padding: 0 10px 0 3px;
   color: var(--dim);
+  cursor: pointer;
   background: none;
   border: 0;
   border-radius: 14px;
@@ -1629,12 +1267,6 @@ kbd {
   margin-top: 24px;
 }
 
-.walkthrough .step-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .install-list {
   padding: 0;
   margin: 0 0 16px;
@@ -1661,6 +1293,7 @@ kbd {
   height: auto;
   padding: 8px 14px;
   text-align: left;
+  cursor: pointer;
   background: none;
   border: 0;
   border-radius: 8px;
@@ -1714,6 +1347,10 @@ kbd {
 .install-body {
   padding: 4px 14px 6px;
   overflow-wrap: anywhere;
+}
+
+.install-body .actions {
+  margin-bottom: 12px;
 }
 
 /* A command longer than the card wraps, so all of it can be read before it is run. */
@@ -1844,16 +1481,24 @@ kbd {
 }
 
 .walkthrough .swatch {
+  box-sizing: border-box;
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
   padding: 0;
   color: var(--bg);
+  cursor: pointer;
   background: var(--swatch);
   background-clip: padding-box;
   border: 2px solid transparent;
   border-radius: 50%;
+}
+
+.walkthrough
+  :is(.swatch, .tag-button, .install-head, .steps button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .walkthrough .swatch:hover:not(:disabled) {
@@ -1876,43 +1521,30 @@ kbd {
   visibility: visible;
 }
 
+/* A narrow row puts its buttons under the text, which would break a folder name anywhere. */
+@media (width <= 720px) {
+  .accounts li {
+    flex-wrap: wrap;
+  }
+
+  .account-text {
+    flex-basis: 200px;
+  }
+}
+
 .accounts li:has(.row-confirm, .row-error, .swatches) {
   flex-wrap: wrap;
 }
 
-.walkthrough .row-confirm,
+.walkthrough .row-confirm {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
 .walkthrough .row-error {
   flex-basis: 100%;
   margin: 2px 0 0;
-}
-
-.row-confirm {
-  padding: 12px 14px;
-  background: #2a201c;
-  border: 1px solid #4a3328;
-  border-radius: 6px;
-}
-
-.walkthrough .row-confirm p {
-  margin: 0 0 6px;
-}
-
-.row-confirm-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.walkthrough .danger {
-  font-weight: 600;
-  color: #fff;
-  background: #a8473a;
-  border-color: #a8473a;
-}
-
-.walkthrough .danger:hover:not(:disabled) {
-  background: #b9503f;
-  border-color: #b9503f;
 }
 
 .walkthrough .row-error {
@@ -1980,6 +1612,10 @@ kbd {
   font-size: 13px;
 }
 
+.update-setting .setting-switch {
+  margin-top: 8px;
+}
+
 /* Under the top bar and over the right panel, but below any dialog. */
 .update-card {
   position: fixed;
@@ -2003,37 +1639,8 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.update-card button {
-  height: 28px;
-  padding: 0 12px;
-  background: #242424;
-  border: 1px solid #343434;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.update-card button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 .update-card .quiet-button {
-  padding: 0 4px;
   margin-left: auto;
-  color: var(--dim);
-  background: none;
-  border: 0;
-}
-
-.update-card .quiet-button:hover {
-  color: var(--text);
-}
-
-.update-card .go {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .update-offer {
@@ -2058,20 +1665,13 @@ kbd {
   border-radius: 8px;
 }
 
-.update-setting .own-notes {
+/* On a line of its own, in the accent, pointed at or not. */
+.update-setting .own-notes,
+.update-setting .own-notes:hover:not(:disabled) {
   display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 0;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
   color: var(--accent);
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.own-notes[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
 }
 
 .notes-of {
@@ -2113,12 +1713,6 @@ kbd {
   color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
-}
-
-.update-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .setting-warning {
@@ -2206,13 +1800,6 @@ kbd {
   color: #d6b45a;
 }
 
-.home-setup .secondary {
-  width: auto;
-  height: 30px;
-  padding: 0 12px;
-  margin: 0;
-}
-
 .hint {
   font-size: 13px;
   color: var(--dim);
@@ -2238,52 +1825,6 @@ pre {
 
 .error {
   color: #f07070;
-}
-
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgb(0 0 0 / 45%);
-}
-
-.sheet {
-  box-sizing: border-box;
-  width: min(520px, 100%);
-  max-height: calc(100vh - 32px);
-  padding: 18px 20px 20px;
-  overflow: auto;
-  background: #202020;
-  border: 1px solid #333;
-  border-radius: 12px;
-  box-shadow: 0 16px 40px rgb(0 0 0 / 50%);
-  animation: popover-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.sheet:focus {
-  outline: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sheet {
-    animation: none;
-  }
-}
-
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.sheet-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .sheet-section h3 {
@@ -2359,39 +1900,18 @@ pre {
   border-color: var(--accent);
 }
 
-.sheet-keys .key-reset {
-  height: auto;
-  min-height: 24px;
-  padding: 2px 8px;
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--dim);
-  background: none;
-  border: none;
-}
-
-.sheet-keys .key-button:focus-visible,
-.sheet-keys .key-reset:focus-visible {
+.sheet-keys .key-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.sheet-keys .key-reset:hover {
-  color: var(--text);
+.sheet-keys .key-reset {
+  margin-left: auto;
 }
 
 .sheet-keys .key-note {
   grid-column: 1 / -1;
   align-items: center;
-  font-size: 12px;
-}
-
-.sheet-keys .key-note .secondary,
-.key-reset-all .secondary {
-  width: auto;
-  height: 26px;
-  margin: 0;
-  padding: 0 10px;
   font-size: 12px;
 }
 
@@ -2474,18 +1994,6 @@ pre {
 
 .panel-reset {
   align-self: center;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 4px;
-}
-
-.panel-reset:hover {
-  color: var(--text);
-  background: var(--hover);
 }
 
 .panel-empty {
@@ -2635,35 +2143,6 @@ button.card-row:hover {
   color: var(--removed);
 }
 
-.row-button {
-  height: 24px;
-  padding: 0 8px;
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 1px solid #333;
-  border-radius: 6px;
-}
-
-.row-button:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.row-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.row-button.icon {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  padding: 0;
-}
-
 .skill-main {
   display: flex;
   flex: 1;
@@ -2682,36 +2161,6 @@ button.card-row:hover {
 
 .skill-main.types .row-icon {
   color: var(--text);
-}
-
-.skills-more {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  align-self: stretch;
-  min-height: 26px;
-  padding: 0 8px;
-  margin: 0 -6px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.skills-more:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.skills-more svg {
-  transition: transform 150ms ease;
-}
-
-.skills-more[aria-expanded="false"] svg {
-  transform: rotate(-90deg);
 }
 
 .card-subtitle {
@@ -2756,24 +2205,11 @@ button.card-row:hover {
 }
 
 .card-title:focus-visible,
-.skills-more:focus-visible,
 button.card-row:focus-visible,
-.row-button:focus-visible,
 .skill-main:focus-visible,
 .star:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-.card-note {
-  margin: 2px 0;
-  font-size: 12px;
-  color: var(--dim);
-}
-
-.card-note.faint {
-  margin-top: 6px;
-  color: var(--faint);
 }
 
 .row-tag {
@@ -2909,53 +2345,9 @@ button.card-row:focus-visible,
   color: var(--accent);
 }
 
-.approval-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.approval-actions button {
-  width: auto;
-  min-width: 96px;
-  height: 34px;
-  padding: 0 16px;
-  margin-top: 0;
-}
-
 .messages-note {
   font-size: 12px;
   color: var(--dim);
-  white-space: nowrap;
-}
-
-.split-bar {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--dim);
-  border-bottom: 1px solid var(--line);
-}
-
-.split-bar button {
-  width: auto;
-  height: 26px;
-  padding: 0 12px;
-  margin-top: 0;
-  font-size: 12px;
-}
-
-.split-bar button.icon-only {
-  min-width: 30px;
-  padding: 0 8px;
-  font-size: 14px;
-}
-
-.split-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -3056,19 +2448,8 @@ button.card-row:focus-visible,
   }
 }
 
-/* Edit environment: the shown tab's name, folders and variables. */
 .card-action {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
   margin-left: auto;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 5px;
 }
 
 .card.fixed .card-title {
@@ -3098,43 +2479,8 @@ button.card-row:focus-visible,
   margin-left: 0;
 }
 
-.card-action:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.card-action:focus-visible {
-  outline: 2px solid var(--accent);
-}
-
-.env-dialog input {
-  box-sizing: border-box;
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  font: inherit;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid #333;
-  border-radius: 6px;
-}
-
-.env-dialog input:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.env-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--dim);
-}
-
-.env-field input {
-  font-size: 13px;
+.env-dialog .note {
+  margin: 8px 0 0;
 }
 
 .env-row {
@@ -3174,15 +2520,7 @@ button.card-row:focus-visible,
   color: var(--faint);
 }
 
-.env-dialog .secondary.small {
-  width: auto;
-  height: 28px;
-  padding: 0 10px;
-  margin-top: 0;
-  font-size: 12px;
-}
-
-.env-dialog section > .secondary.small {
+.env-dialog section > .button {
   margin-top: 6px;
 }
 
@@ -3193,17 +2531,6 @@ button.card-row:focus-visible,
   margin-top: 6px;
 }
 
-.env-note {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--dim);
-}
-
-.notice-popup h2 {
-  margin: 0 0 10px;
-  font-size: 15px;
-}
-
 .notice-popup p {
   margin: 0;
   font-size: 13px;
@@ -3211,52 +2538,22 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
+/* One line while it fits: the question, then its answers. */
 .discard-ask {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
   margin-top: 14px;
-  font-size: 12px;
-  background: #2a1f1b;
-  border: 1px solid var(--line);
-  border-radius: 6px;
 }
 
-.discard-ask p {
+.discard-ask .actions {
   margin: 0;
 }
 
-.env-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-
-.env-actions button {
-  width: auto;
-  height: 30px;
-  padding: 0 14px;
-  margin: 0;
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-.env-actions button:not(.secondary) {
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--accent);
-  border: 0;
-}
-
-.env-actions button:disabled {
-  cursor: default;
-  opacity: 0.6;
+.service-foot .discard-ask {
+  margin: 0 0 12px;
 }
 
 .env-confirm {
@@ -3313,23 +2610,6 @@ button.card-row:focus-visible,
   box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
 }
 
-.pr-menu button {
-  height: 28px;
-  padding: 0 8px;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 5px;
-}
-
-.pr-menu button:hover,
-.pr-menu button:focus-visible {
-  background: var(--hover);
-  outline: none;
-}
-
 .pr-confirm {
   margin: 4px 8px 6px;
   font-size: 12px;
@@ -3338,20 +2618,7 @@ button.card-row:focus-visible,
 
 .show-more {
   align-self: flex-start;
-  height: 24px;
-  padding: 0 6px;
   margin-left: 20px;
-  font-size: 12px;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 5px;
-}
-
-.show-more:hover {
-  color: var(--text);
-  background: var(--hover);
 }
 
 /* A repo row's ⋯ menu, and its worktrees listed under it when asked for. */
@@ -3394,7 +2661,7 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-.worktrees-head .row-button {
+.worktrees-head .button {
   margin-left: auto;
 }
 
@@ -3436,16 +2703,7 @@ button.card-row:focus-visible,
 }
 
 .worktree-confirm {
-  padding: 8px;
   margin: 4px 0;
-  font-size: 12px;
-  background: #1d1d1d;
-  border: 1px solid #353535;
-  border-radius: 6px;
-}
-
-.worktree-confirm p {
-  margin: 0 0 6px;
 }
 
 .worktree-confirm ul {
@@ -3457,15 +2715,6 @@ button.card-row:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.worktree-confirm-buttons {
-  display: flex;
-  gap: 6px;
-}
-
-.worktree-confirm-buttons .row-button {
-  margin-left: 0;
 }
 
 /* Services: background programs at the foot of the sidebar, their form and their output. */
@@ -3680,31 +2929,6 @@ button.card-row:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.service-empty .secondary {
-  width: auto;
-  padding: 0 14px;
-  margin: 0;
-}
-
-.service-bar {
-  display: flex;
-  flex: none;
-  gap: 12px;
-  align-items: center;
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--dim);
-  border-bottom: 1px solid var(--line);
-}
-
-.service-bar button {
-  width: auto;
-  height: 26px;
-  padding: 0 12px;
-  margin-top: 0;
-  font-size: 12px;
-}
-
 @media (width <= 720px) {
   .service-view.split-right {
     top: 50%;
@@ -3725,12 +2949,6 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-.service-presets .preset[aria-pressed="true"] {
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  border-color: var(--accent);
-}
-
 .service-port label {
   display: flex;
   gap: 8px;
@@ -3739,22 +2957,6 @@ button.card-row:focus-visible,
 
 .service-port input {
   width: 72px;
-}
-
-.service-form .service-command {
-  font-family: "Cascadia Mono", Consolas, monospace;
-}
-
-.service-form select {
-  box-sizing: border-box;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  font: inherit;
-  color: var(--text);
-  background: #111;
-  border: 1px solid var(--line);
-  border-radius: 6px;
 }
 
 /* The folder has no box of its own, so it needs the space the other fields bring. */
@@ -3771,23 +2973,23 @@ button.card-row:focus-visible,
   background: #202020;
 }
 
-.service-foot .env-actions {
+.service-foot .dialog-actions {
   margin-top: 0;
-}
-
-.service-foot .discard-ask {
-  margin: 0 0 12px;
 }
 
 .service-foot .error {
   margin: 0 0 12px;
 }
 
+.service-form .service-command {
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
 .service-check {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin: 6px 0;
+  margin: 12px 0;
   font-size: 13px;
   cursor: pointer;
 }
@@ -3795,24 +2997,6 @@ button.card-row:focus-visible,
 .service-check input {
   margin: 0;
   accent-color: var(--accent);
-}
-
-/* Live cards: context, usage, the threshold and the low-limit warning. */
-.card-action.text {
-  width: auto;
-  padding: 0 8px;
-  font: inherit;
-  font-size: 12px;
-}
-
-.card-action.text:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.card-action.text:disabled:hover {
-  color: var(--dim);
-  background: none;
 }
 
 .meter {
@@ -3911,7 +3095,7 @@ button.card-row:focus-visible,
 /* One grid for every row, so the columns line up; spare width stays at the end. */
 .usage-rows {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) 1fr auto auto auto;
+  grid-template-columns: minmax(0, max-content) 1fr auto auto auto;
   column-gap: 6px;
   max-width: 300px;
   margin-top: 6px;
@@ -3948,16 +3132,33 @@ button.card-row:focus-visible,
   color: var(--faint);
 }
 
-.usage-row-head > span:nth-child(3),
-.usage-row-head > span:nth-child(4),
-.usage-use {
+/* Each cell names its column, so a row's columns never depend on what else it holds. */
+.usage-account {
+  display: flex;
+  grid-column-start: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text);
+}
+
+.usage-account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.usage-five {
+  grid-column-start: 3;
   text-align: right;
 }
 
-.usage-account {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text);
+.usage-week {
+  grid-column-start: 4;
+  text-align: right;
+}
+
+.usage-reset {
+  grid-column-start: 5;
 }
 
 .usage-use.none {
@@ -3982,13 +3183,8 @@ button.card-row:focus-visible,
   contain: inline-size;
 }
 
-/* The percents start after the spare column, so a wide panel lines them up with the token costs. */
-.usage-row > :nth-child(3) {
-  grid-column-start: 4;
-}
-
 .usage-why {
-  grid-column: 4 / 7;
+  grid-column: 3 / 6;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 11px;
@@ -4013,38 +3209,11 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-.token-fold {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 2px 4px;
-  margin: -2px -4px;
-  font: inherit;
-  color: var(--dim);
-  cursor: pointer;
-  background: none;
-  border: none;
-  border-radius: 4px;
-}
-
-.token-fold:hover {
-  color: var(--text);
-}
-
-.token-fold svg {
-  transition: transform 150ms ease;
-}
-
 .task-fold {
   display: flex;
   align-items: center;
   margin: 6px 0 2px;
   font-size: 12px;
-}
-
-.token-usage.folded .token-fold svg,
-.task-fold.folded .token-fold svg {
-  transform: rotate(-90deg);
 }
 
 .token-summary {
@@ -4177,14 +3346,6 @@ button.card-row:focus-visible,
   cursor: text;
 }
 
-.live-warning {
-  flex-wrap: wrap;
-}
-
-.live-warning .faint {
-  color: var(--dim);
-}
-
 /* Find a chat: one search box over every account's chats. */
 .sheet.find-chat {
   display: flex;
@@ -4207,38 +3368,8 @@ button.card-row:focus-visible,
   height: 34px;
 }
 
-.find-gone {
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  background: #2a1f1b;
-  border-radius: 8px;
-}
-
-.find-gone p {
-  margin: 0 0 8px;
-}
-
-.find-gone-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.find-gone-actions button {
-  width: auto;
-  height: 28px;
-  padding: 0 12px;
-  margin: 0;
-  font-size: 12px;
-}
-
+.find-gone,
 .find-ask {
-  background: #242424;
-}
-
-.find-ask select {
-  height: 30px;
   margin-bottom: 8px;
 }
 
@@ -4482,19 +3613,22 @@ button.card-row:focus-visible,
   outline: none;
 }
 
+.file-bar .note-bar-text {
+  display: flex;
+  gap: 12px;
+}
+
 .file-name {
+  overflow: hidden;
   color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .file-note {
   flex: none;
   color: var(--dim);
   white-space: nowrap;
-}
-
-.file-bar button[aria-pressed="true"] {
-  color: var(--text);
-  border-color: var(--accent);
 }
 
 .file-code {
@@ -4514,12 +3648,6 @@ button.card-row:focus-visible,
 
 .file-message p {
   margin: 0 0 12px;
-}
-
-.file-message button {
-  width: auto;
-  height: 28px;
-  padding: 0 12px;
 }
 
 /* The services' icon sits at the foot of the rail, below the projects. */
@@ -4581,32 +3709,13 @@ button.card-row:focus-visible,
   white-space: nowrap;
 }
 
-.task-dialog select,
-.find-ask select,
-.task-prompt textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid #333;
-  border-radius: 6px;
-}
-
-.task-dialog select {
-  height: 30px;
-}
-
 .task-prompt {
   margin-top: 14px;
 }
 
-.task-prompt .secondary.small {
-  flex: none;
-  white-space: nowrap;
+.task-prompt textarea {
+  margin-top: 8px;
+  resize: vertical;
 }
 
 .task-prompt summary {
@@ -4615,22 +3724,11 @@ button.card-row:focus-visible,
   cursor: pointer;
 }
 
-.task-prompt textarea {
-  margin-top: 8px;
-  resize: vertical;
-}
-
-.task-dialog select:focus,
-.task-prompt textarea:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
 .limit-popup {
   width: min(460px, 100%);
 }
 
-.limit-popup h2 {
+.limit-popup .sheet-head h2 {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -4656,16 +3754,4 @@ button.card-row:focus-visible,
   color: var(--text);
   background: var(--bg);
   border-radius: 4px;
-}
-
-/* The row takes the dialogs' action styles; its buttons also hold an account tag. */
-.limit-actions button {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-
-/* The offer sits in a refusal's red line but is an action, not part of the error. */
-.same-login-offer button {
-  color: var(--text);
 }

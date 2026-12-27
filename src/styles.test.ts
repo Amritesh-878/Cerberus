@@ -1,11 +1,14 @@
 import { expect, test } from "vitest";
 
-import css from "./index.css?raw";
+import screens from "./index.css?raw";
+import shared from "./ui/ui.css?raw";
 
 const sources = import.meta.glob<string>(
   ["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./harness.tsx"],
   { query: "?raw", import: "default", eager: true },
 );
+
+const css = `${shared}\n${screens}`;
 
 // Classes the page never writes itself: xterm.js adds them to its own DOM.
 const OUTSIDE = /^xterm-/;

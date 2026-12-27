@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 
-import { Card, Note } from "./Cards";
-import { ChevronIcon, CodeIcon } from "./icons";
+import { Card } from "./Cards";
+import { CodeIcon } from "./icons";
 import {
   elapsedText,
   openOutput,
@@ -16,6 +16,10 @@ import {
   shownFinished,
 } from "./taskFold";
 import type { TabId } from "./tree";
+import { Button, IconButton } from "./ui/Button";
+import { Fold } from "./ui/Fold";
+import { StatusMark } from "./ui/StatusMark";
+import { Note } from "./ui/Form";
 
 /** Milliseconds since the epoch, ticking each second so a running task's time moves. */
 function createSecondClock() {
@@ -94,17 +98,16 @@ export function OutputsCard(props: {
                       </Show>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    class="row-button icon"
-                    aria-label={`Open ${output.name} in VS Code`}
+                  <IconButton
+                    boxed
+                    label={`Open ${output.name} in VS Code`}
                     title="Open in VS Code"
                     onClick={() => {
                       vsCode(live().tab, output.path);
                     }}
                   >
                     <CodeIcon />
-                  </button>
+                  </IconButton>
                 </div>
               )}
             </For>
@@ -140,13 +143,7 @@ function TaskRow(props: {
       }}
     >
       <span class="row-icon">
-        <span
-          class="mark"
-          classList={{
-            working: task().ended === null,
-            idle: task().ended !== null,
-          }}
-        />
+        <StatusMark kind={task().ended === null ? "working" : "idle"} />
       </span>
       <span class="row-text">
         <span class="row-main">{task().description ?? task().label}</span>
@@ -217,20 +214,17 @@ export function TasksCard(props: {
               )}
             </For>
             <Show when={finished().count > 0}>
-              <div class="task-fold" classList={{ folded: !open() }}>
-                <button
-                  type="button"
+              <div class="task-fold">
+                <Fold
                   class="token-fold"
-                  aria-expanded={open()}
-                  onClick={() => setOpen((was) => !was)}
+                  open={open()}
+                  onToggle={() => setOpen((was) => !was)}
                 >
                   {finished().count} finished
-                  <ChevronIcon />
-                </button>
+                </Fold>
                 <span class="spacer" />
-                <button
-                  type="button"
-                  class="row-button"
+                <Button
+                  size="small"
                   title="Hides the tasks finished so far, in Cerberus only"
                   onClick={() => {
                     const tab = props.tab;
@@ -240,7 +234,7 @@ export function TasksCard(props: {
                   }}
                 >
                   Clear finished
-                </button>
+                </Button>
               </div>
               <Show when={open()}>
                 <For each={finished().rows}>
@@ -254,9 +248,7 @@ export function TasksCard(props: {
                   )}
                 </For>
                 <Show when={finished().count > finished().rows.length}>
-                  <p class="card-note faint">
-                    Showing the last {finished().rows.length}
-                  </p>
+                  <Note faint>Showing the last {finished().rows.length}</Note>
                 </Show>
               </Show>
             </Show>

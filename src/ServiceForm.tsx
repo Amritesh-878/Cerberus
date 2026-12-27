@@ -1,9 +1,8 @@
-import { createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createSignal, For, Show, untrack } from "solid-js";
 
-import { backdropDismiss } from "./backdrop";
 import { pickFolder } from "./accounts";
 import { DiscardAsk } from "./DiscardAsk";
-import { CloseIcon, FolderIcon } from "./icons";
+import { FolderIcon } from "./icons";
 import type { ProgramChoice } from "./pty";
 import {
   BLANK,
@@ -15,8 +14,10 @@ import {
   serviceCommand,
   tunnelDraft,
 } from "./services";
-import { keepInside } from "./ShortcutsSheet";
 import { folderName } from "./tree";
+import { Button } from "./ui/Button";
+import { Dialog, DialogActions } from "./ui/Dialog";
+import { Field, Note } from "./ui/Form";
 
 /** Adds a service, or edits one; nothing is saved until Save. */
 export function ServiceForm(props: {
@@ -76,22 +77,6 @@ export function ServiceForm(props: {
     else if (dirty()) setDiscarding(true);
     else props.onClose();
   };
-  let sheet: HTMLDivElement | undefined;
-  onMount(() => {
-    const opener = document.activeElement;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") leave();
-      else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    });
-    sheet?.querySelector<HTMLInputElement>("input")?.focus();
-  });
 
   const useTunnel = () => {
     const chosen = portOf(port());
@@ -121,171 +106,151 @@ export function ServiceForm(props: {
   };
 
   return (
-    <div class="sheet-backdrop" {...backdropDismiss(leave)}>
-      <div
-        class="sheet env-dialog service-form"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="service-title"
-        tabIndex={-1}
-        ref={(el) => {
-          sheet = el;
-        }}
-      >
-        <div class="sheet-head">
-          <h2 id="service-title">
-            {start ? `Edit ${start.name}` : "New service"}
-          </h2>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
-            onClick={close}
+    <Dialog
+      titleId="service-title"
+      title={start ? `Edit ${start.name}` : "New service"}
+      class="env-dialog service-form"
+      onDismiss={leave}
+      onClose={close}
+      focus={(sheet) => sheet.querySelector<HTMLElement>("input")}
+    >
+      <Show when={!start}>
+        <div class="service-presets">
+          <span>Start from</span>
+          <Button
+            size="small"
+            class="preset"
+
+            aria-expanded={asking()}
+            aria-pressed={presetOf(draft().command) === "tunnel"}
+            onClick={() => setAsking((now) => !now)}
           >
-            <CloseIcon />
-          </button>
+            cloudflared tunnel
+          </Button>
+          <Button
+            size="small"
+            class="preset"
+
+            aria-pressed={presetOf(draft().command) === "dev"}
+            onClick={() => {
+              setAsking(false);
+              setDraft((now) => devServerDraft(now));
+            }}
+          >
+            Dev server
+          </Button>
         </div>
-        <Show when={!start}>
-          <div class="service-presets">
-            <span>Start from</span>
-            <button
-              type="button"
-              class="secondary small preset"
-              aria-expanded={asking()}
-              aria-pressed={presetOf(draft().command) === "tunnel"}
-              onClick={() => setAsking((now) => !now)}
-            >
-              cloudflared tunnel
-            </button>
-            <button
-              type="button"
-              class="secondary small preset"
-              aria-pressed={presetOf(draft().command) === "dev"}
-              onClick={() => {
-                setAsking(false);
-                setDraft((now) => devServerDraft(now));
-              }}
-            >
-              Dev server
-            </button>
+        <Show when={asking()}>
+          <div class="service-port">
+            <label>
+              <span>Local port</span>
+              <input
+                inputMode="numeric"
+                value={port()}
+                onInput={(event) => setPort(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") useTunnel();
+                }}
+              />
+            </label>
+            <Button size="small" onClick={useTunnel}>
+              Fill in
+            </Button>
           </div>
-          <Show when={asking()}>
-            <div class="service-port">
-              <label>
-                <span>Local port</span>
-                <input
-                  inputMode="numeric"
-                  value={port()}
-                  onInput={(event) => setPort(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") useTunnel();
-                  }}
-                />
-              </label>
-              <button type="button" class="secondary small" onClick={useTunnel}>
-                Fill in
-              </button>
-            </div>
-          </Show>
         </Show>
-        <label class="env-field">
-          <span>Name</span>
-          <input
-            value={draft().name}
-            onInput={(event) => {
-              set({ name: event.currentTarget.value });
-            }}
-          />
-        </label>
-        <label class="env-field">
-          <span>Command</span>
-          <input
-            class="service-command"
-            spellcheck={false}
-            disabled={!loaded()}
-            placeholder={loaded() ? "npm run dev" : "Reading…"}
-            value={draft().command}
-            onInput={(event) => {
-              set({ command: event.currentTarget.value });
-            }}
-          />
-        </label>
-        <div class="env-row">
-          <FolderIcon />
-          <span class="env-name" title={draft().folder ?? "Your home folder"}>
-            {draft().folder === null
-              ? "Home folder"
-              : folderName(draft().folder ?? "")}
-          </span>
-          <span class="spacer" />
-          <button type="button" class="secondary small" onClick={pick}>
-            Choose folder…
-          </button>
-        </div>
-        <label class="env-field">
-          <span>Shell</span>
-          <select
-            value={draft().shell ?? ""}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              set({ shell: value === "" ? null : value });
-            }}
-          >
-            <option value="">The Shell setting's</option>
-            <For each={props.shells}>
-              {(shell) => <option value={shell.id}>{shell.label}</option>}
-            </For>
-          </select>
-        </label>
-        <label class="service-check">
-          <input
-            type="checkbox"
-            checked={draft().startWithApp}
-            onChange={(event) => {
-              set({ startWithApp: event.currentTarget.checked });
-            }}
-          />
-          <span>Start with Cerberus</span>
-        </label>
-        <label class="service-check">
-          <input
-            type="checkbox"
-            checked={draft().restart}
-            onChange={(event) => {
-              set({ restart: event.currentTarget.checked });
-            }}
-          />
-          <span>Restart if it stops</span>
-        </label>
-        <p class="env-note">
-          Runs hidden and stops when Cerberus closes. The command is saved with
-          Cerberus's settings.
-        </p>
-        <div class="service-foot">
-          <Show when={error()}>
-            {(message) => (
-              <p class="error" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
-          <Show when={discarding()}>
-            <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
-          </Show>
-          <div class="env-actions">
-            <button type="button" class="secondary" onClick={close}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={saving() || !loaded()}
-              onClick={save}
-            >
-              Save
-            </button>
-          </div>
-        </div>
+      </Show>
+      <Field label="Name">
+        <input
+          value={draft().name}
+          onInput={(event) => {
+            set({ name: event.currentTarget.value });
+          }}
+        />
+      </Field>
+      <Field label="Command">
+        <input
+          class="service-command"
+          spellcheck={false}
+          disabled={!loaded()}
+          placeholder={loaded() ? "npm run dev" : "Reading…"}
+          value={draft().command}
+          onInput={(event) => {
+            set({ command: event.currentTarget.value });
+          }}
+        />
+      </Field>
+      <div class="env-row">
+        <FolderIcon />
+        <span class="env-name" title={draft().folder ?? "Your home folder"}>
+          {draft().folder === null
+            ? "Home folder"
+            : folderName(draft().folder ?? "")}
+        </span>
+        <span class="spacer" />
+        <Button size="small" onClick={pick}>
+          Choose folder…
+        </Button>
       </div>
-    </div>
+      <Field label="Shell">
+        <select
+          value={draft().shell ?? ""}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            set({ shell: value === "" ? null : value });
+          }}
+        >
+          <option value="">The Shell setting's</option>
+          <For each={props.shells}>
+            {(shell) => <option value={shell.id}>{shell.label}</option>}
+          </For>
+        </select>
+      </Field>
+      <label class="service-check">
+        <input
+          type="checkbox"
+          checked={draft().startWithApp}
+          onChange={(event) => {
+            set({ startWithApp: event.currentTarget.checked });
+          }}
+        />
+        <span>Start with Cerberus</span>
+      </label>
+      <label class="service-check">
+        <input
+          type="checkbox"
+          checked={draft().restart}
+          onChange={(event) => {
+            set({ restart: event.currentTarget.checked });
+          }}
+        />
+        <span>Restart if it stops</span>
+      </label>
+      <Note>
+        Runs hidden and stops when Cerberus closes. The command is saved with
+        Cerberus's settings.
+      </Note>
+      <div class="service-foot">
+        <Show when={error()}>
+          {(message) => (
+            <p class="error" role="alert">
+              {message()}
+            </p>
+          )}
+        </Show>
+        <Show when={discarding()}>
+          <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
+        </Show>
+        <DialogActions>
+          <Button onClick={close}>Cancel</Button>
+          <Button
+            kind="primary"
+            disabled={saving() || !loaded()}
+            onClick={save}
+          >
+            Save
+          </Button>
+        </DialogActions>
+      </div>
+    </Dialog>
   );
 }

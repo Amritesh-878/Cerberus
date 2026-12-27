@@ -10,12 +10,14 @@ import {
 } from "solid-js";
 
 import { workSummary } from "./closing";
-import { ChevronIcon } from "./icons";
 import { OWN_NOTES } from "./ownNotes";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { SettingSwitch } from "./SettingSwitch";
 import type { Confirming, Updates } from "./updateState";
 import { type Running, updateAbout } from "./updates";
+import { Button } from "./ui/Button";
+import { Actions } from "./ui/Ask";
+import { Fold } from "./ui/Fold";
 
 // Longer than a double-click, so its second click never reaches the restart button that took the first one's place.
 const CLICK_GUARD_MS = 600;
@@ -71,10 +73,9 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
           </p>
         </Show>
       </div>
-      <div class="update-actions">
-        <button
-          type="button"
-          class="go"
+      <Actions>
+        <Button
+          kind="primary"
           ref={(el) => {
             restart = el;
           }}
@@ -88,16 +89,15 @@ function RestartAsk(props: { asked: Confirming; updates: Updates }) {
           }}
         >
           Restart and update now
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() => {
             props.updates.cancel(props.asked);
           }}
         >
           Cancel
-        </button>
-      </div>
+        </Button>
+      </Actions>
     </div>
   );
 }
@@ -136,8 +136,7 @@ function UpdateSteps(props: { updates: Updates }) {
           {(update) => (
             <div class="update-offer">
               <p role="status">{update().version} is available</p>
-              <button
-                type="button"
+              <Button
                 ref={(el) => {
                   // The offer opens at the page's end, so its notes would start below the window.
                   queueMicrotask(() => {
@@ -149,7 +148,7 @@ function UpdateSteps(props: { updates: Updates }) {
                 }}
               >
                 Update to {update().version}…
-              </button>
+              </Button>
             </div>
           )}
         </Match>
@@ -181,14 +180,13 @@ function UpdateSteps(props: { updates: Updates }) {
         )}
       </Show>
       <Show when={props.updates.canCheck()}>
-        <button
-          type="button"
+        <Button
           onClick={() => {
             props.updates.check();
           }}
         >
           Check for updates
-        </button>
+        </Button>
       </Show>
     </>
   );
@@ -216,21 +214,19 @@ function OwnNotes(props: { version: string; updates: Updates }) {
   });
   return (
     <>
-      <button
-        type="button"
+      <Fold
         class="own-notes"
-        aria-expanded={open()}
+        open={open()}
         ref={(el) => {
           toggle = el;
         }}
-        onClick={() => {
+        onToggle={() => {
           if (open()) setOpen(false);
           else show("nearest");
         }}
       >
         What's new in this version
-        <ChevronIcon />
-      </button>
+      </Fold>
       <Show when={open()}>
         <ReleaseNotes
           markdown={OWN_NOTES}

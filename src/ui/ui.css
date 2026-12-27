@@ -1,0 +1,451 @@
+/* The shared components' styles. A screen's own rules, in index.css, only place them. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --height-small: 26px;
+  --height: 30px;
+  --height-large: 34px;
+  --radius-small: 4px;
+  --radius: 6px;
+  --radius-large: 10px;
+  --text-small: 12px;
+  --text-tiny: 11px;
+  --control: #242424;
+  --control-line: #343434;
+  --control-hover: #2b2b2b;
+  --control-hover-line: #464646;
+  --picked: #2a201c;
+  --danger: #a8473a;
+  --danger-hover: #b9503f;
+}
+
+.button {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  height: var(--height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--control);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+}
+
+.button.small {
+  height: var(--height-small);
+  padding: 0 10px;
+  font-size: var(--text-small);
+}
+
+.button.large {
+  height: var(--height-large);
+  padding: 0 var(--space-4);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--control-hover);
+  border-color: var(--control-hover-line);
+}
+
+.button.primary {
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  filter: brightness(1.08);
+}
+
+.button.danger {
+  font-weight: 600;
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+.button.quiet {
+  padding: 0 var(--space-2);
+  color: var(--dim);
+  background: none;
+  border-color: transparent;
+}
+
+.button.quiet:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.button[aria-pressed="false"] {
+  color: var(--dim);
+}
+
+.button[aria-pressed="true"] {
+  background: var(--picked);
+  border-color: var(--accent);
+}
+
+.icon-button {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--height-small);
+  height: var(--height-small);
+  padding: 0;
+  color: var(--dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.icon-button.small {
+  width: 22px;
+  height: 22px;
+}
+
+.icon-button.boxed {
+  border: 1px solid var(--control-line);
+}
+
+.icon-button:hover:not(:disabled),
+.icon-button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.button:disabled,
+.icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* Outside the button, since an accent line on the accent fill would not show. */
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A dialog over the window. */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 45%);
+}
+
+.sheet {
+  box-sizing: border-box;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  padding: 18px 20px 20px;
+  overflow: auto;
+  background: #202020;
+  border: 1px solid #333;
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 50%);
+  animation: popover-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.sheet:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}
+
+/* As tall as the close button, so a title sits the same with or without one. */
+.sheet-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--height-small);
+  margin-bottom: 6px;
+}
+
+.sheet-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+/* A menu's lines. */
+.menu-sep {
+  height: 1px;
+  border: 0;
+  margin: 8px -6px 6px;
+  background: #2e2e2e;
+}
+
+.menu-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+/* Lighter than the sidebar's hover, which is one shade off the popover's own background. */
+.menu-item:hover:not(:disabled),
+.menu-item:focus {
+  background: #2c2c2c;
+  outline: none;
+}
+
+.menu-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.menu-item:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.menu-item:disabled svg {
+  opacity: 0.45;
+}
+
+.menu-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-key {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* A line across the top of a pane. */
+.note-bar {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--height-small);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  font-size: var(--text-small);
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+}
+
+.note-bar.wait {
+  color: var(--text);
+  background: #2b2720;
+}
+
+.note-bar.alert {
+  color: var(--text);
+  background: #2a1f1b;
+}
+
+.note-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note-bar-text.cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-bar-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  max-width: 60%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actions.end {
+  justify-content: flex-end;
+}
+
+/* A question inside a list, card or form. */
+.ask {
+  padding: 10px var(--space-3);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+  background: var(--picked);
+  border: 1px solid #4a3328;
+  border-radius: var(--radius);
+}
+
+.ask > p {
+  margin: 0 0 6px;
+}
+
+.ask .actions {
+  margin-top: 10px;
+}
+
+.ask.discard-ask p {
+  margin: 0;
+}
+
+/* Its words start where the lines above and below it do, with the hover box around them. */
+.button.fold {
+  align-self: flex-start;
+  margin-left: -8px;
+}
+
+.fold svg {
+  transition: transform 150ms ease;
+}
+
+.fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold svg {
+    transition: none;
+  }
+}
+
+.note {
+  margin: 2px 0;
+  font-size: var(--text-small);
+  color: var(--dim);
+}
+
+.note.faint {
+  margin-top: 6px;
+  color: var(--faint);
+}
+
+.env-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: var(--text-small);
+  color: var(--dim);
+}
+
+/* Fields in dialogs; a checkbox or radio keeps its own size. */
+.env-dialog
+  :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
+.find-ask select {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--height);
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+}
+
+.env-dialog textarea {
+  height: auto;
+  padding: 6px var(--space-2);
+}
+
+:is(.env-field, .find-ask) select,
+.env-dialog textarea {
+  width: 100%;
+}
+
+.env-dialog :is(input, select, textarea):focus,
+.find-ask select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* What a chat or task is doing. */
+.mark {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+}
+
+.mark.working {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--faint);
+  border-top-color: var(--dim);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+/* Neutral, because every saturated hue is already an account's colour. */
+.mark.waiting {
+  width: 6px;
+  height: 6px;
+  background: var(--text);
+  border-radius: 50%;
+}
+
+.mark.idle {
+  width: 7px;
+  height: 7px;
+  background: var(--faint);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark.working {
+    animation: none;
+    border-style: dotted;
+  }
+}

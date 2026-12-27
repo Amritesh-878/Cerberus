@@ -5,7 +5,6 @@ import {
   createSignal,
   For,
   on,
-  onCleanup,
   onMount,
   Show,
   untrack,
@@ -13,9 +12,7 @@ import {
 
 import { type AccountId, pickFolder, type Profiles } from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { backdropDismiss } from "./backdrop";
-import { ClaudeIcon, CloseIcon, ProgramIcon } from "./icons";
-import { keepInside } from "./ShortcutsSheet";
+import { ClaudeIcon, ProgramIcon } from "./icons";
 import {
   defaultPrompt,
   guessTaskFolder,
@@ -32,6 +29,9 @@ import {
   type ProjectTasks,
   type TreeTab,
 } from "./tree";
+import { Button } from "./ui/Button";
+import { Dialog, DialogActions } from "./ui/Dialog";
+import { Field, Note } from "./ui/Form";
 
 const PLACEHOLDERS =
   "{task_file} {task_id} {folder} {branch} {handoff_file} {planner_tab}";
@@ -199,263 +199,204 @@ export function TaskDialog(props: {
       .finally(() => setOpening(false));
   };
 
-  let sheet: HTMLDivElement | undefined;
-  onMount(() => {
-    const opener = document.activeElement;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-      else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    });
-    sheet?.focus();
-  });
-
   const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
   return (
-    <div class="sheet-backdrop" {...backdropDismiss(close)}>
-      <div
-        class="sheet env-dialog task-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="task-title"
-        tabIndex={-1}
-        ref={(el) => {
-          sheet = el;
-        }}
-      >
-        <div class="sheet-head">
-          <h2 id="task-title">Start a task</h2>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Close"
-            onClick={close}
-          >
-            <CloseIcon />
-          </button>
+    <Dialog
+      titleId="task-title"
+      title="Start a task"
+      class="env-dialog task-dialog"
+      onDismiss={close}
+      onClose={close}
+    >
+      <section class="sheet-section">
+        <div class="env-row">
+          <h3>Task file</h3>
+          <span class="spacer" />
+          <Button size="small" onClick={chooseFolder}>
+            {folder() ? "Change folder…" : "Choose folder…"}
+          </Button>
+          <Button size="small" onClick={chooseFile}>
+            Choose file…
+          </Button>
         </div>
-
-        <section class="sheet-section">
-          <div class="env-row">
-            <h3>Task file</h3>
-            <span class="spacer" />
-            <button
-              type="button"
-              class="secondary small"
-              onClick={chooseFolder}
-            >
-              {folder() ? "Change folder…" : "Choose folder…"}
-            </button>
-            <button type="button" class="secondary small" onClick={chooseFile}>
-              Choose file…
-            </button>
-          </div>
-          <Show when={folder()}>
-            {(dir) => (
-              <p class="env-note" title={dir()}>
-                In {folderName(dir())}
-              </p>
-            )}
+        <Show when={folder()}>
+          {(dir) => <Note title={dir()}>In {folderName(dir())}</Note>}
+        </Show>
+        <Show when={folder() === null && !picked()}>
+          <Note>No tasks folder found. Choose one, or a single file.</Note>
+        </Show>
+        <div class="task-files" role="radiogroup" aria-label="Task file">
+          <Show when={picked() && !files()?.some((f) => f.path === picked())}>
+            <label class="task-file">
+              <input
+                type="radio"
+                name="task-file"
+                checked
+                onChange={() => undefined}
+              />
+              <span class="task-id">{fileName(picked() ?? "")}</span>
+            </label>
           </Show>
-          <Show when={folder() === null && !picked()}>
-            <p class="env-note">
-              No tasks folder found. Choose one, or a single file.
-            </p>
-          </Show>
-          <div class="task-files" role="radiogroup" aria-label="Task file">
-            <Show when={picked() && !files()?.some((f) => f.path === picked())}>
-              <label class="task-file">
+          <For
+            each={files()}
+            fallback={
+              <Show when={folder() ? listing() : undefined}>
+                {(read) => (
+                  <Note>
+                    {read().error ?? "No Markdown files in this folder."}
+                  </Note>
+                )}
+              </Show>
+            }
+          >
+            {(file) => (
+              <label class="task-file" title={file.path}>
                 <input
                   type="radio"
                   name="task-file"
-                  checked
-                  onChange={() => undefined}
+                  checked={taskFile() === file.path}
+                  onChange={() => setPicked(file.path)}
                 />
-                <span class="task-id">{fileName(picked() ?? "")}</span>
+                <span class="task-id">{file.id}</span>
+                <span class="task-heading">{file.heading ?? ""}</span>
               </label>
-            </Show>
-            <For
-              each={files()}
-              fallback={
-                <Show when={folder() ? listing() : undefined}>
-                  {(read) => (
-                    <p class="env-note">
-                      {read().error ?? "No Markdown files in this folder."}
-                    </p>
-                  )}
-                </Show>
-              }
+            )}
+          </For>
+        </div>
+      </section>
+
+      <Show when={props.agy}>
+        <section class="sheet-section">
+          <h3>Who does it</h3>
+          <div class="choices">
+            <Button
+              aria-pressed={program() === "claude"}
+              onClick={() => setChosen("claude")}
             >
-              {(file) => (
-                <label class="task-file" title={file.path}>
-                  <input
-                    type="radio"
-                    name="task-file"
-                    checked={taskFile() === file.path}
-                    onChange={() => setPicked(file.path)}
-                  />
-                  <span class="task-id">{file.id}</span>
-                  <span class="task-heading">{file.heading ?? ""}</span>
-                </label>
+              <ClaudeIcon size={14} />
+              Claude Code
+            </Button>
+            <Button
+              aria-pressed={program() === "agy"}
+              onClick={() => setChosen("agy")}
+            >
+              <ProgramIcon program="agy" />
+              Antigravity CLI
+            </Button>
+          </div>
+        </section>
+      </Show>
+
+      <Show when={program() === "claude" && props.profiles.accounts.length > 0}>
+        <section class="sheet-section">
+          <h3>Account</h3>
+          <div class="choices">
+            <For each={props.profiles.accounts}>
+              {(a) => (
+                <Button
+                  aria-pressed={account() === a.id}
+                  onClick={() => setAccount(a.id)}
+                >
+                  <AccountTag id={a.id} color={a.color} />
+                  {a.name}
+                </Button>
               )}
             </For>
           </div>
         </section>
+      </Show>
 
-        <Show when={props.agy}>
-          <section class="sheet-section">
-            <h3>Who does it</h3>
-            <div class="choices">
-              <button
-                type="button"
-                aria-pressed={program() === "claude"}
-                onClick={() => setChosen("claude")}
-              >
-                <ClaudeIcon size={14} />
-                Claude Code
-              </button>
-              <button
-                type="button"
-                aria-pressed={program() === "agy"}
-                onClick={() => setChosen("agy")}
-              >
-                <ProgramIcon program="agy" />
-                Antigravity CLI
-              </button>
-            </div>
-          </section>
-        </Show>
-
-        <Show
-          when={program() === "claude" && props.profiles.accounts.length > 0}
-        >
-          <section class="sheet-section">
-            <h3>Account</h3>
-            <div class="choices">
-              <For each={props.profiles.accounts}>
-                {(a) => (
-                  <button
-                    type="button"
-                    aria-pressed={account() === a.id}
-                    onClick={() => setAccount(a.id)}
-                  >
-                    <AccountTag id={a.id} color={a.color} />
-                    {a.name}
-                  </button>
-                )}
-              </For>
-            </div>
-          </section>
-        </Show>
-
-        <section class="sheet-section">
-          <h3>Folder</h3>
-          <div class="choices">
-            <button
-              type="button"
-              aria-pressed={!inWorktree()}
-              onClick={() => setInWorktree(false)}
-            >
-              {folderName(props.project.folder)}
-            </button>
-            <button
-              type="button"
-              aria-pressed={inWorktree()}
-              onClick={() => setInWorktree(true)}
-            >
-              New worktree
-            </button>
-          </div>
-          <Show when={inWorktree()}>
-            <label class="env-field">
-              <span>Base branch</span>
-              <select
-                value={base()}
-                onChange={(e) => setBase(e.currentTarget.value)}
-              >
-                <For each={branches()?.names ?? []}>
-                  {(name) => <option value={name}>{name}</option>}
-                </For>
-              </select>
-            </label>
-            <label class="env-field">
-              <span>Worktree folder</span>
-              <input
-                value={wtFolder()}
-                onInput={(e) => {
-                  setTypedFolder(true);
-                  setWtFolder(e.currentTarget.value);
-                }}
-              />
-            </label>
-            <label class="env-field">
-              <span>New branch</span>
-              <input
-                value={wtBranch()}
-                onInput={(e) => {
-                  setTypedBranch(true);
-                  setWtBranch(e.currentTarget.value);
-                }}
-              />
-            </label>
-            <p class="env-note">
-              {folderName(props.project.folder)} is added to the chat too.
-            </p>
-          </Show>
-        </section>
-
-        <details class="sheet-section task-prompt">
-          <summary>Task prompt</summary>
-          <textarea
-            aria-label="Task prompt"
-            rows={5}
-            value={shownPrompt()}
-            onInput={(e) => setPrompt(e.currentTarget.value)}
-          />
-          <div class="env-row">
-            <p class="env-note">Placeholders: {PLACEHOLDERS}</p>
-            <span class="spacer" />
-            <button
-              type="button"
-              class="secondary small"
-              disabled={prompt() === null}
-              onClick={() => setPrompt(null)}
-            >
-              Reset to default
-            </button>
-          </div>
-        </details>
-
-        <p class="env-note">
-          Typed into the chat when it's ready. You send it.
-        </p>
-        <Show when={error()}>
-          {(message) => (
-            <p class="error" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-        <div class="env-actions">
-          <button type="button" class="secondary" onClick={close}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={opening() || !taskFile() || namesPending()}
-            onClick={openTask}
+      <section class="sheet-section">
+        <h3>Folder</h3>
+        <div class="choices">
+          <Button
+            aria-pressed={!inWorktree()}
+            onClick={() => setInWorktree(false)}
           >
-            {opening() ? "Opening…" : "Open"}
-          </button>
+            {folderName(props.project.folder)}
+          </Button>
+          <Button
+            aria-pressed={inWorktree()}
+            onClick={() => setInWorktree(true)}
+          >
+            New worktree
+          </Button>
         </div>
-      </div>
-    </div>
+        <Show when={inWorktree()}>
+          <Field label="Base branch">
+            <select
+              value={base()}
+              onChange={(e) => setBase(e.currentTarget.value)}
+            >
+              <For each={branches()?.names ?? []}>
+                {(name) => <option value={name}>{name}</option>}
+              </For>
+            </select>
+          </Field>
+          <Field label="Worktree folder">
+            <input
+              value={wtFolder()}
+              onInput={(e) => {
+                setTypedFolder(true);
+                setWtFolder(e.currentTarget.value);
+              }}
+            />
+          </Field>
+          <Field label="New branch">
+            <input
+              value={wtBranch()}
+              onInput={(e) => {
+                setTypedBranch(true);
+                setWtBranch(e.currentTarget.value);
+              }}
+            />
+          </Field>
+          <Note>
+            {folderName(props.project.folder)} is added to the chat too.
+          </Note>
+        </Show>
+      </section>
+
+      <details class="sheet-section task-prompt">
+        <summary>Task prompt</summary>
+        <textarea
+          aria-label="Task prompt"
+          rows={5}
+          value={shownPrompt()}
+          onInput={(e) => setPrompt(e.currentTarget.value)}
+        />
+        <div class="env-row">
+          <Note>Placeholders: {PLACEHOLDERS}</Note>
+          <span class="spacer" />
+          <Button
+            size="small"
+            disabled={prompt() === null}
+            onClick={() => setPrompt(null)}
+          >
+            Reset to default
+          </Button>
+        </div>
+      </details>
+
+      <Note>Typed into the chat when it's ready. You send it.</Note>
+      <Show when={error()}>
+        {(message) => (
+          <p class="error" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
+      <DialogActions>
+        <Button onClick={close}>Cancel</Button>
+        <Button
+          kind="primary"
+          disabled={opening() || !taskFile() || namesPending()}
+          onClick={openTask}
+        >
+          {opening() ? "Opening…" : "Open"}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

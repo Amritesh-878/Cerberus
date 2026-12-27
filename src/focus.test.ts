@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 
-import { keepInside } from "./ShortcutsSheet";
+import { keepInside } from "./ui/Dialog";
 
 afterEach(() => {
   document.body.innerHTML = "";

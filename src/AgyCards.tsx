@@ -11,13 +11,14 @@ import {
 } from "solid-js";
 
 import { AGY_WINDOWS, type AgyPlugin, agyPlugins, agyServers } from "./agy";
-import { Card, Note, Row } from "./Cards";
+import { Card, Row } from "./Cards";
 import { AntigravityIcon, PlugIcon, SkillIcon } from "./icons";
 import type { Pool } from "./live";
 import { FOCUS_SETTLE_MS } from "./panelFeed";
 import type { PanelState } from "./panelPrefs";
 import { createClock, PoolBar, UsageLine, UsageHead } from "./UsageCard";
 import { readingsNote } from "./usageRows";
+import { Note } from "./ui/Form";
 
 const NAME = "Antigravity";
 const COLOR = "var(--agy)";

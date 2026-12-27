@@ -200,7 +200,8 @@ test("a tab dropped on the left half goes on the left, and Swap sides exchanges 
   layOut(root);
 
   expect(await dragTo(root, "shell", 400, 300)).toBe("split-drop over left");
-  const title = () => root.querySelector(".split-title")?.textContent;
+  const title = () =>
+    root.querySelector(".split-bar .note-bar-text")?.textContent;
   expect(title()).toBe("alpha / shell and alpha / planner");
   // Views are in tab order: planner, then shell.
   expect(views(root)).toEqual(["shown split-right", "shown split-left"]);

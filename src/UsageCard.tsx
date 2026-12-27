@@ -16,7 +16,7 @@ import {
   savedColor,
 } from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { Card, Note } from "./Cards";
+import { Card } from "./Cards";
 import {
   currentUse,
   meterLevel,
@@ -35,6 +35,7 @@ import {
   usageRow,
   usageRowTitle,
 } from "./usageRows";
+import { Note } from "./ui/Form";
 
 /** Seconds since the epoch, ticking once a minute so a window that resets leaves the meter. */
 export function createClock() {
@@ -146,11 +147,16 @@ export function PoolBar(props: {
   );
 }
 
-function UseText(props: { cell: UseCell | null; empty: string }) {
+function UseText(props: {
+  column: "usage-five" | "usage-week";
+  cell: UseCell | null;
+  empty: string;
+}) {
   return (
     <span
       class="usage-use"
       classList={{
+        [props.column]: true,
         none: props.cell === null,
         warn: props.cell?.level === "warn",
         full: props.cell?.level === "full",
@@ -164,11 +170,12 @@ function UseText(props: { cell: UseCell | null; empty: string }) {
 export function UsageHead() {
   return (
     <div class="usage-row usage-row-head" aria-hidden="true">
-      <span />
-      <span />
-      <span>5-hour</span>
-      <span>Weekly</span>
-      <span title="When the 5-hour window resets; each row's tooltip has the weekly reset">
+      <span class="usage-five">5-hour</span>
+      <span class="usage-week">Weekly</span>
+      <span
+        class="usage-reset"
+        title="When the 5-hour window resets; each row's tooltip has the weekly reset"
+      >
         Resets
       </span>
     </div>
@@ -211,8 +218,10 @@ export function UsageLine(props: {
       aria-label={title()}
       {...props.handlers}
     >
-      {props.icon}
-      <span class="usage-account">{props.name}</span>
+      <span class="usage-account">
+        {props.icon}
+        <span class="usage-account-name">{props.name}</span>
+      </span>
       <Switch>
         <Match when={row().kind === "silent"}>
           <span class="usage-why">doesn't report usage</span>
@@ -223,8 +232,12 @@ export function UsageLine(props: {
         <Match when={read()}>
           {(now) => (
             <>
-              <UseText cell={now().fiveHour} empty={FIVE_HOUR_EMPTY} />
-              <UseText cell={now().weekly} empty="none" />
+              <UseText
+                column="usage-five"
+                cell={now().fiveHour}
+                empty={FIVE_HOUR_EMPTY}
+              />
+              <UseText column="usage-week" cell={now().weekly} empty="none" />
               <span class="usage-reset">{now().resets}</span>
             </>
           )}

@@ -1,4 +1,5 @@
 import { For, onCleanup, onMount } from "solid-js";
+import { MenuItem } from "./ui/Menu";
 
 export interface MenuItem {
   label: string;
@@ -45,9 +46,7 @@ export function RowMenu(props: { items: MenuItem[]; onClose: () => void }) {
     >
       <For each={props.items}>
         {(item) => (
-          <button
-            type="button"
-            role="menuitem"
+          <MenuItem
             title={item.title}
             onClick={() => {
               props.onClose();
@@ -55,7 +54,7 @@ export function RowMenu(props: { items: MenuItem[]; onClose: () => void }) {
             }}
           >
             {item.label}
-          </button>
+          </MenuItem>
         )}
       </For>
     </div>

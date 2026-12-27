@@ -4,6 +4,7 @@ import { backdropDismiss } from "./backdrop";
 import { type PickedLink, webAddress } from "./links";
 import { placeBox } from "./place";
 import { moveFocus } from "./TabMenu";
+import { MenuItem, MenuLine } from "./ui/Menu";
 
 /** The menu of a link right-clicked in a terminal, headed by where the link really goes. */
 export function LinkMenu(props: {
@@ -63,27 +64,21 @@ export function LinkMenu(props: {
         <p class="menu-note-line link-address" title={address()}>
           {address()}
         </p>
-        <hr class="menu-sep" />
-        <button
-          type="button"
-          class="menu-item"
-          role="menuitem"
+        <MenuLine />
+        <MenuItem
           onClick={() => {
             props.onCopy(props.link.url);
           }}
         >
-          <span class="menu-text">Copy link</span>
-        </button>
-        <button
-          type="button"
-          class="menu-item"
-          role="menuitem"
+          Copy link
+        </MenuItem>
+        <MenuItem
           onClick={() => {
             props.onOpen(props.link.url);
           }}
         >
-          <span class="menu-text">Open link</span>
-        </button>
+          Open link
+        </MenuItem>
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 
 import { type AccountId, accountSignIn, type SignIn } from "./accounts";
-import { backdropDismiss } from "./backdrop";
-import { keepInside } from "./ShortcutsSheet";
+import { Button } from "./ui/Button";
+import { Dialog, DialogActions } from "./ui/Dialog";
+import { NoteBar } from "./ui/NoteBar";
 
 // A file read in the core; Claude Code writes the login once the browser step is done.
 const CHECK_MS = 1500;
@@ -15,69 +16,44 @@ function SignedInPopup(props: {
   onKeep: () => void;
 }) {
   let done: HTMLButtonElement | undefined;
-  let sheet: HTMLDivElement | undefined;
-  onMount(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        props.onKeep();
-      } else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-      document
-        .querySelector<HTMLElement>(".tab-view.shown .xterm-helper-textarea")
-        ?.focus();
-    });
-    done?.focus();
-  });
   return (
-    <div
-      class="sheet-backdrop"
-      {...backdropDismiss(() => {
+    <Dialog
+      alert
+      titleId="signed-in-title"
+      title={`Signed in to ${props.account}${props.shown === null ? "" : ` as ${props.shown}`}`}
+      class="notice-popup"
+      onDismiss={(event) => {
+        event?.preventDefault();
         props.onKeep();
-      })}
+      }}
+      focus={() => done}
+      onGone={() => {
+        document
+          .querySelector<HTMLElement>(".tab-view.shown .xterm-helper-textarea")
+          ?.focus();
+      }}
     >
-      <div
-        class="sheet notice-popup"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="signed-in-title"
-        ref={(el) => {
-          sheet = el;
-        }}
-      >
-        <h2 id="signed-in-title">
-          Signed in to {props.account}
-          {props.shown === null ? "" : ` as ${props.shown}`}
-        </h2>
-        <div class="env-actions">
-          <button
-            type="button"
-            class="secondary"
-            onClick={() => {
-              props.onKeep();
-            }}
-          >
-            Keep the tab open
-          </button>
-          <button
-            type="button"
-            ref={(el) => {
-              done = el;
-            }}
-            onClick={() => {
-              props.onDone();
-            }}
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
+      <DialogActions>
+        <Button
+          onClick={() => {
+            props.onKeep();
+          }}
+        >
+          Keep the tab open
+        </Button>
+        <Button
+          kind="primary"
+          ref={(el) => {
+            done = el;
+          }}
+          onClick={() => {
+            props.onDone();
+          }}
+        >
+          Done
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -124,21 +100,21 @@ export function SignInBar(props: {
   });
   return (
     <Show when={props.shown}>
-      <div class="sign-in-bar">
-        <span>
-          Sign in, then press Done. Claude Code's own welcome screens can be
-          skipped.
-        </span>
-        <button
-          type="button"
-          class="go"
+      <NoteBar
+        tone="wait"
+        class="sign-in-bar"
+        text="Sign in, then press Done. Claude Code's own welcome screens can be skipped."
+      >
+        <Button
+          kind="primary"
+          size="small"
           onClick={() => {
             props.onDone(signedIn());
           }}
         >
           Done
-        </button>
-      </div>
+        </Button>
+      </NoteBar>
       <Show when={popup()}>
         {(login) => (
           <SignedInPopup
