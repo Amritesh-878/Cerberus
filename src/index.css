@@ -2051,6 +2051,7 @@ button.card-row:hover {
 }
 
 .star {
+  margin-right: -6px;
   color: var(--faint);
   opacity: 0.4;
 }
