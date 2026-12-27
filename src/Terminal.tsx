@@ -169,6 +169,8 @@ export function TerminalView(props: {
   onLost?: () => void;
   /** A resumed chat failed at start twice in a row, so Enter no longer starts it again. */
   onResumeFailed?: () => void;
+  /** The saved chat is gone, so the program started a new one. */
+  onChatMissing?: () => void;
   /** What the pane runs, by name: its exit or failed start offers Enter to start it again. */
   restartLabel?: string;
   onRestart?: () => void;
@@ -429,6 +431,7 @@ export function TerminalView(props: {
           // A program that already exited is not resuming any more.
           if (!exited) showNotice(RESUMING, RESUMING_NOTICE_MS);
         } else {
+          untrack(() => props.onChatMissing)?.();
           showNotice(MISSING, MISSING_NOTICE_MS);
         }
       });

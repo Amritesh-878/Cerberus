@@ -147,6 +147,9 @@ function TabPane(props: {
             },
           );
         }}
+        onChatMissing={() => {
+          tabs().otherChat(id());
+        }}
         onEnded={() => {
           tabs().chatEnded(id());
         }}

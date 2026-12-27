@@ -222,6 +222,16 @@ export function createTabs(
   const runOf = (id: TabId) => runs().get(id) ?? 1;
   // Arguments asked for one start only, such as Antigravity CLI's `--continue`.
   const startArgs = createStartArgs();
+  // Counted up when a tab gets another chat, so a line meant for one is never typed into the next.
+  const [chats, setChats] = createSignal<ReadonlyMap<TabId, number>>(new Map());
+  const chatOf = (id: TabId) => chats().get(id) ?? 0;
+  const otherChat = (id: TabId) => {
+    setChats((all) => new Map(all).set(id, (all.get(id) ?? 0) + 1));
+  };
+  // The run in which a tab's Antigravity CLI was too slow to be followed, so it reports no state until the next.
+  const [slowRuns, setSlowRuns] = createSignal<ReadonlyMap<TabId, number>>(
+    new Map(),
+  );
   // Tabs whose program stopped sending output while it still ran; a new run clears the mark.
   const [lost, setLost] = createSignal<ReadonlySet<TabId>>(new Set());
   // Tabs whose program never started, so their bar says that instead of an exit; a new run clears the mark.
@@ -393,6 +403,7 @@ export function createTabs(
       inputs.lastState.delete(id);
       setBoard((b) => cleared(b, id));
     },
+    otherChat,
     ended: chatEnded,
     setAlert,
   });
@@ -405,6 +416,7 @@ export function createTabs(
   };
   const heardAgy = (id: TabId, chat: AgyChat) => {
     if (chat.agy === "slow") {
+      setSlowRuns((all) => new Map(all).set(id, runOf(id)));
       setAlert(id, AGY_SLOW);
       return;
     }
@@ -422,6 +434,8 @@ export function createTabs(
       });
       return;
     }
+    // The saved chat is gone and `agy` opened a new one.
+    if (chat.agy === "notFound") otherChat(id);
     const title = chat.agy === "up" ? (chat.title ?? undefined) : undefined;
     setTree(setChatTitle(tree(), id, title));
   };
@@ -498,6 +512,10 @@ export function createTabs(
     startedIds,
     runOf,
     setRun,
+    chatOf,
+    otherChat,
+    /** The tab's Antigravity CLI runs unfollowed, so nothing says when it is idle. */
+    unfollowed: (id: TabId) => slowRuns().get(id) === runOf(id),
     specOf: (tab: TreeTab): SpawnSpec =>
       startArgs.specFor(tab.id, tab.launch.spec, runOf(tab.id)),
     // An ended chat's tab runs the shell, so that is what starts again; its menu still offers Resume chat.

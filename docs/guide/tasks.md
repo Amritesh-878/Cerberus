@@ -25,6 +25,8 @@ The prompt asks the coder to write a handoff file when it's done. Once that file
 
 Press **Send to planner**. The planner opens beside the coder, with a line in its prompt that says where the handoff is and links the pull request if there is one. If the planner is on another account, the line goes through the [approval popup](messages.md) first.
 
+A busy planner gets the line when its turn ends. Until then the coder's row says **waiting for the planner**, and it changes to **handoff sent** once the line is typed in. To take the line back, right-click the coder's tab and choose **Stop waiting for the planner**. If the line can't be typed any more, for example because you closed the planner, the coder's tab tells you why.
+
 ## Clean up worktrees
 
 After a few tasks you'll have folders you no longer need. Open the **⋯** menu of a repo under **Changes** and choose **Worktrees** to see them all.

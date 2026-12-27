@@ -93,6 +93,7 @@ export function createAppModel() {
     prefills,
     live,
     moving: limits.moving,
+    messages: messaging.snapshot,
   });
   const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
   // Told once per chat per run, so a new chat in the tab gets its own; only the file's size is read, at the end of a turn.
