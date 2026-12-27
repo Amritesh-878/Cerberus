@@ -1,10 +1,9 @@
-import { For, onCleanup, onMount, Show } from "solid-js";
+import { For, onMount, Show } from "solid-js";
 
-import { backdropDismiss } from "./backdrop";
 import { type Closing, workText } from "./closing";
-import { keepInside } from "./ShortcutsSheet";
 import type { TabId } from "./tree";
 import { Button } from "./ui/Button";
+import { Dialog, DialogActions } from "./ui/Dialog";
 
 type Asked = NonNullable<ReturnType<Closing["question"]>>;
 
@@ -20,7 +19,6 @@ export function CloseAsk(props: {
   onKeep: () => void;
 }) {
   let keep: HTMLButtonElement | undefined;
-  let sheet: HTMLDivElement | undefined;
   const title = () => {
     const { what } = props.asked;
     if (what.kind === "window") return "Close Cerberus?";
@@ -29,92 +27,68 @@ export function CloseAsk(props: {
       : `Remove ${props.project ?? "this project"} and close its tabs?`;
   };
   onMount(() => {
-    const before = document.activeElement;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        // A dialog already open below this one keeps its place.
-        event.stopImmediatePropagation();
-        props.onKeep();
-      } else if (event.key === "Tab" && sheet) {
-        // That dialog keeps Tab inside itself, which would pull it out of here.
-        event.stopImmediatePropagation();
-        if (keepInside(sheet, event)) event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey, true);
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
-    });
-    keep?.focus();
     props.onShown();
   });
   return (
-    <div
-      class="sheet-backdrop"
-      {...backdropDismiss(() => {
+    <Dialog
+      alert
+      over
+      titleId="close-title"
+      title={title()}
+      describedBy="close-work"
+      class="notice-popup"
+      onDismiss={() => {
         props.onKeep();
-      })}
+      }}
+      focus={() => keep}
     >
-      <div
-        class="sheet notice-popup"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="close-title"
-        aria-describedby="close-work"
-        ref={(el) => {
-          sheet = el;
-        }}
-      >
-        <h2 id="close-title">{title()}</h2>
-        <div id="close-work">
-          <Show
-            when={props.asked.work}
-            fallback={
-              <p>Cerberus couldn't check what is running. It would end.</p>
-            }
-          >
-            {(work) => (
-              <>
-                <For each={work()}>
-                  {(one) => (
-                    <p>
-                      <Show when={props.asked.what.kind !== "tab"}>
-                        <strong>{props.place(one.tab)}:</strong>{" "}
-                      </Show>
-                      {workText(one)}
-                    </p>
-                  )}
-                </For>
-                <p>Closing ends what is running.</p>
-              </>
-            )}
-          </Show>
-          <Show when={props.asked.what.kind === "project"}>
-            <p>The folder stays.</p>
-          </Show>
-        </div>
-        <div class="env-actions">
-          <Button
-            onClick={() => {
-              props.onEnd();
-            }}
-          >
-            End and close
-          </Button>
-          <Button
-            kind="primary"
-            ref={(el) => {
-              keep = el;
-            }}
-            onClick={() => {
-              props.onKeep();
-            }}
-          >
-            Keep open
-          </Button>
-        </div>
+      <div id="close-work">
+        <Show
+          when={props.asked.work}
+          fallback={
+            <p>Cerberus couldn't check what is running. It would end.</p>
+          }
+        >
+          {(work) => (
+            <>
+              <For each={work()}>
+                {(one) => (
+                  <p>
+                    <Show when={props.asked.what.kind !== "tab"}>
+                      <strong>{props.place(one.tab)}:</strong>{" "}
+                    </Show>
+                    {workText(one)}
+                  </p>
+                )}
+              </For>
+              <p>Closing ends what is running.</p>
+            </>
+          )}
+        </Show>
+        <Show when={props.asked.what.kind === "project"}>
+          <p>The folder stays.</p>
+        </Show>
       </div>
-    </div>
+      <DialogActions>
+        <Button
+          onClick={() => {
+            props.onEnd();
+          }}
+        >
+          End and close
+        </Button>
+        <Button
+          kind="primary"
+          ref={(el) => {
+            keep = el;
+          }}
+          onClick={() => {
+            props.onKeep();
+          }}
+        >
+          Keep open
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

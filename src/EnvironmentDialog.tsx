@@ -1,14 +1,5 @@
-import {
-  createResource,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-  untrack,
-} from "solid-js";
+import { createResource, createSignal, For, Show, untrack } from "solid-js";
 
-import { backdropDismiss } from "./backdrop";
 import { pickFolder } from "./accounts";
 import {
   dirsFull,
@@ -21,10 +12,10 @@ import { endsNow } from "./closing";
 import { DiscardAsk } from "./DiscardAsk";
 import { BranchIcon, CloseIcon, FolderIcon } from "./icons";
 import { panelChanges } from "./panelData";
-import { keepInside } from "./ShortcutsSheet";
 import { takesFolders } from "./tab";
 import { folderName, type TreeTab } from "./tree";
 import { Button, IconButton } from "./ui/Button";
+import { Dialog, DialogActions } from "./ui/Dialog";
 
 /** The folder's branch, or nothing for a folder outside git or one that cannot be read. */
 function FolderBranch(props: { folder: string }) {
@@ -108,23 +99,6 @@ export function EnvironmentDialog(props: {
     else props.onClose();
   };
 
-  let sheet: HTMLDivElement | undefined;
-  onMount(() => {
-    const opener = document.activeElement;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") leave();
-      else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    });
-    sheet?.querySelector<HTMLInputElement>("input")?.focus();
-  });
-
   const pick = (then: (folder: string) => void) => {
     pickFolder(cwd() ?? undefined).then(
       (folder) => {
@@ -189,188 +163,178 @@ export function EnvironmentDialog(props: {
   };
 
   return (
-    <div class="sheet-backdrop" {...backdropDismiss(leave)}>
-      <div
-        class="sheet env-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="env-title"
-        tabIndex={-1}
-        ref={(el) => {
-          sheet = el;
-        }}
-      >
-        <div class="sheet-head">
-          <h2 id="env-title">Edit environment</h2>
-          <IconButton label="Close" onClick={close}>
-            <CloseIcon />
-          </IconButton>
-        </div>
-        <label class="env-field">
-          <span>Name</span>
-          <input
-            value={title()}
-            onInput={(event) => setTitle(event.currentTarget.value)}
-          />
-        </label>
-        <section class="sheet-section">
-          <h3>Folders</h3>
-          <div class="env-row">
-            <FolderIcon />
-            <span class="env-name" title={cwd() ?? "Home folder"}>
-              {cwd() === null ? "Home folder" : folderName(cwd() ?? "")}
-            </span>
-            <span class="env-tag">main</span>
-            <Show when={cwd()}>
-              {(folder) => <FolderBranch folder={folder()} />}
-            </Show>
-            <span class="spacer" />
-            <Button
-              size="small"
-              onClick={() => {
-                pick((folder) => {
-                  setCwd(folder);
-                  setDirs((all) => all.filter((d) => d !== folder));
-                });
-              }}
-            >
-              Change…
-            </Button>
-          </div>
-          <For each={dirs()}>
-            {(dir) => (
-              <div class="env-row">
-                <FolderIcon />
-                <span class="env-name" title={dir}>
-                  {folderName(dir)}
-                </span>
-                <FolderBranch folder={dir} />
-                <span class="spacer" />
-                <IconButton
-                  label={`Remove ${folderName(dir)}`}
-                  onClick={() => setDirs((all) => all.filter((d) => d !== dir))}
-                >
-                  <CloseIcon />
-                </IconButton>
-              </div>
-            )}
-          </For>
-          <Show when={takesFolders(props.tab.launch.program)}>
-            <Button
-              size="small"
-              onClick={() => {
-                pick(addDir);
-              }}
-            >
-              Add folder…
-            </Button>
+    <Dialog
+      titleId="env-title"
+      title="Edit environment"
+      class="env-dialog"
+      onDismiss={leave}
+      onClose={close}
+      focus={(sheet) => sheet.querySelector<HTMLElement>("input")}
+    >
+      <label class="env-field">
+        <span>Name</span>
+        <input
+          value={title()}
+          onInput={(event) => setTitle(event.currentTarget.value)}
+        />
+      </label>
+      <section class="sheet-section">
+        <h3>Folders</h3>
+        <div class="env-row">
+          <FolderIcon />
+          <span class="env-name" title={cwd() ?? "Home folder"}>
+            {cwd() === null ? "Home folder" : folderName(cwd() ?? "")}
+          </span>
+          <span class="env-tag">main</span>
+          <Show when={cwd()}>
+            {(folder) => <FolderBranch folder={folder()} />}
           </Show>
-          <Show when={plan().restart}>
-            <p class="env-note">
-              {takesFolders(props.tab.launch.program)
-                ? "The tab restarts there and resumes the chat."
-                : "The tab restarts there."}
-            </p>
-          </Show>
-          <Show when={plan().added.length > 0 && props.chatRunning}>
-            <p class="env-note">
-              {plan().added.length === 1
-                ? "Sent as /add-dir once the chat is idle."
-                : "The first is sent as /add-dir once the chat is idle. The rest apply on the next start."}
-            </p>
-          </Show>
-          <Show when={plan().added.length > 0 && !props.chatRunning}>
-            <p class="env-note">Added folders apply on the next start.</p>
-          </Show>
-          <Show when={plan().removed.length > 0}>
-            <p class="env-note">Removing a folder applies on the next start.</p>
-          </Show>
-        </section>
-        <section class="sheet-section">
-          <h3>Environment variables</h3>
-          <For each={varNames()}>
-            {(name) => (
-              <div class="env-row">
-                <code class="env-name">{name}</code>
-                <span class="env-hidden">value hidden</span>
-                <span class="spacer" />
-                <IconButton
-                  label={`Remove ${name}`}
-                  onClick={() => {
-                    removeVar(name);
-                  }}
-                >
-                  <CloseIcon />
-                </IconButton>
-              </div>
-            )}
-          </For>
-          <div class="env-add">
-            <input
-              placeholder="NAME"
-              aria-label="Variable name"
-              spellcheck={false}
-              value={varName()}
-              onInput={(event) => setVarName(event.currentTarget.value)}
-            />
-            <input
-              type="password"
-              placeholder="value"
-              aria-label="Variable value"
-              autocomplete="off"
-              value={varValue()}
-              onInput={(event) => setVarValue(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") addVar();
-              }}
-            />
-            <Button size="small" onClick={addVar}>
-              Add
-            </Button>
-          </div>
-          <p class="env-note">
-            Set when the tab starts. Saved in plain text, so keep secrets
-            elsewhere.
-          </p>
-        </section>
-        <Show when={error()}>
-          {(message) => (
-            <p class="error" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-        <Show when={discarding()}>
-          <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
-        </Show>
-        <div class="env-actions">
-          <Show
-            when={confirming() !== undefined}
-            fallback={
-              <>
-                <Button onClick={close}>Cancel</Button>
-                <Button kind="primary" disabled={saving()} onClick={save}>
-                  Save
-                </Button>
-              </>
-            }
+          <span class="spacer" />
+          <Button
+            size="small"
+            onClick={() => {
+              pick((folder) => {
+                setCwd(folder);
+                setDirs((all) => all.filter((d) => d !== folder));
+              });
+            }}
           >
-            <span class="env-confirm" role="alert">
-              {confirming()} Restart it in the new folder?
-            </span>
-            <Button
-              onClick={() => {
-                setConfirming(undefined);
-              }}
-            >
-              Back
-            </Button>
-            <Button kind="primary" disabled={saving()} onClick={save}>
-              Restart
-            </Button>
-          </Show>
+            Change…
+          </Button>
         </div>
-      </div>
-    </div>
+        <For each={dirs()}>
+          {(dir) => (
+            <div class="env-row">
+              <FolderIcon />
+              <span class="env-name" title={dir}>
+                {folderName(dir)}
+              </span>
+              <FolderBranch folder={dir} />
+              <span class="spacer" />
+              <IconButton
+                label={`Remove ${folderName(dir)}`}
+                onClick={() => setDirs((all) => all.filter((d) => d !== dir))}
+              >
+                <CloseIcon />
+              </IconButton>
+            </div>
+          )}
+        </For>
+        <Show when={takesFolders(props.tab.launch.program)}>
+          <Button
+            size="small"
+            onClick={() => {
+              pick(addDir);
+            }}
+          >
+            Add folder…
+          </Button>
+        </Show>
+        <Show when={plan().restart}>
+          <p class="env-note">
+            {takesFolders(props.tab.launch.program)
+              ? "The tab restarts there and resumes the chat."
+              : "The tab restarts there."}
+          </p>
+        </Show>
+        <Show when={plan().added.length > 0 && props.chatRunning}>
+          <p class="env-note">
+            {plan().added.length === 1
+              ? "Sent as /add-dir once the chat is idle."
+              : "The first is sent as /add-dir once the chat is idle. The rest apply on the next start."}
+          </p>
+        </Show>
+        <Show when={plan().added.length > 0 && !props.chatRunning}>
+          <p class="env-note">Added folders apply on the next start.</p>
+        </Show>
+        <Show when={plan().removed.length > 0}>
+          <p class="env-note">Removing a folder applies on the next start.</p>
+        </Show>
+      </section>
+      <section class="sheet-section">
+        <h3>Environment variables</h3>
+        <For each={varNames()}>
+          {(name) => (
+            <div class="env-row">
+              <code class="env-name">{name}</code>
+              <span class="env-hidden">value hidden</span>
+              <span class="spacer" />
+              <IconButton
+                label={`Remove ${name}`}
+                onClick={() => {
+                  removeVar(name);
+                }}
+              >
+                <CloseIcon />
+              </IconButton>
+            </div>
+          )}
+        </For>
+        <div class="env-add">
+          <input
+            placeholder="NAME"
+            aria-label="Variable name"
+            spellcheck={false}
+            value={varName()}
+            onInput={(event) => setVarName(event.currentTarget.value)}
+          />
+          <input
+            type="password"
+            placeholder="value"
+            aria-label="Variable value"
+            autocomplete="off"
+            value={varValue()}
+            onInput={(event) => setVarValue(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") addVar();
+            }}
+          />
+          <Button size="small" onClick={addVar}>
+            Add
+          </Button>
+        </div>
+        <p class="env-note">
+          Set when the tab starts. Saved in plain text, so keep secrets
+          elsewhere.
+        </p>
+      </section>
+      <Show when={error()}>
+        {(message) => (
+          <p class="error" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
+      <Show when={discarding()}>
+        <DiscardAsk onDiscard={close} onKeep={() => setDiscarding(false)} />
+      </Show>
+      <DialogActions>
+        <Show
+          when={confirming() !== undefined}
+          fallback={
+            <>
+              <Button onClick={close}>Cancel</Button>
+              <Button kind="primary" disabled={saving()} onClick={save}>
+                Save
+              </Button>
+            </>
+          }
+        >
+          <span class="env-confirm" role="alert">
+            {confirming()} Restart it in the new folder?
+          </span>
+          <Button
+            onClick={() => {
+              setConfirming(undefined);
+            }}
+          >
+            Back
+          </Button>
+          <Button kind="primary" disabled={saving()} onClick={save}>
+            Restart
+          </Button>
+        </Show>
+      </DialogActions>
+    </Dialog>
   );
 }

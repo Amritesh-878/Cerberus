@@ -23,7 +23,7 @@ import { type NewTabEntry, pickerEntries } from "./newTabs";
 import { type Anchor, placeBox, type Side } from "./place";
 import type { ProgramChoice } from "./pty";
 import type { Statuses } from "./statuses";
-import { keepInside } from "./ShortcutsSheet";
+import { keepInside } from "./ui/Dialog";
 import { installed, isOtherCli } from "./tab";
 import type { Project, ProjectId, TabId, TreeTab } from "./tree";
 import { Button } from "./ui/Button";

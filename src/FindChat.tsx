@@ -23,7 +23,7 @@ import {
 } from "./chatSearch";
 import type { Mark } from "./fuzzy";
 import { CloseIcon, ProgramIcon, SearchIcon } from "./icons";
-import { keepInside } from "./ShortcutsSheet";
+import { keepInside } from "./ui/Dialog";
 import { matchTabs, type TabHit } from "./tabSearch";
 import { folderName, type Project, type TabId } from "./tree";
 import { Button, IconButton } from "./ui/Button";
