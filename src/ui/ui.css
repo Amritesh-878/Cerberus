@@ -379,7 +379,8 @@
 }
 
 /* Fields in dialogs; a checkbox or radio keeps its own size. */
-.env-dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+.env-dialog
+  :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
 .find-ask select {
   box-sizing: border-box;
   min-width: 0;

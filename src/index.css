@@ -1642,7 +1642,10 @@ kbd {
   border-radius: 8px;
 }
 
-.update-setting .own-notes {
+/* On a line of its own, in the accent, pointed at or not. */
+.update-setting .own-notes,
+.update-setting .own-notes:hover:not(:disabled) {
+  display: flex;
   margin-bottom: 8px;
   font-size: 13px;
   color: var(--accent);
@@ -2963,7 +2966,7 @@ button.card-row:focus-visible,
   display: flex;
   gap: 8px;
   align-items: center;
-  margin: 6px 0;
+  margin: 12px 0;
   font-size: 13px;
   cursor: pointer;
 }
