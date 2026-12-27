@@ -1,0 +1,111 @@
+import { afterEach, beforeEach, expect, test } from "vitest";
+
+import { cleanup, open, ptyCore, renderApp, SAVED } from "./harness";
+import css from "./index.css?raw";
+import type { Segment } from "./live";
+import type { SavedTab } from "./saved";
+
+let sheet: HTMLStyleElement;
+
+beforeEach(() => {
+  sheet = document.createElement("style");
+  sheet.textContent = css;
+  document.head.append(sheet);
+});
+
+afterEach(async () => {
+  sheet.remove();
+  await cleanup();
+});
+
+const NOW = Date.now();
+
+function segment(account: number, used: number): Segment {
+  return {
+    account,
+    used,
+    resetsAt: Math.floor(NOW / 1000) + 7_200,
+    asOf: null,
+    lastReading: NOW,
+    silent: false,
+  };
+}
+
+function tab(id: number, title: string, parentId: number | null): SavedTab {
+  return {
+    id,
+    projectId: 1,
+    parentId,
+    title,
+    program: "claude",
+    cwd: null,
+    account: 0,
+  };
+}
+
+function appWith(accounts: number) {
+  const pty = ptyCore();
+  const profiles = {
+    ...SAVED,
+    accounts: SAVED.accounts.slice(0, accounts),
+    defaultAccount: 0,
+    panel: { ...SAVED.panel, open: true },
+  };
+  const pool = {
+    fiveHour: profiles.accounts.map((a) => segment(a.id, 42)),
+    sevenDay: profiles.accounts.map((a) => segment(a.id, 18)),
+  };
+  const root = renderApp(() => profiles, {
+    ...pty.core,
+    live_view: () => ({
+      tabs: [],
+      meters: [],
+      pool,
+      warnings: [],
+      agy: { fiveHour: [], sevenDay: [] },
+      agyWarning: null,
+    }),
+    tree_load: () => ({
+      tree: {
+        projects: [{ id: 1, name: "alpha", folder: String.raw`C:\alpha` }],
+        tabs: [tab(2, "planner", null), tab(3, "coder", 2)],
+        nextId: 4,
+      },
+      notice: null,
+      ended: [],
+    }),
+  });
+  return { root, spawned: pty.spawned };
+}
+
+/** The text of each cell under the column its style puts it in; a cell the grid would place by its order has none. */
+function byColumn(line: Element): Map<string, string> {
+  return new Map(
+    [...line.children].map((cell) => [
+      getComputedStyle(cell).gridColumnStart,
+      cell.textContent,
+    ]),
+  );
+}
+
+test.each([1, 2])(
+  "with %i account(s), each percent sits under its own heading",
+  async (accounts) => {
+    const root = await appWith(accounts).root;
+    await open(root, "planner");
+
+    const [head, ...lines] = [...root.querySelectorAll(".usage-row")];
+    if (!head) throw new Error("no usage rows");
+    const column = (heading: string) =>
+      [...byColumn(head)].find(([, text]) => text === heading)?.[0] ?? "";
+
+    expect(column("5-hour")).toMatch(/^\d+$/);
+    expect(lines).toHaveLength(accounts);
+    for (const line of lines) {
+      const cells = byColumn(line);
+      expect(cells.get(column("5-hour"))).toBe("42%");
+      expect(cells.get(column("Weekly"))).toBe("18%");
+      expect(cells.get(column("Resets"))).toMatch(/\d/);
+    }
+  },
+);

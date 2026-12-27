@@ -3911,7 +3911,7 @@ button.card-row:focus-visible,
 /* One grid for every row, so the columns line up; spare width stays at the end. */
 .usage-rows {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) 1fr auto auto auto;
+  grid-template-columns: minmax(0, max-content) 1fr auto auto auto;
   column-gap: 6px;
   max-width: 300px;
   margin-top: 6px;
@@ -3948,16 +3948,33 @@ button.card-row:focus-visible,
   color: var(--faint);
 }
 
-.usage-row-head > span:nth-child(3),
-.usage-row-head > span:nth-child(4),
-.usage-use {
+/* Each cell names its column, so a row's columns never depend on what else it holds. */
+.usage-account {
+  display: flex;
+  grid-column-start: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text);
+}
+
+.usage-account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.usage-five {
+  grid-column-start: 3;
   text-align: right;
 }
 
-.usage-account {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text);
+.usage-week {
+  grid-column-start: 4;
+  text-align: right;
+}
+
+.usage-reset {
+  grid-column-start: 5;
 }
 
 .usage-use.none {
@@ -3982,13 +3999,8 @@ button.card-row:focus-visible,
   contain: inline-size;
 }
 
-/* The percents start after the spare column, so a wide panel lines them up with the token costs. */
-.usage-row > :nth-child(3) {
-  grid-column-start: 4;
-}
-
 .usage-why {
-  grid-column: 4 / 7;
+  grid-column: 3 / 6;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 11px;
