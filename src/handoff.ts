@@ -43,9 +43,21 @@ const STATE_TEXT: Record<HandoffState, string> = {
   sent: "handoff sent",
 };
 
+/** What a handoff on its way waits for. */
+export type HandoffWait = "planner" | "approval";
+
+const WAIT_TEXT: Record<HandoffWait, string> = {
+  planner: "waiting for the planner",
+  approval: "waiting for your approval",
+};
+
 /** "TASK-026 · handoff ready", for the tab's row. */
-export function handoffLine(handoff: TabHandoff): string {
-  return `${handoff.taskId} · ${STATE_TEXT[handoff.state]}`;
+export function handoffLine(
+  handoff: TabHandoff,
+  waiting?: HandoffWait,
+): string {
+  const text = waiting ? WAIT_TEXT[waiting] : STATE_TEXT[handoff.state];
+  return `${handoff.taskId} · ${text}`;
 }
 
 /** The newest Markdown file the chat wrote, which Send handoff… offers first. */

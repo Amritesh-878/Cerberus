@@ -72,6 +72,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
               const id = tab().id;
               newChat(id).then(
                 () => {
+                  tabs().otherChat(id);
                   tabs().startAgain(id);
                 },
                 (error: unknown) => {

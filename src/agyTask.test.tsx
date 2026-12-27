@@ -664,6 +664,9 @@ test("a planner whose chat ended can still be resumed, so its handoff waits ther
   await settle();
   expect(env.writes).toEqual([]);
   expect(env.saved()?.tabs.find((t) => t.id === 4)?.handoff?.state).toBe(
-    "sent",
+    "ready",
+  );
+  expect(root.querySelector(".handoff-line")?.textContent).toBe(
+    "TASK-025 · waiting for the planner",
   );
 });

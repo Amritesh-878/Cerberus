@@ -34,7 +34,7 @@ import {
   SearchIcon,
   SidebarIcon,
 } from "./icons";
-import { handoffLine } from "./handoff";
+import { handoffLine, type HandoffWait } from "./handoff";
 import { moveStep, RENAME_KEY } from "./keys";
 import { useKeys } from "./shortcutKeys";
 import { MoveAsk } from "./MoveAsk";
@@ -84,6 +84,8 @@ export function Sidebar(props: {
   onContinue: (id: TabId, account: Account) => void;
   /** A coder tab's menu item for its handoff, when it has a planner to send it to. */
   handoffAction?: (id: TabId) => { label: string; run: () => void } | undefined;
+  /** What a coder tab's handoff waits for while it is on its way. */
+  handoffWaiting?: (id: TabId) => HandoffWait | undefined;
   /** Opens Start a task from a tab with no account pill to hold it. */
   startTask?: (id: TabId) => (() => void) | undefined;
   onResume: (id: TabId) => void;
@@ -367,6 +369,7 @@ export function Sidebar(props: {
                       ended={props.ended(row.tab.id)}
                       removed={props.removed(row.tab.id)}
                       movingTo={props.movingTo(row.tab.id)}
+                      handoffWaiting={props.handoffWaiting?.(row.tab.id)}
                       onSendHandoff={props.handoffAction?.(row.tab.id)?.run}
                       shortcut={
                         props.movingTo(row.tab.id) !== undefined
@@ -511,6 +514,7 @@ function TabRow(props: {
   movingTo: string | undefined;
   /** Sends the ready handoff; the row's task line becomes a button while one is ready. */
   onSendHandoff: (() => void) | undefined;
+  handoffWaiting: HandoffWait | undefined;
   shortcut: Account | undefined;
   renaming: boolean;
   drag: () => TabDragEvents | undefined;
@@ -654,16 +658,22 @@ function TabRow(props: {
       <Show when={props.movingTo === undefined && tab().handoff}>
         {(handoff) => (
           <Show
-            when={handoff().state === "ready" && props.onSendHandoff}
+            when={
+              handoff().state === "ready" &&
+              props.handoffWaiting === undefined &&
+              props.onSendHandoff
+            }
             fallback={
               <p
                 class="handoff-line"
                 classList={{
                   sub: props.row.sub,
-                  sent: handoff().state === "sent",
+                  sent:
+                    handoff().state === "sent" &&
+                    props.handoffWaiting === undefined,
                 }}
               >
-                {handoffLine(handoff())}
+                {handoffLine(handoff(), props.handoffWaiting)}
               </p>
             }
           >

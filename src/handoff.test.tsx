@@ -7,13 +7,22 @@ import {
   emit,
   field,
   open,
-  ptyCore,
   renderApp,
   row,
   SAVED,
   settle,
 } from "./harness";
-import type { SavedTab, SavedTree } from "./saved";
+import {
+  HANDOFF,
+  handoffCore,
+  line,
+  LINE,
+  PASTED,
+  savedHandoff,
+  tree,
+  views,
+} from "./handoffHarness";
+import type { SavedTree } from "./saved";
 
 const desktop = vi.hoisted(() => ({ sent: [] as unknown[] }));
 vi.mock("@tauri-apps/plugin-notification", async (original) => ({
@@ -28,126 +37,6 @@ beforeEach(() => {
   desktop.sent = [];
 });
 afterEach(cleanup);
-
-const CODE = String.raw`C:\code\alpha`;
-const HANDOFF = String.raw`C:\plans\completed\task-026.md`;
-const LINE = `TASK-026 handoff is ready: ${HANDOFF}. PR: https://github.com/o/r/pull/64`;
-const PASTED = `\x1b[200~${LINE}\x1b[201~`;
-
-function tree(
-  options: { plannerAccount?: number; handoff?: boolean } = {},
-): SavedTree {
-  const coder: SavedTab = {
-    id: 4,
-    projectId: 1,
-    parentId: 3,
-    title: "TASK-026 · Handoff back",
-    program: "claude",
-    cwd: CODE,
-    account: 1,
-    ...(options.handoff === false
-      ? {}
-      : {
-          handoff: {
-            taskId: "TASK-026",
-            file: HANDOFF,
-            since: 1_800_000_000_000,
-            state: "working" as const,
-          },
-        }),
-  };
-  return {
-    projects: [{ id: 1, name: "alpha", folder: CODE }],
-    tabs: [
-      {
-        id: 3,
-        projectId: 1,
-        parentId: null,
-        title: "planner",
-        program: "claude",
-        cwd: CODE,
-        account: options.plannerAccount ?? 1,
-      },
-      coder,
-    ],
-    nextId: 5,
-  };
-}
-
-function handoffCore(
-  options: {
-    tree?: SavedTree;
-    /** What the core says about the handoff file, in order; the last answer repeats. */
-    written?: boolean[];
-    offerFails?: string;
-    pick?: string | null;
-    /** Holds the message until it resolves, as a slow `gh` would. */
-    holdMessage?: Promise<void>;
-  } = {},
-) {
-  const pty = ptyCore();
-  const calls: { cmd: string; args: unknown }[] = [];
-  const writes: { id: unknown; data: string }[] = [];
-  const saves: SavedTree[] = [];
-  const written = [...(options.written ?? [false])];
-  const record = (cmd: string, answer: (args: unknown) => unknown) => ({
-    [cmd]: (args: unknown) => {
-      calls.push({ cmd, args });
-      return answer(args);
-    },
-  });
-  return {
-    pty,
-    calls,
-    writes,
-    saves,
-    called: (cmd: string) => calls.filter((c) => c.cmd === cmd),
-    core: {
-      ...pty.core,
-      tree_load: () => ({ tree: options.tree ?? tree(), notice: null }),
-      tree_save: (args: unknown) => {
-        saves.push(field(args, "tree") as SavedTree);
-      },
-      pty_write: (args: unknown) => {
-        writes.push({
-          id: field(args, "id"),
-          data: String(field(args, "data")),
-        });
-      },
-      ...record("handoff_written", () =>
-        written.length > 1 ? written.shift() : written[0],
-      ),
-      ...record("handoff_message", async (args) => {
-        await options.holdMessage;
-        const taskId = field(args, "taskId") as string | null;
-        const id = taskId ?? "TASK-027";
-        const file = String(field(args, "file"));
-        return {
-          taskId: id,
-          text: `${id} handoff is ready: ${file}. PR: https://github.com/o/r/pull/64`,
-        };
-      }),
-      ...record("handoff_offer", () => {
-        if (options.offerFails) throw new Error(options.offerFails);
-        return 1;
-      }),
-      ...record("plugin:dialog|open", () => options.pick ?? null),
-    },
-  };
-}
-
-function line(root: HTMLElement): string | undefined {
-  return root.querySelector(".handoff-line")?.textContent ?? undefined;
-}
-
-function savedHandoff(env: ReturnType<typeof handoffCore>) {
-  return env.saves.at(-1)?.tabs.find((t) => t.id === 4)?.handoff;
-}
-
-const views = (root: HTMLElement) =>
-  [...root.querySelectorAll<HTMLElement>(".tab-view")].map((v) =>
-    [...v.classList].filter((c) => c !== "tab-view").join(" "),
-  );
 
 test("writing the handoff marks the coder tab ready, with a notification while it is hidden", async () => {
   const env = handoffCore({ written: [false, false, true] });
@@ -261,7 +150,8 @@ test("on another account the line goes to the approval popup, and nothing is typ
     { from: 4, to: 3, text: LINE },
   ]);
   expect(env.writes).toEqual([]);
-  expect(line(root)).toBe("TASK-026 · handoff sent");
+  expect(line(root)).toBe("TASK-026 · waiting for your approval");
+  expect(savedHandoff(env)?.state).toBe("ready");
 });
 
 test("a refused offer says why and leaves the handoff ready", async () => {
@@ -384,7 +274,7 @@ function coderOn(program: string): SavedTree {
 }
 
 test.each(["claude", "agy"])(
-  "a planner moving accounts gets a %s coder's line once its chat is idle there",
+  "a planner moving accounts gets a %s coder's line once its chat is idle there, by the popup if that parts two Claude accounts",
   async (program) => {
     let finish: () => void = () => undefined;
     const env = handoffCore({ tree: coderOn(program), written: [true] });
@@ -410,6 +300,8 @@ test.each(["claude", "agy"])(
     click(root, "Handoff ready · Send to planner");
     await settle();
     await settle();
+    emit(env.pty.spawned, 0, { state: "idle" });
+    await settle();
     expect(env.writes).toEqual([]);
     finish();
     await settle();
@@ -417,9 +309,21 @@ test.each(["claude", "agy"])(
 
     const moved = env.pty.spawned.length - 1;
     expect(field(env.pty.spawned[moved], "account")).toBe(0);
+    // The chat that is moving may still say it is idle just before it stops.
+    expect(env.writes).toEqual([]);
     emit(env.pty.spawned, moved, { state: "idle" });
     await settle();
-    expect(env.writes).toEqual([{ id: moved + 1, data: PASTED }]);
+    const offers = env.called("handoff_offer").map((c) => c.args);
+    if (program === "agy") {
+      expect(env.writes).toEqual([{ id: moved + 1, data: PASTED }]);
+      expect(offers).toEqual([]);
+      expect(line(root)).toBe("TASK-026 · handoff sent");
+    } else {
+      expect(env.writes).toEqual([]);
+      expect(offers).toEqual([{ from: 4, to: 3, text: LINE }]);
+      expect(line(root)).toBe("TASK-026 · waiting for your approval");
+      expect(savedHandoff(env)?.state).toBe("ready");
+    }
   },
 );
 

@@ -208,27 +208,51 @@ export async function openTask(
   deps.select(id);
 }
 
+/** A text waiting for its chat, and what its sender hears about it. */
+export interface WaitingLine {
+  text: string;
+  /** Asked just before it is typed; `false` leaves it out, as it took another road. */
+  due?: () => boolean;
+  typed?: () => void;
+}
+
 /** Prompts waiting for their chat: one is typed the first time the chat reports it is idle, so after any trust prompt. */
 export class Prefills {
-  private readonly waiting = new Map<TabId, string>();
+  private readonly waiting = new Map<TabId, readonly WaitingLine[]>();
 
-  /** Adds a line after any still waiting, so a handoff and a move's `continue` both arrive. */
+  /** Adds a text after any still waiting, so a handoff and a move's `continue` both arrive. */
   set(id: TabId, text: string): void {
-    const lines = this.waiting.get(id)?.split("\n") ?? [];
-    if (lines.includes(text)) return;
-    this.waiting.set(id, [...lines, text].join("\n"));
+    this.add(id, { text });
   }
 
-  /** Types the waiting prompt, never with Enter, once the chat is ready for it. */
+  add(id: TabId, line: WaitingLine): void {
+    this.waiting.set(id, [...(this.waiting.get(id) ?? []), line]);
+  }
+
+  has(id: TabId): boolean {
+    return this.waiting.has(id);
+  }
+
+  drop(id: TabId, line: WaitingLine): void {
+    const left = (this.waiting.get(id) ?? []).filter((l) => l !== line);
+    if (left.length > 0) this.waiting.set(id, left);
+    else this.waiting.delete(id);
+  }
+
+  /** Types what waits, never with Enter, once the chat is ready for it. */
   reported(
     id: TabId,
     state: LiveState,
     type: ((text: string) => void) | undefined,
   ): void {
-    const text = this.waiting.get(id);
-    if (text === undefined || state.state !== "idle" || !type) return;
+    const lines = this.waiting.get(id);
+    if (!lines || state.state !== "idle" || !type) return;
     this.waiting.delete(id);
-    type(text);
+    const due = lines.filter((line) => line.due?.() ?? true);
+    if (due.length === 0) return;
+    // The same text asked for twice is typed once.
+    type([...new Set(due.map((line) => line.text))].join("\n"));
+    for (const line of due) line.typed?.();
   }
 
   forget(id: TabId): void {

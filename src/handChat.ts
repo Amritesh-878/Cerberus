@@ -96,6 +96,8 @@ export interface HandApp {
   markEnded: (id: TabId, on: boolean) => void;
   /** Forgets the tab's board mark. */
   clear: (id: TabId) => void;
+  /** The tab left the chat it had, so the next one there is another. */
+  otherChat: (id: TabId) => void;
   /** The tab's chat ended by itself, as when a Claude tab's `claude` exits. */
   ended: (id: TabId) => void;
   setAlert: (id: TabId, alert: string | undefined) => void;
@@ -128,6 +130,7 @@ export function createHandChats(app: HandApp) {
       const back = backToShell(app.tree(), id, start.launch);
       app.setTree(setChatTitle(back, id, start.chatTitle));
       app.markEnded(id, start.ended);
+      app.otherChat(id);
     });
   };
 
@@ -151,6 +154,7 @@ export function createHandChats(app: HandApp) {
           startedByHand(app.tree(), id, cli, app.choice(cli), chat.cwd),
         );
         app.markEnded(id, false);
+        app.otherChat(id);
         app.clear(id);
       });
       return;

@@ -93,6 +93,7 @@ export function createAppModel() {
     prefills,
     live,
     moving: limits.moving,
+    messages: messaging.snapshot,
   });
   const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
   // Told once per chat per run, so a new chat in the tab gets its own; only the file's size is read, at the end of a turn.
@@ -352,7 +353,8 @@ export function createAppModel() {
       prefills.reported(
         id,
         state,
-        inputs.typers.has(id)
+        // A moving chat is about to stop, and what is typed there would go with it.
+        inputs.typers.has(id) && !limits.moving().has(id)
           ? (text) => {
               inputs.typeLine(id, text);
             }

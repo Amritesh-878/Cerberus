@@ -9,7 +9,6 @@ import { EnvironmentDialog } from "./EnvironmentDialog";
 import { FindChat } from "./FindChat";
 import { LinkMenu } from "./LinkMenu";
 import { LimitLayer } from "./LimitLayer";
-import { decide, discard, typeIn } from "./messaging";
 import { NewTab } from "./NewTab";
 import { NoticePopup } from "./NoticePopup";
 import { Panel } from "./Panel";
@@ -334,9 +333,9 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
         pending={app().messaging.pending()}
         senderGone={app().messaging.senderGone()}
         name={tabs().tabName}
-        decide={decide}
-        typeIn={typeIn}
-        discard={discard}
+        decide={tasks().popup.decide}
+        typeIn={tasks().popup.typeIn}
+        discard={tasks().popup.discard}
         onApproved={(from, to) => {
           // Delivery can take seconds, and either tab may have closed meanwhile.
           if (!tabs().tabById(from) || !tabs().tabById(to)) return;
