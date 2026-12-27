@@ -2407,7 +2407,7 @@ button.card-row:focus-visible,
 .check-list {
   max-height: min(52vh, 440px);
   padding: 0;
-  margin: var(--space-1) -6px 0;
+  margin: var(--space-1) -8px 0;
   overflow-y: auto;
   list-style: none;
 }
@@ -2417,7 +2417,8 @@ button.card-row:focus-visible,
   display: flex;
   gap: var(--space-1);
   align-items: flex-start;
-  padding: var(--space-1) var(--space-1-half);
+  /* As far as the X at its end reaches out, or the list would scroll sideways. */
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);
 }
 
@@ -3179,6 +3180,7 @@ button.card-row:focus-visible,
 
 .token-head {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   font-size: 12px;
