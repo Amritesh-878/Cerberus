@@ -37,6 +37,10 @@ test("every card is within Discord's 3,000 bytes, and has its page's text and bu
   const home = built.get("embeds/home.json") ?? "";
   for (const label of ["Download", "Guide", "GitHub"])
     expect(home).toContain(`"label":"${label}"`);
+  for (const system of ["windows", "macos", "linux"])
+    expect(built.get("guide/install.html")).toContain(`id="${system}"`);
+  for (const label of ["Windows", "macOS", "Linux", "Report a problem"])
+    expect(home).toContain(`"label":"${label}"`);
   expect(built.get("embeds/guide/limits.json")).toContain(
     `# [Usage limits](${ORIGIN}/guide/limits.html)\\nA Claude plan has a 5-hour limit and a weekly one."`,
   );

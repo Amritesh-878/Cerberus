@@ -79,8 +79,8 @@ importers:
         specifier: 26.6.5
         version: 26.6.5
       discord-component-embed:
-        specifier: 1.1.2
-        version: 1.1.2
+        specifier: 1.2.0-rc.0
+        version: 1.2.0-rc.0
       eslint:
         specifier: 10.15.0
         version: 10.15.0
@@ -773,8 +773,8 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  discord-component-embed@1.1.2:
-    resolution: {integrity: sha512-0E9xt8/6lwMJLVJiKkkF+IGnRAg4mf9lX3KpXZF1ZvUUaw7q9IAil45UB8VsJVKYhrfcpwX9rjuBZWTJnbBzSg==}
+  discord-component-embed@1.2.0-rc.0:
+    resolution: {integrity: sha512-gEr1n5fvdb1qFPgyRnkYvjZzBx496RVRf56KefcIxfHdRYgUKOYOFBxGihLpEPqhe7SiDtVwbi4xgPrH6RWdXg==}
     engines: {bun: '>=1.4.2', node: ^24.22.1 || >=26.12.1}
     hasBin: true
     peerDependencies:
@@ -2116,7 +2116,7 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  discord-component-embed@1.1.2: {}
+  discord-component-embed@1.2.0-rc.0: {}
 
   electron-to-chromium@1.5.464: {}
 

@@ -4,8 +4,11 @@ import {
   Container,
   h,
   LinkButton,
+  LinkMenuItem,
   MediaGallery,
   MediaGalleryItem,
+  OverflowMenu,
+  OverflowMenuGroup,
   Section,
   Separator,
   TextDisplay,
@@ -29,6 +32,34 @@ const plain = (text) => text.replace(/[\\`*_~|[\]<>#]/g, "\\$&");
 
 /** @param {string} url @param {string} label */
 const button = (url, label) => h(LinkButton, { url, label });
+
+/** @param {string} url @param {string} label @param {string} description */
+const item = (url, label, description) =>
+  h(LinkMenuItem, { url, label, description });
+
+/** The menu behind the three dots: how to install on each system, then the project's pages. */
+const more = () =>
+  h(
+    OverflowMenu,
+    null,
+    h(
+      OverflowMenuGroup,
+      { label: "Install" },
+      item(`${guideUrl("install")}#windows`, "Windows", "The installer"),
+      item(`${guideUrl("install")}#macos`, "macOS", "Preview, Apple silicon"),
+      item(
+        `${guideUrl("install")}#linux`,
+        "Linux",
+        "Preview, AppImage or .deb",
+      ),
+    ),
+    h(
+      OverflowMenuGroup,
+      { label: "Project" },
+      item(`${REPO}/releases`, "All releases", "What changed in each version"),
+      item(`${REPO}/issues`, "Report a problem", "GitHub issues"),
+    ),
+  );
 
 /** A linked title and a sentence, beside the icon. @param {string} title @param {string} url @param {string} text */
 const heading = (title, url, text) =>
@@ -86,6 +117,7 @@ function homeRows() {
       button(`${REPO}/releases/latest`, "Download"),
       button(guideUrl("index"), "Guide"),
       button(REPO, "GitHub"),
+      more(),
     ),
   ];
 }
