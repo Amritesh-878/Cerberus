@@ -27,7 +27,7 @@ impl Env {
         Self {
             pipe: std::env::var_os(PIPE_VAR),
             token: std::env::var_os(TOKEN_VAR),
-            messages: std::env::var_os(crate::bridge::wire::TOKEN_VAR)
+            messages: std::env::var_os(crate::bridge::wire::MESSAGES_VAR)
                 .is_some_and(|v| !v.is_empty()),
         }
     }

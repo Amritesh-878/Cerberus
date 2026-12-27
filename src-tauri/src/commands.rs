@@ -15,7 +15,8 @@ use crate::agy::Settings;
 use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
-use crate::bridge::spawn::Messages;
+use crate::bridge::spawn::Server;
+use crate::checklist::Checklists;
 use crate::cli_link::{self, LinkError, Linked};
 use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
@@ -252,7 +253,7 @@ pub async fn pty_spawn(
             .map(|host| Arc::new(Follower::new(host, start)));
         let (token, live_token) = match (claude_home.as_deref(), shell_home.as_deref(), tab) {
             (Some(home), _, Some(tab)) => (
-                link_messages(&app, &accounts, &mut request, home, (tab, false)),
+                link_server(&app, &accounts, &mut request, home, (tab, false)),
                 account.and_then(|account| {
                     link_live(&live, &accounts, &mut request, (tab, account), (home, &cwd))
                 }),
@@ -680,26 +681,27 @@ impl Report for TabReport {
     }
 }
 
-/// With messages on, links the tab to the bridge and adds the `cerberus` MCP server; off leaves the spawn as it was.
-fn link_messages(
+/// Links the tab to the bridge and adds the `cerberus` MCP server, for its checklist and, with messages on, those.
+fn link_server(
     app: &AppHandle,
     accounts: &Accounts,
     request: &mut SpawnRequest,
     home: &std::path::Path,
     (tab, shell): (TabId, bool),
 ) -> Option<String> {
-    let messages = app.state::<Messages>();
-    // An unreadable profiles file is reported elsewhere; the tab starts without messages.
-    if !messages.ready() || !accounts.load().is_ok_and(|p| p.messages) {
+    let server = app.state::<Server>();
+    if !server.ready() {
         return None;
     }
+    // An unreadable profiles file is reported elsewhere; the tab starts without messages.
+    let messages = accounts.load().is_ok_and(|p| p.messages);
     let bridge = app.state::<Bridge>();
     let ticket = if shell {
-        bridge.register_shell(tab, home)?
+        bridge.register_shell(tab, home, messages)?
     } else {
-        bridge.register(tab, home)?
+        bridge.register(tab, home, messages)?
     };
-    request.args = messages.args(&request.args);
+    request.args = server.args(&request.args, messages);
     request.env.extend(ticket.env);
     Some(ticket.token)
 }
@@ -735,7 +737,7 @@ fn link_shell(
         tab_env: Vec::new(),
         owner: None,
     };
-    let token = link_messages(app, accounts, &mut claude, shell.home, (shell.tab, true));
+    let token = link_server(app, accounts, &mut claude, shell.home, (shell.tab, true));
     let mut live_token = shell.account.and_then(|account| {
         link_live(
             live,
@@ -1283,8 +1285,10 @@ pub async fn tree_load(app: AppHandle) -> Result<Loaded, TreeError> {
 #[tauri::command]
 pub async fn tree_save(app: AppHandle, tree: SavedTree) -> Result<(), TreeError> {
     blocking(move || {
-        let saved = app.state::<Saved>();
-        saved.save(tree)
+        let tabs = tree.tabs.iter().map(|t| t.id).collect();
+        app.state::<Saved>().save(tree)?;
+        app.state::<Checklists>().keep(&tabs);
+        Ok(())
     })
     .await
 }

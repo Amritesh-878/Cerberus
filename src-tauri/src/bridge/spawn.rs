@@ -11,18 +11,18 @@ const CONFIG_FILE: &str = "mcp.json";
 // Claude Code caps a server's call timeout at the largest 32-bit millisecond count, ~24 days.
 const CALL_TIMEOUT_MS: u64 = 2_147_483_647;
 
-/// The MCP config every `claude` tab is given; `None` when the helper is missing, so tabs start as before.
+/// The `cerberus` MCP server every `claude` tab is given; without the helper, tabs start with none.
 #[derive(Debug, Clone, Default)]
-pub struct Messages {
+pub struct Server {
     config: Option<PathBuf>,
 }
 
-impl Messages {
+impl Server {
     /// Writes the config beside the app's data, naming the helper that ships beside the app.
     pub fn prepare(data_dir: &Path) -> Self {
         let Some(helper) = helper_path() else {
             eprintln!(
-                "bridge: the cerberus-mcp helper is missing, so messages between accounts are off"
+                "bridge: the cerberus-mcp helper is missing, so chats have no messages or checklist tools"
             );
             return Self::default();
         };
@@ -42,15 +42,15 @@ impl Messages {
     }
 
     /// The tab's arguments with the server added; the user's own MCP servers still load beside it.
-    pub fn args(&self, args: &[String]) -> Vec<String> {
+    pub fn args(&self, args: &[String], messages: bool) -> Vec<String> {
         let Some(config) = &self.config else {
             return args.to_vec();
         };
         // The `=` form, since both flags take several values and would swallow what follows.
-        let mut with = vec![
-            format!("--mcp-config={}", config.display()),
-            format!("--allowedTools={SEND_TOOL}"),
-        ];
+        let mut with = vec![format!("--mcp-config={}", config.display())];
+        if messages {
+            with.push(format!("--allowedTools={SEND_TOOL}"));
+        }
         with.extend_from_slice(args);
         with
     }
@@ -72,7 +72,7 @@ fn write_config(dir: &Path, helper: &Path) -> io::Result<PathBuf> {
                 "command": helper,
                 "args": [],
                 "timeout": CALL_TIMEOUT_MS,
-                // In the first prompt rather than behind tool search, so the chat knows it can send.
+                // In the first prompt rather than behind tool search, so the chat knows what it has.
                 "alwaysLoad": true
             }
         }
@@ -87,12 +87,12 @@ mod tests {
 
     #[test]
     fn with_messages_on_the_server_and_its_send_tool_come_first() {
-        let messages = Messages {
+        let server = Server {
             config: Some(PathBuf::from("/data/mcp.json")),
         };
         let user = ["--model".to_owned(), "opus".to_owned()];
 
-        let args = messages.args(&user);
+        let args = server.args(&user, true);
 
         assert_eq!(
             args,
@@ -107,11 +107,24 @@ mod tests {
     }
 
     #[test]
+    fn with_messages_off_the_server_still_comes_and_sending_does_not() {
+        let server = Server {
+            config: Some(PathBuf::from("/data/mcp.json")),
+        };
+
+        let args = server.args(&["--continue".to_owned()], false);
+
+        assert_eq!(args.first().unwrap(), "--mcp-config=/data/mcp.json");
+        assert_eq!(args.last().unwrap(), "--continue");
+        assert!(!args.iter().any(|a| a.contains(SEND_TOOL)));
+    }
+
+    #[test]
     fn without_the_helper_the_arguments_are_left_alone() {
         let user = ["--resume".to_owned(), "abc".to_owned()];
 
-        assert_eq!(Messages::default().args(&user), user);
-        assert!(!Messages::default().ready());
+        assert_eq!(Server::default().args(&user, true), user);
+        assert!(!Server::default().ready());
     }
 
     #[test]

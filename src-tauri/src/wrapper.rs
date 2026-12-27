@@ -58,13 +58,14 @@ struct Link {
 }
 
 /// What ties a `claude` to the tab, all of it taken off one that runs under another account folder.
-const TIES: [&str; 6] = [
+const TIES: [&str; 7] = [
     ARGS_VAR,
     TAB_VAR,
     live::PIPE_VAR,
     live::TOKEN_VAR,
     wire::BRIDGE_VAR,
     wire::TOKEN_VAR,
+    wire::MESSAGES_VAR,
 ];
 
 impl Link {
@@ -602,6 +603,7 @@ mod tests {
                 "CERBERUS_CLAUDE_ARGS",
                 "CERBERUS_LIVE_PIPE",
                 "CERBERUS_LIVE_TOKEN",
+                "CERBERUS_MESSAGES",
                 "CERBERUS_TAB",
             ]
         );

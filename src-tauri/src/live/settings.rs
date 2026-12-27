@@ -168,7 +168,7 @@ pub fn write_whole(path: &Path, text: &[u8]) -> io::Result<()> {
 }
 
 /// Windows refuses to replace a file another program has open, which a reader holds for a moment only.
-fn replace(from: &Path, to: &Path) -> io::Result<()> {
+pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
     for _ in 0..20 {
         match fs::rename(from, to) {
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {

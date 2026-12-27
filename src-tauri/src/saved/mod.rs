@@ -696,19 +696,20 @@ pub fn read_unlocked(path: &Path) -> Result<SavedTree, TreeError> {
 }
 
 /// Renames the file, and its journal, to the first free `.bad`, `.bad2`, ... name and returns that name.
-fn set_aside(path: &Path) -> io::Result<String> {
+pub fn set_aside(path: &Path) -> io::Result<String> {
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
     let name = |n: u32| -> PathBuf {
         let suffix = if n == 1 {
             "bad".to_owned()
         } else {
             format!("bad{n}")
         };
-        path.with_extension(format!("db.{suffix}"))
+        path.with_extension(format!("{extension}.{suffix}"))
     };
     let kept = (1..1000)
         .map(name)
         .find(|candidate| !candidate.exists())
-        .ok_or_else(|| io::Error::other("no free name to set the tabs file aside"))?;
+        .ok_or_else(|| io::Error::other("no free name to set the file aside"))?;
     fs::rename(path, &kept)?;
     let mut journal = path.as_os_str().to_owned();
     journal.push("-journal");
