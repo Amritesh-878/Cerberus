@@ -4,6 +4,7 @@ import { shortcutSheet } from "./keys";
 import type { ShortcutKeysState } from "./shortcutKeys";
 import { createRecorder, ResetAll, ShortcutRow } from "./ShortcutRows";
 import { Dialog } from "./ui/Dialog";
+import { Note } from "./ui/Form";
 
 /** Every app shortcut and where to change them, over whatever is showing; Escape, a click outside or its own chord closes it. */
 export function ShortcutsSheet(props: {
@@ -45,9 +46,9 @@ export function ShortcutsSheet(props: {
       }}
       focus={(el) => (sheet = el)}
     >
-      <p class="sheet-lead">
+      <Note class="sheet-lead">
         Press a shortcut to change it. The ones without a button are fixed.
-      </p>
+      </Note>
       <p class="sheet-said" role="status">
         {recorder.said()}
       </p>

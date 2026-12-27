@@ -14,6 +14,7 @@ import {
 import { Button, IconButton } from "./ui/Button";
 import { Menu, MenuItem } from "./ui/Menu";
 import { Actions } from "./ui/Ask";
+import { Chip } from "./ui/Chip";
 
 /** The host and port, which is what tells two addresses apart in a narrow row. */
 export function shortUrl(url: string): string {
@@ -156,8 +157,7 @@ function ServiceItem(props: {
         {props.service.name}
       </button>
       <Show when={props.service.phase === "crashed"}>
-        <button
-          type="button"
+        <Chip
           class="service-chip"
           title="It stopped five times in two minutes"
           onClick={() => {
@@ -165,7 +165,7 @@ function ServiceItem(props: {
           }}
         >
           Restart
-        </button>
+        </Chip>
       </Show>
       <IconButton
         class="service-more"
@@ -181,8 +181,7 @@ function ServiceItem(props: {
       <Show when={props.service.url}>
         {(url) => (
           <span class="service-url">
-            <button
-              type="button"
+            <Chip
               class="service-chip link"
               title={`Open ${url()} in the browser`}
               onClick={() => {
@@ -190,9 +189,8 @@ function ServiceItem(props: {
               }}
             >
               {shortUrl(url())}
-            </button>
-            <button
-              type="button"
+            </Chip>
+            <Chip
               class="service-chip"
               aria-label={`Copy ${url()}`}
               title="Copy the address"
@@ -201,7 +199,7 @@ function ServiceItem(props: {
               }}
             >
               {copied() ? "Copied" : "Copy"}
-            </button>
+            </Chip>
           </span>
         )}
       </Show>

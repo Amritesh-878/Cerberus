@@ -369,7 +369,13 @@
   color: var(--faint);
 }
 
-.env-field {
+/* An explaining line on a page. */
+.hint {
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.field {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -378,10 +384,13 @@
   color: var(--dim);
 }
 
-/* Fields in dialogs; a checkbox or radio keeps its own size. */
-.env-dialog
-  :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
-.find-ask select {
+.field.on-page {
+  margin-top: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+.input {
   box-sizing: border-box;
   min-width: 0;
   height: var(--height);
@@ -394,20 +403,140 @@
   border-radius: var(--radius);
 }
 
-.env-dialog textarea {
+.input.on-page {
+  padding: 0 var(--space-3);
+  background: var(--control);
+}
+
+textarea.input {
   height: auto;
   padding: 6px var(--space-2);
 }
 
-:is(.env-field, .find-ask) select,
-.env-dialog textarea {
+:is(textarea, .field:not(.on-page) > select, .ask > select).input {
   width: 100%;
 }
 
-.env-dialog :is(input, select, textarea):focus,
-.find-ask select:focus {
+.input:focus {
   border-color: var(--accent);
   outline: none;
+}
+
+input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--accent);
+}
+
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The box that opens the search, and the one to type in. */
+.search {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  color: var(--dim);
+  background: #1c1c1c;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.search.button:hover:not(:disabled) {
+  color: var(--text);
+  background: #1c1c1c;
+}
+
+.search:is(:hover, :focus-within) {
+  border-color: #444;
+}
+
+.search > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  outline: 0;
+}
+
+/* A small button in a row. */
+.chip {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: var(--text-tiny);
+  color: var(--dim);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--selected);
+  border: 0;
+  border-radius: var(--radius-small);
+}
+
+.chip:hover {
+  color: var(--text);
+}
+
+.chip.quiet {
+  color: var(--faint);
+  background: none;
+}
+
+.chip.quiet:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.chip.quiet[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--selected);
+}
+
+kbd,
+.chip.key {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: var(--text-tiny);
+  color: var(--text);
+}
+
+kbd {
+  padding: 2px 6px;
+  background: var(--control);
+  border: 1px solid #333;
+  border-bottom-color: #3d3d3d;
+  border-radius: var(--radius-small);
+}
+
+/* Lighter than the keys that can't be changed. */
+.chip.key {
+  height: auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  background: #2c2c2c;
+  border: 1px solid #4a4a4a;
+}
+
+.chip.key:hover {
+  background: #363636;
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* What a chat or task is doing. */

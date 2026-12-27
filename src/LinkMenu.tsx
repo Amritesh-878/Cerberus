@@ -1,5 +1,6 @@
 import { type PickedLink, webAddress } from "./links";
 import { Menu, MenuItem, MenuLine } from "./ui/Menu";
+import { Note } from "./ui/Form";
 
 /** The menu of a link right-clicked in a terminal, headed by where the link really goes. */
 export function LinkMenu(props: {
@@ -26,9 +27,9 @@ export function LinkMenu(props: {
         props.onDismiss();
       }}
     >
-      <p class="menu-note-line link-address" title={address()}>
+      <Note class="menu-note-line link-address" title={address()}>
         {address()}
-      </p>
+      </Note>
       <MenuLine />
       <MenuItem
         onClick={() => {

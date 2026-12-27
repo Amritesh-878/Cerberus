@@ -17,7 +17,7 @@ import {
 import { folderName } from "./tree";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
-import { Field, Note } from "./ui/Form";
+import { Field, Input, Note, Select } from "./ui/Form";
 
 /** Adds a service, or edits one; nothing is saved until Save. */
 export function ServiceForm(props: {
@@ -144,7 +144,7 @@ export function ServiceForm(props: {
           <div class="service-port">
             <label>
               <span>Local port</span>
-              <input
+              <Input
                 inputMode="numeric"
                 value={port()}
                 onInput={(event) => setPort(event.currentTarget.value)}
@@ -160,7 +160,7 @@ export function ServiceForm(props: {
         </Show>
       </Show>
       <Field label="Name">
-        <input
+        <Input
           value={draft().name}
           onInput={(event) => {
             set({ name: event.currentTarget.value });
@@ -168,7 +168,7 @@ export function ServiceForm(props: {
         />
       </Field>
       <Field label="Command">
-        <input
+        <Input
           class="service-command"
           spellcheck={false}
           disabled={!loaded()}
@@ -192,7 +192,7 @@ export function ServiceForm(props: {
         </Button>
       </div>
       <Field label="Shell">
-        <select
+        <Select
           value={draft().shell ?? ""}
           onChange={(event) => {
             const value = event.currentTarget.value;
@@ -203,7 +203,7 @@ export function ServiceForm(props: {
           <For each={props.shells}>
             {(shell) => <option value={shell.id}>{shell.label}</option>}
           </For>
-        </select>
+        </Select>
       </Field>
       <label class="service-check">
         <input

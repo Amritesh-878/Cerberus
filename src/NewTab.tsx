@@ -33,6 +33,7 @@ import {
 import { Button } from "./ui/Button";
 import { MenuItem, MenuLine } from "./ui/Menu";
 import { Popover } from "./ui/Popover";
+import { Note } from "./ui/Form";
 
 export interface Launch {
   choice: ProgramChoice;
@@ -214,7 +215,7 @@ export function NewTab(props: {
         )}
       </Index>
       <Show when={!props.programs && props.programsError === undefined}>
-        <p class="menu-note-line">Looking for programs…</p>
+        <Note class="menu-note-line">Looking for programs…</Note>
       </Show>
       <Show when={props.programs && !claude()}>
         <InstallNote
@@ -243,9 +244,9 @@ export function NewTab(props: {
         </details>
       </Show>
       <Show when={props.programsError !== undefined}>
-        <p class="menu-note-line error">
+        <Note class="menu-note-line error">
           Could not list programs: {String(props.programsError)}
-        </p>
+        </Note>
       </Show>
     </Popover>
   );
@@ -261,15 +262,15 @@ function InstallNote(props: {
     "a shell";
   return (
     <>
-      <p class="menu-note-line">
+      <Note class="menu-note-line">
         {props.label} isn't installed. {props.choice?.searched}
-      </p>
+      </Note>
       <Show when={props.choice?.installCommand}>
         {(command) => (
-          <p class="menu-note-line">
+          <Note class="menu-note-line">
             To install it, run <code class="menu-command">{command()}</code> in{" "}
             {shellLabel()}.
-          </p>
+          </Note>
         )}
       </Show>
     </>

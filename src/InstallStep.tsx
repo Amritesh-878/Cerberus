@@ -7,6 +7,7 @@ import { otherClis } from "./steps";
 import { installed, OTHER_CLIS, shellChoice, type Tab, tabFor } from "./tab";
 import { Button } from "./ui/Button";
 import { Actions } from "./ui/Ask";
+import { Hint } from "./ui/Form";
 
 interface Props {
   profiles: Profiles;
@@ -41,7 +42,7 @@ export function InstallStep(props: Props) {
         fallback={
           <Show
             when={props.programsError !== undefined}
-            fallback={<p class="hint">Looking for programs…</p>}
+            fallback={<Hint>Looking for programs…</Hint>}
           >
             <Actions>
               <Button
@@ -69,7 +70,7 @@ export function InstallStep(props: Props) {
         </ul>
       </Show>
       <Show when={others().length > 0}>
-        <p class="hint">{othersNote(others())}</p>
+        <Hint>{othersNote(others())}</Hint>
       </Show>
     </section>
   );
@@ -168,7 +169,7 @@ function InstallRow(
               {shellLabel()}:
             </p>
             <Show when={choice()?.searched}>
-              {(searched) => <p class="hint">{searched()}</p>}
+              {(searched) => <Hint>{searched()}</Hint>}
             </Show>
             <pre>{command()}</pre>
             <Actions>
@@ -186,10 +187,10 @@ function InstallRow(
                 Check again
               </Button>
             </Actions>
-            <p class="hint">
+            <Hint>
               The command is typed for you to run. Close the tab after.
               {props.update === null && " Still missing? Restart Cerberus."}
-            </p>
+            </Hint>
           </div>
         </Show>
       </Show>

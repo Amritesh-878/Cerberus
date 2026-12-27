@@ -221,7 +221,7 @@ test("a new worktree is made first, from the default branch, and the chat runs t
   const select = dialog().querySelector("select");
   expect(select?.value).toBe("main");
   const inputs = [
-    ...dialog().querySelectorAll<HTMLInputElement>(".env-field input"),
+    ...dialog().querySelectorAll<HTMLInputElement>(".field input"),
   ];
   expect(inputs.map((i) => i.value)).toEqual([WORKTREE, "feat/task-025"]);
   click(dialog(), "Open");
@@ -395,7 +395,7 @@ test("worktree names answered late for an earlier task never replace the current
   await settle();
 
   const inputs = [
-    ...dialog().querySelectorAll<HTMLInputElement>(".env-field input"),
+    ...dialog().querySelectorAll<HTMLInputElement>(".field input"),
   ];
   expect(inputs.map((i) => i.value)).toEqual([
     String.raw`C:\p\code-task-024`,
@@ -425,7 +425,7 @@ test("a worktree field typed by hand keeps its text, and the other still waits f
   dialog().querySelectorAll<HTMLInputElement>(".task-file input")[1]?.click();
   await settle();
   const [folder] = [
-    ...dialog().querySelectorAll<HTMLInputElement>(".env-field input"),
+    ...dialog().querySelectorAll<HTMLInputElement>(".field input"),
   ];
   if (!folder) throw new Error("no folder field");
   type(folder, "D:/mine/wt");
@@ -439,7 +439,7 @@ test("a worktree field typed by hand keeps its text, and the other still waits f
   await settle();
 
   const values = [
-    ...dialog().querySelectorAll<HTMLInputElement>(".env-field input"),
+    ...dialog().querySelectorAll<HTMLInputElement>(".field input"),
   ].map((i) => i.value);
   expect(values).toEqual(["D:/mine/wt", "feat/task-024"]);
   expect(open?.hasAttribute("disabled")).toBe(false);

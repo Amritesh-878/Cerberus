@@ -18,6 +18,7 @@ import { type Running, updateAbout } from "./updates";
 import { Button } from "./ui/Button";
 import { Actions } from "./ui/Ask";
 import { Fold } from "./ui/Fold";
+import { Hint } from "./ui/Form";
 
 // Longer than a double-click, so its second click never reaches the restart button that took the first one's place.
 const CLICK_GUARD_MS = 600;
@@ -318,9 +319,7 @@ export function UpdateSetting(props: { updates: Updates; onStart: boolean }) {
           <Show
             when={!app().packageManaged}
             fallback={
-              <p class="hint">
-                Installed by your package manager. Update it there.
-              </p>
+              <Hint>Installed by your package manager. Update it there.</Hint>
             }
           >
             <UpdateSteps updates={props.updates} />

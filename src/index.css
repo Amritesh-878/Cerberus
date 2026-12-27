@@ -164,38 +164,6 @@ button {
   padding: 10px 10px 6px;
 }
 
-.search {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  gap: 6px;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  color: var(--dim);
-  background: #1c1c1c;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.search-open {
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.search-open span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.search-open:hover {
-  color: var(--text);
-  border-color: #444;
-}
-
 .find-group {
   padding: 8px 10px 4px;
   font-size: 11px;
@@ -208,20 +176,6 @@ button {
 
 .find-tab .find-line:first-child {
   gap: 8px;
-}
-
-.search:focus-within {
-  border-color: #444;
-}
-
-.search input {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  color: var(--text);
-  background: none;
-  border: 0;
-  outline: 0;
 }
 
 .tree {
@@ -924,17 +878,6 @@ section.dragging {
   margin: 0;
 }
 
-kbd {
-  padding: 2px 6px;
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  color: var(--text);
-  background: #242424;
-  border: 1px solid #333;
-  border-bottom-color: #3d3d3d;
-  border-radius: 4px;
-}
-
 .popover-backdrop {
   position: fixed;
   inset: 0;
@@ -1020,8 +963,6 @@ kbd {
 /* A path or an install command is one long word, so it breaks anywhere rather than widen the menu. */
 .popover .menu-note-line {
   margin: 6px 8px 2px;
-  font-size: 12px;
-  color: var(--dim);
   overflow-wrap: anywhere;
 }
 
@@ -1146,27 +1087,6 @@ kbd {
 
 .walkthrough p {
   margin: 0 0 12px;
-}
-
-.walkthrough input,
-.walkthrough select {
-  box-sizing: border-box;
-  height: 30px;
-  padding: 0 12px;
-  font: inherit;
-  color: inherit;
-  background: #242424;
-  border: 1px solid #343434;
-  border-radius: 6px;
-}
-
-.walkthrough input {
-  padding: 0 10px;
-}
-
-.walkthrough :is(input, select):focus {
-  border-color: var(--accent);
-  outline: none;
 }
 
 .setup-head {
@@ -1436,33 +1356,13 @@ kbd {
   white-space: normal;
 }
 
+/* The dot starts nearer the card's edge than its own box. */
 .tag-button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
   margin: 0 -4px 0 -6px;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
 }
 
-.walkthrough .tag-button {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-}
-
-.walkthrough .tag-button:hover:not(:disabled),
-.walkthrough .tag-button[aria-expanded="true"] {
+.tag-button:is(:hover, [aria-expanded="true"]):not(:disabled) {
   background: #333;
-  border: 0;
 }
 
 .tag-color {
@@ -1480,45 +1380,38 @@ kbd {
   padding: 4px 0 2px 22px;
 }
 
-.walkthrough .swatch {
-  box-sizing: border-box;
-  display: grid;
-  place-items: center;
+.swatch {
   width: 24px;
   height: 24px;
-  padding: 0;
   color: var(--bg);
-  cursor: pointer;
-  background: var(--swatch);
-  background-clip: padding-box;
   border: 2px solid transparent;
   border-radius: 50%;
 }
 
-.walkthrough
-  :is(.swatch, .tag-button, .install-head, .steps button):focus-visible {
+.swatch,
+.swatch:hover:not(:disabled) {
+  color: var(--bg);
+  background: var(--swatch);
+  background-clip: padding-box;
+}
+
+.swatch:hover:not(:disabled) {
+  border-color: #555;
+}
+
+.swatch:not([aria-checked="true"]) svg {
+  visibility: hidden;
+}
+
+.walkthrough :is(.swatch, .install-head, .steps button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.walkthrough .swatch:hover:not(:disabled) {
-  background: var(--swatch);
-  background-clip: padding-box;
-  border-color: #555;
-}
-
 /* A ring with a gap and a check, so the choice never rests on colour alone. */
-.walkthrough .swatch[aria-checked="true"] {
+.swatch[aria-checked="true"]:not(:disabled) {
   border-color: var(--text);
   box-shadow: inset 0 0 0 2px #242424;
-}
-
-.swatch svg {
-  visibility: hidden;
-}
-
-.swatch[aria-checked="true"] svg {
-  visibility: visible;
 }
 
 /* A narrow row puts its buttons under the text, which would break a folder name anywhere. */
@@ -1599,11 +1492,6 @@ kbd {
   display: grid;
   gap: 12px;
   max-width: 480px;
-}
-
-.defaults label {
-  display: grid;
-  gap: 6px;
 }
 
 /* Its heading above it stays in view when the page scrolls here. */
@@ -1715,9 +1603,8 @@ kbd {
   cursor: pointer;
 }
 
-.setting-warning {
+.note.setting-warning {
   margin: 8px 0 0;
-  font-size: 12px;
   color: #d6b45a;
 }
 
@@ -1742,7 +1629,6 @@ kbd {
   height: 13px;
   margin: 2px 0 0;
   cursor: pointer;
-  accent-color: var(--accent);
 }
 
 .setting-text {
@@ -1800,11 +1686,6 @@ kbd {
   color: #d6b45a;
 }
 
-.hint {
-  font-size: 13px;
-  color: var(--dim);
-}
-
 pre,
 code {
   font-family: "Cascadia Mono", Consolas, monospace;
@@ -1854,8 +1735,6 @@ pre {
 
 .sheet-lead {
   margin: 0;
-  font-size: 12px;
-  color: var(--dim);
 }
 
 /* Read out only; the rows show the same words. */
@@ -1875,34 +1754,13 @@ pre {
   border-color: transparent;
 }
 
-.sheet-keys .key-button {
-  height: auto;
-  min-height: 24px;
-  padding: 2px 8px;
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  color: var(--text);
-  background: #2c2c2c;
-  border: 1px solid #4a4a4a;
-  border-radius: 4px;
-}
-
-.sheet-keys .key-button:hover {
-  background: #363636;
-}
-
-.sheet-keys .key-button.none {
+.key-button.none {
   color: var(--dim);
   border-style: dashed;
 }
 
-.sheet-keys .key-button.waiting {
+.key-button.waiting {
   border-color: var(--accent);
-}
-
-.sheet-keys .key-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .sheet-keys .key-reset {
@@ -2170,17 +2028,7 @@ button.card-row:hover {
 }
 
 .star {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
   color: var(--faint);
-  cursor: pointer;
-  background: none;
-  border: 0;
-  border-radius: 6px;
   opacity: 0.4;
 }
 
@@ -2191,13 +2039,9 @@ button.card-row:hover {
   opacity: 1;
 }
 
-.star:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
 .star[aria-pressed="true"] {
   color: #e0b84f;
+  background: none;
 }
 
 .star[aria-pressed="true"] path {
@@ -2206,8 +2050,7 @@ button.card-row:hover {
 
 .card-title:focus-visible,
 button.card-row:focus-visible,
-.skill-main:focus-visible,
-.star:focus-visible {
+.skill-main:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -2601,12 +2444,6 @@ button.card-row:focus-visible,
 .check-label input {
   flex: none;
   margin: 2px 0 0;
-  accent-color: var(--accent);
-}
-
-.check-label input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .check-text {
@@ -2973,8 +2810,7 @@ button.card-row:focus-visible,
   color: var(--dim);
 }
 
-.service-name:focus-visible,
-.service-chip:focus-visible {
+.service-name:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -2986,24 +2822,6 @@ button.card-row:focus-visible,
   gap: 4px;
   min-width: 0;
   padding: 0 0 6px 13px;
-}
-
-.service-chip {
-  flex: none;
-  height: 20px;
-  padding: 0 6px;
-  font: inherit;
-  font-size: 11px;
-  color: var(--dim);
-  white-space: nowrap;
-  cursor: pointer;
-  background: var(--selected);
-  border: 0;
-  border-radius: 4px;
-}
-
-.service-chip:hover {
-  color: var(--text);
 }
 
 .service-chip.link {
@@ -3127,7 +2945,6 @@ button.card-row:focus-visible,
 
 .service-check input {
   margin: 0;
-  accent-color: var(--accent);
 }
 
 .meter {
@@ -3358,28 +3175,6 @@ button.card-row:focus-visible,
   gap: 2px;
 }
 
-.token-range {
-  height: 18px;
-  padding: 0 6px;
-  font-size: 11px;
-  color: var(--faint);
-  white-space: nowrap;
-  cursor: pointer;
-  background: none;
-  border: none;
-  border-radius: 4px;
-}
-
-.token-range:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.token-range[aria-pressed="true"] {
-  color: var(--text);
-  background: var(--selected);
-}
-
 /* Capped, so a wide panel keeps each cost near its name. */
 .token-account {
   max-width: 300px;
@@ -3470,11 +3265,8 @@ button.card-row:focus-visible,
   cursor: default;
 }
 
-.setting-switch .setting-number input {
+.setting-number .input {
   width: 52px;
-  margin: 0;
-  font: inherit;
-  cursor: text;
 }
 
 /* Find a chat: one search box over every account's chats. */
@@ -3823,7 +3615,6 @@ button.card-row:focus-visible,
 .task-file input {
   flex: none;
   margin: 0;
-  accent-color: var(--accent);
 }
 
 .task-id {

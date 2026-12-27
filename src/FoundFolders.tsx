@@ -10,6 +10,7 @@ import {
   setAccountFolder,
 } from "./accounts";
 import { Button } from "./ui/Button";
+import { Hint } from "./ui/Form";
 
 /** A refused folder whose login an account already has, so that account can take the folder instead. */
 export interface Offer {
@@ -119,10 +120,10 @@ export function FoundFolders(props: {
   return (
     <>
       <h3>Found on this computer</h3>
-      <p class="hint">
+      <Hint>
         Already use Claude Code? Import its folder to keep its chats and
         settings.
-      </p>
+      </Hint>
       <ul class="accounts found">
         <For each={props.found}>
           {(candidate) => (
