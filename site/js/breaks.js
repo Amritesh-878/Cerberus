@@ -278,6 +278,108 @@ const breaks = (() => {
     },
   };
 
+  /** Pulls everything in and closes. Only for whoever deletes the page, so it isn't in the deck. */
+  const hole = {
+    line: "Everything is gone. Even the rubble.",
+    empties: true,
+    begin({ list, width, height }) {
+      this.list = list;
+      this.x = width / 2;
+      this.y = height * 0.45;
+      this.r = Math.max(38, Math.min(84, width * 0.07));
+      const most = Math.hypot(width / 2, height * 0.55);
+      for (const p of list) {
+        const far = Math.hypot(p.x - this.x, p.y - this.y);
+        const share = Math.min(1, far / most);
+        p.far = far;
+        p.turn = Math.atan2(p.y - this.y, p.x - this.x);
+        p.wait = 0.3 + share * 1.05 + Math.random() * 0.12;
+        p.last = 1 + share * 0.5;
+        p.va = rand(-5, 5);
+      }
+      this.sprite = glow(this.r);
+    },
+    /** Each place follows from the time alone, so a slow device sees the same way in fewer pictures. */
+    carry(time) {
+      const { list, x, y, r } = this;
+      for (const p of list) {
+        if (p.gone || time < p.wait) continue;
+        const t = Math.min(1, (time - p.wait) / p.last);
+        const far = p.far * (1 - t * t) ** 0.75;
+        if (t === 1 || far < r * 0.4) {
+          p.gone = true;
+          p.seenX = x;
+          p.seenY = y;
+          p.size = 0.02;
+          continue;
+        }
+        // Faster round the closer it gets, as water in a drain.
+        const turn = p.turn + 2.1 * Math.log((p.far + r) / (far + r));
+        p.seenX = x + Math.cos(turn) * far;
+        p.seenY = y + Math.sin(turn) * far;
+        p.seenA = p.va * t * t;
+        const small = Math.min(1, 0.1 + far / (r * 5));
+        p.size = 1 - (1 - small) * Math.min(1, t * 2);
+        p.edge = Math.min(1, t * 5);
+      }
+      return time < 3.45;
+    },
+    over(pen, scale, time) {
+      const open = ease(share(time, 0, 0.7));
+      // It swells a little on the last of it, then shuts.
+      const full = 1 + 0.18 * ease(share(time, 2.4, 3));
+      const size = open * full * (1 - ease(share(time, 3.08, 3.4)));
+      if (size <= 0) return;
+      const { sheet, half } = this.sprite;
+      const turn = time * 2.4;
+      const cos = Math.cos(turn) * size * scale;
+      const sin = Math.sin(turn) * size * scale;
+      pen.setTransform(cos, sin, -sin, cos, this.x * scale, this.y * scale);
+      pen.drawImage(sheet, -half, -half, half * 2, half * 2);
+    },
+  };
+
+  /** The hole's picture: black, with a ring of light that is brighter on one side. */
+  function glow(r) {
+    const half = r * 2.4;
+    const scale = pieces.ratio();
+    const side = Math.ceil(half * 2 * scale);
+    const sheet = pieces.canvasOf(side, side);
+    const pen = sheet.getContext("2d");
+    pen.scale(side / (half * 2), side / (half * 2));
+    pen.translate(half, half);
+    const css = getComputedStyle(document.documentElement);
+    const colour = (i) => css.getPropertyValue(`--h${i}`).trim();
+    const disc = (radius, fill) => {
+      pen.beginPath();
+      pen.arc(0, 0, radius, 0, 7);
+      pen.fillStyle = fill;
+      pen.fill();
+    };
+    // Dark around it, so it stands out from what it pulls in.
+    const shade = pen.createRadialGradient(0, 0, r, 0, 0, half);
+    shade.addColorStop(0, "rgb(0 0 0 / 85%)");
+    shade.addColorStop(1, "rgb(0 0 0 / 0%)");
+    disc(half, shade);
+    pen.lineCap = "round";
+    for (let i = 0; i < 90; i++) {
+      const from = rand(0, 7);
+      const out = Math.random() ** 2;
+      pen.beginPath();
+      pen.arc(0, 0, r * (1.04 + out * 0.75), from, from + rand(0.5, 1.9));
+      pen.globalAlpha = (0.55 - out * 0.45) * (0.65 + 0.35 * Math.cos(from));
+      pen.lineWidth = rand(0.8, 2.6);
+      pen.strokeStyle = colour(1 + (i % 3));
+      pen.stroke();
+    }
+    pen.globalAlpha = 1;
+    disc(r, "#000");
+    pen.lineWidth = 2;
+    pen.strokeStyle = colour(1);
+    pen.stroke();
+    return { sheet, half };
+  }
+
   /** A head by itself: its colour and two eyes. */
   function portrait(colour, big) {
     const scale = pieces.ratio();
@@ -369,8 +471,10 @@ const breaks = (() => {
   let deck = null;
 
   /** Like cards: all of them in a random order, then shuffled again, and never one twice in a row. */
-  function next() {
-    deck ??= store.get(KEY);
+  function next(wanted) {
+    if (wanted === "hole") return { drop: 0, bounce: 0, ...hole };
+    // Another tab may have drawn since.
+    deck = store.get(KEY, true) ?? deck;
     const last = names.find((name) => name === deck?.last);
     let left = (Array.isArray(deck?.left) ? deck.left : []).filter((name) =>
       names.includes(name),
@@ -385,7 +489,7 @@ const breaks = (() => {
     }
     const [name] = left;
     deck = { left: left.slice(1), last: name };
-    store.set(KEY, deck);
+    store.set(KEY, deck, true);
     return { drop: 0, bounce: 0, ...ALL[name] };
   }
 

@@ -27,18 +27,19 @@ function h(tag, props, ...kids) {
   return el;
 }
 
-/** Kept for this browser tab only. Storage can be blocked, and then nothing is kept. */
+/** Kept for this browser tab only, or with `always` for the next ones too. Storage can be blocked, and then nothing is kept. */
 const store = {
-  get(key) {
+  get(key, always = false) {
     try {
-      return JSON.parse(sessionStorage.getItem(key));
+      return JSON.parse((always ? localStorage : sessionStorage).getItem(key));
     } catch {
       return null;
     }
   },
-  set(key, value) {
+  set(key, value, always = false) {
     try {
-      sessionStorage.setItem(key, JSON.stringify(value));
+      const kept = always ? localStorage : sessionStorage;
+      kept.setItem(key, JSON.stringify(value));
     } catch {
       // The page works without it.
     }

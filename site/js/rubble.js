@@ -301,6 +301,7 @@ const rubble = (() => {
       keep,
       /** Moves the world by `dt` seconds in steps of `size`, the same on every screen; true while anything moves. */
       step(dt, time, age, size, rounds) {
+        if (kind.carry) return kind.carry(time);
         // More steps than this in a frame and the next one comes later still.
         spare = Math.min(spare, MOST_STEPS * size - dt);
         for (spare += dt; spare >= size; spare -= size) {
@@ -362,10 +363,10 @@ const rubble = (() => {
   }
 
   /**
-   * Breaks the page and calls `rebuilt` once the visitor has put it back.
+   * Breaks the page and calls `rebuilt` once the visitor has put it back. `how` names a break that isn't drawn by lot.
    * With reduced motion, or where it can't be drawn, it calls it at once.
    */
-  function fall(rebuilt) {
+  function fall(rebuilt, how) {
     const [canvas, bed] = [0, 1].map(() => document.createElement("canvas"));
     const pen = canvas.getContext("2d");
     // What lies still is drawn here once, and only what moves is drawn in every frame.
@@ -376,7 +377,7 @@ const rubble = (() => {
     const height = innerHeight;
     const box = document.getElementById("enter").getBoundingClientRect();
     const list = [];
-    const world = worldOf(list, width, height, breaks.next());
+    const world = worldOf(list, width, height, breaks.next(how));
     const { kind } = world;
     const before = document.activeElement;
     const place = [scrollX, scrollY];
@@ -389,7 +390,7 @@ const rubble = (() => {
     const ask = h(
       "div",
       { class: "rubble-ask", hidden: true },
-      h("p", null, "Well. That was the website."),
+      h("p", null, kind.line ?? "Well. That was the website."),
       h("p", { class: "line" }, "> put it back"),
       again,
     );
@@ -572,7 +573,7 @@ const rubble = (() => {
         pen.restore();
       }
       pen.globalAlpha = 1;
-      if (!building) kind.over?.(pen, scale);
+      if (!building) kind.over?.(pen, scale, time);
       if (building && !moving) {
         // After the last picture, which can take the browser a while.
         frame = requestAnimationFrame(finish);
@@ -675,6 +676,8 @@ const rubble = (() => {
       clearBed();
       for (const p of list) {
         p.laid = false;
+        // What the hole took comes out of it whole.
+        if (kind.empties) p.gone = false;
         p.fromX = p.seenX;
         p.fromY = p.seenY;
         p.fromA = p.seenA % (Math.PI * 2);
@@ -703,7 +706,7 @@ const rubble = (() => {
     canvas.addEventListener("pointerdown", (e) => {
       // The focus stays on the button, so Enter still works.
       e.preventDefault();
-      if (building || time < kind.drop) return;
+      if (building || time < kind.drop || kind.empties) return;
       hit = { clock, time };
       world.kick(e.clientX, e.clientY);
       then = performance.now();
