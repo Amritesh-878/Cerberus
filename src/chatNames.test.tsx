@@ -252,6 +252,12 @@ test("the name is in no save, notification, log, error or call to the core", asy
   await emitEvent("live-warning", warning);
   await settle();
   await open(root, NAME);
+  click(root.querySelector(".limit-popup") ?? root, "Not now");
+  await settle();
+  const show = button(root.querySelector(".live-warning") ?? root, "Show");
+  expect(show.title).toBe(`Show the move options for ${NAME}`);
+  show.click();
+  await settle();
   const popup = root.querySelector(".limit-popup") ?? root;
   expect(popup.textContent).toContain(`Move ${NAME} to:`);
   click(popup, "Move to personal");

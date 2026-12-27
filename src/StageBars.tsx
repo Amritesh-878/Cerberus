@@ -8,7 +8,7 @@ import { ExitBar } from "./ExitBar";
 import { HandNote } from "./HandNote";
 import { AgyBanner, LiveBanner } from "./LiveBanner";
 import { SignInBar } from "./SignIn";
-import type { TabId } from "./tree";
+import { shownTitle, type TabId } from "./tree";
 import { Button } from "./ui/Button";
 import { NoteBar } from "./ui/NoteBar";
 
@@ -188,7 +188,7 @@ export function StageBars(props: { app: AppModel; profiles: Profiles }) {
           const tab = tabs().tabById(warning.tab);
           return warning.used < 100 &&
             tab?.launch.account?.id === warning.account
-            ? tab.title
+            ? shownTitle(tab)
             : undefined;
         }}
         onShow={(warning) => {
