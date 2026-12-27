@@ -2575,10 +2575,16 @@ button.card-row:focus-visible,
   bottom: 0;
 }
 
+/* The dots start at the title's edge, and the last button sits under the dialog's own X. */
 .check-grip {
+  margin-left: -8px;
   color: var(--faint);
   cursor: grab;
   touch-action: none;
+}
+
+.check-item > .icon-button:last-child {
+  margin-right: 2px;
 }
 
 .check-label {
@@ -2649,6 +2655,11 @@ button.card-row:focus-visible,
 
 .check-foot .note {
   margin: 0;
+}
+
+/* Its words end where Add does; its box shows only on hover. */
+.check-foot .button {
+  margin-right: -9px;
 }
 
 .notice-popup p {
