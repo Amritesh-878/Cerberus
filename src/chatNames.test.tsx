@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Profiles } from "./accounts";
 import {
   activeTitle,
+  button,
   cleanup,
   click,
   emit,
@@ -203,6 +204,18 @@ test("a claude typed in a shell names its tab until it ends", async () => {
   expect(activeTitle(root)).toBe(CLAUDE);
 });
 
+test("the new tab box offers a planner by its chat's name", async () => {
+  const { root } = await app();
+  await open(root, "my own name");
+  await named([2, NAME]);
+
+  click(root, "New tab in alpha");
+  await settle();
+
+  expect(button(root, `Under ${NAME}`)).toBeDefined();
+  expect(button(root, "Under my own name")).toBeDefined();
+});
+
 test("with live cards off a tab keeps its default name", async () => {
   const { root } = await app({ live: false });
   await open(root, CLAUDE);
@@ -223,16 +236,28 @@ test("the name is in no save, notification, log, error or call to the core", asy
 
   emit(spawned, 0, { state: "working" }, { state: "idle" });
   await settle();
-  row(root, NAME).dispatchEvent(
-    new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 40 }),
-  );
+  const warning = {
+    account: 1,
+    tab: 2,
+    used: 87,
+    resetsAt: 4_102_444_800,
+    asOf: 1,
+    offers: [0],
+  };
+  await emitEvent("live", {
+    ...EMPTY_VIEW,
+    tabs: [shown(2, NAME)],
+    warnings: [warning],
+  });
+  await emitEvent("live-warning", warning);
   await settle();
-  click(root.querySelector(".tab-menu") ?? root, "Move to personal…");
-  await settle();
-  click(root.querySelector(".menu-confirm") ?? root, "Move");
+  await open(root, NAME);
+  const popup = root.querySelector(".limit-popup") ?? root;
+  expect(popup.textContent).toContain(`Move ${NAME} to:`);
+  click(popup, "Move to personal");
   await settle();
 
-  expect(desktop.sent).not.toEqual([]);
+  expect(desktop.sent, "the turn and the warning").toHaveLength(2);
   expect(saves).not.toEqual([]);
   expect(calls.some((c) => field(c, "account") === 0)).toBe(true);
   const failed = root.querySelector('[aria-modal="true"]')?.textContent ?? "";

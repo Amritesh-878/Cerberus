@@ -14,13 +14,13 @@ export function LimitLayer(props: { app: AppModel; profiles: Profiles }) {
   const limitOpen = () => {
     if (props.app.otherDialog()) return undefined;
     const hit = limits().limitShown();
-    const title = hit && tabs().tabById(hit.tab)?.title;
+    const title = hit && tabs().titleOf(hit.tab);
     return hit && title !== undefined ? { hit, title } : undefined;
   };
   const warningOpen = () => {
     if (props.app.otherDialog()) return undefined;
     const warning = limits().warnShown();
-    const title = warning && tabs().tabById(warning.tab)?.title;
+    const title = warning && tabs().titleOf(warning.tab);
     return warning && title !== undefined ? { warning, title } : undefined;
   };
   return (
