@@ -98,6 +98,7 @@ function ItemRow(props: {
         <EditIcon />
       </IconButton>
       <IconButton
+        flush
         size="small"
         data-control="remove"
         label={`Remove ${props.item.text}`}
@@ -480,6 +481,7 @@ export function ChecklistDialog(props: {
           </Note>
           <Show when={ticked().length > 0}>
             <Button
+              flush
               size="small"
               kind="quiet"
               onClick={() => {

@@ -344,6 +344,7 @@ export function FindChat(props: {
             />
           </label>
           <IconButton
+            flush
             label="Close"
             onClick={() => {
               props.onClose();

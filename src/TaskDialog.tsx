@@ -299,7 +299,7 @@ export function TaskDialog(props: {
                   onClick={() => setAccount(a.id)}
                 >
                   <AccountTag id={a.id} color={a.color} />
-                  {a.name}
+                  <span class="cut">{a.name}</span>
                 </Button>
               )}
             </For>
@@ -314,7 +314,7 @@ export function TaskDialog(props: {
             aria-pressed={!inWorktree()}
             onClick={() => setInWorktree(false)}
           >
-            {folderName(props.project.folder)}
+            <span class="cut">{folderName(props.project.folder)}</span>
           </Button>
           <Button
             aria-pressed={inWorktree()}

@@ -168,7 +168,7 @@ export function NewTab(props: {
                 onClick={() => setAccountId(account.id)}
               >
                 <AccountTag id={account.id} color={account.color} />
-                {account.name}
+                <span class="cut">{account.name}</span>
               </Button>
             )}
           </For>
@@ -191,7 +191,7 @@ export function NewTab(props: {
                 aria-pressed={parentId() === planner.id}
                 onClick={() => setParentId(planner.id)}
               >
-                Under {shownTitle(planner)}
+                <span class="cut">Under {shownTitle(planner)}</span>
               </Button>
             )}
           </For>

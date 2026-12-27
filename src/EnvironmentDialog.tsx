@@ -212,6 +212,7 @@ export function EnvironmentDialog(props: {
               <FolderBranch folder={dir} />
               <span class="spacer" />
               <IconButton
+                flush
                 label={`Remove ${folderName(dir)}`}
                 onClick={() => setDirs((all) => all.filter((d) => d !== dir))}
               >
@@ -260,6 +261,7 @@ export function EnvironmentDialog(props: {
               <span class="env-hidden">value hidden</span>
               <span class="spacer" />
               <IconButton
+                flush
                 label={`Remove ${name}`}
                 onClick={() => {
                   removeVar(name);

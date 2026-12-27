@@ -82,6 +82,7 @@ export function Walkthrough(props: Props) {
         <h1>Set up Cerberus</h1>
         <Button
           kind="quiet"
+          flush
           onClick={() => {
             leave();
           }}
@@ -104,7 +105,7 @@ export function Walkthrough(props: Props) {
                     <CheckIcon />
                   </Show>
                 </span>
-                <span class="step-name">{STEP_TITLES[s]}</span>
+                <span class="step-name cut">{STEP_TITLES[s]}</span>
               </Button>
             </li>
           )}

@@ -1,15 +1,27 @@
 /* The shared components' styles. A screen's own rules, in index.css, only place them. */
 :root {
+  /* Steps of 4px, with halves up to 12. */
+  --space-half: 2px;
   --space-1: 4px;
+  --space-1-half: 6px;
   --space-2: 8px;
+  --space-2-half: 10px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --height-tiny: 22px;
   --height-small: 26px;
   --height: 30px;
   --height-large: 34px;
   --radius-small: 4px;
   --radius: 6px;
   --radius-large: 10px;
+  --radius-round: 999px;
   --text-small: 12px;
   --text-tiny: 11px;
   --control: #242424;
@@ -25,7 +37,7 @@
   box-sizing: border-box;
   display: inline-flex;
   flex: none;
-  gap: 6px;
+  gap: var(--space-1-half);
   align-items: center;
   justify-content: center;
   height: var(--height);
@@ -41,7 +53,7 @@
 
 .button.small {
   height: var(--height-small);
-  padding: 0 10px;
+  padding: 0 var(--space-2-half);
   font-size: var(--text-small);
 }
 
@@ -93,6 +105,10 @@
   border-color: transparent;
 }
 
+.button.quiet.flush {
+  margin-right: -9px;
+}
+
 .button[aria-pressed="false"] {
   color: var(--dim);
 }
@@ -118,8 +134,16 @@
 }
 
 .icon-button.small {
-  width: 22px;
-  height: 22px;
+  width: var(--height-tiny);
+  height: var(--height-tiny);
+}
+
+.icon-button.flush {
+  margin-right: -9px;
+}
+
+.icon-button.small.flush {
+  margin-right: -7px;
 }
 
 .icon-button.boxed {
@@ -156,7 +180,7 @@
   z-index: 30;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: var(--space-4);
   background: rgb(0 0 0 / 45%);
 }
 
@@ -164,11 +188,11 @@
   box-sizing: border-box;
   width: min(520px, 100%);
   max-height: calc(100vh - 32px);
-  padding: 18px 20px 20px;
+  padding: var(--space-5);
   overflow: auto;
   background: #202020;
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-large);
   box-shadow: 0 16px 40px rgb(0 0 0 / 50%);
   animation: popover-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -190,7 +214,7 @@
   align-items: center;
   justify-content: space-between;
   min-height: var(--height-small);
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1-half);
 }
 
 .sheet-head h2 {
@@ -205,31 +229,36 @@
   gap: var(--space-2);
   align-items: center;
   justify-content: flex-end;
-  margin-top: 18px;
+  margin-top: var(--space-4);
 }
 
 /* A menu's lines. */
 .menu-sep {
   height: 1px;
   border: 0;
-  margin: 8px -6px 6px;
+  margin: var(--space-2) -6px var(--space-1-half);
   background: #2e2e2e;
 }
 
 .menu-item {
   display: flex;
-  gap: 10px;
+  gap: var(--space-2-half);
   align-items: center;
   box-sizing: border-box;
   width: 100%;
-  min-height: 30px;
-  padding: 0 8px;
+  min-height: var(--height);
+  padding: 0 var(--space-2);
   color: var(--text);
   text-align: left;
   cursor: pointer;
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius);
+}
+
+/* An icon is drawn 2px inside its own square, and starts where the lines without one do. */
+:is(.menu-item, .menu-account, .sheet-head h2) > :is(svg, .account-tag) {
+  margin-left: -2px;
 }
 
 /* Lighter than the sidebar's hover, which is one shade off the popover's own background. */
@@ -291,7 +320,9 @@
   overflow-wrap: anywhere;
 }
 
-.note-bar-text.cut {
+/* One line, with dots where a long name is out of room. */
+.cut {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -318,7 +349,7 @@
 
 /* A question inside a list, card or form. */
 .ask {
-  padding: 10px var(--space-3);
+  padding: var(--space-2-half) var(--space-3);
   font-size: var(--text-small);
   overflow-wrap: anywhere;
   background: var(--picked);
@@ -327,11 +358,11 @@
 }
 
 .ask > p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-1-half);
 }
 
 .ask .actions {
-  margin-top: 10px;
+  margin-top: var(--space-2-half);
 }
 
 .ask.discard-ask p {
@@ -359,13 +390,13 @@
 }
 
 .note {
-  margin: 2px 0;
+  margin: var(--space-half) 0;
   font-size: var(--text-small);
   color: var(--dim);
 }
 
 .note.faint {
-  margin-top: 6px;
+  margin-top: var(--space-1-half);
   color: var(--faint);
 }
 
@@ -378,8 +409,8 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
+  gap: var(--space-1-half);
+  margin-top: var(--space-2-half);
   font-size: var(--text-small);
   color: var(--dim);
 }
@@ -410,7 +441,7 @@
 
 textarea.input {
   height: auto;
-  padding: 6px var(--space-2);
+  padding: var(--space-1-half) var(--space-2);
 }
 
 :is(textarea, .field:not(.on-page) > select, .ask > select).input {
@@ -435,11 +466,11 @@ input:is([type="checkbox"], [type="radio"]):focus-visible {
 .search {
   display: flex;
   flex: 1;
-  gap: 6px;
+  gap: var(--space-1-half);
   align-items: center;
   justify-content: flex-start;
   min-width: 0;
-  height: 28px;
+  height: var(--height);
   padding: 0 var(--space-2);
   color: var(--dim);
   background: #1c1c1c;
@@ -475,8 +506,8 @@ input:is([type="checkbox"], [type="radio"]):focus-visible {
 /* A small button in a row. */
 .chip {
   flex: none;
-  height: 20px;
-  padding: 0 6px;
+  height: var(--height-tiny);
+  padding: 0 var(--space-1-half);
   font: inherit;
   font-size: var(--text-tiny);
   color: var(--dim);
@@ -514,7 +545,7 @@ kbd,
 }
 
 kbd {
-  padding: 2px 6px;
+  padding: var(--space-half) var(--space-1-half);
   background: var(--control);
   border: 1px solid #333;
   border-bottom-color: #3d3d3d;
@@ -524,8 +555,8 @@ kbd {
 /* Lighter than the keys that can't be changed. */
 .chip.key {
   height: auto;
-  min-height: 24px;
-  padding: 2px 8px;
+  min-height: var(--height-small);
+  padding: var(--space-half) var(--space-2);
   background: #2c2c2c;
   border: 1px solid #4a4a4a;
 }
@@ -543,7 +574,7 @@ kbd {
 .mark {
   display: inline-flex;
   flex: none;
-  gap: 3px;
+  gap: var(--space-1);
   align-items: center;
 }
 
