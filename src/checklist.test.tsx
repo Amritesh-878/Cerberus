@@ -572,3 +572,29 @@ test("an edit of the old chat's item that fails late says nothing on the new cha
     "could not be saved",
   );
 });
+
+test("an edit that adds its removed item again fails without a word on another chat's list", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  let answer: () => void = () => undefined;
+  core.hold(
+    new Promise<void>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  core.refuse("The checklist could not be saved.");
+  click(popup(root), "Edit one");
+  await settle();
+  await type(editor(root), "still wanted");
+  await core.byClaude(THREE.slice(1));
+  await key(editor(root), "Enter");
+  expect(core.changes.map((c) => c.change)).toEqual([
+    { kind: "add", text: "still wanted" },
+  ]);
+
+  await core.otherChat([item(4, "the new chat's")]);
+  answer();
+  await settle();
+
+  expect(popup(root).querySelector("[role=alert]")).toBeNull();
+});
