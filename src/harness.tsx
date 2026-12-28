@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 
 import type { Profiles } from "./accounts";
 import { App } from "./App";
+import { ARM_MS } from "./arming";
 import type { ProgramChoice } from "./pty";
 
 let dispose: (() => void) | undefined;
@@ -206,6 +207,11 @@ export function pressAndRelease(from: Element, to: Element): void {
   from.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   to.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
   to.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+}
+
+/** Until the popup on screen takes clicks. */
+export async function armed(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ARM_MS + 50));
 }
 
 export async function settle(): Promise<void> {

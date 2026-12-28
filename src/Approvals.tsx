@@ -2,6 +2,8 @@ import { createEffect, createSignal, type JSX, on, Show } from "solid-js";
 
 import type { AccountId } from "./accounts";
 import { AccountTag } from "./AccountTag";
+import { createArmed } from "./arming";
+import { LongText } from "./LongText";
 import { type Decided, type Decision, type PendingMessage } from "./messaging";
 import { Button } from "./ui/Button";
 import { Actions } from "./ui/Ask";
@@ -68,6 +70,8 @@ export function Approvals(props: {
     text: string;
     typeIn?: { id: number; where: string; from: number; to: number };
   }>();
+  const [box, setBox] = createSignal<HTMLTextAreaElement>();
+  const armed = createArmed(() => (notice() ? undefined : first()?.id));
   createEffect(
     on(
       () => first()?.id,
@@ -188,12 +192,14 @@ export function Approvals(props: {
               <TabLine label="From" name={props.name(message().from)} />
               <TabLine label="To" name={props.name(message().to)} />
               <textarea
+                ref={setBox}
                 class="approval-text"
                 aria-label="Message"
                 value={text()}
                 spellcheck={false}
                 onInput={(event) => setText(event.currentTarget.value)}
               />
+              <LongText box={box()} text={text()} />
               <Show when={edited()}>
                 <p class="approval-edited">
                   Edited. The sender sees your version.
@@ -204,7 +210,7 @@ export function Approvals(props: {
               </Show>
               <Actions end>
                 <Button
-                  disabled={busy()}
+                  disabled={busy() || !armed()}
                   onClick={() => {
                     choose(message(), { kind: "reject" });
                   }}
@@ -213,7 +219,7 @@ export function Approvals(props: {
                 </Button>
                 <Button
                   kind="primary"
-                  disabled={busy() || text().trim() === ""}
+                  disabled={busy() || !armed() || text().trim() === ""}
                   onKeyDown={(event) => {
                     // Only a click or Space approves, so an Enter meant for a chat never sends a message.
                     if (event.key === "Enter") event.preventDefault();
