@@ -13,7 +13,6 @@ import type { Tabs } from "./tabsState";
 import {
   addProject,
   addTab,
-  closeTab,
   folderName,
   type ProjectId,
   removeProject,
@@ -94,10 +93,10 @@ export function createTabLaunch(
     // The default name, since a tab's name is saved to disk and the chat's title is transcript text.
     setTree(added);
     const takeAway = () => {
+      tabs.discard(id);
       // A project made for this chat goes with it, unless another tab joined it while this one waited.
-      const left = closeTab(tree(), id);
-      const empty = !left.tabs.some((t) => t.projectId === projectId);
-      setTree(madeProject && empty ? removeProject(left, projectId) : left);
+      const empty = !tree().tabs.some((t) => t.projectId === projectId);
+      if (madeProject && empty) setTree(removeProject(tree(), projectId));
     };
     try {
       // The core resumes only a tab it has saved, so the save this change queued goes first.

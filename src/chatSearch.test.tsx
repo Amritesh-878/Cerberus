@@ -7,6 +7,7 @@ import {
   cleanup,
   click,
   field,
+  open,
   press,
   ptyCore,
   renderApp,
@@ -659,4 +660,32 @@ test("a dialog closed while the core readies the chat leaves no tab behind", asy
 
   expect(sidebarTitles(root)).toEqual(["planner"]);
   expect(find.pty.spawned).toEqual([]);
+});
+
+test("a chat's tab picked while it is readied gives way to another once the open is cancelled", async () => {
+  let ready: (value: null) => void = () => undefined;
+  const find = findCore(
+    () =>
+      new Promise<null>((resolve) => {
+        ready = resolve;
+      }),
+  );
+  const root = await openDialog(find);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  await settle();
+  press("Escape");
+  await settle();
+  const early = sidebarTitles(root).find((title) => title !== "planner");
+  await open(root, early ?? "");
+  expect(activeTitle(root)).toBe(early);
+
+  ready(null);
+  await settle();
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(activeTitle(root)).toBe("planner");
+  expect(root.querySelectorAll(".tab-view.shown")).toHaveLength(1);
 });
