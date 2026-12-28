@@ -815,3 +815,25 @@ fn a_tunnels_address_is_told_however_much_it_printed_since() {
     );
     desk.services.stop_all();
 }
+
+/// Sixty lines, so the console scrolls, then an address across its edge.
+#[cfg(windows)]
+const FAR_RIGHT: &str =
+    "1..60; Write-Output ('z' * 99 + ' http://localhost:51173/ is up'); Start-Sleep 60";
+#[cfg(unix)]
+const FAR_RIGHT: &str =
+    "seq 60; echo \"$(printf 'z%.0s' $(seq 99)) http://localhost:51173/ is up\"; sleep 60";
+
+#[test]
+fn an_address_across_the_consoles_edge_is_told_whole() {
+    let desk = desk(LONG);
+    let id = desk.add("site", Some("web"), FAR_RIGHT);
+
+    let (said, error) = desk.control("web", id, Action::Start);
+
+    assert!(
+        !error && said.contains("is running at http://localhost:51173/."),
+        "{said}"
+    );
+    desk.services.stop_all();
+}

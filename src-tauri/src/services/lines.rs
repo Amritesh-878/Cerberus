@@ -9,7 +9,7 @@ use crate::services::run::COLS;
 const MOST_COLUMNS: usize = 4096;
 const TAB: usize = 8;
 /// The first column of the console's last two; a wide character that doesn't fit in the last one leaves it empty.
-const EDGE: usize = COLS as usize - 1;
+pub(super) const EDGE: usize = COLS as usize - 1;
 /// So many places in lines are made for one reading. A console of 120 columns can't need more for all the output that is kept, even one that draws a single character at the end of each row.
 const MOST_PLACES: usize = 32 * 1024 * 1024;
 
