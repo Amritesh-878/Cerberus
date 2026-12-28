@@ -119,10 +119,9 @@ pub fn settle_newest(
     running_by: &dyn Fn(u32, Option<u64>) -> bool,
 ) -> Result<(), CarryError> {
     let newest = newest_chat(config, id).ok_or(CarryError::Missing)?;
-    let written = |file: &Path| fs::metadata(file).and_then(|m| m.modified());
     let here = transcript(config, cwd, id);
     if let Some(here) = &here
-        && written(here)? >= written(&newest)?
+        && (*here == newest || is_same_copy(here, &newest)?)
     {
         return Ok(());
     }
@@ -139,6 +138,15 @@ pub fn settle_newest(
         rename: &mut |source, target| fs::rename(source, target),
     };
     copy_into(&newest, config, &project, id, ops)
+}
+
+/// Whether two files are one chat at the same point, as a copy is until either is written in.
+fn is_same_copy(a: &Path, b: &Path) -> io::Result<bool> {
+    let (one, other) = (fs::metadata(a)?, fs::metadata(b)?);
+    // The times first, so two chats are read whole only when nothing else tells them apart.
+    Ok(one.len() == other.len()
+        && one.modified()? == other.modified()?
+        && fs::read(a)? == fs::read(b)?)
 }
 
 /// `to_cwd` names another folder's project; `None` keeps the chat's own project.

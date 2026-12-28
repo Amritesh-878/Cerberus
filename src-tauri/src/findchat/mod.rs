@@ -20,7 +20,7 @@ use crate::accounts::AccountId;
 use crate::findchat::agy::{Listed, Listing};
 use crate::findchat::read::{Meta, Query, field, folder_in, holds_all, holds_any, meta_of, read};
 use crate::saved::TabId;
-use crate::sessions::{Cli, is_project_of};
+use crate::sessions::{Cli, copy_order, is_project_of};
 
 /// Results go out in batches this big, or sooner when this long has passed.
 const BATCH: usize = 25;
@@ -660,22 +660,12 @@ fn newest_copies(files: Vec<Transcript>) -> Vec<Transcript> {
         let key = (file.1, id.to_ascii_lowercase());
         if newest
             .get(&key)
-            .is_none_or(|was| is_newer(&file, was))
+            .is_none_or(|was| copy_order(&file.0) > copy_order(&was.0))
         {
             newest.insert(key, file);
         }
     }
     newest.into_values().collect()
-}
-
-// A copy keeps its source's time on Windows, so until it is written in, only when it was made tells the two apart.
-fn is_newer(a: &Transcript, b: &Transcript) -> bool {
-    let made = |f: &Transcript| fs::metadata(&f.0).and_then(|m| m.created()).ok();
-    a.2.modified
-        .cmp(&b.2.modified)
-        .then_with(|| made(a).cmp(&made(b)))
-        .then_with(|| a.0.cmp(&b.0))
-        .is_gt()
 }
 
 /// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp.

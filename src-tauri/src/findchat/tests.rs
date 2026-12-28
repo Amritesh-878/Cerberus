@@ -1007,6 +1007,57 @@ fn a_moved_chat_is_found_by_the_name_of_its_new_folder() {
 }
 
 #[test]
+fn search_and_opening_pick_the_same_copy_when_the_times_are_equal() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acct");
+    let folder = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    // Made last, yet first by name, so neither the order on disk nor the time tells.
+    let (older, newer, opened) = (folder("b"), folder("a"), folder("c"));
+    let at = std::time::SystemTime::now();
+    for (cwd, word) in [(&older, "giraffe"), (&newer, "zebra")] {
+        let body = chat("Begun here", &opened, "2026-11-01T10:00:00.000Z", word);
+        put(&home, cwd, ONE, &body);
+        let file = home
+            .join("projects")
+            .join(slug(cwd))
+            .join(format!("{ONE}.jsonl"));
+        fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let source = Source {
+        account: Some(1),
+        config_dir: home.clone(),
+    };
+    let finds = |word: &str| {
+        let sources = vec![source.clone()];
+        !search(&ChatFinder::default(), sources, word, HashMap::new()).is_empty()
+    };
+    let shown = if finds("zebra") { "zebra" } else { "giraffe" };
+    assert!(
+        !(finds("zebra") && finds("giraffe")),
+        "one copy is searched"
+    );
+
+    ready_found(&home, &opened, ONE).unwrap();
+
+    let opens = transcript(&home, &opened, ONE).unwrap();
+    assert!(fs::read_to_string(&opens).unwrap().contains(shown));
+    // The same times again, so opening it once more must not take it for an older one.
+    for cwd in [&newer, &opened] {
+        let copy = transcript(&home, cwd, ONE).unwrap();
+        let file = fs::File::options().write(true).open(copy).unwrap();
+        file.set_modified(at).unwrap();
+    }
+    ready_found(&home, &opened, ONE).unwrap();
+    assert_eq!(fs::read_dir(opens.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
 fn a_known_folder_is_taken_before_the_file_is_searched() {
     let dir = TestDir::new();
     let home = dir.path().join("acct");
