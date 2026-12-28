@@ -59,9 +59,7 @@ export function createTabLaunch(
     select(id);
   };
 
-  // A found chat: its tab if it has one, else a new tab that resumes it in its folder on its account.
-  // An Antigravity chat has neither, so `folder` is the project the user picked for it.
-  // Once `wanted` says no, a late answer opens and shows nothing.
+  /** Shows a found chat's tab, else resumes it in a new one; `folder` is the project picked for an Antigravity chat, and once `wanted` says no nothing opens. */
   const openFound = async (
     chat: FoundChat,
     folder: string | undefined,
