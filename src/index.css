@@ -2705,6 +2705,7 @@ button.card-row:focus-visible,
 
 .worktrees-head {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1-half);
   align-items: center;
   min-height: var(--height-small);
@@ -2734,10 +2735,23 @@ button.card-row:focus-visible,
   color: var(--faint);
 }
 
+/* The name gives way to its tags, which stay whole. */
+.worktree-row .row-main {
+  display: flex;
+  gap: var(--space-1-half);
+  align-items: center;
+}
+
+.worktree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .worktree-tag {
+  flex: none;
   padding: 0 var(--space-1-half);
-  margin-left: var(--space-1-half);
   font-size: 10px;
+  line-height: 14px;
   color: var(--dim);
   border: 1px solid #353535;
   border-radius: var(--radius-small);
@@ -2770,6 +2784,10 @@ button.card-row:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.worktree-confirm li + li {
+  margin-top: var(--space-1);
 }
 
 /* What a removal deletes for good is read in full. */

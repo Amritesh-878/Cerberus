@@ -372,7 +372,7 @@ export function WorktreeList(props: {
                 </span>
                 <span class="row-text">
                   <span class="row-main" title={worktree().path}>
-                    {worktree().name}
+                    <span class="worktree-name">{worktree().name}</span>
                     <Show when={worktree().main}>
                       <span class="worktree-tag">main</span>
                     </Show>
