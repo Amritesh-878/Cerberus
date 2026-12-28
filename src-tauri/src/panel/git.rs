@@ -52,6 +52,8 @@ pub struct Loose {
     pub dirty: bool,
     /// Files and folders git ignores, but for those a build or an install makes again.
     pub ignored: Vec<String>,
+    /// It has an ignored folder, which git names without the files in it.
+    pub folders: bool,
 }
 
 /// How `git worktree remove` ended.
@@ -87,7 +89,9 @@ fn made_again(path: &str) -> bool {
 fn loose(out: &str) -> Loose {
     let mut found = Loose::default();
     for entry in out.split('\0').filter(|entry| !entry.is_empty()) {
-        match entry.strip_prefix("!! ") {
+        let ignored = entry.strip_prefix("!! ");
+        found.folders |= ignored.is_some_and(|path| path.ends_with('/'));
+        match ignored {
             Some(path) if made_again(path) => {}
             Some(path) => found.ignored.push(path.to_owned()),
             None => found.dirty = true,

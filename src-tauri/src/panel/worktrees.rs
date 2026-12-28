@@ -578,9 +578,10 @@ fn what_is_left(git: &Git, from: &Path, row: &Worktree, ended: Removal) -> Optio
         return Some(Refusal::Emptied);
     }
     // Git checks before it deletes anything, so one that answered and left all as it was only refused.
+    // Files gone from an ignored folder don't show in its answer, so such a worktree is never known to be whole.
     let whole = ended == Removal::Refused
         && listed.flatten().is_some_and(|w| !w.prunable)
-        && row.loose.is_some()
+        && row.loose.as_ref().is_some_and(|l| !l.folders)
         && git.loose(path) == row.loose;
     Some(if whole {
         Refusal::Failed
@@ -1060,6 +1061,29 @@ mod tests {
             Some(Refusal::Partly),
             "git still has its record"
         );
+    }
+
+    #[test]
+    fn files_gone_from_an_ignored_folder_are_never_called_untouched() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["data", "made", "file"]);
+        let at = |name: &str| dir.path().join(name);
+        ignore(&at("data"), "data/\n*.db\nnode_modules/\n");
+        for (tree, folder) in [("data", "data"), ("made", "node_modules")] {
+            fs::create_dir(at(tree).join(folder)).unwrap();
+            fs::write(at(tree).join(folder).join("a.db"), "x").unwrap();
+            fs::write(at(tree).join(folder).join("b.db"), "x").unwrap();
+        }
+        fs::write(at("file").join("only.db"), "x").unwrap();
+        let rows = list(&git(), &repo, &[], &[]).unwrap();
+        // Git names only the folder, so its answer stays the same.
+        fs::remove_file(at("data").join("data").join("a.db")).unwrap();
+        fs::remove_file(at("made").join("node_modules").join("a.db")).unwrap();
+        let left = |name| what_is_left(&git(), &repo, find(&rows, name), Removal::Refused);
+
+        assert_eq!(left("data"), Some(Refusal::Partly));
+        assert_eq!(left("made"), Some(Refusal::Partly));
+        assert_eq!(left("file"), Some(Refusal::Failed), "each file is named");
     }
 
     #[test]
