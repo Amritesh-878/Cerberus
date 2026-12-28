@@ -181,7 +181,10 @@ fn a_cancel_that_comes_first_still_stops_its_request() {
         call: "r:1".to_owned(),
         wanted: serde_json::from_value(site()).unwrap(),
     };
-    let reply = ask(&world.bridge, &ticket.token, late);
+    let (bridge, token) = (world.bridge.clone(), ticket.token.clone());
+    let (tx, answered) = mpsc::channel();
+    thread::spawn(move || tx.send(ask(&bridge, &token, late)));
+    let reply = answered.recv_timeout(WAIT).expect("it waits in the popup");
 
     assert!(matches!(reply, Reply::Told { error: true, .. }));
     assert!(world.asked().is_empty());
