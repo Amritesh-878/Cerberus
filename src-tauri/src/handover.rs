@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde::{Serialize, Serializer};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
-use crate::saved::{Saved, TabId};
+use crate::saved::{Saved, SavedTab, TabId};
 use crate::sessions::carry::{
     CarryError, bring_newest, copy_chat, copy_newest, copy_to_folder, settle_newest,
 };
@@ -399,9 +399,9 @@ fn move_within(
     }
     // Read once all has ended, as a chat typed in the tab can become its own, in another folder, at the last look.
     let saved_tab = saved.tab(tab).ok_or(ContinueError::NoTab)?;
-    // A shell, or a chat that never started, has nothing to carry.
     let Some(id) = saved.session_of(tab, Cli::Claude) else {
-        return Ok(());
+        // A shell, or a chat that never started, has nothing to carry but a found chat whose start failed.
+        return carry_found(saved, accounts, running, &saved_tab, folder);
     };
     let home = accounts.chat_home(saved_tab.account)?;
     let from = saved_tab
@@ -412,6 +412,33 @@ fn move_within(
     }
     match copy_to_folder(&home, &from, folder, &id, &running.probes.running_by) {
         // A chat whose file is gone starts anew in the new folder, as it would have in the old one.
+        Err(CarryError::Missing) => Ok(()),
+        other => Ok(other?),
+    }
+}
+
+/// Readies the chat a tab was opened for, but has not started, in its new folder, where its next start looks for it.
+fn carry_found(
+    saved: &Saved,
+    accounts: &Accounts,
+    running: &RunningTabs,
+    tab: &SavedTab,
+    folder: &str,
+) -> Result<(), ContinueError> {
+    let Some(chat) = saved.found_for(tab.id).filter(|c| c.cli == Cli::Claude) else {
+        return Ok(());
+    };
+    // Free since the failed start, so another tab may have it by now, and then it is that tab's.
+    let has = |other: TabId| saved.session_of(other, Cli::Claude);
+    let taken = saved.load().is_ok_and(|loaded| {
+        let mut others = loaded.tree.tabs.iter().filter(|other| other.id != tab.id);
+        others.any(|other| has(other.id).is_some_and(|id| id.eq_ignore_ascii_case(&chat.id)))
+    });
+    if taken {
+        return Ok(());
+    }
+    let home = accounts.chat_home(tab.account)?;
+    match settle_newest(&home, folder, &chat.id, &running.probes.running_by) {
         Err(CarryError::Missing) => Ok(()),
         other => Ok(other?),
     }
@@ -670,6 +697,82 @@ mod tests {
         let home = world.dir.path().join(".claude-personal");
         assert!(crate::sessions::transcript(&home, &plans, ID).is_some());
         assert!(!world.copied(ID).exists(), "the chat left its account");
+    }
+
+    #[test]
+    fn a_found_chat_whose_start_failed_goes_along_to_the_new_folder() {
+        let world = world();
+        world.saved.give_found(2, Cli::Claude, ID);
+        world.saved.found_tried(2, false);
+        assert_eq!(world.saved.session_of(2, Cli::Claude), None);
+        let plans = world.dir.path().join("plans");
+        fs::create_dir_all(&plans).unwrap();
+        let plans = plans.to_string_lossy().into_owned();
+
+        move_within(
+            &world.saved,
+            &world.accounts,
+            &world.running,
+            2,
+            &plans,
+            Duration::from_millis(300),
+        )
+        .unwrap();
+
+        let home = world.dir.path().join(".claude-personal");
+        assert!(crate::sessions::transcript(&home, &plans, ID).is_some());
+    }
+
+    #[test]
+    fn a_found_chat_that_goes_along_is_its_newest_copy_and_no_other_tabs() {
+        for (newer_there, others) in [(true, false), (false, false), (false, true)] {
+            let world = world();
+            world.saved.give_found(2, Cli::Claude, ID);
+            world.saved.found_tried(2, false);
+            let plans = world.dir.path().join("plans");
+            fs::create_dir_all(&plans).unwrap();
+            let plans = plans.to_string_lossy().into_owned();
+            let home = world.dir.path().join(".claude-personal");
+            // Another tab resumed it in the new folder, or in a third one, and wrote more.
+            let elsewhere = if newer_there {
+                plans.as_str()
+            } else {
+                r"C:\work\third"
+            };
+            let project = home.join("projects").join(slug(elsewhere));
+            fs::create_dir_all(&project).unwrap();
+            thread::sleep(Duration::from_millis(30));
+            fs::write(project.join(format!("{ID}.jsonl")), "newer").unwrap();
+            if others {
+                let mut tree = world.saved.load().unwrap().tree;
+                let mut other = tree.tabs[0].clone();
+                other.id = 3;
+                tree.tabs.push(other);
+                tree.next_id = 4;
+                world.saved.save(tree).unwrap();
+                world.saved.set_session(3, Cli::Claude, ID);
+            }
+
+            move_within(
+                &world.saved,
+                &world.accounts,
+                &world.running,
+                2,
+                &plans,
+                Duration::from_millis(300),
+            )
+            .unwrap();
+
+            let there = crate::sessions::transcript(&home, &plans, ID);
+            if others {
+                assert_eq!(there, None, "it is the other tab's");
+                continue;
+            }
+            let there = there.unwrap();
+            assert_eq!(fs::read_to_string(&there).unwrap(), "newer");
+            let files = fs::read_dir(there.parent().unwrap()).unwrap().count();
+            assert_eq!(files, 1, "nothing was replaced");
+        }
     }
 
     #[test]

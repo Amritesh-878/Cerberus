@@ -414,6 +414,14 @@ pub fn list(git: &Git, folder: &Path, prs: &[Pr], held: &[Held]) -> Option<Vec<W
     rows_where(git, folder, prs, held, |_| true)
 }
 
+/// For when not all that could use a worktree was read: none can be shown to be out of use, so none is stale.
+pub fn none_free(rows: &mut [Worktree]) {
+    for row in rows {
+        row.stale = false;
+        row.refusal.get_or_insert(Refusal::NoTabs);
+    }
+}
+
 /// The worktrees `wanted` picks by folder, read as `list` reads them; git checks the files of those alone.
 fn rows_where(
     git: &Git,
@@ -578,9 +586,10 @@ fn what_is_left(git: &Git, from: &Path, row: &Worktree, ended: Removal) -> Optio
         return Some(Refusal::Emptied);
     }
     // Git checks before it deletes anything, so one that answered and left all as it was only refused.
+    // Files gone from an ignored folder don't show in its answer, so such a worktree is never known to be whole.
     let whole = ended == Removal::Refused
         && listed.flatten().is_some_and(|w| !w.prunable)
-        && row.loose.is_some()
+        && row.loose.as_ref().is_some_and(|l| !l.folders)
         && git.loose(path) == row.loose;
     Some(if whole {
         Refusal::Failed
@@ -1060,6 +1069,50 @@ mod tests {
             Some(Refusal::Partly),
             "git still has its record"
         );
+    }
+
+    #[test]
+    fn nothing_is_stale_while_not_every_holder_was_read() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["free", "used"]);
+        fs::remove_dir_all(dir.path().join("free")).unwrap();
+        let held = [Held {
+            by: Holder::Tab(4),
+            folders: vec![dir.path().join("used")],
+        }];
+        let mut rows = list(&git(), &repo, &[], &held).unwrap();
+        assert!(find(&rows, "free").stale);
+
+        none_free(&mut rows);
+
+        assert!(rows.iter().all(|row| !row.stale));
+        assert_eq!(find(&rows, "free").refusal, Some(Refusal::NoTabs));
+        assert_eq!(find(&rows, "used").refusal, Some(Refusal::InUse));
+        assert_eq!(find(&rows, "used").users.tabs, [4]);
+        assert_eq!(rows[0].refusal, Some(Refusal::Main));
+    }
+
+    #[test]
+    fn files_gone_from_an_ignored_folder_are_never_called_untouched() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["data", "made", "file"]);
+        let at = |name: &str| dir.path().join(name);
+        ignore(&at("data"), "data/\n*.db\nnode_modules/\n");
+        for (tree, folder) in [("data", "data"), ("made", "node_modules")] {
+            fs::create_dir(at(tree).join(folder)).unwrap();
+            fs::write(at(tree).join(folder).join("a.db"), "x").unwrap();
+            fs::write(at(tree).join(folder).join("b.db"), "x").unwrap();
+        }
+        fs::write(at("file").join("only.db"), "x").unwrap();
+        let rows = list(&git(), &repo, &[], &[]).unwrap();
+        // Git names only the folder, so its answer stays the same.
+        fs::remove_file(at("data").join("data").join("a.db")).unwrap();
+        fs::remove_file(at("made").join("node_modules").join("a.db")).unwrap();
+        let left = |name| what_is_left(&git(), &repo, find(&rows, name), Removal::Refused);
+
+        assert_eq!(left("data"), Some(Refusal::Partly));
+        assert_eq!(left("made"), Some(Refusal::Partly));
+        assert_eq!(left("file"), Some(Refusal::Failed), "each file is named");
     }
 
     #[test]

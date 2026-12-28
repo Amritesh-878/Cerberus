@@ -64,10 +64,9 @@ pub fn load(connection: &Connection) -> rusqlite::Result<Option<Book>> {
         let Ok(items) = serde_json::from_str(&items) else {
             return Ok(None);
         };
-        let list = List { next_id, items };
-        if !list.is_whole() {
+        let Some(list) = (List { next_id, items }).restored() else {
             return Ok(None);
-        }
+        };
         let items = list.items;
         lists.insert(key, Kept { items, closed });
     }

@@ -197,7 +197,12 @@ impl Store {
         };
         let entries = match file.remove("services") {
             Some(Value::Array(entries)) => entries,
-            _ => Vec::new(),
+            None => Vec::new(),
+            Some(_) => {
+                eprintln!("services: what the saved list holds is no list, so it starts empty");
+                self.keep_aside(&bytes);
+                Vec::new()
+            }
         };
         let mut saved: Saved = serde_json::from_value(Value::Object(file)).unwrap_or_default();
         let mut skipped = 0;
@@ -344,6 +349,26 @@ mod tests {
 
         assert!(store.save(&Saved::default()).is_err());
         assert!(dir.path().join("services.json").is_dir());
+    }
+
+    #[test]
+    fn services_that_are_no_list_are_not_read_whole() {
+        for (file, whole) in [
+            (r#"{"folded":true}"#, true),
+            (r#"{"services":[]}"#, true),
+            (r#"{"services":{"id":1,"name":"web","command":"x"}}"#, false),
+            (r#"{"services":null}"#, false),
+        ] {
+            let dir = TestDir::new();
+            fs::write(dir.path().join("services.json"), file).unwrap();
+            let store = Store::new(dir.path());
+
+            assert_eq!(store.load().services.len(), 0);
+
+            assert_eq!(store.read_all(), whole, "{file}");
+            let aside = fs::read_to_string(dir.path().join("services.json.bad"));
+            assert_eq!(aside.ok().as_deref(), (!whole).then_some(file));
+        }
     }
 
     #[test]

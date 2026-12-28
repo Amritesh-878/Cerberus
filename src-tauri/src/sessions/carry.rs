@@ -1,3 +1,4 @@
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -118,17 +119,34 @@ pub fn settle_newest(
     running_by: &dyn Fn(u32, Option<u64>) -> bool,
 ) -> Result<(), CarryError> {
     let newest = newest_chat(config, id).ok_or(CarryError::Missing)?;
-    let written = |file: &Path| fs::metadata(file).and_then(|m| m.modified());
-    if let Some(here) = transcript(config, cwd, id)
-        && written(&here)? >= written(&newest)?
+    let here = transcript(config, cwd, id);
+    if let Some(here) = &here
+        && (*here == newest || is_same_copy(here, &newest)?)
     {
         return Ok(());
+    }
+    // An older copy there shows the project's name, which a long path's can't be worked out from.
+    let project = match here.as_deref().and_then(project_name) {
+        Some(project) => project.to_owned(),
+        None => project_for(cwd)?,
+    };
+    if open_in(config, id, running_by)? {
+        return Err(CarryError::OpenElsewhere);
     }
     let ops = Ops {
         copy: &mut |source, target| fs::copy(source, target).map(|_| ()),
         rename: &mut |source, target| fs::rename(source, target),
     };
-    copy_source(&newest, config, Some(cwd), id, running_by, ops)
+    copy_into(&newest, config, &project, id, ops)
+}
+
+/// Whether two files are one chat at the same point, as a copy is until either is written in.
+fn is_same_copy(a: &Path, b: &Path) -> io::Result<bool> {
+    let (one, other) = (fs::metadata(a)?, fs::metadata(b)?);
+    // The times first, so two chats are read whole only when nothing else tells them apart.
+    Ok(one.len() == other.len()
+        && one.modified()? == other.modified()?
+        && fs::read(a)? == fs::read(b)?)
 }
 
 /// `to_cwd` names another folder's project; `None` keeps the chat's own project.
@@ -160,14 +178,8 @@ fn copy_source(
 ) -> Result<(), CarryError> {
     // The same name as the source's, so a long cwd's hashed folder matches without recomputing the hash.
     let project = match to_cwd {
-        None => source
-            .parent()
-            .and_then(Path::file_name)
-            .ok_or(CarryError::Missing)?
-            .to_owned(),
-        // Claude Code hashes a longer path into its folder name, which Cerberus cannot recompute.
-        Some(to_cwd) if slug(to_cwd).len() > SLUG_MAX => return Err(CarryError::LongFolder),
-        Some(to_cwd) => slug(to_cwd).into(),
+        None => project_name(source).ok_or(CarryError::Missing)?.to_owned(),
+        Some(to_cwd) => project_for(to_cwd)?,
     };
     if open_in(to, id, running_by)? {
         return Err(if to_cwd.is_some() {
@@ -176,6 +188,31 @@ fn copy_source(
             CarryError::OpenOnTarget
         });
     }
+    copy_into(source, to, &project, id, ops)
+}
+
+/// The name of the project folder that a transcript is in.
+fn project_name(transcript: &Path) -> Option<&OsStr> {
+    transcript.parent().and_then(Path::file_name)
+}
+
+/// The name of the project folder Claude Code has for `cwd`; a longer path is hashed into it, which Cerberus cannot recompute.
+fn project_for(cwd: &str) -> Result<OsString, CarryError> {
+    let slug = slug(cwd);
+    if slug.len() > SLUG_MAX {
+        return Err(CarryError::LongFolder);
+    }
+    Ok(slug.into())
+}
+
+/// Copies a chat that is open nowhere into a project of `to`, keeping an older copy there aside.
+fn copy_into(
+    source: &Path,
+    to: &Path,
+    project: &OsStr,
+    id: &str,
+    ops: Ops<'_>,
+) -> Result<(), CarryError> {
     let target_dir = to.join("projects").join(project);
     fs::create_dir_all(&target_dir)?;
     let temp = target_dir.join(format!("{id}.jsonl.{IN_PROGRESS}"));
@@ -227,8 +264,31 @@ fn replace(
         logged(rename, temp_folder, &target_folder, done)?;
     }
     // Last, so the transcript, which is what `--resume` looks for, appears only once all is in place.
-    logged(rename, temp, &target, done)
+    logged(rename, temp, &target, done)?;
+    made_now(&target);
+    Ok(())
 }
+
+/// Sets when a copy was made, which tells the newest one of a chat. A Mac's copy keeps its source's time, and Windows
+/// gives a file the time of the one that had its name seconds ago. Without it a search can open the chat in the older folder.
+#[cfg(any(windows, target_os = "macos"))]
+fn made_now(file: &Path) {
+    #[cfg(target_os = "macos")]
+    use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+    let times = fs::FileTimes::new().set_created(std::time::SystemTime::now());
+    let set = fs::File::options()
+        .write(true)
+        .open(file)
+        .and_then(|file| file.set_times(times));
+    if let Err(e) = set {
+        eprintln!("sessions: a copied chat keeps an older time: {e}");
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn made_now(_: &Path) {}
 
 fn logged(
     rename: FileOp<'_>,
@@ -424,6 +484,27 @@ mod tests {
             target.join(format!("{ID}.jsonl")).is_file(),
             "kept in the chat's own project"
         );
+    }
+
+    #[test]
+    fn a_chat_moved_back_to_its_first_folder_is_newest_there() {
+        let dir = TestDir::new();
+        let config = dir.path().join("personal");
+        let there = r"C:\work\other";
+        chat_in(&dir, "personal", CWD);
+        let nobody = |_, _| false;
+        // So that the first file's own time can't pass for the last copy's.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        copy_to_folder(&config, CWD, there, ID, &nobody).unwrap();
+        let moved = transcript(&config, there, ID).unwrap();
+        fs::write(&moved, "{\"fake\":\"chat\"}\n{\"fake\":\"more\"}\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        copy_to_folder(&config, there, CWD, ID, &nobody).unwrap();
+
+        let back = transcript(&config, CWD, ID).unwrap();
+        assert!(fs::read_to_string(&back).unwrap().contains("more"));
+        assert_eq!(newest_chat(&config, ID), Some(back));
     }
 
     #[test]
@@ -752,5 +833,34 @@ mod tests {
             copy_to_folder(&config, CWD, r"C:\work\plans", ID, &|pid, _| pid == 4242),
             Err(CarryError::OpenElsewhere)
         ));
+    }
+
+    #[test]
+    fn a_found_chat_in_a_folder_with_a_long_path_resumes_its_newest_copy_there() {
+        let dir = TestDir::new();
+        let config = dir.path().join("personal");
+        let cwd = format!(r"C:\{}", r"nested\deeper.dir\with space\".repeat(10));
+        let hashed = config
+            .join("projects")
+            .join(format!("{}-k3x9", &slug(&cwd)[..SLUG_MAX]));
+        fs::create_dir_all(&hashed).unwrap();
+        let here = hashed.join(format!("{ID}.jsonl"));
+        fs::write(&here, "old").unwrap();
+        let settle = || settle_newest(&config, &cwd, ID, &|_, _| false);
+
+        settle().unwrap();
+        assert_eq!(fs::read_dir(&hashed).unwrap().count(), 1, "nothing to do");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let other = config.join("projects").join(slug(CWD));
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join(format!("{ID}.jsonl")), "new").unwrap();
+        settle().unwrap();
+
+        assert_eq!(fs::read_to_string(&here).unwrap(), "new");
+        let kept = hashed.join(format!("{ID}.jsonl.{SET_ASIDE}"));
+        assert_eq!(fs::read_to_string(kept).unwrap(), "old");
+        // Without a copy there, nothing says what its project is called.
+        fs::remove_dir_all(&hashed).unwrap();
+        assert!(matches!(settle(), Err(CarryError::LongFolder)));
     }
 }

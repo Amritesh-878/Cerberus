@@ -11,6 +11,7 @@ import {
   tree,
 } from "./handoffHarness";
 import {
+  armed,
   cleanup,
   click,
   emit,
@@ -171,6 +172,7 @@ test.each([
   const root = await offered(env);
   expect(savedHandoff(env)?.state).toBe("ready");
 
+  await armed();
   click(root, "Approve");
   // The core takes it out of the popup before it is delivered.
   await bridge([]);
@@ -192,6 +194,7 @@ test.each([
     const env = otherAccount(decided);
     const root = await offered(env);
 
+    await armed();
     click(root, button);
     await bridge([]);
     await settle();
@@ -204,6 +207,7 @@ test("an approval the core refuses leaves the handoff in the popup", async () =>
   const env = otherAccount(new Error("Answer the chat's question first"));
   const root = await offered(env);
 
+  await armed();
   click(root, "Approve");
   await settle();
   expect(line(root)).toBe(ASKS);
@@ -217,6 +221,7 @@ test.each([
   async ({ button, after }) => {
     const env = otherAccount({ how: "unconfirmed", id: 1, from: 4, to: 3 });
     const root = await offered(env);
+    await armed();
     click(root, "Approve");
     await bridge([]);
     await settle();

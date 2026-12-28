@@ -23,7 +23,13 @@ It's free and runs on Windows, with macOS and Linux previews.
   Antigravity chats are found by title.
 - **See what's going on.** The sidebar shows which chats [need you](docs/guide/alerts.md), and the
   [right panel](docs/guide/panel.md) shows usage, written files, changes and pull requests.
-- **Services** keep [dev servers and tunnels](docs/guide/services.md) running without a tab.
+- **Services** keep [dev servers and tunnels](docs/guide/services.md) running without a tab. Ask Claude
+  to start one and give you its link. You approve each new one first.
+- **A checklist for each Claude Code chat.** You and Claude both
+  [add and tick items](docs/guide/panel.md#keep-a-checklist), sort them with labels, and find the list
+  again wherever you resume the chat.
+- **Tabs come back** after a restart or a crash, and a key
+  [reopens the one you just closed](docs/guide/tabs.md#bring-a-closed-tab-back).
 - **[Antigravity CLI and Codex CLI](docs/guide/other-programs.md)** open in tabs too.
 
 Cerberus never sends a prompt for you: it types, and you press Enter. Two things go to a chat without
@@ -68,7 +74,8 @@ Cerberus has no server, no telemetry and no account of its own.
 - **Never read:** `.credentials.json`, which has your login tokens, and `history.jsonl`, which has the
   prompts you've typed.
 - **Read on your computer only:** your chats, to search them and count tokens, and Claude Code's
-  settings, plugins and session files. It never keeps the text of a chat.
+  settings, plugins and session files. The only text from a chat it keeps is what you or Claude put on
+  a checklist, and the services you approve.
 - **Network:** update checks on GitHub when you ask or said yes, and your own `gh` for pull requests.
 
 [What Cerberus reads and stores](docs/guide/privacy.md) has the full list.

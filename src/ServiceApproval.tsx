@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
 
 import { type TabName, TabLine } from "./Approvals";
+import { createArmed } from "./arming";
 import type { ServiceAsk, Verdict } from "./messaging";
 import type { ProgramChoice } from "./pty";
 import { ServiceFields } from "./ServiceFields";
@@ -8,9 +9,6 @@ import type { Draft } from "./services";
 import { Actions } from "./ui/Ask";
 import { Button } from "./ui/Button";
 import { Note } from "./ui/Form";
-
-/** So a second click meant for the popup before this one, in the same place, approves nothing. */
-export const ARM_MS = 700;
 
 /** A service a chat asks to add, to change, approve or reject. It takes no focus, and nothing runs before the click. */
 export function ServiceApproval(props: {
@@ -30,14 +28,12 @@ export function ServiceApproval(props: {
   const [draft, setDraft] = createSignal<Draft>(asked);
   const [deciding, setDeciding] = createSignal(false);
   const busy = () => deciding() || props.saving;
-  const [armed, setArmed] = createSignal(false);
+  const armed = createArmed(() => props.ask.id);
   const [error, setError] = createSignal<string>();
   onMount(() => {
     const { onShown } = props;
     onShown(true);
-    const arming = setTimeout(() => setArmed(true), ARM_MS);
     onCleanup(() => {
-      clearTimeout(arming);
       onShown(false);
     });
   });
@@ -89,7 +85,7 @@ export function ServiceApproval(props: {
       </Show>
       <Actions end>
         <Button
-          disabled={busy()}
+          disabled={busy() || !armed()}
           onClick={() => {
             choose({ kind: "reject" });
           }}

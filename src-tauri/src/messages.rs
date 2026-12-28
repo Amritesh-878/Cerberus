@@ -105,11 +105,14 @@ impl Hooks for AppHooks {
             .add_for_chat(tab, asked, approved)
     }
 
-    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told {
-        let folders = self.0.state::<Saved>().folders(tab).unwrap_or_default();
-        self.0
-            .state::<Services>()
-            .added_for_chat(&folders, asked, added)
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added, cancelled: bool) -> Told {
+        match self.0.state::<Saved>().folders(tab) {
+            Some(folders) => self
+                .0
+                .state::<Services>()
+                .added_for_chat(&folders, asked, added, cancelled),
+            None => (NO_TAB.to_owned(), true),
+        }
     }
 }
 

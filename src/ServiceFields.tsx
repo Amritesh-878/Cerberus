@@ -1,33 +1,26 @@
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import { pickFolder } from "./accounts";
 import { FolderIcon } from "./icons";
+import { LongText } from "./LongText";
 import type { ProgramChoice } from "./pty";
 import type { Draft } from "./services";
 import { folderName } from "./tree";
 import { Button } from "./ui/Button";
-import { Field, Input, Note, Select, TextArea } from "./ui/Form";
+import { Field, Input, Select, TextArea } from "./ui/Form";
 
 /** The whole command on as many lines as it needs, and a word about it when even those don't fit. */
 function WholeCommand(props: {
   command: string;
   onInput: (command: string) => void;
 }) {
-  let box: HTMLTextAreaElement | undefined;
-  const [more, setMore] = createSignal(false);
-  const fit = () => {
-    if (!box) return;
+  const [box, setBox] = createSignal<HTMLTextAreaElement>();
+  // The style sheet caps the height, and past that it scrolls.
+  const fit = (box: HTMLTextAreaElement) => {
     box.style.height = "auto";
     const borders = box.offsetHeight - box.clientHeight;
     box.style.height = `${String(box.scrollHeight + borders)}px`;
-    // The style sheet caps the height, and past that it scrolls.
-    setMore(box.scrollHeight > box.clientHeight + 1);
   };
-  createEffect(on(() => props.command, fit));
-  window.addEventListener("resize", fit);
-  onCleanup(() => {
-    window.removeEventListener("resize", fit);
-  });
   return (
     <>
       <Field label="Command">
@@ -36,11 +29,7 @@ function WholeCommand(props: {
           rows={1}
           spellcheck={false}
           value={props.command}
-          ref={(el) => {
-            box = el;
-            // Measured once it is on the page.
-            queueMicrotask(fit);
-          }}
+          ref={setBox}
           onKeyDown={(event) => {
             // A command is one line.
             if (event.key === "Enter") event.preventDefault();
@@ -50,9 +39,7 @@ function WholeCommand(props: {
           }}
         />
       </Field>
-      <Show when={more()}>
-        <Note>It's longer than this box. Scroll in it to read the rest.</Note>
-      </Show>
+      <LongText box={box()} text={props.command} fit={fit} />
     </>
   );
 }

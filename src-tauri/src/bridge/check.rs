@@ -1,5 +1,7 @@
 //! Whether a message written to a tab's inbox showed up there, and the fallback that types it in.
 
+use crate::hidden::{self, Kind};
+
 /// What Claude Code prints when a peer message arrives, with spaces removed.
 const ARRIVED: &str = "Messagefrom@";
 
@@ -63,10 +65,19 @@ impl Sighting {
     }
 }
 
+/// `text` with one kind of line break, as the popup's box shows it, or the code points in it that the user couldn't see.
+pub fn seen_whole(text: &str) -> Result<String, String> {
+    let text = plain_breaks(text);
+    hidden::codes(&text, Kind::Prose).map_or(Ok(text), Err)
+}
+
+fn plain_breaks(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// The text as a bracketed paste with no Enter; control characters go, so it cannot end the paste and submit itself.
 pub fn prefill(text: &str) -> String {
-    let lines = text.replace("\r\n", "\n").replace('\r', "\n");
-    let clean: String = lines
+    let clean: String = plain_breaks(text)
         .chars()
         .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
         .collect();

@@ -5,7 +5,7 @@ use std::thread;
 
 use super::*;
 use crate::accounts::testdir::TestDir;
-use crate::checklist::list::{MOST_ITEMS, Raw};
+use crate::checklist::list::{MOST_ITEMS, MOST_TEXT, Raw};
 
 mod follow;
 
@@ -253,7 +253,10 @@ fn a_broken_old_file_is_kept_aside_and_the_lists_start_empty() {
         "{\"tabs\":{}}",
         "{\"version\":9,\"tabs\":{}}",
         r#"{"version":1,"tabs":{"3":{"nextId":2,"items":[{"id":2,"text":"x","done":false}]}}}"#,
-        "{\"version\":1,\"tabs\":{\"3\":{\"nextId\":2,\"items\":[{\"id\":1,\"text\":\"a\\nb\",\"done\":false}]}}}",
+        &format!(
+            r#"{{"version":1,"tabs":{{"3":{{"nextId":2,"items":[{{"id":1,"text":"{}","done":false}}]}}}}}}"#,
+            "x".repeat(MOST_TEXT + 1)
+        ),
         &too_many,
     ] {
         let dir = TestDir::new();
@@ -273,6 +276,116 @@ fn a_broken_old_file_is_kept_aside_and_the_lists_start_empty() {
         drop(lists);
         assert_eq!(texts(&open(&dir, &saved(&[3])), 3), ["new"]);
     }
+}
+
+/// Characters that 1.3.0 left in an item, and that are taken out now.
+fn once_kept() -> Vec<char> {
+    let now_hidden =
+        |c: &char| !c.is_whitespace() && crate::hidden::one_line(&format!("a{c}b")) == "ab";
+    let then_hidden = |c: &char| {
+        c.is_control()
+            || matches!(c, '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
+    };
+    let kept: Vec<char> = ('\0'..=char::MAX)
+        .filter(|c| now_hidden(c) && !then_hidden(c))
+        .collect();
+    assert!(kept.contains(&'\u{AD}') && kept.contains(&'\u{FE0E}') && kept.len() > 100);
+    kept
+}
+
+/// One list with an item for each of these texts, as JSON, and the text every one should read as.
+fn written_then() -> (serde_json::Value, Vec<String>) {
+    // As many as a list holds, then all of the rest in one item each.
+    let kept = once_kept();
+    let mut then: Vec<(String, &str)> = kept
+        .chunks(kept.len().div_ceil(MOST_ITEMS - 4))
+        .map(|some| {
+            (
+                format!("read{}me", some.iter().collect::<String>()),
+                "readme",
+            )
+        })
+        .collect();
+    then.push(("\u{AD}".to_owned(), "(empty)"));
+    then.push(("a\u{FE0F} \u{200D}b".to_owned(), "a b"));
+    then.push(("two\u{2028}lines".to_owned(), "two lines"));
+    then.push(("\u{2764}\u{FE0F}".to_owned(), "\u{2764}\u{FE0F}"));
+    let items: Vec<_> = then
+        .iter()
+        .zip(1..)
+        .map(|((text, _), id)| serde_json::json!({"id": id, "text": text, "done": id == 2}))
+        .collect();
+    let now = then.into_iter().map(|(_, now)| now.to_owned()).collect();
+    (items.into(), now)
+}
+
+#[test]
+fn an_old_files_items_are_read_without_what_is_hidden_now() {
+    let dir = TestDir::new();
+    let (items, now) = written_then();
+    let old = serde_json::json!({"version": 1, "tabs": {
+        "3": {"nextId": 500, "items": items},
+        "4": {"nextId": 2, "items": [{"id": 1, "text": "plain", "done": false}]},
+    }});
+    fs::write(old_file(&dir), old.to_string()).unwrap();
+
+    for start in ["import", "restart"] {
+        let lists = open(&dir, &saved(&[3, 4]));
+        let view = lists.view();
+        assert_eq!((view.off, view.notice), (None, None), "{start}");
+        assert_eq!(texts(&lists, 3), now, "{start}");
+        assert!(view.lists[&3].items[1].done);
+        assert_eq!(texts(&lists, 4), ["plain"]);
+    }
+    assert!(!dir.path().join("checklists.json.bad").exists());
+}
+
+#[test]
+fn a_database_written_before_opens_whole_and_its_lists_can_be_changed() {
+    let dir = TestDir::new();
+    let first = open(&dir, &saved(&[3, 4]));
+    by_user(&first, 3, &add("x")).unwrap();
+    by_user(&first, 4, &add("plain")).unwrap();
+    let (mut items, now) = written_then();
+    items[0]["label"] = "to\u{AD}test".into();
+    items[1]["label"] = "\u{AD}".into();
+    items[2]["label"] = "To Test".into();
+    items[3]["label"] = "to\u{2028}\u{180E}test".into();
+    first
+        .saved
+        .in_db(|db| {
+            db.execute(
+                "UPDATE checklists SET items = ?1 WHERE tab = 3",
+                [items.to_string()],
+            )?;
+            db.execute(
+                "UPDATE meta SET value = 500 WHERE key = 'checklist_next_id'",
+                [],
+            )
+        })
+        .unwrap();
+    drop(first);
+
+    let lists = open(&dir, &saved(&[3, 4]));
+
+    assert_eq!(lists.view().off, None);
+    assert_eq!(texts(&lists, 3), now);
+    assert_eq!(texts(&lists, 4), ["plain"]);
+    let shown = lists.view().lists[&3].items.clone();
+    let label = |at: usize| shown[at].label.as_ref().map(|l| l.as_str().to_owned());
+    assert_eq!(label(0).as_deref(), Some("totest"));
+    assert_eq!(label(1), None);
+    assert_eq!(label(2).as_deref(), Some("To Test"));
+    assert_eq!(
+        label(3).as_deref(),
+        Some("To Test"),
+        "one label, one spelling"
+    );
+
+    by_user(&lists, 3, &Change::Remove { id: 1 }).unwrap();
+    drop(lists);
+    assert_eq!(texts(&open(&dir, &saved(&[3, 4])), 3), now[1..]);
 }
 
 #[test]

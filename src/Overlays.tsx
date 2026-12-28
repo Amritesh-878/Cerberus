@@ -107,13 +107,12 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
   );
 }
 
-// Closed first, so the tab has the keyboard back before the link opens.
+// Closed first, so the terminal has the keyboard back before the link opens.
 function TerminalLinkMenu(props: { app: AppModel }) {
   const closed = () => {
-    const tab = props.app.linkMenu()?.tab;
+    const focus = props.app.linkMenu()?.focus;
     props.app.setLinkMenu(undefined);
-    if (tab !== undefined && tab === props.app.tabs.shown())
-      props.app.inputs.focusers.get(tab)?.();
+    focus?.();
   };
   return (
     <Show when={props.app.linkMenu()}>
@@ -217,7 +216,10 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           onStartTask={(() => {
             const id = tabs().shown();
             return id !== undefined && tasks().canStartTask(id)
-              ? () => tasks().setStartingTask(id)
+              ? () => {
+                  // Its planner may yet not come back, or turn out to be another tab.
+                  if (!tabs().comingBack().has(id)) tasks().setStartingTask(id);
+                }
               : undefined;
           })()}
         />
@@ -326,6 +328,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
         <FindChat
           profiles={props.profiles}
           onOpen={app().launch.openFound}
+          settled={app().launch.foundSettled}
           projects={shownFirst(
             tabs().tree().projects,
             app().launch.homeProject()?.id,

@@ -618,3 +618,90 @@ fn a_move_that_could_not_be_written_is_made_again_at_the_next_start() {
     assert_eq!(texts(&lists, 4), ["waits"]);
     assert_eq!(texts(&lists, 3), ["old one", "old two"]);
 }
+
+#[test]
+fn a_list_that_waited_shows_at_once_when_its_tab_is_back_on_a_chat() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[9]), Arc::clone(&world));
+    by_user(&lists, 9, &add("waits")).unwrap();
+    lists.hold(9);
+    world.closed.lock().unwrap().insert(9);
+    lists.follow(3, Some(NEW));
+    world.told();
+
+    lists.came_back(9, Some(3));
+
+    assert_eq!(world.told(), [(3, vec!["waits".to_owned()])]);
+    assert_eq!(texts(&lists, 3), ["waits"]);
+}
+
+fn many(lists: &Checklists, tab: TabId, name: &str, count: usize) {
+    for n in 0..count {
+        by_user(lists, tab, &add(&format!("{name} {n}"))).unwrap();
+    }
+}
+
+#[test]
+fn a_waiting_list_too_long_for_its_chat_waits_with_the_tab_that_came_back() {
+    let dir = TestDir::new();
+    let app = App::start(&dir);
+    app.tabs(&[3, 9]);
+    app.saved.set_session(3, Cli::Claude, OLD);
+    many(&app.lists, 3, "chat", 99);
+    many(&app.lists, 9, "waits", 2);
+    app.tabs_keeping(&[], &[3, 9]);
+    app.tabs_keeping(&[8], &[3, 9]);
+    app.saved.set_session(8, Cli::Claude, OLD);
+    app.lists.hold(9);
+    app.saved.bring_back(9, 8).unwrap();
+
+    app.lists.came_back(9, Some(8));
+    app.tabs(&[8]);
+
+    assert_eq!(texts(&app.lists, 8).len(), 99);
+    drop(app);
+    let app = App::start(&dir);
+    app.tabs(&[8]);
+    assert!(on_disk(&dir, "waits 1"), "also after a restart");
+    // A chat with room for them takes them.
+    app.saved.set_session(8, Cli::Claude, NEW);
+    assert_eq!(texts(&app.lists, 8), ["waits 0", "waits 1"]);
+}
+
+#[test]
+fn a_list_that_finds_no_room_with_its_new_tab_either_is_not_dropped() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[3, 9]), Arc::clone(&world));
+    many(&lists, 3, "own", 60);
+    many(&lists, 9, "waits", 60);
+    lists.hold(9);
+    world.closed.lock().unwrap().insert(9);
+
+    lists.came_back(9, Some(3));
+    lists.keep(&HashSet::from([3]));
+
+    assert_eq!(texts(&lists, 3).len(), 60);
+    assert!(on_disk(&dir, "waits 59"));
+}
+
+#[test]
+fn every_tab_on_the_chat_hears_of_a_list_that_came_back() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[4, 9]), Arc::clone(&world));
+    by_user(&lists, 9, &add("waits")).unwrap();
+    lists.hold(9);
+    world.closed.lock().unwrap().insert(9);
+    lists.follow(3, Some(NEW));
+    lists.follow(4, Some(NEW));
+    world.told();
+
+    lists.came_back(9, Some(3));
+
+    let mut told = world.told();
+    told.sort_unstable();
+    let waits = vec!["waits".to_owned()];
+    assert_eq!(told, [(3, waits.clone()), (4, waits)]);
+}

@@ -3,37 +3,125 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-/// Past this a line is cut, so a program that prints without newlines stays readable.
+use crate::services::run::COLS;
+
+/// Past this a line is cut once it is shown, and a cursor that jumps there makes no room.
 const MOST_COLUMNS: usize = 4096;
 const TAB: usize = 8;
+/// The first column of the console's last two; a wide character that doesn't fit in the last one leaves it empty.
+pub(super) const EDGE: usize = COLS as usize - 1;
+/// So many places in lines are made for one reading. A console of 120 columns can't need more for all the output that is kept, even one that draws a single character at the end of each row.
+const MOST_PLACES: usize = 32 * 1024 * 1024;
+
+/// What a service printed, as far as it could be read.
+pub struct Plain {
+    /// As a person would have seen them, whole and oldest first, without empty ones at the end.
+    pub lines: Vec<String>,
+    /// False when the rest was left out.
+    pub whole: bool,
+    /// Whether the last line may go on in what is still to come.
+    pub open: bool,
+}
+
+/// A line that has just ended, in case the console only wrapped it.
+struct Ended {
+    line: Vec<char>,
+    /// The column the console went back to, near its edge.
+    back_to: Option<usize>,
+}
+
+impl Ended {
+    /// Whether it reaches the console's edge, so that the console may have wrapped it. A wide character takes two columns,
+    /// and anything but plain letters counts as one, so rather too many lines do than too few.
+    fn fills(&self) -> bool {
+        // So many characters are enough to tell, and a line that was joined many times is not counted anew each time.
+        let start = self.line.iter().take(EDGE);
+        start
+            .map(|c| if c.is_ascii() { 1 } else { 2 })
+            .sum::<usize>()
+            >= EDGE
+    }
+
+    /// Where the line goes on when `c` comes after a jump back to its edge. Once its rows scroll, a Windows console
+    /// wraps a line so: a line break, that jump, and the character at the edge once more, with any accent on it.
+    fn edge(&self, c: char) -> Option<usize> {
+        const MOST_ACCENTS: usize = 3;
+        let end = self.line.len();
+        let at = self.line.iter().rposition(|&last| last == c)?;
+        let accents = &self.line[at + 1..];
+        (end - at <= 1 + MOST_ACCENTS && accents.iter().all(|a| !a.is_ascii())).then_some(at)
+    }
+}
 
 #[derive(Default)]
 struct Screen {
     done: Vec<String>,
     line: Vec<char>,
     column: usize,
+    places: usize,
+    ended: Option<Ended>,
+    #[cfg(test)]
+    copied: usize,
 }
 
 impl Screen {
     fn put(&mut self, c: char) {
-        if self.column >= MOST_COLUMNS {
-            return;
+        if let Some(column) = self.ended.as_ref().and_then(|ended| ended.back_to) {
+            match self.ended.take_if(|ended| ended.edge(c).is_some()) {
+                Some(ended) => {
+                    self.column = ended.edge(c).unwrap_or(ended.line.len());
+                    self.line = ended.line;
+                }
+                None => self.go(column),
+            }
         }
+        self.finish();
         if self.line.len() <= self.column {
+            self.places += self.column + 1 - self.line.len();
             self.line.resize(self.column + 1, ' ');
         }
         self.line[self.column] = c;
         self.column += 1;
     }
 
+    /// A jump past the text is held short, so a few bytes can't ask for a line of any length.
+    fn go(&mut self, column: usize) {
+        self.column = column.min(self.line.len().max(MOST_COLUMNS) + TAB);
+    }
+
     fn end_line(&mut self) {
-        let line: String = self.line.drain(..).collect();
-        let line = line.trim_end();
-        // One empty line says as much as many.
-        if !line.is_empty() || self.done.last().is_some_and(|last| !last.is_empty()) {
-            self.done.push(line.to_owned());
-        }
+        self.finish();
+        self.ended = Some(Ended {
+            line: std::mem::take(&mut self.line),
+            back_to: None,
+        });
         self.column = 0;
+    }
+
+    /// Makes the text of the line that ended, once the console can't go on in it, so a line it wraps a thousand times is copied once.
+    fn finish(&mut self) {
+        let Some(ended) = self.ended.take() else {
+            return;
+        };
+        #[cfg(test)]
+        {
+            self.copied += ended.line.len();
+        }
+        let text: String = ended.line.iter().collect();
+        let text = text.trim_end();
+        // One empty line says as much as many.
+        if !text.is_empty() || self.done.last().is_some_and(|last| !last.is_empty()) {
+            self.done.push(text.to_owned());
+        }
+    }
+
+    /// Whether the last line may go on: it has no end yet, or it fills the console, which may have wrapped it.
+    fn is_open(&self) -> bool {
+        !self.line.is_empty()
+            || self
+                .ended
+                .as_ref()
+                .is_some_and(|e| e.back_to.is_some() || e.fills())
     }
 
     /// The moves a console draws its lines with; colours and modes change no text.
@@ -42,15 +130,26 @@ impl Screen {
         let first = numbers.next().flatten();
         let steps = first.unwrap_or(1).max(1);
         match last {
-            'C' => self.column = self.column.saturating_add(steps).min(MOST_COLUMNS),
+            'C' => self.go(self.column.saturating_add(steps)),
             'D' => self.column = self.column.saturating_sub(steps),
-            'G' => self.column = (steps - 1).min(MOST_COLUMNS),
+            'G' => self.go(steps - 1),
             'A' | 'B' | 'E' | 'F' | 'H' | 'd' | 'f' => {
-                self.end_line();
-                if matches!(last, 'H' | 'f') {
-                    let column = numbers.next().flatten().unwrap_or(1).max(1);
-                    self.column = (column - 1).min(MOST_COLUMNS);
+                let column = match last {
+                    'H' | 'f' => numbers.next().flatten().unwrap_or(1).max(1) - 1,
+                    _ => 0,
+                };
+                // Which it is, a wrapped line or a place on its own, shows with the next character.
+                if column >= EDGE - 1
+                    && self.line.is_empty()
+                    && let Some(ended) = self.ended.as_mut().filter(|ended| ended.fills())
+                {
+                    ended.back_to = Some(column);
+                    return;
                 }
+                self.end_line();
+                // Only a line break can be the console's own.
+                self.finish();
+                self.go(column);
             }
             'K' => match first.unwrap_or(0) {
                 0 => self.line.truncate(self.column),
@@ -90,32 +189,181 @@ impl Screen {
     }
 }
 
-/// The lines as a person would have seen them, oldest first, without empty ones at the end.
-pub fn plain(bytes: &[u8]) -> Vec<String> {
+/// What is shown of a line. Only for one with its secrets hidden, since a cut could leave half of one.
+pub fn cut(line: &str) -> String {
+    line.chars().take(MOST_COLUMNS).collect()
+}
+
+/// Draws `bytes` up to a bound of work, and whether that was all of them.
+fn draw(bytes: &[u8]) -> (Screen, bool) {
     let text = String::from_utf8_lossy(bytes);
     let mut chars = text.chars().peekable();
     let mut screen = Screen::default();
     while let Some(c) = chars.next() {
+        if screen.places > MOST_PLACES {
+            // The line it stopped in may have been drawn over next, so it is no line anyone saw.
+            screen.line.clear();
+            return (screen, false);
+        }
         match c {
             '\n' => screen.end_line(),
             '\r' => screen.column = 0,
             '\x08' => screen.column = screen.column.saturating_sub(1),
-            '\t' => screen.column = (screen.column / TAB + 1) * TAB,
+            '\t' => screen.go((screen.column / TAB + 1) * TAB),
             '\x1b' => screen.escape(&mut chars),
             c if c.is_control() => {}
             c => screen.put(c),
         }
     }
+    (screen, true)
+}
+
+/// The lines of `bytes`, as far as a bound of work allows.
+pub fn plain(bytes: &[u8]) -> Plain {
+    let (mut screen, whole) = draw(bytes);
+    let open = whole && screen.is_open();
     screen.end_line();
+    screen.finish();
     while screen.done.last().is_some_and(String::is_empty) {
         screen.done.pop();
     }
-    screen.done
+    Plain {
+        lines: screen.done,
+        whole,
+        open,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(bytes: &[u8]) -> Vec<String> {
+        let read = super::plain(bytes);
+        assert!(read.whole);
+        read.lines
+    }
+
+    /// What ConPTY sent for a console of 120 columns and 40 rows, once it had scrolled.
+    fn wrapped(name: &str) -> Vec<String> {
+        let (z, y, b) = (|n| "z".repeat(n), |n| "y".repeat(n), |n| "B".repeat(n));
+        plain(
+            match name {
+                "two edges" => format!(
+                    "{}\r\n\x1b[39;120H{} key abcd1\r\n\x1b[39;120H1234 end\r\nnext\r\n",
+                    z(120),
+                    z(111)
+                ),
+                "wide past the edge" => {
+                    format!("{} \r\n\x1b[39;120H \u{65e5}\u{672c} end\r\nnext\r\n", z(119))
+                }
+                "wide at the edge" => format!(
+                    "{}\u{65e5}\r\n\x1b[39;119H\u{65e5}\u{672c} end\r\nnext\r\n",
+                    z(118)
+                ),
+                "colour" => format!(
+                    "{}\x1b[31mabcd\x1b[m\r\n\x1b[31m\x1b[39;120Hd1234\x1b[mefgh end\x1b[K\r\nnext\r\n",
+                    z(116)
+                ),
+                "an accent" => format!(
+                    "{}e\u{301}\r\n\x1b[39;120He\u{301}f end\r\nnext\r\n",
+                    z(119)
+                ),
+                "a space" => format!("{} \r\n\x1b[39;120H second\r\nnext\r\n", y(119)),
+                "own lines" => format!("{0}\x1b[40;1H\n{0}\x1b[40;1H\nnext\r\n", b(120)),
+                "own lines before it scrolls" => format!("{0}\r\n{0}\r\nnext\r\n", b(120)),
+                // PowerShell ends such a line with the jump and nothing new.
+                "own line of PowerShell" => {
+                    format!("{}\r\n\x1b[39;120HB\r\nnext\r\n", b(120))
+                }
+                _ => panic!("{name}"),
+            }
+            .as_bytes(),
+        )
+    }
+
+    #[test]
+    fn a_line_that_the_console_wrapped_is_one_line_again() {
+        for (name, line) in [
+            ("two edges", format!("{} key abcd1234 end", "z".repeat(230))),
+            (
+                "wide past the edge",
+                format!("{} \u{65e5}\u{672c} end", "z".repeat(119)),
+            ),
+            (
+                "wide at the edge",
+                format!("{}\u{65e5}\u{672c} end", "z".repeat(118)),
+            ),
+            ("colour", format!("{}abcd1234efgh end", "z".repeat(116))),
+            ("an accent", format!("{}e\u{301}f end", "z".repeat(119))),
+            ("a space", format!("{} second", "y".repeat(119))),
+            ("own line of PowerShell", "B".repeat(120)),
+        ] {
+            assert_eq!(wrapped(name), [line, "next".to_owned()], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_line_wrapped_ten_thousand_times_is_copied_once() {
+        let row = "a".repeat(119);
+        let mut bytes = "a".to_owned();
+        while bytes.len() < 2 * 1024 * 1024 {
+            bytes.push_str(&row);
+            bytes.push_str("\r\n\x1b[39;120Ha");
+        }
+        bytes.push_str(" end\r\nnext\r\n");
+
+        let began = std::time::Instant::now();
+        let (screen, whole) = draw(bytes.as_bytes());
+        // A second at most even on a slow computer, and minutes when each wrap reads the line anew.
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
+
+        let wraps = bytes.matches('\n').count() - 2;
+        assert!(whole && wraps > 10_000);
+        assert_eq!(screen.copied, 1 + wraps * 119 + " end".len());
+        assert_eq!(plain(bytes.as_bytes()).len(), 2);
+    }
+
+    #[test]
+    fn a_programs_own_full_line_stays_apart() {
+        for name in ["own lines", "own lines before it scrolls"] {
+            let mut lines = wrapped(name);
+            lines.retain(|line| !line.is_empty());
+            assert_eq!(lines, ["B".repeat(120), "B".repeat(120), "next".to_owned()]);
+        }
+    }
+
+    #[test]
+    fn a_short_line_is_never_joined_to_what_is_drawn_at_the_edge() {
+        let lines = plain(b"ab\r\n\x1b[9;120Hb end\r\n");
+        assert_eq!(
+            (lines[0].as_str(), lines[lines.len() - 1].trim()),
+            ("ab", "b end")
+        );
+        let accent = plain("xabcdefe\u{301}\r\n\x1b[9;120He end\r\n".as_bytes());
+        assert_eq!(accent[0], "xabcdefe\u{301}");
+    }
+
+    #[test]
+    fn a_jump_to_the_edge_that_repeats_nothing_starts_a_line() {
+        assert_eq!(plain(b"ab\r\n\x1b[9;120Hx\r\n")[0], "ab");
+        assert_eq!(plain(b"ab\r\n\x1b[9;120H\r\nc")[2..], ["c"]);
+        assert_eq!(plain(b"ab\r\n\x1b[9;3Hb\r\n"), ["ab", "", "  b"]);
+        assert_eq!(plain(b"ab\x1b[8;1H\x1b[9;120Hbc\r\n")[0], "ab");
+    }
+
+    #[test]
+    fn much_ordinary_output_is_read_whole() {
+        let row = "\x1b[2K\x1b[38;5;2mrow of a full screen program\x1b[0m\x1b[100Gend\r\n";
+
+        assert_eq!(plain(row.repeat(30_000).as_bytes()).len(), 30_000);
+        let spinner = "\x1b[9;119Hx".repeat(2 * 1024 * 1024 / 9);
+        assert_eq!(plain(spinner.as_bytes()).len(), 2 * 1024 * 1024 / 9);
+        assert_eq!(
+            plain(&vec![b'x'; 2 * 1024 * 1024])[0].len(),
+            2 * 1024 * 1024
+        );
+    }
 
     #[test]
     fn colours_titles_and_empty_runs_go_and_the_words_stay() {
@@ -143,7 +391,9 @@ mod tests {
     fn a_line_without_an_end_is_cut_and_an_unfinished_escape_is_no_text() {
         let long = vec![b'x'; MOST_COLUMNS * 2];
 
-        assert_eq!(plain(&long)[0].len(), MOST_COLUMNS);
+        assert_eq!(cut(&plain(&long)[0]).len(), MOST_COLUMNS);
+        let jump = plain(b"a\x1b[999999999Cb\x1b[999999999Gc");
+        assert!(jump[0].len() < MOST_COLUMNS * 2);
         assert_eq!(plain(b"ok\x1b[3"), ["ok"]);
         assert!(plain(b"").is_empty());
     }

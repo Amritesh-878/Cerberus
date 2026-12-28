@@ -17,7 +17,7 @@ mod tree;
 mod url;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,9 +28,10 @@ use crate::pty::{PtyManager, SessionId};
 use crate::saved::TabId;
 use crate::services::backoff::Backoff;
 use crate::services::chat::{Did, START_WAIT};
+use crate::services::folders::Place;
 use crate::services::output::Output;
 use crate::services::store::{Command, Draft, Saved, ServiceId, Store, StoreError};
-use crate::services::tree::Tree;
+use crate::services::tree::{Endings, Tree};
 use crate::services::url::{Finder, Rule};
 
 /// What services need from the rest of the app.
@@ -93,6 +94,8 @@ struct Run {
     generation: u64,
     session: Option<SessionId>,
     tree: Option<Tree>,
+    /// Where its folder led when it began, for the run and all that is kept of it; the saved path can lead elsewhere since.
+    folder: Option<PathBuf>,
     output: Output,
     finder: Finder,
     backoff: Backoff,
@@ -112,6 +115,7 @@ impl Run {
             generation: 0,
             session: None,
             tree: None,
+            folder: None,
             output: Output::default(),
             finder: Finder::new(Rule::Local),
             backoff: Backoff::default(),
@@ -136,6 +140,7 @@ impl Run {
 
     /// Drops what it printed, which belongs to the folder it ran in.
     fn forget(&mut self) {
+        self.folder = None;
         self.output = Output::default();
         self.commands.clear();
         self.problem = None;
@@ -154,10 +159,7 @@ enum Cause<'a> {
     /// The user or a chat; one already on is left as it is.
     Asked,
     /// A chat, for the service as it runs in the folder that was checked; `again` restarts one already on.
-    Chat {
-        folder: Option<&'a Path>,
-        again: bool,
-    },
+    Chat { place: &'a Place, again: bool },
     /// The wait after the run of this generation ended.
     Again(u64),
 }
@@ -198,12 +200,24 @@ struct State {
     closing: bool,
     /// Starts past `begin` whose spawn has not been answered yet.
     landing: usize,
+    /// Runs whose programs `Inner::end` was given, or is about to be, and has not told to end yet.
+    ending: usize,
 }
 
 impl State {
-    fn is_in(&self, id: ServiceId, folder: Option<&Path>) -> bool {
+    /// Marks a service's run stopped and takes what it held, for `Inner::end`.
+    fn cut(&mut self, id: ServiceId) -> Option<Cut> {
+        let cut = self.runs.get_mut(&id)?.cut();
+        self.ending += usize::from(cut.1.is_some());
+        Some(cut)
+    }
+
+    /// Whether it is still saved in the place it was seen in, and what ran there did too.
+    fn is_in(&self, id: ServiceId, place: &Place) -> bool {
         let service = self.saved.services.iter().find(|s| s.id == id);
-        service.is_some_and(|s| s.folder.as_deref() == folder)
+        let ran_there = |run: &Run| run.folder.as_ref().is_none_or(|f| *f == place.real);
+        service.is_some_and(|s| s.folder == place.saved)
+            && self.runs.get(&id).is_some_and(ran_there)
     }
 }
 
@@ -217,6 +231,7 @@ struct Inner {
     sink: Box<dyn Sink>,
     state: Mutex<State>,
     landed: Condvar,
+    endings: Endings,
     /// Woken by every change, for a start that waits to see what comes of it.
     moved: Condvar,
     start_wait: Duration,
@@ -245,6 +260,7 @@ impl Services {
                     ..State::default()
                 }),
                 landed: Condvar::new(),
+                endings: Endings::default(),
                 moved: Condvar::new(),
                 start_wait: START_WAIT,
             }),
@@ -319,14 +335,12 @@ impl Services {
             // A failed write keeps the old command, so no restart runs one that isn't saved.
             self.inner.store.save(&saved)?;
             state.saved = saved;
-            let run = state.runs.get_mut(&id).ok_or(StoreError::Gone)?;
-            let was_on = run.phase.is_on();
+            let was_on = state.runs.get(&id).ok_or(StoreError::Gone)?.phase.is_on();
             // Cut under the same lock, so nothing the old folder's run still prints is kept for the new one's chats.
-            let cut = moved.then(|| {
-                let cut = run.cut();
+            let cut = moved.then(|| state.cut(id)).flatten();
+            if let Some(run) = state.runs.get_mut(&id).filter(|_| moved) {
                 run.forget();
-                cut
-            });
+            }
             (was_on, cut)
         };
         if let Some(cut) = cut {
@@ -382,14 +396,8 @@ impl Services {
         Ok(begun)
     }
 
-    /// Waits for an address or an end, until `wait` after the run began, while it stays in `folder`.
-    fn settle(
-        &self,
-        id: ServiceId,
-        folder: Option<&Path>,
-        begun: Begun,
-        wait: Duration,
-    ) -> Settled {
+    /// Waits for an address or an end, until `wait` after the run began, while it stays in `place`.
+    fn settle(&self, id: ServiceId, place: &Place, begun: Begun, wait: Duration) -> Settled {
         let mut generation = begun.generation;
         let mut state = self.inner.state();
         loop {
@@ -399,7 +407,7 @@ impl Services {
             let Some(run) = state.runs.get(&id) else {
                 return Settled::Stopped;
             };
-            if !state.is_in(id, folder) {
+            if !state.is_in(id, place) {
                 return Settled::Moved;
             }
             if let Some((ended, code)) = run.exit
@@ -490,21 +498,25 @@ impl Services {
 
     /// The app is closing: every service's tree ends now.
     pub fn stop_all(&self) {
-        let ids: Vec<ServiceId> = {
+        let trees: Vec<Tree> = {
             let mut state = self.inner.state();
             state.closing = true;
             // A start already past `begin` lands first, so its run holds its session and tree when it is stopped.
-            let (state, _) = self
+            // A stop that has taken a tree ends it first, so the wait below is for that one too.
+            let (mut state, _) = self
                 .inner
                 .landed
-                .wait_timeout_while(state, LANDING_WAIT, |s| s.landing > 0)
+                .wait_timeout_while(state, LANDING_WAIT, |s| s.landing > 0 || s.ending > 0)
                 .unwrap_or_else(PoisonError::into_inner);
-            state.runs.keys().copied().collect()
+            state.runs.values_mut().filter_map(|r| r.cut().1).collect()
         };
         self.inner.moved.notify_all();
-        for id in ids {
-            self.inner.stop(id);
+        // All at once, so several slow ones share one grace.
+        for tree in trees {
+            self.inner.endings.end(tree);
         }
         self.inner.pty.kill_all();
+        // Also those stopped just before: the app's exit would take the threads that end them for good.
+        self.inner.endings.wait();
     }
 }

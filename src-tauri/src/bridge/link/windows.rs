@@ -59,8 +59,17 @@ impl Peer {
 
     /// Blocks until the client process has exited.
     pub fn gone(self) {
-        use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
-        unsafe { WaitForSingleObject(self.0.as_raw_handle(), INFINITE) };
+        self.gone_while(|| true);
+    }
+
+    /// The same, but gives up once `needed` says no, as the process goes on after one request is over.
+    pub fn gone_while(self, needed: impl Fn() -> bool) {
+        use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        const LOOK_MS: u32 = 500;
+        while unsafe { WaitForSingleObject(self.0.as_raw_handle(), LOOK_MS) } == WAIT_TIMEOUT
+            && needed()
+        {}
     }
 }
 

@@ -13,7 +13,6 @@ import type { Tabs } from "./tabsState";
 import {
   addProject,
   addTab,
-  closeTab,
   folderName,
   type ProjectId,
   removeProject,
@@ -59,8 +58,16 @@ export function createTabLaunch(
     select(id);
   };
 
-  /** Shows a found chat's tab, else resumes it in a new one; `folder` is the project picked for an Antigravity chat, and once `wanted` says no nothing opens. */
-  const openFound = async (
+  // The opens of found chats under way. By chat alone, since the core finds a chat's tab whatever account its copy is on.
+  const keyOf = (chat: FoundChat) => `${chat.cli}/${chat.id}`;
+  const opens = new Map<string, Promise<void>>();
+  /** Settles once no open of this chat is under way: a cancelled one has its tab until it takes it away. */
+  const foundSettled = async (chat: FoundChat) => {
+    const key = keyOf(chat);
+    for (let now = opens.get(key); now; now = opens.get(key)) await now;
+  };
+
+  const openNow = async (
     chat: FoundChat,
     folder: string | undefined,
     wanted: () => boolean,
@@ -94,10 +101,10 @@ export function createTabLaunch(
     // The default name, since a tab's name is saved to disk and the chat's title is transcript text.
     setTree(added);
     const takeAway = () => {
+      tabs.discard(id);
       // A project made for this chat goes with it, unless another tab joined it while this one waited.
-      const left = closeTab(tree(), id);
-      const empty = !left.tabs.some((t) => t.projectId === projectId);
-      setTree(madeProject && empty ? removeProject(left, projectId) : left);
+      const empty = !tree().tabs.some((t) => t.projectId === projectId);
+      if (madeProject && empty) setTree(removeProject(tree(), projectId));
     };
     try {
       // The core resumes only a tab it has saved, so the save this change queued goes first.
@@ -121,6 +128,23 @@ export function createTabLaunch(
     }
     tabs.setRun(id, 1);
     select(id);
+  };
+
+  /** Shows a found chat's tab, else resumes it in a new one; `folder` is the project picked for an Antigravity chat, and once `wanted` says no nothing opens. */
+  const openFound = async (
+    chat: FoundChat,
+    folder: string | undefined,
+    wanted: () => boolean,
+  ) => {
+    await foundSettled(chat);
+    if (!wanted()) return;
+    const key = keyOf(chat);
+    const opening = openNow(chat, folder, wanted);
+    const over = () => {
+      opens.delete(key);
+    };
+    opens.set(key, opening.then(over, over));
+    await opening;
   };
 
   // Beside the project's +, else beside the shown tab's row, else centred when the sidebar is a closed drawer.
@@ -201,6 +225,7 @@ export function createTabLaunch(
     openSetupTab,
     launch,
     openFound,
+    foundSettled,
     // The last shown tab's project, else the last project: where the start page opens a new tab.
     homeProject: () => {
       const id = tabs.active();

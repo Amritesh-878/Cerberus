@@ -106,7 +106,9 @@ describe("a right-click in a terminal", () => {
       return menu.defaultPrevented;
     };
     const leave = () => screen.dispatchEvent(new MouseEvent("mouseleave"));
-    return { press, picked, opens, sent, leave };
+    /** What the program heard of buttons; moves aside. */
+    const pressed = () => sent.filter((data) => !data.startsWith("\x1b[<35"));
+    return { press, picked, opens, sent, leave, term, screen, pressed };
   }
 
   it("hands over a printed link, and the program hears nothing of the press", async () => {
@@ -193,5 +195,145 @@ describe("a right-click in a terminal", () => {
     press(1, 0, left);
     expect(opens).toEqual(["https://real.example/x"]);
     expect(asked).toEqual(Array(2).fill("Open https://real.example/x?"));
+  });
+
+  describe("with a key held", () => {
+    const LINK = "see https://example.com/a ok";
+    interface Way {
+      platform?: Platform;
+      from?: number;
+      to?: number;
+    }
+    /** A left press on `from` with a key held, moved over `to` and released there. */
+    async function clicked(
+      text: string,
+      over: MouseEventInit,
+      { platform, from = 6, to }: Way = {},
+    ) {
+      const open = await opened(text, platform);
+      const end = to ?? from;
+      const at = (col: number): MouseEventInit => ({
+        button: 0,
+        buttons: 1,
+        detail: 1,
+        clientX: (col + 0.5) * CELL_WIDTH,
+        clientY: 0.5 * CELL_HEIGHT,
+        bubbles: true,
+        cancelable: true,
+        ...over,
+      });
+      open.screen.dispatchEvent(new MouseEvent("mousedown", at(from)));
+      if (end !== from) {
+        const step = Math.sign(end - from);
+        for (let col = from + step; col !== end + step; col += step)
+          open.screen.dispatchEvent(new MouseEvent("mousemove", at(col)));
+      }
+      open.screen.dispatchEvent(
+        new MouseEvent("mouseup", { ...at(end), buttons: 0 }),
+      );
+      return open;
+    }
+
+    it("opens the link on Ctrl+click and Shift+click, and on Cmd+click on a Mac", async () => {
+      const url = ["https://example.com/a"];
+      expect((await clicked(LINK, { ctrlKey: true })).opens).toEqual(url);
+      expect((await clicked(LINK, { shiftKey: true })).opens).toEqual(url);
+      const mac: Way = { platform: "mac" };
+      expect((await clicked(LINK, { metaKey: true }, mac)).opens).toEqual(url);
+      expect((await clicked(LINK, { shiftKey: true }, mac)).opens).toEqual(url);
+      expect((await clicked(LINK, { ctrlKey: true }, mac)).opens).toEqual([]);
+      expect((await clicked(LINK, { metaKey: true })).opens).toEqual([]);
+      expect((await clicked(LINK, {})).opens).toEqual([]);
+    });
+
+    it("a program that takes the mouse hears nothing of it, but of one beside a link", async () => {
+      for (const [over, platform] of [
+        [{ ctrlKey: true }, "other"],
+        [{ shiftKey: true }, "other"],
+        [{ metaKey: true }, "mac"],
+        [{ shiftKey: true }, "mac"],
+      ] as [MouseEventInit, Platform][]) {
+        const on = await clicked(MOUSE + LINK, over, { platform });
+        expect(on.opens).toHaveLength(1);
+        expect(on.pressed()).toEqual([]);
+      }
+      const beside = await clicked(
+        MOUSE + LINK,
+        { ctrlKey: true },
+        { from: 1 },
+      );
+      expect(beside.opens).toEqual([]);
+      expect(beside.pressed()).toHaveLength(2);
+    });
+
+    it("a drag selects as it would have, also inside one link", async () => {
+      // Without a program that takes the mouse, xterm itself starts no selection with Shift.
+      for (const [text, over] of [
+        [MOUSE + LINK, { shiftKey: true }],
+        [LINK, { ctrlKey: true }],
+      ] as [string, MouseEventInit][]) {
+        for (const [to, selected] of [
+          [2, "e ht"],
+          [12, "tps://"],
+        ] as [number, string][]) {
+          const { opens, term, pressed } = await clicked(text, over, { to });
+          expect(opens).toEqual([]);
+          expect(term.getSelection()).toBe(selected);
+          expect(pressed()).toEqual([]);
+        }
+      }
+    });
+
+    it("a drag that ends outside the terminal still selects, and one let go there opens nothing", async () => {
+      const outside = document.createElement("div");
+      document.body.append(outside);
+      undo.push(() => {
+        outside.remove();
+      });
+      const { screen, opens, term } = await opened(LINK);
+      const at = (col: number, buttons: number): MouseEventInit => ({
+        button: 0,
+        buttons,
+        detail: 1,
+        clientX: (col + 0.5) * CELL_WIDTH,
+        clientY: 0.5 * CELL_HEIGHT,
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      });
+      screen.dispatchEvent(new MouseEvent("mousedown", at(6, 1)));
+      outside.dispatchEvent(new MouseEvent("mousemove", at(12, 1)));
+      outside.dispatchEvent(new MouseEvent("mouseup", at(12, 0)));
+      expect(term.getSelection()).toBe("tps://");
+
+      screen.dispatchEvent(new MouseEvent("mousedown", at(6, 1)));
+      outside.dispatchEvent(new MouseEvent("mouseup", at(6, 0)));
+      screen.dispatchEvent(new MouseEvent("mouseup", at(6, 0)));
+      expect(opens).toEqual([]);
+    });
+
+    it("asks before a program's own link, by its real address", async () => {
+      const asked: string[] = [];
+      vi.stubGlobal("confirm", (text: string) => {
+        asked.push(text);
+        return asked.length > 1;
+      });
+      const own =
+        "\x1b]8;;https://real.example/x\x1b\\https://shown.example\x1b]8;;\x1b\\";
+      expect((await clicked(own, { ctrlKey: true })).opens).toEqual([]);
+      expect((await clicked(own, { shiftKey: true })).opens).toEqual([
+        "https://real.example/x",
+      ]);
+      expect(asked).toEqual(Array(2).fill("Open https://real.example/x?"));
+    });
+
+    it("opens nothing that is not http or https", async () => {
+      for (const text of [
+        "\x1b]8;;file:///C:/x.exe\x1b\\see this file here\x1b]8;;\x1b\\",
+        "a file:///C:/x.exe b",
+      ]) {
+        expect((await clicked(text, { ctrlKey: true })).opens).toEqual([]);
+      }
+    });
   });
 });

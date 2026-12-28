@@ -15,6 +15,8 @@ const MOST_TITLE: usize = 100;
 const SNIPPET_SIDE: usize = 40;
 /// The list fields sit in the first and last records, so a listing reads this much of each end first.
 const FIRST_READ: u64 = 64 * 1024;
+/// A read past this ends the search for a chat's folder.
+const MOST_SEARCHED: usize = 512 * 1024;
 
 /// A typed word this long, of ASCII letters and digits, also matches a word one edit away.
 pub const TYPO_FROM: usize = 5;
@@ -216,18 +218,24 @@ pub fn meta_of(file: &mut (impl io::Read + Seek), len: u64) -> io::Result<Meta> 
 }
 
 /// The newest folder the chat worked in whose chats are kept in `project`, since a moved chat still begins with its old one.
+/// Only the end of a long chat is searched, where one that went on after a move names its folder in most records.
 pub fn folder_in(
     file: &mut (impl io::Read + Seek),
     len: u64,
     project: &str,
+    cancelled: &dyn Fn() -> bool,
 ) -> io::Result<Option<String>> {
-    from_an_end(file, len, End::Finish, |bytes, _| {
-        bytes
+    let found = from_an_end(file, len, End::Finish, |bytes, whole| {
+        let folder = bytes
             .rsplit(|&b| b == b'\n')
             .filter(|line| memmem::find(line, b"\"cwd\"").is_some())
             .filter_map(|line| record(line)?.cwd)
-            .find(|cwd| is_project_of(project, cwd))
-    })
+            .find(|cwd| is_project_of(project, cwd));
+        // Answered with "none" to stop the reading there.
+        let enough = whole || bytes.len() >= MOST_SEARCHED || cancelled();
+        (folder.is_some() || enough).then_some(folder)
+    })?;
+    Ok(found.flatten())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -320,22 +328,23 @@ fn newest_time(bytes: &[u8]) -> Option<u64> {
         .find_map(|r| r.timestamp.as_deref().and_then(epoch_ms))
 }
 
-/// Whether any word could match the raw file, exactly or by one edit. A file where none can is skipped.
-pub fn holds_any(bytes: &[u8], query: &Query) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    let lower = bytes.to_ascii_lowercase();
-    query.words.iter().any(|word| could_hold(&lower, word))
+/// Whether any word could match the raw file or the chat's `folder`, exactly or by one edit. A file where none can is skipped.
+pub fn holds_any(bytes: &[u8], folder: Option<&str>, query: &Query) -> bool {
+    let could = could_match(bytes, folder);
+    query.is_empty() || query.words.iter().any(|word| could(word))
 }
 
-/// Whether every word could match the raw file; a file where one can't is skipped by the all-words search.
-pub fn holds_all(bytes: &[u8], query: &Query) -> bool {
-    if query.is_empty() {
-        return true;
-    }
+/// Whether every word could match the raw file or the chat's `folder`; a file where one can't is skipped by the all-words search.
+pub fn holds_all(bytes: &[u8], folder: Option<&str>, query: &Query) -> bool {
+    let could = could_match(bytes, folder);
+    query.words.iter().all(|word| could(word))
+}
+
+// A chat moved to another folder may not name it anywhere, so the folder is looked at as well.
+fn could_match(bytes: &[u8], folder: Option<&str>) -> impl Fn(&str) -> bool {
     let lower = bytes.to_ascii_lowercase();
-    query.words.iter().all(|word| could_hold(&lower, word))
+    let folder = folder.unwrap_or_default().to_ascii_lowercase();
+    move |word| could_hold(&lower, word) || could_hold(folder.as_bytes(), word)
 }
 
 // A word without a plain piece can't be checked here, so it lets the file through.
@@ -894,6 +903,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_folder_no_record_names_is_searched_for_at_the_end_alone() {
+        let last = r#"{"type":"assistant","message":{"content":"Done."}}"#;
+        let chat = long_chat("Fix the login redirect bug", 1_000, last);
+        let look = |project: &str, cancelled: bool| {
+            let mut file = Counted {
+                bytes: std::io::Cursor::new(chat.as_bytes()),
+                read: 0,
+            };
+            let len = u64::try_from(chat.len()).unwrap();
+            let found = folder_in(&mut file, len, project, &|| cancelled).unwrap();
+            (found, file.read)
+        };
+
+        let (found, read) = look("C--code-beta", false);
+        let (_, stopped) = look("C--code-beta", true);
+
+        assert_eq!(found, None);
+        assert!(
+            read < 2 * 1024 * 1024,
+            "{read} of {} bytes read",
+            chat.len()
+        );
+        assert!(stopped <= 64 * 1024, "{stopped} bytes read once stopped");
+    }
+
+    #[test]
     fn the_quick_list_fields_match_a_full_read() {
         let quick = meta(FAKE_CHAT.as_bytes());
 
@@ -928,7 +963,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_raw_check_lets_through_a_file_that_could_hold_any_word() {
-        let holds = |query: &str| holds_any(FAKE_CHAT.as_bytes(), &Query::new(query));
+        let holds = |query: &str| holds_any(FAKE_CHAT.as_bytes(), None, &Query::new(query));
 
         assert!(holds("LOGIN Dashboard"));
         assert!(holds("giraffe login"), "one word is enough");
@@ -944,7 +979,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_all_words_check_skips_a_file_missing_any_word() {
-        let holds = |query: &str| holds_all(FAKE_CHAT.as_bytes(), &Query::new(query));
+        let holds = |query: &str| holds_all(FAKE_CHAT.as_bytes(), None, &Query::new(query));
 
         assert!(holds("LOGIN Dashboard"));
         assert!(!holds("giraffe login"), "every word is needed");
@@ -994,7 +1029,7 @@ pub(crate) mod tests {
                 let query = Query::new(typo);
                 let found = read(chat.as_bytes(), None, &query, &never).unwrap();
                 assert!(found.matched, "{typo} in {text}");
-                assert!(holds_any(chat.as_bytes(), &query), "{typo} in {text}");
+                assert!(holds_any(chat.as_bytes(), None, &query), "{typo} in {text}");
             }
         }
     }

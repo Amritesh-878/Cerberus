@@ -48,6 +48,7 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
         closed: old,
       });
       if (other !== null && tabs.tabById(other)) {
+        closedTabs.renamed(old, other);
         tabs.select(other);
         return;
       }
@@ -80,7 +81,10 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
       });
       if (done.kind === "openIn") {
         undo(added, before);
-        if (tabs.tabById(done.tab)) tabs.select(done.tab);
+        if (tabs.tabById(done.tab)) {
+          closedTabs.renamed(added, done.tab);
+          tabs.select(done.tab);
+        }
         return;
       }
       if (!tabs.tabById(added)) return;

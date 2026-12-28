@@ -1,6 +1,10 @@
 //! Everything a service started, so Stop and app close end the whole tree, not just its shell.
 
 use std::io;
+#[cfg(unix)]
+use std::sync::{Mutex, PoisonError};
+#[cfg(unix)]
+use std::thread;
 
 #[cfg(windows)]
 pub use windows::Tree;
@@ -93,7 +97,7 @@ mod windows {
 mod unix {
     use std::io;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// The process group the pseudo-terminal's session leader heads, which the shell's children share.
     pub struct Tree {
@@ -101,6 +105,8 @@ mod unix {
     }
 
     const GRACE: Duration = Duration::from_secs(2);
+    /// Often enough that no other program can have got an emptied group's id between two looks.
+    const LOOK: Duration = Duration::from_millis(20);
 
     impl Tree {
         pub fn adopt(pid: u32) -> io::Result<Self> {
@@ -108,30 +114,70 @@ mod unix {
             Ok(Self { group })
         }
 
-        /// TERM first so a dev server can clean up, then KILL whatever is left.
-        pub fn end(self) {
+        /// TERM first so a dev server can clean up; the thread ends whatever is left after the grace.
+        pub fn end(self) -> Option<thread::JoinHandle<()>> {
             let group = self.group;
-            // Its drop would KILL at once and leave no grace, so only the delayed KILL below runs.
+            // Its drop would KILL at once and leave no grace.
             std::mem::forget(self);
-            // SAFETY: signalling a process group by id; a gone group only returns an error.
-            unsafe {
-                libc::kill(-group, libc::SIGTERM);
+            signal(group, libc::SIGTERM);
+            let seeing_off = thread::Builder::new().spawn(move || see_off(group));
+            if seeing_off.is_err() {
+                see_off(group);
             }
-            let _ = thread::Builder::new().spawn(move || {
-                thread::sleep(GRACE);
-                // SAFETY: as above.
-                unsafe {
-                    libc::kill(-group, libc::SIGKILL);
-                }
-            });
+            seeing_off.ok()
         }
     }
 
     impl Drop for Tree {
         fn drop(&mut self) {
-            // SAFETY: as above; nothing of a dropped service may outlive it.
-            unsafe {
-                libc::kill(-self.group, libc::SIGKILL);
+            // Nothing of a dropped service may outlive it.
+            signal(self.group, libc::SIGKILL);
+        }
+    }
+
+    /// KILL after the grace, unless the group emptied before: from then on its id can be another program's.
+    fn see_off(group: libc::pid_t) {
+        let deadline = Instant::now() + GRACE;
+        while signal(group, 0) {
+            if Instant::now() >= deadline {
+                signal(group, libc::SIGKILL);
+                return;
+            }
+            thread::sleep(LOOK);
+        }
+    }
+
+    /// False once no process of the group is left to signal.
+    fn signal(group: libc::pid_t, signal: libc::c_int) -> bool {
+        // SAFETY: signals a process group by id and touches no memory; a gone group only returns an error.
+        unsafe { libc::kill(-group, signal) == 0 }
+    }
+}
+
+/// The trees told to end, whose programs may still be cleaning up.
+#[derive(Default)]
+pub struct Endings(#[cfg(unix)] Mutex<Vec<thread::JoinHandle<()>>>);
+
+impl Endings {
+    pub fn end(&self, tree: Tree) {
+        #[cfg(windows)]
+        tree.end();
+        #[cfg(unix)]
+        {
+            let ending = tree.end();
+            let mut going = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            going.retain(|thread| !thread.is_finished());
+            going.extend(ending);
+        }
+    }
+
+    /// Returns once all of them are gone or were ended for good.
+    pub fn wait(&self) {
+        #[cfg(unix)]
+        {
+            let going = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+            for ending in going {
+                let _ = ending.join();
             }
         }
     }
@@ -178,6 +224,26 @@ fn utf16_base64(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_emptied_group_is_let_go_at_once_and_never_signalled_again() {
+        use std::os::unix::process::CommandExt;
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let tree = Tree::adopt(child.id()).unwrap();
+        let started = std::time::Instant::now();
+
+        let ending = tree.end().unwrap();
+        child.wait().unwrap();
+        ending.join().unwrap();
+
+        // Sooner than the grace, so the KILL after it was never sent.
+        assert!(started.elapsed() < std::time::Duration::from_millis(1500));
+    }
 
     #[test]
     fn powershell_gets_the_command_encoded_so_quotes_survive() {

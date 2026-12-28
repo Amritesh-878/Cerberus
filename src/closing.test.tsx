@@ -6,6 +6,7 @@ import {
   button,
   cleanup,
   click,
+  emit,
   field,
   open,
   press,
@@ -82,11 +83,29 @@ async function app(
     killed: pty.killed,
     calls,
     resumed,
+    /** The user types `claude` in the ended tab's shell. */
+    startsByHand: async () => {
+      emit(pty.spawned, pty.spawned.length - 1, {
+        chat: "started",
+        cwd: null,
+        wrapped: false,
+        cli: "claude",
+      });
+      await settle();
+    },
+    /** That chat ends again without a message, so the tab is on its ended chat as before. */
+    endsByHand: async () => {
+      emit(pty.spawned, pty.spawned.length - 1, {
+        chat: "ended",
+        saved: false,
+      });
+      await settle();
+    },
     /** The window's own check, which the core starts and answers later. */
     windowCheck: () => {
       const check = ++started;
-      return (work: TabWork[] | null) =>
-        emitEvent("window-close", { check, work });
+      return (work: TabWork[] | null, services: string[] = []) =>
+        emitEvent("window-close", { check, work, services });
     },
   };
 }
@@ -241,6 +260,29 @@ test("closing the window asks once for every tab, and only a yes closes it", asy
 
   await windowCheck()([PLANNER]);
   await settle();
+  click(root, "End and close");
+  await settle();
+  expect(calls).toEqual(["shown 1", "shown 2", "close 2"]);
+});
+
+test("closing the window names the services that would stop, also with no work in a tab", async () => {
+  const { root, calls, windowCheck } = await app(() => []);
+
+  await windowCheck()([], ["Tunnel"]);
+  await settle();
+  expect(question()?.textContent).toContain(
+    "Services: Tunnel is still running.",
+  );
+  click(root, "Keep open");
+  await settle();
+  expect(calls).toEqual(["shown 1"]);
+
+  await windowCheck()([PLANNER], ["Tunnel", "Dev server", "Docs"]);
+  await settle();
+  expect(question()?.textContent).toContain("alpha / planner:");
+  expect(question()?.textContent).toContain(
+    "Tunnel, Dev server and Docs are still running.",
+  );
   click(root, "End and close");
   await settle();
   expect(calls).toEqual(["shown 1", "shown 2", "close 2"]);
@@ -432,5 +474,51 @@ test("Resume chat asks nothing while the shell is at its prompt", async () => {
   await pickResume(root);
 
   expect(question()).toBeNull();
+  expect(resumed).toEqual([3]);
+});
+
+test("Resume chat does nothing once a chat was started by hand while it looked", async () => {
+  for (const asks of [false, true]) {
+    const look = held();
+    const { root, resumed, startsByHand } = await app(look.work, [3]);
+    await open(root, "planner");
+    await pickResume(root);
+    if (!asks) await startsByHand();
+
+    look.looks[0]?.(asks ? [{ ...IDLE, tab: 3, command: true }] : []);
+    await settle();
+    await settle();
+    if (asks) {
+      await startsByHand();
+      const go = [...root.querySelectorAll("button")].find(
+        (b) => b.textContent === "End and resume",
+      );
+      go?.click();
+      await settle();
+    }
+
+    expect(resumed, `asked: ${String(asks)}`).toEqual([]);
+    await cleanup();
+  }
+});
+
+test("a Resume chat question that no longer holds never comes back", async () => {
+  const { root, resumed, startsByHand, endsByHand } = await app(
+    () => [{ ...IDLE, tab: 3, command: true }],
+    [3],
+  );
+  await open(root, "planner");
+  await pickResume(root);
+  expect(question()).not.toBeNull();
+
+  await startsByHand();
+  expect(question()).toBeNull();
+  await endsByHand();
+  expect(question()).toBeNull();
+
+  await pickResume(root);
+  expect(question()?.textContent).toContain("A command is still running.");
+  click(root, "End and resume");
+  await settle();
   expect(resumed).toEqual([3]);
 });

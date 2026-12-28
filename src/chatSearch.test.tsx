@@ -7,6 +7,7 @@ import {
   cleanup,
   click,
   field,
+  open,
   press,
   ptyCore,
   renderApp,
@@ -660,3 +661,108 @@ test("a dialog closed while the core readies the chat leaves no tab behind", asy
   expect(sidebarTitles(root)).toEqual(["planner"]);
   expect(find.pty.spawned).toEqual([]);
 });
+
+test("a chat's tab picked while it is readied gives way to another once the open is cancelled", async () => {
+  let ready: (value: null) => void = () => undefined;
+  const find = findCore(
+    () =>
+      new Promise<null>((resolve) => {
+        ready = resolve;
+      }),
+  );
+  const root = await openDialog(find);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  await settle();
+  press("Escape");
+  await settle();
+  const early = sidebarTitles(root).find((title) => title !== "planner");
+  await open(root, early ?? "");
+  expect(activeTitle(root)).toBe(early);
+
+  ready(null);
+  await settle();
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(activeTitle(root)).toBe("planner");
+  expect(root.querySelectorAll(".tab-view.shown")).toHaveLength(1);
+});
+
+test("a row whose tab closes before the answer opens the chat instead", async () => {
+  let say: (tab: number | null) => void = () => undefined;
+  let first = true;
+  const find = findCore(undefined, () => {
+    if (!first) return null;
+    first = false;
+    return new Promise((resolve) => {
+      say = resolve;
+    });
+  });
+  const root = await openDialog(find);
+  await typeQuery(root, "qqq");
+  answer(find, 1, [OPEN]);
+  await settle();
+  expect(rows(root)).toEqual(["planner"]);
+  press("Enter");
+  await settle();
+  click(root, "Close planner");
+  await settle();
+  expect(sidebarTitles(root)).toEqual([]);
+
+  say(3);
+  await settle();
+  await settle();
+
+  expect(find.of("chat_resume")).toEqual([{ tab: 4, session: OPEN.id }]);
+  expect(sidebarTitles(root)).toHaveLength(1);
+});
+
+test.each([{ as: "a chat" }, { as: "its tab" }])(
+  "a chat picked again as $as waits for its cancelled open, and stays",
+  async ({ as }) => {
+    let ready: (value: null) => void = () => undefined;
+    let on: number | null = null;
+    const find = findCore(
+      () =>
+        on === null
+          ? new Promise<null>((resolve) => {
+              on = 4;
+              ready = resolve;
+            })
+          : null,
+      () => on,
+    );
+    const root = await openDialog(find);
+    press("ArrowDown");
+    press("Enter");
+    await settle();
+    await settle();
+    press("Escape");
+    await settle();
+    press("F", { ctrlKey: true, shiftKey: true });
+    await settle();
+    if (as === "its tab") await typeQuery(root, "qqq");
+    const openIn = as === "its tab" ? 4 : null;
+    answer(find, find.finds.length - 1, [{ ...ELSEWHERE, openIn }]);
+    await settle();
+    while (!root.querySelector('.find-row[aria-selected="true"]'))
+      await settle();
+    const at = rows(root).length - 1;
+    for (let i = 0; i < at; i += 1) press("ArrowDown");
+    press("Enter");
+    await settle();
+
+    ready(null);
+    await settle();
+    // Its tab is gone with the first open, so nobody has the chat.
+    on = null;
+    for (let i = 0; i < 6; i += 1) await settle();
+
+    expect(sidebarTitles(root)).toHaveLength(2);
+    expect(activeTitle(root)).toBeDefined();
+    expect(activeTitle(root)).not.toBe("planner");
+    expect(root.querySelector(".find-chat")).toBeNull();
+  },
+);

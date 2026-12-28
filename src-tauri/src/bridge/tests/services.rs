@@ -396,3 +396,65 @@ fn the_users_click_stands_when_the_caller_leaves_during_a_good_save() {
     assert_eq!(world.saved(), 1);
     assert!(world.asked().is_empty());
 }
+
+#[test]
+fn a_call_cancelled_after_the_click_hears_that_the_service_was_added() {
+    for (own, added) in [(true, true), (false, true), (false, false)] {
+        let world = World::new("2.1.317");
+        let (ticket, _helper) = world.quiet_tab();
+        // The home folder is not the tab's, as when the user picks another one in the popup.
+        let draft = Draft {
+            folder: own.then(|| world.peeks.folders(5).own.unwrap()),
+            ..if added { good() } else { bad() }
+        };
+        let request = AskKind::AddService {
+            call: "r:1".to_owned(),
+            wanted: serde_json::from_value(site()).unwrap(),
+        };
+        let (bridge, token) = (world.bridge.clone(), ticket.token.clone());
+        let (tx, answered) = mpsc::channel();
+        thread::spawn(move || tx.send(ask(&bridge, &token, request)));
+
+        let _ = approve_with(&world, draft, |_| {
+            let call = "r:1".to_owned();
+            ask(&world.bridge, &ticket.token, AskKind::Cancel { call });
+            world.until(|state| state.asks.left());
+        });
+
+        let Reply::Told { text, error } = answered.recv_timeout(WAIT).unwrap() else {
+            panic!("no answer in words");
+        };
+        assert_eq!(world.saved(), usize::from(added));
+        assert_eq!(error, !added, "{text}");
+        assert_eq!(text.contains("The user approved it"), added, "{text}");
+        assert_eq!(text.contains("read_services"), own, "{text}");
+        assert_eq!(text.contains("outside this tab's"), added && !own, "{text}");
+        assert_eq!(text.starts_with("Not added"), !added, "{text}");
+    }
+}
+
+#[test]
+fn nothing_watches_a_caller_once_its_request_is_decided() {
+    let world = World::new("2.1.317");
+    let (_ticket, mut helper) = world.quiet_tab();
+    let watchers = || Arc::weak_count(world.bridge.0.as_ref().unwrap());
+    // Each tab's wait for a hello counts too, until it is over.
+    thread::sleep(HELLO_WAIT + Duration::from_millis(300));
+    let before = watchers();
+
+    for _ in 0..3 {
+        helper.call("add_service", &site());
+        let asked = world.one_asked();
+        world
+            .bridge
+            .decide_service(asked.id, Verdict::Reject)
+            .unwrap();
+        assert!(helper.result().1);
+    }
+
+    let started = Instant::now();
+    while watchers() > before && started.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(watchers(), before, "the helper still runs");
+}

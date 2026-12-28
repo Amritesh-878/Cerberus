@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import {
   activeTitle,
+  armed,
   cleanup,
   click,
   field,
@@ -87,6 +88,7 @@ test("an approved message shows both chats side by side on the target", async ()
   expect(root.querySelector(".approval")?.textContent).toContain(
     "alpha / planner",
   );
+  await armed();
   click(root, "Approve");
   await settle();
 
@@ -177,6 +179,7 @@ test("every delivered message opens or keeps its split, nothing else changes it,
 
   replies.push({ how: "delivered", from: 3, to: 6 });
   await arrive(1, 3, 6);
+  await armed();
   click(root, "Approve");
   await settle();
   await gone();
@@ -194,6 +197,7 @@ test("every delivered message opens or keeps its split, nothing else changes it,
   await settle();
   replies.push({ how: "rejected" });
   await arrive(2, 6, 3);
+  await armed();
   click(root, "Reject");
   await settle();
   await gone();
@@ -201,6 +205,7 @@ test("every delivered message opens or keeps its split, nothing else changes it,
 
   replies.push({ how: "failed", reason: "the tab closed (fake)" });
   await arrive(3, 3, 6);
+  await armed();
   click(root, "Approve");
   await settle();
   click(root, "Close");
@@ -219,6 +224,7 @@ test("every delivered message opens or keeps its split, nothing else changes it,
   if (box) box.value = "hello";
   box?.dispatchEvent(new Event("input", { bubbles: true }));
   await settle();
+  await armed();
   click(root, "Approve edited");
   await settle();
   click(root, "Close");
@@ -228,6 +234,7 @@ test("every delivered message opens or keeps its split, nothing else changes it,
   // A reply keeps the sides; typed in after the split was closed, it opens again with the sender on the left.
   replies.push({ how: "unconfirmed", id: 6, from: 6, to: 3 });
   await arrive(6, 6, 3);
+  await armed();
   click(root, "Approve");
   await settle();
   await gone();
@@ -250,6 +257,7 @@ test("closing the other half ends the split", async () => {
   const root = await renderApp(() => SAVED, app.core);
   await open(root, "coder");
   await open(root, "planner");
+  await armed();
   click(root, "Approve");
   await settle();
 

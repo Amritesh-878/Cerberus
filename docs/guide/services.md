@@ -15,7 +15,7 @@ You can also choose:
 
 The dot shows how the service is doing: green for running, amber for starting, red for crashed and hollow for stopped.
 
-If it prints an address, like `http://localhost:5173` or a tunnel's link, that shows on the row. Click it to open it, or copy it. Click the service's name to see what it has printed.
+If it prints an address, like `http://localhost:5173` or a tunnel's link, that shows on the row. Click it to open it, or copy it. Click the service's name to see what it has printed. Links there work [as in a tab](shortcuts.md), and what you select is copied, also with Ctrl+C (Cmd+C on a Mac).
 
 ## Ask Claude
 
@@ -53,6 +53,6 @@ To block any of this, add the tools to `permissions` in Claude Code's `settings.
 
 Cerberus starts it again after 1 second, then 2, then 4, and up to 30. If it exits five times within two minutes, Cerberus marks it as crashed and leaves it alone until you press **Restart**.
 
-Closing Cerberus stops every service. The ones set to start with it come back the next time.
+Closing Cerberus stops every service. The ones set to start with it come back the next time. If any other still runs, Cerberus names it and asks before it closes. A quick tunnel gets a new link the next time it starts.
 
 A service's command is saved as plain text on your computer, so keep tokens out of it.

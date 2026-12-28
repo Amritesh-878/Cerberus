@@ -32,6 +32,7 @@ use crate::bridge::deliver::{Landed, land, prefill_into};
 use crate::bridge::queue::{Pending, PendingView, Queue};
 use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
 use crate::checklist::chat::Changes;
+use crate::hidden::one_line;
 use crate::pty::SessionId;
 use crate::saved::TabId;
 use crate::services::chat::{Action, Added, Told, Wanted};
@@ -56,6 +57,8 @@ pub enum BridgeError {
     TooLong(usize),
     #[error("the message is empty")]
     Empty,
+    #[error("the message holds characters that can't be seen ({0}). Take them out first")]
+    Hidden(String),
     #[error("{0}")]
     NotTyped(String),
     #[error("{ANSWER_FIRST}")]
@@ -86,7 +89,8 @@ pub struct Label {
 
 impl Label {
     pub fn text(&self) -> String {
-        format!("{} · {}", self.account, self.place)
+        // A chat picks its own title, and this goes into a message under the user's approval.
+        one_line(&format!("{} · {}", self.account, self.place))
     }
 }
 
@@ -113,8 +117,8 @@ pub trait Hooks: Send + Sync + 'static {
     /// Only on the user's click: saves the service and starts it.
     fn add_service(&self, tab: TabId, asked: &Draft, approved: &Draft)
     -> Result<Added, StoreError>;
-    /// What the chat hears of an added service, once its start came to something.
-    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told;
+    /// What the chat hears of an added service, once its start came to something, or at once when its call was `cancelled`.
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added, cancelled: bool) -> Told;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -584,6 +588,7 @@ impl Bridge {
         if text.len() > MOST_MESSAGE {
             return Err(BridgeError::TooLong(text.len()));
         }
+        let text = check::seen_whole(&text).map_err(BridgeError::Hidden)?;
         let until = Instant::now() + wait;
         let id = loop {
             {
@@ -616,19 +621,20 @@ impl Bridge {
     pub fn decide(
         &self,
         id: u64,
-        decision: Decision,
+        mut decision: Decision,
         type_into: impl Fn(SessionId, &[u8]) -> io::Result<()>,
     ) -> Result<Decided, BridgeError> {
         let Some(core) = &self.0 else {
             return Err(BridgeError::Gone);
         };
-        if let Decision::Approve { text } = &decision {
+        if let Decision::Approve { text } = &mut decision {
             if text.trim().is_empty() {
                 return Err(BridgeError::Empty);
             }
             if text.len() > MOST_MESSAGE {
                 return Err(BridgeError::TooLong(text.len()));
             }
+            *text = check::seen_whole(text).map_err(BridgeError::Hidden)?;
             // Out of the lock before the hook, which reaches other parts of the app.
             let typed_into = core.state().typed_into(id);
             if typed_into.is_some_and(|to| core.hooks.asks(to)) {

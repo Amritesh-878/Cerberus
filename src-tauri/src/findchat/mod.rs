@@ -20,7 +20,7 @@ use crate::accounts::AccountId;
 use crate::findchat::agy::{Listed, Listing};
 use crate::findchat::read::{Meta, Query, field, folder_in, holds_all, holds_any, meta_of, read};
 use crate::saved::TabId;
-use crate::sessions::{Cli, is_project_of};
+use crate::sessions::{Cli, copy_order, is_project_of};
 
 /// Results go out in batches this big, or sooner when this long has passed.
 const BATCH: usize = 25;
@@ -485,7 +485,7 @@ impl ChatFinder {
             Some(meta) => meta,
             None => {
                 // Only the ends of the file, so listing a chat never reads all of it.
-                let quick = meta_at(path, folders).ok()?;
+                let quick = meta_at(path, folders, cancelled).ok()?;
                 let mut cache = self.cache();
                 // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
                 if self.current.load(Ordering::Acquire) == search {
@@ -514,14 +514,15 @@ impl ChatFinder {
         }
         let bytes = fs::read(path).ok()?;
         // Most files lack a word, and these checks are far cheaper than parsing their records.
+        let folder = meta.folder.as_deref();
         let could = match pass {
-            Pass::Main => holds_all(&bytes, query),
-            Pass::Close => holds_any(&bytes, query),
+            Pass::Main => holds_all(&bytes, folder, query),
+            Pass::Close => holds_any(&bytes, folder, query),
         };
         if !could {
             return None;
         }
-        let found = read(&bytes, meta.folder.as_deref(), query, cancelled)?;
+        let found = read(&bytes, folder, query, cancelled)?;
         let words = usize::try_from(found.rank.words).unwrap_or(usize::MAX);
         let all = query.words().len();
         match pass {
@@ -627,7 +628,7 @@ pub fn session_id_in(text: &str) -> Option<String> {
 }
 
 /// The list fields of a chat, as long as the file is now: it may have grown since it was listed.
-fn meta_at(path: &Path, folders: &[String]) -> std::io::Result<Meta> {
+fn meta_at(path: &Path, folders: &[String], cancelled: &dyn Fn() -> bool) -> std::io::Result<Meta> {
     let mut file = fs::File::open(path)?;
     let len = file.metadata()?.len();
     let mut meta = meta_of(&mut file, len)?;
@@ -638,8 +639,10 @@ fn meta_at(path: &Path, folders: &[String]) -> std::io::Result<Meta> {
     let here = |folder: &String| is_project_of(&project, folder);
     // A chat moved to another folder begins with records of the old one, where an older copy may still be.
     if !meta.folder.as_ref().is_some_and(here) {
-        let moved_to = folder_in(&mut file, len, &project)?
-            .or_else(|| folders.iter().find(|f| here(f)).cloned());
+        let moved_to = match folders.iter().find(|f| here(f)) {
+            Some(known) => Some(known.clone()),
+            None => folder_in(&mut file, len, &project, cancelled)?,
+        };
         meta.folder = moved_to.or(meta.folder);
     }
     Ok(meta)
@@ -655,21 +658,14 @@ fn newest_copies(files: Vec<Transcript>) -> Vec<Transcript> {
             continue;
         };
         let key = (file.1, id.to_ascii_lowercase());
-        if newest.get(&key).is_none_or(|was| is_newer(&file, was)) {
+        if newest
+            .get(&key)
+            .is_none_or(|was| copy_order(&file.0) > copy_order(&was.0))
+        {
             newest.insert(key, file);
         }
     }
     newest.into_values().collect()
-}
-
-// A copy keeps its source's time on Windows, so until it is written in, only when it was made tells the two apart.
-fn is_newer(a: &Transcript, b: &Transcript) -> bool {
-    let made = |f: &Transcript| fs::metadata(&f.0).and_then(|m| m.created()).ok();
-    a.2.modified
-        .cmp(&b.2.modified)
-        .then_with(|| made(a).cmp(&made(b)))
-        .then_with(|| a.0.cmp(&b.0))
-        .is_gt()
 }
 
 /// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp.

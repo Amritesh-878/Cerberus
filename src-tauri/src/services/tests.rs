@@ -403,3 +403,112 @@ fn every_saved_services_folder_is_known_unless_the_list_did_not_read_whole() {
     assert_eq!(part, None);
     assert_eq!(list("not json"), None);
 }
+
+/// Every shell is a file that no system can start.
+struct NoProgram(std::path::PathBuf, &'static str);
+
+impl Sink for NoProgram {
+    fn changed(&self, _view: View) {}
+
+    fn shell(&self, _wanted: Option<&str>) -> Option<ProgramChoice> {
+        Some(ProgramChoice {
+            id: self.1.into(),
+            label: self.1.into(),
+            program: Some(self.0.to_string_lossy().into_owned()),
+            args: vec!["-l".into()],
+            image_paste_key: None,
+            is_shell: true,
+            install_command: None,
+            install_shell: None,
+            searched: None,
+        })
+    }
+
+    fn by_chat(&self, _service: ServiceId, _did: Did, _tab: TabId) {}
+}
+
+#[test]
+fn a_service_that_cant_start_says_why_without_its_command() {
+    for shell in ["powershell", "git-bash", "sh"] {
+        let dir = TestDir::new();
+        let program = dir.path().join("shell.exe");
+        std::fs::write(&program, "not a program").unwrap();
+        let sink = NoProgram(program, shell);
+        let services = Services::new(dir.path(), dir.path().to_path_buf(), sink);
+        services
+            .add(&draft("serve --token FAKE-SECRET", false))
+            .unwrap();
+
+        services.start(0).unwrap();
+
+        wait_for("the failure", || phase(&services) == Phase::Stopped);
+        let problem = services.view().services[0].problem.clone().unwrap();
+        assert!(problem.contains("shell.exe"), "{problem}");
+        // "FAKE-SECRET" as PowerShell gets it holds this, whatever comes before it.
+        for command in [
+            "FAKE",
+            "Encoded",
+            "serve",
+            "RgBBAEsARQAt",
+            "YAQQBLAEUALQ",
+            "GAEEASwBFAC0A",
+        ] {
+            assert!(!problem.contains(command), "{shell}: {problem}");
+        }
+    }
+}
+
+#[cfg(unix)]
+const IGNORES_TERM: &str =
+    "sh -c 'trap \"\" TERM HUP; echo \"child=$$=\"; sleep 120; sleep 120' & wait";
+
+#[cfg(unix)]
+#[test]
+fn a_quit_waits_for_a_service_that_ignores_term_and_ends_it_for_good() {
+    for stopped_before in [false, true] {
+        let dir = TestDir::new();
+        let (services, _) = services(&dir);
+        services.add(&draft(IGNORES_TERM, false)).unwrap();
+        services.start(0).unwrap();
+        wait_for("the child", || !children(&services, 0).is_empty());
+        let child = children(&services, 0)[0];
+        if stopped_before {
+            services.stop(0).unwrap();
+            assert!(is_running(child), "it has its grace");
+        }
+
+        let started = Instant::now();
+        services.stop_all();
+
+        // Killed, it only waits to be reaped.
+        thread::sleep(Duration::from_millis(300));
+        assert!(gone(child), "stopped before: {stopped_before}");
+        assert!(started.elapsed() < Duration::from_secs(8));
+    }
+}
+
+#[test]
+fn a_quit_waits_for_a_stop_that_has_not_ended_its_programs_yet() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.add(&draft(STAYS_UP, false)).unwrap();
+    services.start(0).unwrap();
+    wait_for("the child", || !children(&services, 0).is_empty());
+    let child = children(&services, 0)[0];
+    let inner = Arc::clone(&services.inner);
+    // A stop holds the programs from here until it ends them.
+    let cut = inner.state().cut(0).unwrap();
+    let stopping = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        inner.end(cut);
+    });
+
+    services.stop_all();
+
+    let since = Instant::now();
+    while !gone(child) && since.elapsed() < Duration::from_millis(300) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(gone(child));
+    stopping.join().unwrap();
+}

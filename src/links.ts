@@ -89,7 +89,19 @@ function printedUrl(
   return at < 0 ? undefined : urlIn(text, at);
 }
 
-/** Puts a right-click on a web link in the app's hands; one anywhere else stays with xterm and the program. */
+/** A press that moves further than this is a drag. */
+const CLICK_PX = 4;
+
+/** Whether a left press asks for the link under it: Shift, or Ctrl, which on a Mac is Cmd. */
+function asksForLink(event: MouseEvent, platform: Platform): boolean {
+  const main = platform === "mac" ? event.metaKey : event.ctrlKey;
+  const other = platform === "mac" ? event.ctrlKey : event.metaKey;
+  return (
+    event.button === 0 && !event.altKey && !other && (main || event.shiftKey)
+  );
+}
+
+/** Puts a right-click on a web link in the app's hands and opens one clicked with a key held; anything else stays with xterm and the program. */
 export function attachLinks(
   term: Terminal,
   host: HTMLElement,
@@ -99,11 +111,13 @@ export function attachLinks(
 ): () => void {
   // A program's own link (OSC 8) under the pointer, which only this handler is told of.
   let hovered: string | undefined;
+  const askFirst = (url: string) => {
+    if (confirm(`Open ${webAddress(url) ?? url}?`)) open(url);
+  };
   const handler: ILinkHandler = {
     activate: (event, url) => {
       // The right button has the menu.
-      if (event.button !== 0) return;
-      if (confirm(`Open ${webAddress(url) ?? url}?`)) open(url);
+      if (event.button === 0) askFirst(url);
     },
     hover: (_event, url) => {
       hovered = url;
@@ -114,7 +128,10 @@ export function attachLinks(
   };
   term.options.linkHandler = handler;
 
-  const linkAt = (event: MouseEvent): string | undefined => {
+  /** The link at the pointer; `own` is one whose text can say something else than where it goes. */
+  const linkAt = (
+    event: MouseEvent,
+  ): { url: string; own: boolean } | undefined => {
     const screen = term.element?.querySelector(".xterm-screen");
     const area = screen?.getBoundingClientRect();
     if (!screen || !area || !(area.width > 0 && area.height > 0)) return;
@@ -127,28 +144,97 @@ export function attachLinks(
     // xterm looks for a link only as the pointer changes cell, so this moves it off the row and back; no bubbling, or the program would hear of it.
     const move = (clientY: number) =>
       screen.dispatchEvent(
-        new MouseEvent("mousemove", { clientX: event.clientX, clientY }),
+        // With the buttons as they are, or this would pass for a release.
+        new MouseEvent("mousemove", {
+          clientX: event.clientX,
+          clientY,
+          buttons: event.buttons,
+        }),
       );
     move(event.clientY + (row === 0 ? height : -height));
     move(event.clientY);
-    if (hovered !== undefined && webAddress(hovered) !== undefined)
-      return hovered;
-    return printedUrl(term, col, term.buffer.active.viewportY + row);
+    if (hovered !== undefined)
+      return webAddress(hovered) === undefined
+        ? undefined
+        : { url: hovered, own: true };
+    const url = printedUrl(term, col, term.buffer.active.viewportY + row);
+    return url === undefined ? undefined : { url, own: false };
   };
 
   let pressed: string | undefined;
+  // A left press with a key held on a link, kept from everyone until it is known to be a click or a drag.
+  let kept:
+    { event: MouseEvent; link: { url: string; own: boolean } } | undefined;
+  let handedOn: MouseEvent | undefined;
+  const hold = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  /** The drag begins where the press was, as if nobody had kept it. */
+  const handOn = ({ event }: { event: MouseEvent }) => {
+    kept = undefined;
+    handedOn = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: event.view,
+      detail: event.detail,
+      button: event.button,
+      buttons: event.buttons,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      screenX: event.screenX,
+      screenY: event.screenY,
+      ctrlKey: event.ctrlKey,
+      shiftKey: event.shiftKey,
+      metaKey: event.metaKey,
+    });
+    (event.target ?? host).dispatchEvent(handedOn);
+  };
+  const onMove = (event: MouseEvent) => {
+    if (!kept) return;
+    // Released where this window heard nothing of it.
+    if ((event.buttons & 1) === 0) {
+      kept = undefined;
+      return;
+    }
+    const { clientX, clientY } = kept.event;
+    const far = Math.hypot(event.clientX - clientX, event.clientY - clientY);
+    if (far > CLICK_PX) handOn(kept);
+    else event.stopPropagation();
+  };
   const onDown = (event: MouseEvent) => {
+    if (event === handedOn) return;
+    kept = undefined;
+    if (asksForLink(event, platform)) {
+      const link = linkAt(event);
+      if (link) {
+        kept = { event, link };
+        hold(event);
+      }
+      pressed = undefined;
+      return;
+    }
     // Ctrl+click is a Mac's other right-click.
     const right =
       event.button === 2 ||
       (platform === "mac" && event.button === 0 && event.ctrlKey);
-    pressed = right ? linkAt(event) : undefined;
-    if (pressed === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
+    pressed = right ? linkAt(event)?.url : undefined;
+    if (pressed !== undefined) hold(event);
+  };
+  // Let go outside the terminal, which is no click on its link.
+  const onUpAnywhere = (event: MouseEvent) => {
+    if (!(event.target instanceof Node && host.contains(event.target)))
+      kept = undefined;
   };
   const onUp = (event: MouseEvent) => {
     if (pressed !== undefined) event.stopPropagation();
+    if (!kept || event.button !== 0) return;
+    const { link } = kept;
+    kept = undefined;
+    hold(event);
+    if (link.own) askFirst(link.url);
+    else open(link.url);
   };
   const onMenu = (event: MouseEvent) => {
     if (pressed === undefined) return;
@@ -158,10 +244,15 @@ export function attachLinks(
   };
   // Capture phase, so neither xterm nor a program that takes the mouse sees a press the menu answers.
   host.addEventListener("mousedown", onDown, true);
+  // On the window, as a drag can leave the terminal before it is known to be one.
+  window.addEventListener("mousemove", onMove, true);
+  window.addEventListener("mouseup", onUpAnywhere, true);
   host.addEventListener("mouseup", onUp, true);
   host.addEventListener("contextmenu", onMenu, true);
   return () => {
     host.removeEventListener("mousedown", onDown, true);
+    window.removeEventListener("mousemove", onMove, true);
+    window.removeEventListener("mouseup", onUpAnywhere, true);
     host.removeEventListener("mouseup", onUp, true);
     host.removeEventListener("contextmenu", onMenu, true);
   };

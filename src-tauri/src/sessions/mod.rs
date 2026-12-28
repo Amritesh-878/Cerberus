@@ -11,6 +11,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -249,13 +250,19 @@ pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
     found.next().is_none().then_some(only)
 }
 
-/// The chat's newest copy in any project of the account, by modified time, since a move leaves the older one behind.
+/// Sorts the copies of one chat, the newest last. Search and resume both go by it, or they could pick different ones.
+/// A copy keeps its source's time on Windows and a Mac, so until it is written in, only when it was made tells the two apart.
+pub fn copy_order(copy: &Path) -> (Option<SystemTime>, Option<SystemTime>, &Path) {
+    let info = copy.metadata().ok();
+    let modified = info.as_ref().and_then(|m| m.modified().ok());
+    (modified, info.and_then(|m| m.created().ok()), copy)
+}
+
+/// The chat's newest copy in any project of the account, since a move leaves the older one behind.
 pub fn newest_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
     copies(config_dir, session_id)
         .into_iter()
-        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
-        .max_by_key(|(at, _)| *at)
-        .map(|(_, p)| p)
+        .max_by(|a, b| copy_order(a).cmp(&copy_order(b)))
 }
 
 /// A folder as the disk spells it, each part in its real case; anything that isn't there stays as given.

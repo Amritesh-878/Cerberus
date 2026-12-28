@@ -1,5 +1,7 @@
 //! Finds a service's address in its output: a tunnel's public URL, else a local dev server's.
 
+use crate::services::lines::EDGE;
+
 /// A line longer than this is not one a server prints its address on; the rest is dropped.
 const MOST_LINE: usize = 4096;
 
@@ -37,6 +39,8 @@ impl Rule {
 pub struct Finder {
     rule: Rule,
     line: Vec<u8>,
+    /// The text of a line that fills the console, whose last word may go on in the next one.
+    held: Option<String>,
     found: Option<String>,
 }
 
@@ -45,6 +49,7 @@ impl Finder {
         Self {
             rule,
             line: Vec::new(),
+            held: None,
             found: None,
         }
     }
@@ -68,9 +73,73 @@ impl Finder {
     }
 
     fn end_line(&mut self) -> Option<String> {
-        let text = strip_escapes(&String::from_utf8_lossy(&self.line));
+        let raw = String::from_utf8_lossy(&self.line).into_owned();
+        let cut = self.line.len() >= MOST_LINE;
         self.line.clear();
+        let held = self.held.take();
+        // The second half of a line break says nothing yet.
+        if raw.is_empty() && held.is_some() {
+            self.held = held;
+            return None;
+        }
+        let rest = held.as_deref().and_then(|held| goes_on(&raw, held));
+        let (text, fills) = match (held, rest) {
+            (Some(held), Some(rest)) => {
+                // Without its first character, which `held` ends with already.
+                let mut rest = rest.chars();
+                rest.next();
+                (held + rest.as_str(), fills_a_row(rest.as_str()))
+            }
+            (held, _) => {
+                if let Some(url) = held.and_then(|held| find(self.rule, &held)) {
+                    return Some(url);
+                }
+                let text = strip_escapes(&raw);
+                let fills = fills_a_row(&text);
+                (text, fills)
+            }
+        };
+        // The last word can be the first part of an address, which with a port cut short is another one.
+        let last = text
+            .char_indices()
+            .rfind(|(_, c)| c.is_whitespace())
+            .map_or(0, |(at, c)| at + c.len_utf8());
+        let too_long = cut || text.len() > MOST_LINE;
+        if last < text.len() && (fills || too_long) {
+            let url = find(self.rule, &text[..last]);
+            if url.is_none() && !too_long {
+                self.held = Some(text);
+            }
+            return url;
+        }
         find(self.rule, &text)
+    }
+}
+
+/// Whether a line is as wide as the console, whose wide characters take two columns.
+fn fills_a_row(text: &str) -> bool {
+    let all = text.chars().count();
+    let wide = text.chars().filter(|c| !c.is_ascii()).count();
+    all <= EDGE + 1 && all + wide >= EDGE
+}
+
+/// The rest of `held` when the console only wrapped it: it jumps back to its edge and writes the character there once more.
+fn goes_on(raw: &str, held: &str) -> Option<String> {
+    let mut left = raw;
+    loop {
+        left = left.strip_prefix("\x1b[")?;
+        let end = left.find(|c: char| ('@'..='~').contains(&c))?;
+        let (params, after) = (&left[..end], &left[end + 1..]);
+        match left.as_bytes()[end] {
+            b'm' => left = after,
+            b'H' => {
+                let column: usize = params.split(';').nth(1)?.parse().ok()?;
+                let rest = strip_escapes(after);
+                let again = rest.chars().next() == held.chars().last();
+                return (column >= EDGE && again).then_some(rest);
+            }
+            _ => return None,
+        }
     }
 }
 
@@ -79,13 +148,28 @@ pub fn find(rule: Rule, text: &str) -> Option<String> {
     match rule {
         Rule::Tunnel => text.match_indices("https://").find_map(|(at, _)| {
             let url = url_at(&text[at..]);
-            let host = url
+            let authority = url
                 .trim_start_matches("https://")
-                .split(['/', ':'])
+                .split(['/', '?', '#', '\\'])
                 .next()?;
-            let name = host.strip_suffix(".trycloudflare.com")?;
-            (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-                .then(|| url.trim_end_matches('/').to_owned())
+            // What stands before an `@` is a sign-in, and the site is the one after it.
+            if authority.contains('@') {
+                return None;
+            }
+            let name = authority
+                .split(':')
+                .next()?
+                .strip_suffix(".trycloudflare.com")?;
+            // Cloudflare can put a zone of its own after the words, as in `four-words.z1`.
+            let part = |part: &str| {
+                !part.is_empty()
+                    && !part.starts_with('-')
+                    && !part.ends_with('-')
+                    && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            };
+            name.split('.')
+                .all(part)
+                .then(|| format!("https://{name}.trycloudflare.com"))
         }),
         Rule::Local => text.match_indices("http://").find_map(|(at, _)| {
             let url = url_at(&text[at..]);
@@ -163,6 +247,70 @@ mod tests {
         );
     }
 
+    /// As cloudflared 2026.7.3 prints it, with a zone before its own domain.
+    const ZONED_BOX: &str = "2026-12-28T17:14:00Z INF +--------------------------------------------------------------------------------------------+\r\n2026-12-28T17:14:00Z INF |  Your quick Tunnel has been created! Visit it at (it may take some time to be reachable):  |\r\n2026-12-28T17:14:00Z INF |  https://four-fake-words-here.z1.trycloudflare.com                                         |\r\n";
+
+    #[test]
+    fn a_tunnels_name_can_have_more_than_one_part() {
+        let zoned = "https://four-fake-words-here.z1.trycloudflare.com";
+        assert_eq!(
+            Finder::new(Rule::Tunnel)
+                .feed(ZONED_BOX.as_bytes())
+                .as_deref(),
+            Some(zoned)
+        );
+        for printed in [
+            format!("{zoned}:8443"),
+            format!("{zoned}/login?next=x#y"),
+            format!("see {zoned}."),
+        ] {
+            assert_eq!(
+                find(Rule::Tunnel, &printed).as_deref(),
+                Some(zoned),
+                "{printed}"
+            );
+        }
+        for printed in [
+            "https://.trycloudflare.com",
+            "https://.z1.trycloudflare.com",
+            "https://a..z1.trycloudflare.com",
+            "https://a.z1..trycloudflare.com",
+            "https://-a.z1.trycloudflare.com",
+            "https://a.z1-.trycloudflare.com",
+            "https://a.z_1.trycloudflare.com",
+            "https://a.z1.trycloudflare.com.evil.example",
+            "https://a.z1.trycloudflare.com@evil.example",
+            "https://evil.example/a.z1.trycloudflare.com",
+            "https://a.z1.nottrycloudflare.com",
+        ] {
+            assert_eq!(find(Rule::Tunnel, printed), None, "{printed}");
+        }
+    }
+
+    #[test]
+    fn a_tunnels_address_is_its_name_and_nothing_else() {
+        for printed in [
+            "https://ok-name.trycloudflare.com/",
+            "https://ok-name.trycloudflare.com:8443/login?next=x#y",
+            "https://ok-name.trycloudflare.com?x=@evil.example",
+        ] {
+            assert_eq!(
+                find(Rule::Tunnel, printed).as_deref(),
+                Some("https://ok-name.trycloudflare.com"),
+                "{printed}"
+            );
+        }
+        for printed in [
+            "https://ok-name.trycloudflare.com:443@evil.example/login",
+            "https://ok-name.trycloudflare.com@evil.example",
+            "https://me:pass@ok-name.trycloudflare.com",
+            "https://evil.example\\@ok-name.trycloudflare.com",
+            "https://ok-name.trycloudflare.com.evil.example",
+        ] {
+            assert_eq!(find(Rule::Tunnel, printed), None, "{printed}");
+        }
+    }
+
     #[test]
     fn local_lines_give_localhost_or_127_with_a_port() {
         assert_eq!(
@@ -184,6 +332,75 @@ mod tests {
             None
         );
         assert_eq!(find(Rule::Local, "http://localhost:99999999/"), None);
+    }
+
+    #[test]
+    fn an_address_that_the_console_wraps_is_found_whole_and_never_in_part() {
+        for (rule, url) in [
+            (
+                Rule::Tunnel,
+                "https://four-fake-words-here.z1.trycloudflare.com",
+            ),
+            (Rule::Local, "http://localhost:51173/"),
+        ] {
+            for at in 1..url.len() {
+                let line = format!("{}{}", " ".repeat(120 - at), &url[..at]);
+                let rest = &url[at - 1..];
+                for jump in ["\r\n\x1b[39;120H", "\x1b[m\r\n\x1b[36m\x1b[39;120H\x1b[1m"] {
+                    let mut finder = Finder::new(rule);
+
+                    assert_eq!(finder.feed(line.as_bytes()), None, "{at}");
+                    assert_eq!(finder.feed(jump.as_bytes()), None, "{at}");
+                    let found = finder.feed(format!("{rest} |\r\n").as_bytes());
+
+                    assert_eq!(found.as_deref(), Some(url), "{at} {jump:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_line_holds_an_address_back_only_while_it_may_go_on() {
+        let url = "http://localhost:5173/";
+        let ends = format!("{}{url}", "x ".repeat(49));
+        assert_eq!(ends.len(), 120);
+        let mut finder = Finder::new(Rule::Local);
+        assert_eq!(finder.feed(format!("{ends}\r\n").as_bytes()), None);
+        assert_eq!(finder.feed(b"ready\r\n").as_deref(), Some(url));
+
+        // Nothing of it can be in the next line here.
+        let inside = format!("{url} {}", "x".repeat(97));
+        assert_eq!(inside.len(), 120);
+        for line in [
+            inside,
+            format!("{}{url}", "x ".repeat(90)),
+            format!("  {url}"),
+        ] {
+            let found = Finder::new(Rule::Local).feed(format!("{line}\r\n").as_bytes());
+            assert_eq!(found.as_deref(), Some(url), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_wide_space_before_an_address_is_no_trouble() {
+        for space in ['\u{a0}', '\u{3000}', '\u{2003}'] {
+            let line = format!("{}{space}http://localhost:5173/\nready\n", "x".repeat(97));
+
+            let found = Finder::new(Rule::Local).feed(line.as_bytes());
+
+            assert_eq!(
+                found.as_deref(),
+                Some("http://localhost:5173/"),
+                "{space:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_address_cut_by_the_longest_line_is_not_taken() {
+        let line = format!("{}http://localhost:5173/\n", " ".repeat(MOST_LINE - 19));
+
+        assert_eq!(Finder::new(Rule::Local).feed(line.as_bytes()), None);
     }
 
     #[test]

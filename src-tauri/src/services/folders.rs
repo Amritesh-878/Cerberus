@@ -20,6 +20,13 @@ pub struct Reach {
     others: Vec<PathBuf>,
 }
 
+/// A service's folder as a chat was let into it: as it is saved, and where that led at that moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub saved: Option<PathBuf>,
+    pub real: PathBuf,
+}
+
 /// The folder on disk; `None` when it isn't there, and a relative path is nobody's.
 pub fn real(folder: &Path) -> Option<PathBuf> {
     folder
@@ -46,6 +53,7 @@ impl Reach {
     }
 
     /// Whether a service that runs in `folder` is this tab's to see; `None` is the home folder.
+    #[cfg(test)]
     pub fn sees(&self, folder: Option<&Path>) -> bool {
         real(folder.unwrap_or(&self.home)).is_some_and(|folder| self.holds(&folder))
     }

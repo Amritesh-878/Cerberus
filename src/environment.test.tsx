@@ -637,7 +637,11 @@ test("Tab stays inside the close question with Edit environment open below it", 
       line: null,
     },
   ];
-  await emitEvent("window-close", { check: 1, work });
+  await emitEvent("window-close", {
+    check: 1,
+    work,
+    services: [],
+  });
   await settle();
   const end = button(root, "End and close");
   end.focus();

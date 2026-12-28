@@ -1,9 +1,16 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { button, cleanup, click, renderApp, SAVED, settle } from "./harness";
+import {
+  armed,
+  button,
+  cleanup,
+  click,
+  renderApp,
+  SAVED,
+  settle,
+} from "./harness";
 import type { BridgeSnapshot, PendingMessage, ServiceAsk } from "./messaging";
-import { ARM_MS } from "./ServiceApproval";
 import { BY_SHOWN_MS, type Draft } from "./services";
 
 afterEach(async () => {
@@ -40,26 +47,29 @@ async function show(
 ): Promise<{
   root: HTMLElement;
   verdicts: unknown[];
+  decided: unknown[];
   now: (snapshot: BridgeSnapshot) => Promise<void>;
 }> {
   const verdicts: unknown[] = [];
+  const decided: unknown[] = [];
   const root = await renderApp(() => SAVED, {
     bridge_snapshot: () => first,
     bridge_decide_service: (args) => {
       verdicts.push(args);
       return answer();
     },
-    bridge_decide: () => ({ how: "rejected" }),
+    bridge_decide: (args) => {
+      decided.push(args);
+      return { how: "rejected" };
+    },
   });
   await settle();
   const now = async (snapshot: BridgeSnapshot) => {
     await emitEvent("bridge", snapshot);
     await settle();
   };
-  return { root, verdicts, now };
+  return { root, verdicts, decided, now };
 }
-
-const armed = () => new Promise((done) => setTimeout(done, ARM_MS + 50));
 
 const popup = (root: HTMLElement) =>
   root.querySelector<HTMLElement>(".service-approval");
@@ -145,11 +155,16 @@ test("Approve sends what the popup holds, with the user's changes", async () => 
   ]);
 });
 
-test("Reject says no, and a click right after it opened approves nothing", async () => {
+test("Reject says no, and a click right after it opened decides nothing", async () => {
   const { root, verdicts } = await show(waiting([ask(4)]));
 
-  expect(button(root, "Approve").disabled).toBe(true);
-  click(root, "Approve");
+  for (const name of ["Approve", "Reject"]) {
+    expect(button(root, name).disabled).toBe(true);
+    click(root, name);
+  }
+  await settle();
+  expect(verdicts).toEqual([]);
+  await armed();
   click(root, "Reject");
   await settle();
 
@@ -240,6 +255,27 @@ test("a message shows first, then the service, and one that came later waits", a
   await now(waiting([], [{ ...message, id: 2 }]));
   expect(popup(root)).toBeNull();
   expect(text()).toBe("hi there");
+});
+
+test("a click meant for a message never decides the service after it, nor the other way round", async () => {
+  const { root, verdicts, decided, now } = await show(
+    waiting([ask(1)], [message]),
+  );
+  await armed();
+
+  await now(waiting([ask(1)]));
+  click(root, "Approve");
+  click(root, "Reject");
+  await settle();
+  expect(popup(root)).not.toBeNull();
+  await armed();
+  await now(waiting([], [{ ...message, id: 2 }]));
+  click(root, "Approve");
+  click(root, "Reject");
+  await settle();
+
+  expect(popup(root)).toBeNull();
+  expect([...verdicts, ...decided]).toEqual([]);
 });
 
 test("the row says which chat started it, for a while", async () => {

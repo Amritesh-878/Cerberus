@@ -926,3 +926,29 @@ test("with only the label edited, words Claude wrote meanwhile stay", async () =
     { kind: "edit", id: 1, label: "bug" },
   ]);
 });
+
+test("an item that is saved late leaves a filter chosen since, and another chat's list, as they are", async () => {
+  for (const other of [false, true]) {
+    const core = checklistCore([item(1, "a", true)]);
+    const root = await openList(core);
+    let written: () => void = () => undefined;
+    core.hold(
+      new Promise((resolve) => {
+        written = resolve;
+      }),
+    );
+    await pick(root, other ? "Done" : "All");
+    await addItem(root, "new");
+    if (other) await core.otherChat([item(5, "b", true)]);
+    else await pick(root, "Done");
+
+    written();
+    await settle();
+    await settle();
+
+    const chosen = filters(root).find((f) => f.startsWith("["));
+    expect(chosen, `another chat: ${String(other)}`).toContain("Done");
+    await pick(root, "All");
+    await cleanup();
+  }
+});

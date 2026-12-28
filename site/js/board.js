@@ -57,7 +57,9 @@
     T: [
       `${mod}+T`,
       "New tab",
-      "Pick a project, an account and a program: Claude Code, Antigravity CLI, Codex CLI or a plain shell. Type claude in the shell and it becomes a chat tab.",
+      isMac
+        ? "Pick a project, an account and a program: Claude Code, Antigravity CLI, Codex CLI or a plain shell. With Shift, it brings back the tab you just closed."
+        : "Pick a project, an account and a program: Claude Code, Antigravity CLI, Codex CLI or a plain shell. Type claude in the shell and it becomes a chat tab.",
       "terracotta",
     ],
     A: [
@@ -87,7 +89,7 @@
     W: [
       `${mod}+W`,
       "Close the tab",
-      "The chat is still there. Find it again with search, on the account it ran on.",
+      `Closed the wrong one? ${isMac ? "Cmd+Shift+T" : "Ctrl+Shift+Z"} brings it back. Later on, search finds the chat, on the account it ran on.`,
       "rose",
     ],
     N: [
@@ -168,6 +170,13 @@
     K: "Ctrl+K is left to your shell, where it deletes to the end of the line.",
     X: "Marks nothing.",
   };
+  if (!isMac)
+    LIT.Z = [
+      `${mod}+Z`,
+      "Bring back a closed tab",
+      "In its old place, and a Claude Code chat goes on. Press again for the one before, up to ten.",
+      "green",
+    ];
   if (isMac) TALK.K = "Cmd+K clears the terminal and its scrollback.";
   const SHRUG = [
     (k) => `${k}. A letter. It does letters.`,
@@ -316,7 +325,8 @@
       !e.altKey &&
       keys.includes("Ctrl") === e.ctrlKey &&
       keys.includes("Cmd") === e.metaKey &&
-      keys.includes("Shift") === e.shiftKey
+      // On a Mac, T with Shift is the key that brings a tab back.
+      (keys.includes("Shift") === e.shiftKey || (isMac && cap.name === "T"))
     );
   }
 

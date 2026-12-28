@@ -1,9 +1,10 @@
 import { batch, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { Approvals, type TabName } from "./Approvals";
-import { button, click, settle } from "./harness";
+import { ARM_MS } from "./arming";
+import { armed, button, click, settle } from "./harness";
 import type { Decided, Decision, PendingMessage } from "./messaging";
 
 let dispose: (() => void) | undefined;
@@ -49,6 +50,8 @@ function show(
   const [senderGone, setSenderGone] = createSignal<number[]>([]);
   const root = document.createElement("div");
   document.body.append(root);
+  // The first message is on screen long enough at once; later ones wait for real.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   dispose = render(
     () => (
       <Approvals
@@ -74,6 +77,8 @@ function show(
     ),
     root,
   );
+  vi.advanceTimersByTime(ARM_MS);
+  vi.useRealTimers();
   // One core snapshot carries both, so they change together.
   const senderLeft = (id: number) => {
     batch(() => {
@@ -303,4 +308,76 @@ test("closing an unshown message's notice drops its kept text", async () => {
   expect(dropped).toEqual([1]);
   expect(typed).toEqual([]);
   expect(root.querySelector(".approval")).toBeNull();
+});
+
+test("another message in the same place waits before a click counts", async () => {
+  const { root, decisions, setPending } = show([
+    message(1, "harmless"),
+    message(2, "not read yet"),
+  ]);
+
+  // The sending chat takes the first one back just before the click.
+  setPending([message(2, "not read yet")]);
+  await settle();
+  for (const name of ["Approve", "Reject"]) {
+    expect(button(root, name).disabled).toBe(true);
+    click(root, name);
+  }
+  await settle();
+  expect(decisions).toEqual([]);
+  expect(textBox(root).value).toBe("not read yet");
+
+  await armed();
+  click(root, "Approve");
+  await settle();
+  expect(decisions).toEqual([[2, { kind: "approve", text: "not read yet" }]]);
+});
+
+test("a message under a notice waits too once the notice is closed", async () => {
+  const { root, decisions, senderLeft } = show([
+    message(1, "hi"),
+    message(2, "next"),
+  ]);
+  senderLeft(1);
+  await armed();
+
+  click(root, "Close");
+  await settle();
+  click(root, "Approve");
+  await settle();
+
+  expect(textBox(root).value).toBe("next");
+  expect(decisions).toEqual([]);
+});
+
+test("a message longer than its box says so", async () => {
+  const { root } = show([message(1, "short")]);
+  const box = textBox(root);
+  const note = () => root.querySelector(".note")?.textContent;
+  expect(note()).toBeUndefined();
+
+  // happy-dom lays nothing out, so the sizes are given.
+  Object.defineProperty(box, "clientHeight", { value: 120 });
+  Object.defineProperty(box, "scrollHeight", { value: 900 });
+  box.value = "much longer";
+  box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await settle();
+
+  expect(note()).toContain("longer than this box");
+});
+
+test("another message in the queue doesn't hold up the one on screen", async () => {
+  const { root, decisions, setPending } = show([message(1, "hi")]);
+  expect(button(root, "Approve").disabled).toBe(false);
+
+  setPending([message(1, "hi"), message(2, "later")]);
+  await settle();
+
+  expect(root.querySelector(".approval-count")?.textContent).toBe("1 of 2");
+  for (const name of ["Approve", "Reject"]) {
+    expect(button(root, name).disabled).toBe(false);
+  }
+  click(root, "Approve");
+  await settle();
+  expect(decisions).toEqual([[1, { kind: "approve", text: "hi" }]]);
 });

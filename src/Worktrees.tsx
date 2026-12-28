@@ -68,7 +68,7 @@ export function refusalText(refusal: Refusal, users?: UserNames): string {
     case "failed":
       return "git could not remove it";
     case "emptied":
-      return "its files were deleted, but the folder is still in use";
+      return "its files were deleted, but the folder could not be removed";
     case "partly":
       return "git stopped half way, so some of its files may be deleted";
     case "moved":

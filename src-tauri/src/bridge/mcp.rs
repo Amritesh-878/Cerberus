@@ -176,7 +176,7 @@ fn message_tools() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "tab": { "type": "string", "description": "The tab id, from list_tabs or from the message being answered." },
-                    "message": { "type": "string", "description": "The whole message, at most 64 KB." }
+                    "message": { "type": "string", "description": "The whole message, at most 64 KB. One with characters that don't show is refused." }
                 },
                 "required": ["tab", "message"],
                 "additionalProperties": false
@@ -576,7 +576,7 @@ fn write_inbox(env: &Env, from_pipe: Option<&str>, from_name: &str, body: &str) 
         session_id,
     };
     let posted = inbox::msg_id()
-        .and_then(|id| inbox::frame(&letter, token, &id).map_err(io::Error::from))
+        .and_then(|id| inbox::frame(&letter, token, &id))
         .and_then(|bytes| inbox::post(socket, &bytes));
     match posted {
         Ok(()) => Written::Yes,

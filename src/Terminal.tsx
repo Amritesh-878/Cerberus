@@ -130,7 +130,7 @@ export function runAction(
     send(CLAUDE_COPY);
 }
 
-function copySelection(term: Terminal): void {
+export function copySelection(term: Terminal): void {
   const text = term.getSelection();
   if (!text) return;
   navigator.clipboard.writeText(text).catch((error: unknown) => {

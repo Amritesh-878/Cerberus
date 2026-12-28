@@ -77,6 +77,11 @@ impl Peer {
         stream.try_clone().map(Self)
     }
 
+    /// The same as `gone`: a request's own socket closes once it is answered, so nothing else has to end the wait.
+    pub fn gone_while(self, _needed: impl Fn() -> bool) {
+        self.gone();
+    }
+
     /// Blocks until the other end has closed, as it does when its process exits.
     pub fn gone(self) {
         let mut buf = [0u8; 256];

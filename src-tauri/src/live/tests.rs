@@ -915,14 +915,16 @@ fn an_agys_status_lines_reach_its_tab_with_no_account_until_it_closes() {
     let (hear, heard) = hearing();
     let ticket = fx.live.register_agy(7, hear, true).unwrap();
     let env = env_of(&ticket);
-    let next = || heard.recv_timeout(Duration::from_secs(5)).unwrap();
 
+    // Heard one by one, since several can carry the same millisecond and overtake each other.
+    let mut reports = Vec::new();
     for input in agy::tests::REPLAY.lines() {
         let printed = agy_line(&env, input);
         assert!(printed.contains("Gemini"), "{printed}");
+        reports.push(heard.recv_timeout(Duration::from_secs(5)).unwrap());
     }
-    let last = (0..6).map(|_| next()).max_by_key(|r| r.at).unwrap();
-    assert!(last.chat.is_some());
+    assert_eq!(reports.len(), 6);
+    assert!(reports[5].chat.is_some());
     // The tab has no Claude account, so a Claude status line on its token counts for none.
     status_line(&env, FAKE_INPUT, false);
 

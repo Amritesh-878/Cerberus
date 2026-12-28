@@ -355,18 +355,30 @@ impl Checklists {
         self.state().coming.insert(closed);
     }
 
-    /// `tab` is the closed one again, so what waited with that waits with it; `None` when it couldn't come back.
+    /// `tab` is the closed one again, so what waited with that waits with it, or goes to its chat's list if that has room; `None` when it couldn't come back.
     pub fn came_back(&self, closed: TabId, tab: Option<TabId>) {
         let mut state = self.state();
         state.coming.remove(&closed);
         let Some(tab) = tab else { return };
         state.at.remove(&closed);
-        let before = state.shown(tab);
-        state.hand_over(&Key::Tab(closed), &Key::Tab(tab));
+        let count =
+            |state: &State, key: &Key| state.book.as_ref().map_or(0, |book| book.items(key).len());
+        let (left, waits, shows) = (Key::Tab(closed), Key::Tab(tab), state.key(tab));
+        let before = count(&state, &shows);
+        // With the tab first, since a list under a closed tab's number is dropped at the next save of the tabs.
+        state.hand_over(&left, &waits);
+        if count(&state, &left) > 0 {
+            // Items added to the new tab meanwhile leave it no room, so it stays where it is.
+            state.coming.insert(closed);
+        }
+        if shows != waits {
+            state.hand_over(&waits, &shows);
+        }
         self.settle(&mut state);
-        let now = state.shown(tab);
-        if now != before {
-            self.host.changed(tab, &now);
+        if count(&state, &shows) != before {
+            for tab in state.tabs_on(&shows) {
+                self.host.changed(tab, &state.shown(tab));
+            }
         }
     }
 

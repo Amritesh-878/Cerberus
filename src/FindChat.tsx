@@ -84,6 +84,8 @@ export function FindChat(props: {
     folder: string | undefined,
     wanted: () => boolean,
   ) => Promise<void>;
+  /** Settles once no earlier open of this chat is under way, as a cancelled one still takes its tab away. */
+  settled: (chat: FoundChat) => Promise<void>;
   onClose: () => void;
 }) {
   const [query, setQuery] = createSignal("");
@@ -196,12 +198,14 @@ export function FindChat(props: {
     const wanted = picked();
     setOpening(true);
     setError(undefined);
-    tabWith(chat)
+    props
+      .settled(chat)
+      .then(() => tabWith(chat))
       .finally(() => setOpening(false))
       .then(
         (has) => {
           if (!wanted()) return;
-          if (has !== null) {
+          if (has !== null && props.tabs.some((t) => t.id === has)) {
             props.onSwitch(has);
             return;
           }

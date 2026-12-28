@@ -148,35 +148,49 @@ function Filters(props: {
   return (
     <div class="check-filters">
       <div role="group" aria-label="Show">
-        <For each={SHOWS}>
-          {([show, name]) => (
-            <Chip
-              kind="quiet"
-              aria-pressed={props.show === show}
-              onClick={() => {
-                props.onShow(show);
-              }}
-            >
-              {name} <span>{count(show, props.label)}</span>
-            </Chip>
-          )}
-        </For>
-      </div>
-      <Show when={checkLabels(props.items).length > 0}>
-        <div role="group" aria-label="Labels">
-          <For each={checkLabels(props.items)}>
-            {(label) => (
+        <span class="check-by" aria-hidden="true">
+          Show
+        </span>
+        <div class="chip-parts">
+          <For each={SHOWS}>
+            {([show, name]) => (
               <Chip
-                kind="quiet"
-                aria-pressed={props.label === label}
+                kind="part"
+                aria-pressed={props.show === show}
                 onClick={() => {
-                  props.onLabel(props.label === label ? undefined : label);
+                  props.onShow(show);
                 }}
               >
-                {label} <span>{count(props.show, label)}</span>
+                {name} <span>{count(show, props.label)}</span>
               </Chip>
             )}
           </For>
+        </div>
+      </div>
+      <Show when={checkLabels(props.items).length > 0}>
+        <div role="group" aria-label="Label">
+          <span class="check-by" aria-hidden="true">
+            Label
+          </span>
+          <div class="check-labels">
+            <For each={checkLabels(props.items)}>
+              {(label) => (
+                <Chip
+                  kind="pill"
+                  aria-pressed={props.label === label}
+                  title={props.label === label ? "Show every label" : undefined}
+                  onClick={() => {
+                    props.onLabel(props.label === label ? undefined : label);
+                  }}
+                >
+                  {label} <span>{count(props.show, label)}</span>
+                  <Show when={props.label === label}>
+                    <CloseIcon />
+                  </Show>
+                </Chip>
+              )}
+            </For>
+          </div>
         </div>
       </Show>
     </div>
@@ -396,14 +410,17 @@ export function ChecklistDialog(props: {
     if (saving || adding().trim() === "") return;
     saving = true;
     const text = adding();
-    const { label } = props;
+    const { label, list: under, show } = props;
     void change(
       { kind: "add", text, ...(label === undefined ? {} : { label }) },
       true,
     ).then((saved) => {
       saving = false;
-      // A new item is not done, so it would be out of view.
-      if (saved && untrack(() => props.show) === "done") props.onShow("todo");
+      // A new item is not done, so it would be out of view, unless something else was chosen meanwhile.
+      const asItWas = untrack(
+        () => props.list === under && props.show === show,
+      );
+      if (saved && asItWas && show === "done") props.onShow("todo");
       // Only what was sent goes, never what was typed since.
       if (saved && adding() === text) setAdding("");
       list?.lastElementChild?.scrollIntoView({ block: "nearest" });

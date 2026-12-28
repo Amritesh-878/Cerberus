@@ -92,19 +92,27 @@ const demo = (() => {
     ],
   ];
 
-  /** Each chat's checklist as it is first seen: a text, and whether it is ticked. */
+  /** Each chat's checklist as it is first seen: a text, whether it is ticked, and its label if it has one. */
   const LISTS = {
     planner: [
       ["Write the tax line up as TASK-012", true],
-      ["Try a cart with no tax", false],
-      ["Ask who rounds the old invoices", false],
+      ["Try a cart with no tax", false, "to test"],
+      ["Ask who rounds the old invoices", false, "question"],
     ],
-    coder: [["Run the tests once more after the review", false]],
+    coder: [["Run the tests once more after the review", false, "to test"]],
     api: [
-      ["Find out why sign-ins fail", true],
+      ["Find out why sign-ins fail", true, "bug"],
       ["Set the test server's clock", false],
     ],
   };
+  const SHOWS = [
+    ["all", "All"],
+    ["todo", "To do"],
+    ["done", "Done"],
+  ];
+  /** Whether a filter and a label let an item show. */
+  const shows = ([, done, own], show, label) =>
+    (show === "all" || done === (show === "done")) && (!label || own === label);
 
   const fresh = () => ({
     tabs: [
@@ -636,11 +644,71 @@ const demo = (() => {
   function addCheck(t, field) {
     const text = field.value.trim();
     if (!text) return;
-    listOf(t).push([text, false]);
+    listOf(t).push([text, false, pop.label]);
+    if (pop.show === "done") pop.show = "all";
     pop.draft = "";
     focus = "check-add";
     draw();
     root.querySelector(".checks ul").scrollTop = 1e4;
+  }
+
+  /** What the list shows, and the labels in use, as in the app; each number is what that press would show. */
+  function filters(list) {
+    const show = pop.show ?? "all";
+    const labels = [...new Set(list.map((item) => item[2]).filter(Boolean))];
+    const choice = (name, key, on, count, pick) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: "choice",
+          "aria-pressed": String(on),
+          "data-key": key,
+          onclick: () => {
+            pick();
+            draw();
+          },
+        },
+        `${name} ${count}`,
+      );
+    const count = (s, l) => list.filter((item) => shows(item, s, l)).length;
+    const line = (name, cls, ...choices) =>
+      h(
+        "div",
+        { class: "by", role: "group", "aria-label": name },
+        h("span", { "aria-hidden": "true" }, name),
+        h("div", { class: cls }, ...choices),
+      );
+    return [
+      line(
+        "Show",
+        "parts",
+        ...SHOWS.map(([id, name]) =>
+          choice(
+            name,
+            `show-${id}`,
+            show === id,
+            count(id, pop.label),
+            () => (pop.show = id),
+          ),
+        ),
+      ),
+      labels.length
+        ? line(
+            "Label",
+            "pills",
+            ...labels.map((label) =>
+              choice(
+                label,
+                `label-${label}`,
+                pop.label === label,
+                count(show, label),
+                () => (pop.label = pop.label === label ? undefined : label),
+              ),
+            ),
+          )
+        : null,
+    ];
   }
 
   /* ---------- drawing ---------- */
@@ -1082,6 +1150,9 @@ const demo = (() => {
     if (pop.kind === "checklist") {
       const t = tab(pop.tab);
       const list = listOf(t);
+      const shown = list.filter((item) =>
+        shows(item, pop.show ?? "all", pop.label),
+      );
       const field = h("input", {
         type: "text",
         placeholder: "Add an item",
@@ -1100,12 +1171,22 @@ const demo = (() => {
       return box(
         "Checklist",
         "checks",
-        h("h3", null, "Checklist"),
-        list.length
+        h(
+          "div",
+          { class: "title-line" },
+          h("h3", null, "Checklist"),
+          h(
+            "button",
+            { type: "button", "aria-label": "Close", onclick: close },
+            "\u00d7",
+          ),
+        ),
+        ...(list.length ? filters(list) : []),
+        shown.length
           ? h(
               "ul",
               { "data-scroll": "checks" },
-              list.map((item, i) =>
+              shown.map((item, i) =>
                 h(
                   "li",
                   null,
@@ -1115,18 +1196,31 @@ const demo = (() => {
                     h("input", {
                       type: "checkbox",
                       checked: item[1],
-                      "data-key": `check-${i}`,
+                      "data-key": `check-${list.indexOf(item)}`,
                       onchange: () => {
                         item[1] = !item[1];
+                        // One that leaves the filter hands the focus to its neighbour.
+                        if (!shows(item, pop.show ?? "all", pop.label)) {
+                          const next = shown[i + 1] ?? shown[i - 1];
+                          focus = next
+                            ? `check-${list.indexOf(next)}`
+                            : "check-add";
+                        }
                         draw();
                       },
                     }),
-                    h("span", null, item[0]),
+                    h(
+                      "span",
+                      null,
+                      h("span", { class: "words" }, item[0]),
+                      item[2] ? " " : null,
+                      item[2] ? h("i", null, item[2]) : null,
+                    ),
                   ),
                 ),
               ),
             )
-          : h("p", null, "Nothing here yet."),
+          : h("p", null, list.length ? "None to show." : "Nothing here yet."),
         h(
           "div",
           { class: "add" },
@@ -1134,7 +1228,6 @@ const demo = (() => {
           button("Add", () => addCheck(t, field), "mini"),
         ),
         h("p", null, "In the app, Claude can see and change this list too."),
-        h("div", { class: "btns" }, button("Close", close)),
       );
     }
     const hits = h("div", { class: "hits", role: "status" });
