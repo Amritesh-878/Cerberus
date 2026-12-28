@@ -37,6 +37,8 @@ To paste an image into Claude Code, press Alt+V on Windows, Ctrl+V on Linux or C
 
 Right-click a link to copy or open it. The menu shows the real address first.
 
+To open a link at once, hold Ctrl (Cmd on a Mac) or Shift and click it. If a program made the link itself, its text can say something else than where it goes, so Cerberus asks first and shows the real address.
+
 ## Edit text on a Mac
 
 | What it does | Keys |
