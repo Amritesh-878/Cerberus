@@ -120,7 +120,7 @@ fn an_approval_that_fails_keeps_the_request_and_names_the_reason() {
         .unwrap_err();
 
     assert_eq!(refused.to_string(), "a service needs a command");
-    assert_eq!(world.asked(), [asked.clone()]);
+    assert_eq!(world.asked(), std::slice::from_ref(&asked));
     assert_eq!(world.saved(), 0);
     world
         .bridge
