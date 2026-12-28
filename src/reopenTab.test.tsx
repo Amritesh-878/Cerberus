@@ -677,3 +677,33 @@ test("a closed tab counts only the neighbours that are still in its project", ()
 
   expect(made?.[0].tabs.map((t) => t.id)).toEqual([shell, 7, 10, extra.id]);
 });
+
+test("the tabs of a planner whose chat is open elsewhere come back under that tab", async () => {
+  for (const late of [false, true]) {
+    const core = closing(undefined, {
+      ...TREE,
+      tabs: TREE.tabs.map((t) =>
+        t.id === 6 ? tab(6, 1, "second planner") : t,
+      ),
+    });
+    const root = await core.start();
+    await close(root, "helper");
+    await close(root, "coder");
+    await close(root, "planner");
+    if (late) core.back = () => ({ kind: "openIn", tab: 6 });
+    else core.openIn = 6;
+    await reopen();
+    expect(activeTitle(root)).toBe("second planner");
+
+    core.openIn = null;
+    core.back = () => ({ kind: "here", ended: false });
+    await reopen();
+
+    expect(sidebarTitles(root), `late: ${String(late)}`).toEqual([
+      "second planner",
+      "  coder",
+      "site",
+    ]);
+    await cleanup();
+  }
+});
