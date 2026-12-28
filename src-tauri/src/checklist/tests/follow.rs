@@ -257,13 +257,13 @@ fn lists_from_1_3_0_go_to_each_tabs_chat_or_wait_with_the_tab() {
     let dir = TestDir::new();
     let item = |id: u32, text: &str| serde_json::json!({"id": id, "text": text, "done": id == 2});
     let old = serde_json::json!({"version": 1, "tabs": {
+        "2": {"nextId": 40, "items": []},
         "3": {"nextId": 4, "items": [item(2, "in a chat"), item(3, "too")]},
         "4": {"nextId": 2, "items": [item(1, "in none")]},
-        "5": {"nextId": 40, "items": []},
     }});
     fs::write(file(&dir), old.to_string()).unwrap();
 
-    let lists = open(&dir, &on(&[(3, Some(OLD)), (4, None), (5, None)]));
+    let lists = open(&dir, &on(&[(2, None), (3, Some(OLD)), (4, None)]));
 
     assert!(lists.view().notice.is_none());
     let items = lists.view().lists[&3].items.clone();
