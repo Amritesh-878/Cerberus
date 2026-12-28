@@ -120,6 +120,26 @@ test("a link in a service's output has a tab's menu, and gives the keyboard back
   expect(opened).toEqual([URL_PRINTED]);
 });
 
+test("neither the look for a link nor another button's release moves the rows of a drag", async () => {
+  const { clipboard, mouse, left, more } = await output(
+    `${LINES.join("")}${URL_PRINTED} |`,
+  );
+  const end = URL_PRINTED.length;
+  const at = (col: number) => ({
+    clientX: (col + 0.5) * CELL_WIDTH,
+    clientY: 23.5 * CELL_HEIGHT,
+  });
+
+  mouse("mousedown", { button: 0, buttons: 1, ctrlKey: true, ...at(0) });
+  await more("\r\nnext");
+  mouse("mouseup", { button: 2, buttons: 1, ...at(0) });
+  await more("\r\nlast");
+  left("mousemove", end, 23);
+  left("mouseup", end, 23);
+
+  expect(clipboard).toEqual([URL_PRINTED]);
+});
+
 test("a click with a key held opens a link in a service's output", async () => {
   const { opened, mouse } = await output(URL_PRINTED);
   for (const key of [{ ctrlKey: true }, { shiftKey: true }]) {

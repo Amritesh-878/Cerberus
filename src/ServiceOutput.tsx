@@ -38,8 +38,11 @@ function heldWhilePressed<T>(element: HTMLElement, write: (piece: T) => void) {
     if (event.button === 0) pressed = true;
   };
   // After the release itself, so the selection ends on the rows the user saw.
-  const onUp = () => {
+  const onBlur = () => {
     if (pressed) setTimeout(release, 0);
+  };
+  const onUp = (event: MouseEvent) => {
+    if (event.button === 0) onBlur();
   };
   // Let go where this window heard nothing of it.
   const onMove = (event: MouseEvent) => {
@@ -48,7 +51,7 @@ function heldWhilePressed<T>(element: HTMLElement, write: (piece: T) => void) {
   element.addEventListener("mousedown", onDown, true);
   window.addEventListener("mouseup", onUp, true);
   window.addEventListener("mousemove", onMove, true);
-  window.addEventListener("blur", onUp);
+  window.addEventListener("blur", onBlur);
   return {
     write: (piece: T) => {
       if (pressed) held.push(piece);
@@ -59,7 +62,7 @@ function heldWhilePressed<T>(element: HTMLElement, write: (piece: T) => void) {
       element.removeEventListener("mousedown", onDown, true);
       window.removeEventListener("mouseup", onUp, true);
       window.removeEventListener("mousemove", onMove, true);
-      window.removeEventListener("blur", onUp);
+      window.removeEventListener("blur", onBlur);
     },
   };
 }

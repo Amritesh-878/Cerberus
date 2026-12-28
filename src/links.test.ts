@@ -284,6 +284,34 @@ describe("a right-click in a terminal", () => {
       }
     });
 
+    it("a drag that ends outside the terminal still selects, and one let go there opens nothing", async () => {
+      const outside = document.createElement("div");
+      document.body.append(outside);
+      undo.push(() => {
+        outside.remove();
+      });
+      const { screen, opens, term } = await opened(LINK);
+      const at = (col: number, buttons: number): MouseEventInit => ({
+        button: 0,
+        buttons,
+        detail: 1,
+        clientX: (col + 0.5) * CELL_WIDTH,
+        clientY: 0.5 * CELL_HEIGHT,
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      });
+      screen.dispatchEvent(new MouseEvent("mousedown", at(6, 1)));
+      outside.dispatchEvent(new MouseEvent("mousemove", at(12, 1)));
+      outside.dispatchEvent(new MouseEvent("mouseup", at(12, 0)));
+      expect(term.getSelection()).toBe("tps://");
+
+      screen.dispatchEvent(new MouseEvent("mousedown", at(6, 1)));
+      outside.dispatchEvent(new MouseEvent("mouseup", at(6, 0)));
+      screen.dispatchEvent(new MouseEvent("mouseup", at(6, 0)));
+      expect(opens).toEqual([]);
+    });
+
     it("asks before a program's own link, by its real address", async () => {
       const asked: string[] = [];
       vi.stubGlobal("confirm", (text: string) => {

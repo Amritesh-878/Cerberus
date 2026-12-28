@@ -144,7 +144,12 @@ export function attachLinks(
     // xterm looks for a link only as the pointer changes cell, so this moves it off the row and back; no bubbling, or the program would hear of it.
     const move = (clientY: number) =>
       screen.dispatchEvent(
-        new MouseEvent("mousemove", { clientX: event.clientX, clientY }),
+        // With the buttons as they are, or this would pass for a release.
+        new MouseEvent("mousemove", {
+          clientX: event.clientX,
+          clientY,
+          buttons: event.buttons,
+        }),
       );
     move(event.clientY + (row === 0 ? height : -height));
     move(event.clientY);
@@ -217,6 +222,11 @@ export function attachLinks(
     pressed = right ? linkAt(event)?.url : undefined;
     if (pressed !== undefined) hold(event);
   };
+  // Let go outside the terminal, which is no click on its link.
+  const onUpAnywhere = (event: MouseEvent) => {
+    if (!(event.target instanceof Node && host.contains(event.target)))
+      kept = undefined;
+  };
   const onUp = (event: MouseEvent) => {
     if (pressed !== undefined) event.stopPropagation();
     if (!kept || event.button !== 0) return;
@@ -234,12 +244,15 @@ export function attachLinks(
   };
   // Capture phase, so neither xterm nor a program that takes the mouse sees a press the menu answers.
   host.addEventListener("mousedown", onDown, true);
-  host.addEventListener("mousemove", onMove, true);
+  // On the window, as a drag can leave the terminal before it is known to be one.
+  window.addEventListener("mousemove", onMove, true);
+  window.addEventListener("mouseup", onUpAnywhere, true);
   host.addEventListener("mouseup", onUp, true);
   host.addEventListener("contextmenu", onMenu, true);
   return () => {
     host.removeEventListener("mousedown", onDown, true);
-    host.removeEventListener("mousemove", onMove, true);
+    window.removeEventListener("mousemove", onMove, true);
+    window.removeEventListener("mouseup", onUpAnywhere, true);
     host.removeEventListener("mouseup", onUp, true);
     host.removeEventListener("contextmenu", onMenu, true);
   };
