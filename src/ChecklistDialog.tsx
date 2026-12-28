@@ -396,14 +396,17 @@ export function ChecklistDialog(props: {
     if (saving || adding().trim() === "") return;
     saving = true;
     const text = adding();
-    const { label } = props;
+    const { label, list: under, show } = props;
     void change(
       { kind: "add", text, ...(label === undefined ? {} : { label }) },
       true,
     ).then((saved) => {
       saving = false;
-      // A new item is not done, so it would be out of view.
-      if (saved && untrack(() => props.show) === "done") props.onShow("todo");
+      // A new item is not done, so it would be out of view, unless something else was chosen meanwhile.
+      const asItWas = untrack(
+        () => props.list === under && props.show === show,
+      );
+      if (saved && asItWas && show === "done") props.onShow("todo");
       // Only what was sent goes, never what was typed since.
       if (saved && adding() === text) setAdding("");
       list?.lastElementChild?.scrollIntoView({ block: "nearest" });
