@@ -207,7 +207,7 @@ function ServiceItem(props: {
       </Show>
       <Show when={props.byChat}>
         {(words) => (
-          <span class="service-by cut" role="status" title={words()}>
+          <span class="service-by" role="status">
             {words()}
           </span>
         )}

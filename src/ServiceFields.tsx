@@ -23,10 +23,7 @@ function WholeCommand(props: {
     // The style sheet caps the height, and past that it scrolls.
     setMore(box.scrollHeight > box.clientHeight + 1);
   };
-  createEffect(() => {
-    props.command;
-    fit();
-  });
+  createEffect(on(() => props.command, fit));
   window.addEventListener("resize", fit);
   onCleanup(() => {
     window.removeEventListener("resize", fit);
