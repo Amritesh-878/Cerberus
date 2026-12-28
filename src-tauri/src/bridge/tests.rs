@@ -162,7 +162,7 @@ impl Hooks for TestHooks {
         let held = lock(&self.1.saving).take();
         if let Some((entered, release)) = held {
             entered.send(()).unwrap();
-            release.recv().unwrap();
+            let _ = release.recv();
         }
         self.1.services.add_for_chat(tab, asked, approved)
     }

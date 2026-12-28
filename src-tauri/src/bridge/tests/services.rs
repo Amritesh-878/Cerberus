@@ -291,6 +291,8 @@ fn approve_with(
     *lock(&world.peeks.saving) = Some((entered_tx, held));
     let bridge = world.bridge.clone();
     thread::scope(|scope| {
+        // Dropped if a check below fails, which lets the save go on and the test end.
+        let release: Sender<()> = release;
         let verdict = Verdict::Approve { draft };
         let deciding = scope.spawn(|| bridge.decide_service(asked.id, verdict));
         entered.recv_timeout(WAIT).unwrap();
