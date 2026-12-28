@@ -161,11 +161,16 @@ impl Services {
                 run.commands.clone(),
             )
         };
-        let lines::Plain { lines: all, whole } = lines::plain(&bytes);
+        let lines::Plain {
+            lines: all,
+            whole,
+            open,
+        } = lines::plain(&bytes);
         let from = all.len().saturating_sub(most + SEARCHED_MORE);
         let cut = CutAt {
             start: dropped && from == 0,
-            end: !whole,
+            // Its second half may be on its way.
+            end: open || !whole,
         };
         let Some(shown) = mask::hide(&all[from..], cut, commands.iter().map(|c| c.text())) else {
             return Some(NOT_SAFE.to_owned());

@@ -3,9 +3,13 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
+use crate::services::run::COLS;
+
 /// Past this a line is cut once it is shown, and a cursor that jumps there makes no room.
 const MOST_COLUMNS: usize = 4096;
 const TAB: usize = 8;
+/// The first column of the console's last two; a wide character that doesn't fit in the last one leaves it empty.
+const EDGE: usize = COLS as usize - 1;
 /// So many places in lines are made for one reading. A console of 120 columns can't need more for all the output that is kept, even one that draws a single character at the end of each row.
 const MOST_PLACES: usize = 32 * 1024 * 1024;
 
@@ -15,6 +19,29 @@ pub struct Plain {
     pub lines: Vec<String>,
     /// False when the rest was left out.
     pub whole: bool,
+    /// Whether the last line may go on in what is still to come.
+    pub open: bool,
+}
+
+/// A line that has just ended, in case the console only wrapped it.
+struct Ended {
+    line: Vec<char>,
+    /// How many lines were done before it.
+    before: usize,
+    /// The column the console went back to, near its edge.
+    back_to: Option<usize>,
+}
+
+impl Ended {
+    /// Where the line goes on when `c` comes after a jump back to its edge. Once its rows scroll, a Windows console
+    /// wraps a line so: a line break, that jump, and the character at the edge once more, with any accent on it.
+    fn edge(&self, c: char) -> Option<usize> {
+        const MOST_ACCENTS: usize = 3;
+        let end = self.line.len();
+        let at = self.line.iter().rposition(|&last| last == c)?;
+        let accents = &self.line[at + 1..];
+        (end - at <= 1 + MOST_ACCENTS && accents.iter().all(|a| !a.is_ascii())).then_some(at)
+    }
 }
 
 #[derive(Default)]
@@ -23,10 +50,23 @@ struct Screen {
     line: Vec<char>,
     column: usize,
     places: usize,
+    ended: Option<Ended>,
 }
 
 impl Screen {
     fn put(&mut self, c: char) {
+        if let Some(ended) = self.ended.take()
+            && let Some(column) = ended.back_to
+        {
+            match ended.edge(c) {
+                Some(edge) => {
+                    self.done.truncate(ended.before);
+                    self.line = ended.line;
+                    self.column = edge;
+                }
+                None => self.go(column),
+            }
+        }
         if self.line.len() <= self.column {
             self.places += self.column + 1 - self.line.len();
             self.line.resize(self.column + 1, ' ');
@@ -41,13 +81,35 @@ impl Screen {
     }
 
     fn end_line(&mut self) {
-        let line: String = self.line.drain(..).collect();
-        let line = line.trim_end();
+        let before = self.done.len();
+        let line = std::mem::take(&mut self.line);
+        let text: String = line.iter().collect();
+        let text = text.trim_end();
         // One empty line says as much as many.
-        if !line.is_empty() || self.done.last().is_some_and(|last| !last.is_empty()) {
-            self.done.push(line.to_owned());
+        if !text.is_empty() || self.done.last().is_some_and(|last| !last.is_empty()) {
+            self.done.push(text.to_owned());
         }
         self.column = 0;
+        self.ended = Some(Ended {
+            line,
+            before,
+            back_to: None,
+        });
+    }
+
+    /// Whether the last line may go on: it has no end yet, or it fills the console, which may have wrapped it.
+    fn is_open(&self) -> bool {
+        // A wide character takes two columns, and anything but plain letters counts as one, so rather too many lines are open than too few.
+        let columns = |line: &[char]| {
+            line.iter()
+                .map(|c| if c.is_ascii() { 1 } else { 2 })
+                .sum::<usize>()
+        };
+        !self.line.is_empty()
+            || self
+                .ended
+                .as_ref()
+                .is_some_and(|e| e.back_to.is_some() || columns(&e.line) >= EDGE)
     }
 
     /// The moves a console draws its lines with; colours and modes change no text.
@@ -60,11 +122,22 @@ impl Screen {
             'D' => self.column = self.column.saturating_sub(steps),
             'G' => self.go(steps - 1),
             'A' | 'B' | 'E' | 'F' | 'H' | 'd' | 'f' => {
-                self.end_line();
-                if matches!(last, 'H' | 'f') {
-                    let column = numbers.next().flatten().unwrap_or(1).max(1);
-                    self.go(column - 1);
+                let column = match last {
+                    'H' | 'f' => numbers.next().flatten().unwrap_or(1).max(1) - 1,
+                    _ => 0,
+                };
+                // Which it is, a wrapped line or a place on its own, shows with the next character.
+                if column >= EDGE - 1
+                    && self.line.is_empty()
+                    && let Some(ended) = &mut self.ended
+                {
+                    ended.back_to = Some(column);
+                    return;
                 }
+                self.end_line();
+                // Only a line break can be the console's own.
+                self.ended = None;
+                self.go(column);
             }
             'K' => match first.unwrap_or(0) {
                 0 => self.line.truncate(self.column),
@@ -115,6 +188,7 @@ pub fn plain(bytes: &[u8]) -> Plain {
     let mut chars = text.chars().peekable();
     let mut screen = Screen::default();
     let mut whole = true;
+    let mut open = false;
     while let Some(c) = chars.next() {
         if screen.places > MOST_PLACES {
             // The line it stopped in may have been drawn over next, so it is no line anyone saw.
@@ -132,6 +206,9 @@ pub fn plain(bytes: &[u8]) -> Plain {
             c => screen.put(c),
         }
     }
+    if whole {
+        open = screen.is_open();
+    }
     screen.end_line();
     while screen.done.last().is_some_and(String::is_empty) {
         screen.done.pop();
@@ -139,6 +216,7 @@ pub fn plain(bytes: &[u8]) -> Plain {
     Plain {
         lines: screen.done,
         whole,
+        open,
     }
 }
 
@@ -150,6 +228,82 @@ mod tests {
         let read = super::plain(bytes);
         assert!(read.whole);
         read.lines
+    }
+
+    /// What ConPTY sent for a console of 120 columns and 40 rows, once it had scrolled.
+    fn wrapped(name: &str) -> Vec<String> {
+        let (z, y, b) = (|n| "z".repeat(n), |n| "y".repeat(n), |n| "B".repeat(n));
+        plain(
+            match name {
+                "two edges" => format!(
+                    "{}\r\n\x1b[39;120H{} key abcd1\r\n\x1b[39;120H1234 end\r\nnext\r\n",
+                    z(120),
+                    z(111)
+                ),
+                "wide past the edge" => {
+                    format!("{} \r\n\x1b[39;120H \u{65e5}\u{672c} end\r\nnext\r\n", z(119))
+                }
+                "wide at the edge" => format!(
+                    "{}\u{65e5}\r\n\x1b[39;119H\u{65e5}\u{672c} end\r\nnext\r\n",
+                    z(118)
+                ),
+                "colour" => format!(
+                    "{}\x1b[31mabcd\x1b[m\r\n\x1b[31m\x1b[39;120Hd1234\x1b[mefgh end\x1b[K\r\nnext\r\n",
+                    z(116)
+                ),
+                "an accent" => format!(
+                    "{}e\u{301}\r\n\x1b[39;120He\u{301}f end\r\nnext\r\n",
+                    z(119)
+                ),
+                "a space" => format!("{} \r\n\x1b[39;120H second\r\nnext\r\n", y(119)),
+                "own lines" => format!("{0}\x1b[40;1H\n{0}\x1b[40;1H\nnext\r\n", b(120)),
+                "own lines before it scrolls" => format!("{0}\r\n{0}\r\nnext\r\n", b(120)),
+                // PowerShell ends such a line with the jump and nothing new.
+                "own line of PowerShell" => {
+                    format!("{}\r\n\x1b[39;120HB\r\nnext\r\n", b(120))
+                }
+                _ => panic!("{name}"),
+            }
+            .as_bytes(),
+        )
+    }
+
+    #[test]
+    fn a_line_that_the_console_wrapped_is_one_line_again() {
+        for (name, line) in [
+            ("two edges", format!("{} key abcd1234 end", "z".repeat(230))),
+            (
+                "wide past the edge",
+                format!("{} \u{65e5}\u{672c} end", "z".repeat(119)),
+            ),
+            (
+                "wide at the edge",
+                format!("{}\u{65e5}\u{672c} end", "z".repeat(118)),
+            ),
+            ("colour", format!("{}abcd1234efgh end", "z".repeat(116))),
+            ("an accent", format!("{}e\u{301}f end", "z".repeat(119))),
+            ("a space", format!("{} second", "y".repeat(119))),
+            ("own line of PowerShell", "B".repeat(120)),
+        ] {
+            assert_eq!(wrapped(name), [line, "next".to_owned()], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_programs_own_full_line_stays_apart() {
+        for name in ["own lines", "own lines before it scrolls"] {
+            let mut lines = wrapped(name);
+            lines.retain(|line| !line.is_empty());
+            assert_eq!(lines, ["B".repeat(120), "B".repeat(120), "next".to_owned()]);
+        }
+    }
+
+    #[test]
+    fn a_jump_to_the_edge_that_repeats_nothing_starts_a_line() {
+        assert_eq!(plain(b"ab\r\n\x1b[9;120Hx\r\n")[0], "ab");
+        assert_eq!(plain(b"ab\r\n\x1b[9;120H\r\nc")[2..], ["c"]);
+        assert_eq!(plain(b"ab\r\n\x1b[9;3Hb\r\n"), ["ab", "", "  b"]);
+        assert_eq!(plain(b"ab\x1b[8;1H\x1b[9;120Hbc\r\n")[0], "ab");
     }
 
     #[test]

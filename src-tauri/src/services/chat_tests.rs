@@ -686,3 +686,96 @@ fn a_start_looks_again_when_its_folder_was_changed_meanwhile() {
     assert!(!desk.control("api", id, Action::Stop).1);
     desk.services.stop_all();
 }
+
+/// Prints 60 lines, so the console scrolls, then a line that the secret crosses the console's edge in.
+#[cfg(windows)]
+const WRAPS: &str = "$env:API_KEY='abcd1234efgh5678'; 1..60; Write-Output ('z' * 109 + ' key ' + $env:API_KEY + ' end'); Write-Output ('y' * 230 + ' key ' + $env:API_KEY + ' end'); exit 3";
+#[cfg(unix)]
+const WRAPS: &str = "export API_KEY=abcd1234efgh5678; seq 60; z=$(printf 'z%.0s' $(seq 109)); echo \"$z key $API_KEY end\"; echo \"$z$z$z key $API_KEY end\"; exit 3";
+
+#[test]
+fn a_secret_that_the_console_wraps_reaches_no_chat() {
+    let desk = desk(LONG);
+    let id = desk.add("site", Some("web"), WRAPS);
+
+    let (started, error) = desk.control("web", id, Action::Start);
+
+    assert!(error && started.contains("exit code 3"), "{started}");
+    for said in [started, desk.read("web", id)] {
+        assert_eq!(said.matches(" key [hidden] end").count(), 2, "{said}");
+        for half in ["abcd", "1234", "efgh", "5678"] {
+            assert!(!said.contains(half), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_secret_is_hidden_wherever_the_edge_cuts_it_and_whatever_has_come_so_far() {
+    const SECRET: &str = "abcd1234efgh5678";
+    let command = format!("app --token {SECRET}");
+    for at in 1..SECRET.len() {
+        let line = format!("{} {}", "z".repeat(119 - at), &SECRET[..at]);
+        // As the console sends it: the character at the edge comes again after the jump.
+        let rest = format!("{} end\r\nnext\r\n", &SECRET[at - 1..]);
+        let jump = "\r\n\x1b[39;120H";
+        for (chunks, all) in [
+            (vec![line.as_str(), jump, &rest], true),
+            (
+                vec![
+                    line.as_str(),
+                    "\x1b[m\r\n\x1b[31m",
+                    "\x1b[39;120H\x1b[32m",
+                    &rest,
+                ],
+                true,
+            ),
+            // Read before the second half has come.
+            (vec![line.as_str()], false),
+            (vec![line.as_str(), "\r\n"], false),
+            (vec![line.as_str(), jump], false),
+        ] {
+            let desk = desk(SHORT);
+            let id = desk.add("site", Some("web"), &command);
+            desk.prints(id, &chunks);
+
+            let said = desk.read("web", id);
+
+            let shown = if all {
+                "z [hidden] end\nnext"
+            } else {
+                "z [hidden]"
+            };
+            assert!(said.ends_with(shown), "{at} {chunks:?}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_secret_whose_first_half_was_dropped_or_never_finished_is_hidden() {
+    let command = "app --token abcd1234efgh5678";
+    let fill = "y".repeat(2 * 1024 * 1024 - 60);
+    let dropped = desk(SHORT);
+    let id = dropped.add("site", Some("web"), command);
+    let start = format!("{} key abcd12\r\n", "z".repeat(109));
+    dropped.prints(id, &[&start, "\x1b[39;120H234efgh5678 end\r\n", &fill]);
+    let said = dropped.read("web", id);
+    assert!(said.contains("[hidden] end"), "{}", &said[..300]);
+    assert!(
+        !said.contains("234") && !said.contains("key"),
+        "{}",
+        &said[..300]
+    );
+
+    // A stop cut the first run short, and the second one goes on below it.
+    let stopped = desk(SHORT);
+    let id = stopped.add("site", Some("web"), command);
+    stopped.prints(
+        id,
+        &[
+            "key abcd1234ef",
+            "\x1b[2m--- started ---\x1b[0m\r\nready\r\n",
+        ],
+    );
+    let said = stopped.read("web", id);
+    assert!(said.ends_with("ready") && !said.contains("abcd"), "{said}");
+}
