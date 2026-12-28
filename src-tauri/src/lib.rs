@@ -27,6 +27,7 @@ mod quit;
 mod reach;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod relaunch;
+mod reopen;
 mod run;
 mod saved;
 mod services;
@@ -204,6 +205,8 @@ pub fn run() {
             commands::pty_kill,
             commands::resume_chat,
             commands::tab_new_chat,
+            reopen::closed_tab_open_in,
+            reopen::tab_bring_back,
             commands::tab_chat_size,
             commands::reopen_as_claude,
             commands::tab_env,

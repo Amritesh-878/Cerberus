@@ -114,6 +114,8 @@ struct State {
     last_list: ListNo,
     /// What each chat was last shown, in memory only.
     seen: HashMap<Key, Vec<Item>>,
+    /// Closed tabs on their way back, whose waiting lists stay though nothing else knows them for a moment.
+    coming: HashSet<TabId>,
 }
 
 impl State {
@@ -243,6 +245,7 @@ impl Checklists {
             at: HashMap::new(),
             last_list: 0,
             seen: HashMap::new(),
+            coming: HashSet::new(),
         };
         if let Tabs::Saved(tabs) = tabs {
             for (tab, chat) in tabs {
@@ -318,7 +321,9 @@ impl Checklists {
     /// Drops what waited with tabs that are gone from the tabs file, which holds `on_disk`, and from the window.
     pub fn keep(&self, on_disk: &HashSet<TabId>) {
         let mut state = self.state();
-        let stays = |tab: TabId| on_disk.contains(&tab) || self.host.known(tab);
+        let coming = state.coming.clone();
+        let stays =
+            |tab: TabId| on_disk.contains(&tab) || coming.contains(&tab) || self.host.known(tab);
         state.at.retain(|tab, _| stays(*tab));
         state.seen.retain(|key, _| match key {
             Key::Tab(tab) => stays(*tab),
@@ -342,6 +347,26 @@ impl Checklists {
         self.settle(&mut state);
         for tab in tabs {
             self.host.changed(tab, &state.shown(tab));
+        }
+    }
+
+    /// The closed tab is about to come back: what waits with it stays until `came_back`.
+    pub fn hold(&self, closed: TabId) {
+        self.state().coming.insert(closed);
+    }
+
+    /// `tab` is the closed one again, so what waited with that waits with it; `None` when it couldn't come back.
+    pub fn came_back(&self, closed: TabId, tab: Option<TabId>) {
+        let mut state = self.state();
+        state.coming.remove(&closed);
+        let Some(tab) = tab else { return };
+        state.at.remove(&closed);
+        let before = state.shown(tab);
+        state.hand_over(&Key::Tab(closed), &Key::Tab(tab));
+        self.settle(&mut state);
+        let now = state.shown(tab);
+        if now != before {
+            self.host.changed(tab, &now);
         }
     }
 

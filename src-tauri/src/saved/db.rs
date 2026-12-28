@@ -264,6 +264,7 @@ impl Db {
             ended,
             env,
             moved: HashMap::new(),
+            closed: HashMap::new(),
         })
     }
 
@@ -346,6 +347,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
         snapshot.tree.tabs.swap(0, 2);
 
@@ -363,6 +365,7 @@ mod tests {
             ended: HashSet::from([3]),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -416,6 +419,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -460,6 +464,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -713,6 +718,7 @@ mod tests {
                 ended: HashSet::new(),
                 env: HashMap::new(),
                 moved: HashMap::new(),
+                closed: HashMap::new(),
             }
         );
     }
@@ -727,6 +733,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
         Db::open(&path).unwrap().write(&snapshot).unwrap();
 
@@ -747,6 +754,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         })
         .unwrap();
 
