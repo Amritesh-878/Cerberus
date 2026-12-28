@@ -466,3 +466,41 @@ test("a claude started in a shell tab still gets the shell's quoting, since the 
     String.raw`'C:\My Files\$(x).png' `,
   ]);
 });
+
+test("a file dropped on the shell of a chat that ended while it asked is typed there", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+  emit(app.pty.spawned, 0, { state: "asking" });
+  emit(app.pty.spawned, 0, { exitCode: 0, ended: true });
+  await settle();
+  await settle();
+
+  await fileDrag(() => pane(root, 3).querySelector(".terminal"), "drop", [
+    ...DROPPED,
+  ]);
+
+  expect(root.textContent).not.toContain("Answer the chat's question first.");
+  expect(writes).toHaveLength(1);
+});
+
+test("a chat typed in a shell that ended while it asked holds back no drop either", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+  emit(
+    app.pty.spawned,
+    0,
+    { chat: "started", cwd: null, wrapped: true, cli: "claude" },
+    { chat: "kept" },
+    { state: "asking" },
+    { chat: "ended", saved: true },
+  );
+  await settle();
+
+  await fileDrag(() => pane(root, 3).querySelector(".terminal"), "drop", [
+    ...DROPPED,
+  ]);
+
+  expect(writes).toHaveLength(1);
+});

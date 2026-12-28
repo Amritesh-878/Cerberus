@@ -623,3 +623,26 @@ test("the keys are listed, and keys the user gave to something else stay there",
   expect(mine.find((b) => b.shortcut === "reopenTab")?.keys).toBe("");
   expect(shortcutFor({ ...z, metaKey: false }, "other", mine)).toBe("findChat");
 });
+
+test("a chat typed in a shell just before it closed comes back as that chat's tab, in its folder", async () => {
+  const core = closing();
+  const root = await core.start();
+  await close(root, "shell");
+  const cwd = String.raw`C:\code\typed`;
+  core.back = () => ({
+    kind: "here",
+    ended: false,
+    typed: { cli: "claude", cwd },
+  });
+
+  await reopen();
+
+  expect(activeTitle(root)).toBe("shell");
+  expect(row(root, "shell").querySelector(".icon-claude")).not.toBeNull();
+  expect(field(core.pty.spawned.at(-1), "request")).toMatchObject({
+    program: String.raw`C:\bin\claude.exe`,
+    cwd,
+  });
+  const saved = JSON.stringify(field(core.of("tree_save").at(-1), "tree"));
+  expect(saved).toContain(JSON.stringify(cwd));
+});

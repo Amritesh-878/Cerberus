@@ -403,6 +403,8 @@ export function createTabs(
   // The tab's chat ended by itself, so it now runs the shell until Resume chat.
   const chatEnded = (id: TabId) => {
     notify(id, { state: "ended" });
+    // Its last word may have been a question, which would hold back what is dropped on the shell.
+    inputs.lastState.delete(id);
     markEnded(id, true);
     setBoard((b) => cleared(b, id));
   };

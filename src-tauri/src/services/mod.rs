@@ -271,6 +271,18 @@ impl Services {
         self.inner.view()
     }
 
+    /// Each saved service's name and folder, running or not; `None` when the saved list did not read whole.
+    pub fn folders(&self) -> Option<Vec<(String, PathBuf)>> {
+        self.inner.store.read_all().then(|| {
+            let home = &self.inner.home;
+            let state = self.inner.state();
+            let services = state.saved.services.iter();
+            services
+                .map(|s| (s.name.clone(), s.folder.as_ref().unwrap_or(home).clone()))
+                .collect()
+        })
+    }
+
     pub fn add(&self, draft: &Draft) -> Result<View, StoreError> {
         self.add_one(draft)?;
         Ok(self.inner.changed())

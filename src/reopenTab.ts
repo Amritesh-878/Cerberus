@@ -4,13 +4,20 @@ import { batch, createSignal } from "solid-js";
 import { isRemoved } from "./accounts";
 import type { AppSetup } from "./appSetup";
 import { withClosed } from "./closedTabs";
+import { startedByHand } from "./handChat";
 import { installed } from "./tab";
 import type { Tabs } from "./tabsState";
 import type { TabId } from "./tree";
 
 /** What the core did: the chat is in the new tab, or another tab has it. */
 type Reopened =
-  { kind: "here"; ended: boolean } | { kind: "openIn"; tab: TabId };
+  | {
+      kind: "here";
+      ended: boolean;
+      /** Its chat was typed in its shell just before it closed, so the page has it as that shell. */
+      typed: { cli: "claude" | "agy"; cwd: string | null } | null;
+    }
+  | { kind: "openIn"; tab: TabId };
 
 /** Brings closed tabs back, the last one first. */
 export function createReopen(setup: AppSetup, tabs: Tabs) {
@@ -78,6 +85,11 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
       }
       if (!tabs.tabById(added)) return;
       batch(() => {
+        if (done.typed) {
+          const { cli, cwd } = done.typed;
+          const choice = installed(programs, cli);
+          setTree(startedByHand(tree(), added, cli, choice, cwd));
+        }
         tabs.markEnded(added, done.ended);
         tabs.letStart(added);
       });

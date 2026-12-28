@@ -167,6 +167,18 @@ pub fn slug(cwd: &str) -> String {
         .collect()
 }
 
+/// Whether `project`, a folder's name under `projects/`, is where Claude Code keeps the chats of `cwd`.
+pub fn is_project_of(project: &str, cwd: &str) -> bool {
+    // Claude Code slugs the folder in the case it was started with, which a case-blind file system lets differ.
+    let project = project.to_ascii_lowercase();
+    let slug = slug(cwd).to_ascii_lowercase();
+    if slug.len() <= SLUG_MAX {
+        project == slug
+    } else {
+        project.starts_with(&format!("{}-", &slug[..SLUG_MAX]))
+    }
+}
+
 /// The chat's transcript, or `None` when it is gone and `--resume` would fail.
 pub fn transcript(config_dir: &Path, cwd: &str, session_id: &str) -> Option<PathBuf> {
     if !is_session_id(session_id) {
@@ -181,19 +193,10 @@ pub fn transcript(config_dir: &Path, cwd: &str, session_id: &str) -> Option<Path
             return Some(exact);
         }
     }
-    // Claude Code slugs the folder in the case it was started with, which a case-blind file system lets differ.
-    let prefix = format!("{}-", &slug[..slug.len().min(SLUG_MAX)]);
     fs::read_dir(&projects)
         .ok()?
         .filter_map(Result::ok)
-        .filter(|entry| {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if slug.len() <= SLUG_MAX {
-                name == slug.to_ascii_lowercase()
-            } else {
-                name.starts_with(&prefix.to_ascii_lowercase())
-            }
-        })
+        .filter(|entry| is_project_of(&entry.file_name().to_string_lossy(), cwd))
         .map(|entry| entry.path().join(&file))
         .find(|p| p.is_file())
 }

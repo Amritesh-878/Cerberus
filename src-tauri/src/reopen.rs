@@ -12,7 +12,7 @@ use crate::checklist::Checklists;
 use crate::findchat::app::open_chats;
 use crate::handover::{LAST_LOOK_WAIT, RunningTabs};
 use crate::pty::PtyManager;
-use crate::saved::{NotBack, Saved, TabId};
+use crate::saved::{Back, NotBack, Saved, TabId, TypedChat};
 use crate::sessions::{ChatId, Cli};
 
 #[derive(Debug, thiserror::Error)]
@@ -43,8 +43,11 @@ impl Serialize for ReopenError {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reopened {
-    /// `ended`: the chat had ended, so the tab starts as its shell.
-    Here { ended: bool },
+    /// `ended`: the chat had ended, so the tab starts as its shell. `typed`: the page has yet to hear what the tab became.
+    Here {
+        ended: bool,
+        typed: Option<TypedChat>,
+    },
     /// Another tab has the chat by now, and nothing was brought anywhere.
     OpenIn { tab: TabId },
 }
@@ -111,8 +114,8 @@ fn bring_back(
     if let Some(tab) = open_in(saved, open, closed) {
         return Ok(Reopened::OpenIn { tab });
     }
-    let ended = saved.bring_back(closed, tab)?;
-    Ok(Reopened::Here { ended })
+    let Back { ended, typed } = saved.bring_back(closed, tab)?;
+    Ok(Reopened::Here { ended, typed })
 }
 
 /// The tab that has a closed tab's chat open, so the key can go there and open nothing.
@@ -159,6 +162,11 @@ mod tests {
     use crate::saved::tests::{OTHER_SESSION, SESSION, project, tab};
     use crate::saved::{EnvEdit, SavedTree};
 
+    const HERE: Reopened = Reopened::Here {
+        ended: false,
+        typed: None,
+    };
+
     fn tree(ids: &[TabId]) -> SavedTree {
         SavedTree {
             projects: vec![project(1, "alpha")],
@@ -193,7 +201,7 @@ mod tests {
 
         let done = bring_back(&saved, || true, nowhere, 3, 9).unwrap();
 
-        assert_eq!(done, Reopened::Here { ended: false });
+        assert_eq!(done, HERE);
         assert_eq!(saved.session_of(9, Cli::Claude).as_deref(), Some(SESSION));
         assert_eq!(saved.env_of(9)[0].value, "FAKE-SECRET");
         assert!(saved.closed_chat(3).is_none(), "once only");
@@ -215,7 +223,13 @@ mod tests {
 
         let done = bring_back(&saved, || true, nowhere, 3, 9).unwrap();
 
-        assert_eq!(done, Reopened::Here { ended: true });
+        assert_eq!(
+            done,
+            Reopened::Here {
+                ended: true,
+                typed: None,
+            }
+        );
         assert!(saved.is_ended(9));
     }
 
@@ -231,6 +245,86 @@ mod tests {
 
         bring_back(&saved, last_look, nowhere, 3, 9).unwrap();
 
+        let chat = saved.session_of(9, Cli::Claude);
+        assert_eq!(chat.as_deref(), Some(OTHER_SESSION));
+    }
+
+    /// Tab 3 as a shell in `cwd`, closed as the page last knew it.
+    fn shell(cwd: &str) -> SavedTree {
+        let mut tree = tree(&[3]);
+        tree.tabs[0].program = "powershell".to_owned();
+        tree.tabs[0].cwd = Some(cwd.to_owned());
+        tree
+    }
+
+    /// The same shell under its new id.
+    fn again(cwd: &str) -> SavedTree {
+        let mut tree = shell(cwd);
+        tree.tabs[0].id = 9;
+        tree
+    }
+
+    #[test]
+    fn a_chat_typed_in_a_shell_comes_back_as_the_tabs_own_before_or_after_the_close() {
+        for (cli, seen_late) in [(Cli::Claude, true), (Cli::Claude, false), (Cli::Agy, true)] {
+            let dir = TestDir::new();
+            let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+            let folder = dir.path().join("work").to_string_lossy().into_owned();
+            saved.save(shell("C:/shell")).unwrap();
+            let type_it = || saved.keep_typed(3, ChatId::new(cli, SESSION), Some(&folder));
+            if !seen_late {
+                type_it();
+            }
+            saved.save_keeping(tree(&[]), &[3]).unwrap();
+            // The page never heard of the chat, so it opens the shell it knew.
+            saved.save_keeping(again("C:/shell"), &[3]).unwrap();
+            let last_look = || {
+                if seen_late {
+                    type_it();
+                }
+                true
+            };
+
+            let done = bring_back(&saved, last_look, nowhere, 3, 9).unwrap();
+
+            let typed = Some(TypedChat {
+                cli,
+                cwd: Some(folder.clone()),
+            });
+            assert_eq!(
+                done,
+                Reopened::Here {
+                    ended: false,
+                    typed
+                }
+            );
+            assert_eq!(saved.session_of(9, cli).as_deref(), Some(SESSION));
+            // A save the page sent before it heard changes neither.
+            saved.save_keeping(again("C:/shell"), &[]).unwrap();
+            let tab = saved.tab(9).unwrap();
+            assert_eq!(tab.program, cli.name());
+            assert_eq!(tab.cwd, Some(folder));
+        }
+    }
+
+    #[test]
+    fn a_new_chat_typed_in_an_ended_ones_shell_is_the_one_that_comes_back() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(tree(&[3])).unwrap();
+        saved.set_session(3, Cli::Claude, SESSION);
+        saved.set_ended(3, true);
+        saved.save_keeping(tree(&[]), &[3]).unwrap();
+        saved.save_keeping(tree(&[9]), &[3]).unwrap();
+        let last_look = || {
+            saved.keep_typed(3, ChatId::new(Cli::Claude, OTHER_SESSION), None);
+            true
+        };
+
+        let done = bring_back(&saved, last_look, nowhere, 3, 9).unwrap();
+
+        assert_eq!(done, HERE);
+        assert!(!saved.is_ended(9));
         let chat = saved.session_of(9, Cli::Claude);
         assert_eq!(chat.as_deref(), Some(OTHER_SESSION));
     }

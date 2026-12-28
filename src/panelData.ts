@@ -61,14 +61,29 @@ export type Refusal =
   | "main"
   | "locked"
   | "dirty"
+  | "unnamed"
   | "unread"
   | "inUse"
+  | "service"
+  | "project"
   | "unknown"
   | "failed"
+  | "emptied"
+  | "partly"
   | "moved"
+  | "ignored"
   | "noTabs";
 
-export interface Worktree {
+/** What uses a worktree: its folder, or one below it. */
+export interface WorktreeUsers {
+  /** Tabs whose folder or added folder is inside it. */
+  tabs: number[];
+  /** Saved services there by name, running or not. */
+  services: string[];
+  projects: string[];
+}
+
+export interface Worktree extends WorktreeUsers {
   path: string;
   name: string;
   /** `null` when detached, and `commit` names it. */
@@ -82,13 +97,19 @@ export interface Worktree {
   pr: { number: number; state: PrRow["state"] } | null;
   /** Its branch tracked a remote branch that is gone. */
   gone: boolean;
-  /** Tabs whose folder or added folder is inside it. */
-  tabs: number[];
   stale: boolean;
   refusal: Refusal | null;
+  /** Files git ignores that a removal deletes and no build makes again. */
+  ignored: {
+    names: string[];
+    /** How many more there are than `names`. */
+    more: number;
+    /** Stands for the whole list; sent back so only what was shown is deleted. */
+    list: string;
+  } | null;
 }
 
-export interface Removed {
+export interface Removed extends WorktreeUsers {
   path: string;
   name: string;
   /** Why it is still there; `null` once removed. */
@@ -133,7 +154,7 @@ export function panelWritten(tab: number): Promise<Written[]> {
 /** A repo's Worktrees list as the core drew it. */
 export interface WorktreeView {
   rows: Worktree[];
-  /** "Removed <name>, merged in #<n>", one per automatic removal, oldest first. */
+  /** What automatic removals did or could not finish, a line each, oldest first. */
   cleaned: string[];
   /** The repo is the tab's project's, which its automatic removal setting covers. */
   projectRepo: boolean;
@@ -155,9 +176,16 @@ export function cleanMergedNow(project: number): Promise<void> {
 export function removeWorktrees(
   tab: number,
   folder: string,
-  paths: string[],
+  list: readonly Worktree[],
 ): Promise<Removed[]> {
-  return invoke<Removed[]>("panel_remove_worktrees", { tab, folder, paths });
+  return invoke<Removed[]>("panel_remove_worktrees", {
+    tab,
+    folder,
+    agreed: list.map((w) => ({
+      path: w.path,
+      ignored: w.ignored?.list ?? null,
+    })),
+  });
 }
 
 /** Where a PR row came from: the folder it was read through and the repo the card showed for it. */

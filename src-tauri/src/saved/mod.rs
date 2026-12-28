@@ -232,15 +232,33 @@ struct ClosedTab {
     chat: Option<ChatId>,
     ended: bool,
     env: Vec<EnvVar>,
+    /// Where its chat works, which the page may not have heard yet.
+    cwd: Option<String>,
+}
+
+/// What came back with a closed tab, for the page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Back {
+    pub ended: bool,
+    pub typed: Option<TypedChat>,
+}
+
+/// A chat typed in a shell that closed before the page heard of it: the CLI and folder the tab is on now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TypedChat {
+    pub cli: Cli,
+    pub cwd: Option<String>,
 }
 
 impl Snapshot {
     /// Forgets what the tabs that `tree` lacks had, but for those in `closed`, which can still come back.
     fn close_tabs(&mut self, tree: &SavedTree, closed: &[TabId]) {
         let kept: HashSet<_> = tree.tabs.iter().map(|t| t.id).collect();
-        for tab in self.tree.tabs.iter().map(|t| t.id) {
+        for SavedTab { id: tab, cwd, .. } in &self.tree.tabs {
+            let tab = *tab;
             if !kept.contains(&tab) && closed.contains(&tab) {
                 let had = ClosedTab {
+                    cwd: cwd.clone(),
                     chat: self.sessions.remove(&tab),
                     ended: self.ended.contains(&tab),
                     env: self.env.remove(&tab).unwrap_or_default(),
@@ -265,6 +283,19 @@ impl Snapshot {
                 }
             }
         }
+    }
+
+    /// Gives a saved tab a chat typed in its shell, with the folder it works in when that is known.
+    fn type_chat(&mut self, tab: TabId, chat: &ChatId, cwd: Option<String>) {
+        if let Some(saved) = self.tree.tabs.iter_mut().find(|t| t.id == tab)
+            && let Some(cwd) = cwd.filter(|cwd| saved.cwd.as_ref() != Some(cwd))
+        {
+            let before = saved.cwd.replace(cwd.clone());
+            self.moved.insert(tab, (before, Some(cwd)));
+        }
+        self.sessions.insert(tab, chat.clone());
+        self.ended.remove(&tab);
+        self.follow_chats();
     }
 
     /// Puts each tab on the CLI its chat belongs to, or that chat could never be resumed from it.
@@ -546,16 +577,16 @@ impl Saved {
         let cwd = cwd.map(crate::sessions::on_disk_case);
         {
             let mut snapshot = lock(&live.snapshot);
-            let Some(saved) = snapshot.tree.tabs.iter_mut().find(|t| t.id == tab) else {
+            // The last look at the shell can come after its tab closed, and the tab may still come back.
+            if let Some(closed) = snapshot.closed.get_mut(&tab) {
+                closed.chat = Some(chat.clone());
+                closed.ended = false;
+                closed.cwd = cwd.or(closed.cwd.take());
+            } else if snapshot.tree.tabs.iter().any(|t| t.id == tab) {
+                snapshot.type_chat(tab, &chat, cwd);
+            } else {
                 return;
-            };
-            if let Some(cwd) = cwd.filter(|cwd| saved.cwd.as_ref() != Some(cwd)) {
-                let before = saved.cwd.replace(cwd.clone());
-                snapshot.moved.insert(tab, (before, Some(cwd)));
             }
-            snapshot.sessions.insert(tab, chat.clone());
-            snapshot.ended.remove(&tab);
-            snapshot.follow_chats();
         }
         live.tell_chat(tab, Some(&chat));
         live.changed();
@@ -675,6 +706,18 @@ impl Saved {
         })
     }
 
+    /// Every tab's folder and every project's, tabs first.
+    pub fn all_folders(&self) -> Vec<String> {
+        let Ok(live) = self.live() else {
+            return Vec::new();
+        };
+        let snapshot = lock(&live.snapshot);
+        let tree = &snapshot.tree;
+        let tabs = tree.tabs.iter().filter_map(|t| t.cwd.clone());
+        tabs.chain(tree.projects.iter().map(|p| p.folder.clone()))
+            .collect()
+    }
+
     /// The saved tabs on an account, as "project / tab", so removing it can name them.
     pub fn tabs_on(&self, account: AccountId) -> Vec<String> {
         let Ok(live) = self.live() else {
@@ -758,10 +801,10 @@ impl Saved {
         lock(&live.snapshot).closed.get(&tab)?.chat.clone()
     }
 
-    /// Gives `tab` what the closed one had, or keeps it for `tab` if that is closed by now too; whether the chat had ended.
-    pub fn bring_back(&self, closed: TabId, tab: TabId) -> Result<bool, NotBack> {
+    /// Gives `tab` what the closed one had, or keeps it for `tab` if that is closed by now too.
+    pub fn bring_back(&self, closed: TabId, tab: TabId) -> Result<Back, NotBack> {
         let live = self.live().map_err(|_| NotBack::Off)?;
-        let (chat, ended) = {
+        let (chat, back) = {
             let mut snapshot = lock(&live.snapshot);
             let again = snapshot.closed.contains_key(&tab);
             if !again && !snapshot.tree.tabs.iter().any(|t| t.id == tab) {
@@ -775,10 +818,18 @@ impl Saved {
             drop(found);
             if again {
                 snapshot.closed.insert(tab, had);
-                return Ok(false);
+                return Ok(Back::default());
             }
+            let mut typed = None;
             if let Some(chat) = &had.chat {
-                snapshot.sessions.insert(tab, chat.clone());
+                let place = |s: &Snapshot| {
+                    let tab = s.tree.tabs.iter().find(|t| t.id == tab)?;
+                    Some((Cli::of_program(&tab.program), tab.cwd.clone()))
+                };
+                let as_sent = place(&snapshot);
+                snapshot.type_chat(tab, chat, had.cwd);
+                let now = place(&snapshot);
+                typed = now.filter(|now| as_sent.as_ref() != Some(now));
             }
             if had.ended {
                 snapshot.ended.insert(tab);
@@ -786,13 +837,15 @@ impl Saved {
             if !had.env.is_empty() {
                 snapshot.env.insert(tab, had.env);
             }
-            (had.chat, had.ended)
+            let typed = typed.and_then(|(cli, cwd)| Some(TypedChat { cli: cli?, cwd }));
+            let ended = had.ended;
+            (had.chat, Back { ended, typed })
         };
         if chat.is_some() {
             live.tell_chat(tab, chat.as_ref());
         }
         live.changed();
-        Ok(ended)
+        Ok(back)
     }
 
     /// Which tab has each of `cli`'s saved chats, so Find a chat can switch to it instead of opening it twice.

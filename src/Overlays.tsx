@@ -79,7 +79,7 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
             }}
             onResume={() => {
               closed();
-              tabs().resume(menu.tab);
+              app().closing.resume(menu.tab);
             }}
             startable={tabs().programDown(menu.tab)}
             onStartAgain={() => {

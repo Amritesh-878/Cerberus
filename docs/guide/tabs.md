@@ -54,7 +54,7 @@ Nothing starts by itself. When you open a tab, its chat resumes in the same fold
 
 ## When a chat ends
 
-If you type `/exit`, the tab turns into a shell in the same folder. Right-click it and choose **Resume chat** to go back.
+If you type `/exit`, the tab turns into a shell in the same folder. Right-click it and choose **Resume chat** to go back. That ends the shell, so Cerberus asks first if something still runs in it.
 
 ## Use `claude` in a shell tab
 

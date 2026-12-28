@@ -14,6 +14,6 @@ Words of five letters or more can have one typo, so `authentcation` still finds 
 
 ## Open what you found
 
-Press Enter or click a row. Cerberus switches to the chat's tab if it's open. Otherwise it resumes the chat in a new tab, on its own account and in its own folder. If that folder is gone, you can choose another one.
+Press Enter or click a row. Cerberus switches to the chat's tab if it's open. Otherwise it resumes the chat in a new tab, on its own account and in its own folder. If that folder is gone, you can choose another one. A chat you moved to another folder shows up once, as its newest copy, and opens there.
 
 Antigravity chats show up in the same list, but Cerberus can only match their titles.

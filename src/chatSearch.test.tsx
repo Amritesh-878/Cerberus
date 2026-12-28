@@ -83,7 +83,7 @@ const GONE: FoundChat = {
 
 function findCore(
   resume: (args: unknown) => unknown = () => null,
-  tabNow: () => number | null = () => null,
+  tabNow: () => number | null | Promise<number | null> = () => null,
 ) {
   const pty = ptyCore();
   const calls: { cmd: string; args: unknown }[] = [];
@@ -591,4 +591,72 @@ test("open tabs match each word's letters in order in a title, project, folder n
     [3, 1],
     [6, 1],
   ]);
+});
+
+/** Opens the dialog and picks its first chat, whose tab the core names only once `say` is called. */
+async function pickSlowly() {
+  let say: (tab: number | null) => void = () => undefined;
+  const slow = new Promise<number | null>((resolve) => {
+    say = resolve;
+  });
+  const find = findCore(undefined, () => slow);
+  const root = await openDialog(find);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  expect(find.of("chat_tab")).toHaveLength(1);
+  return { find, root, say };
+}
+
+test("a late answer for a picked chat opens nothing once the dialog is closed", async () => {
+  const { find, root, say } = await pickSlowly();
+  press("Escape");
+  await settle();
+  press("F", { ctrlKey: true, shiftKey: true });
+  await settle();
+
+  say(null);
+  await settle();
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(find.of("chat_resume")).toEqual([]);
+  expect(find.pty.spawned).toEqual([]);
+  expect(root.querySelector(".find-chat")).not.toBeNull();
+});
+
+test("a late answer that a tab has the chat shows nothing once the dialog is closed", async () => {
+  const { root, say } = await pickSlowly();
+  press("Escape");
+  await settle();
+
+  say(3);
+  await settle();
+
+  expect(activeTitle(root)).toBeUndefined();
+});
+
+test("a dialog closed while the core readies the chat leaves no tab behind", async () => {
+  let ready: (value: null) => void = () => undefined;
+  const find = findCore(
+    () =>
+      new Promise<null>((resolve) => {
+        ready = resolve;
+      }),
+  );
+  const root = await openDialog(find);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  await settle();
+  expect(find.of("chat_resume")).toHaveLength(1);
+  press("Escape");
+  await settle();
+
+  ready(null);
+  await settle();
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(find.pty.spawned).toEqual([]);
 });

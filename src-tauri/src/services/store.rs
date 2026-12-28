@@ -164,6 +164,8 @@ pub struct Store {
     path: PathBuf,
     /// Set when the file could not be read at all, so no save replaces what may still be fine.
     held: AtomicBool,
+    /// Set when the file held something that did not read, so what is here may not be every service.
+    lacks: AtomicBool,
 }
 
 impl Store {
@@ -171,6 +173,7 @@ impl Store {
         Self {
             path: dir.join("services.json"),
             held: AtomicBool::new(false),
+            lacks: AtomicBool::new(false),
         }
     }
 
@@ -183,6 +186,7 @@ impl Store {
             Err(e) => {
                 eprintln!("services: could not read the saved list: {}", e.kind());
                 self.held.store(true, Ordering::Release);
+                self.lacks.store(true, Ordering::Release);
                 return Saved::default();
             }
         };
@@ -217,7 +221,13 @@ impl Store {
         saved
     }
 
+    /// Whether every service the file held was read.
+    pub fn read_all(&self) -> bool {
+        !self.lacks.load(Ordering::Acquire)
+    }
+
     fn keep_aside(&self, bytes: &[u8]) {
+        self.lacks.store(true, Ordering::Release);
         if let Err(e) = fs::write(self.path.with_extension("json.bad"), bytes) {
             eprintln!(
                 "services: could not keep the unreadable list aside: {}",
