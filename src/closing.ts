@@ -19,6 +19,8 @@ export interface TabWork {
   unseen: boolean;
   /** For the core alone, which tells by them what began since. */
   marks: string[];
+  /** For the core alone: whether anything was typed in the shell since. */
+  line: [session: number, typed: number] | null;
 }
 
 /** One look at what a close would end; `work` is null when the core could not say. */

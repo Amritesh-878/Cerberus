@@ -19,6 +19,7 @@ import {
   type FoundChat,
   merged,
   startFind,
+  tabWith,
   whenText,
 } from "./chatSearch";
 import type { Mark } from "./fuzzy";
@@ -140,13 +141,12 @@ export function FindChat(props: {
   // Memos, since every row reads them and an arrow key would otherwise redo the match once per row.
   const shownTabs = createMemo((): TabHit[] => {
     const matched = matchTabs(props.tabs, query());
-    const viaChats = listed()
-      .map((chat) => chat.openIn)
-      .filter((id): id is number => id !== null)
-      .filter((id) => !matched.some((hit) => hit.tab.id === id))
-      .map((id) => props.tabs.find((t) => t.id === id))
-      .filter((tab) => tab !== undefined)
-      .map((tab) => ({ tab, marks: [] }));
+    const viaChats = listed().flatMap((chat) => {
+      const tab = props.tabs.find((t) => t.id === chat.openIn);
+      return tab && !matched.some((hit) => hit.tab.id === tab.id)
+        ? [{ tab, marks: [], chat }]
+        : [];
+    });
     return [...matched, ...viaChats];
   });
   const shownChats = createMemo(() =>
@@ -170,8 +170,33 @@ export function FindChat(props: {
   const pick = (at: number) => {
     const tabs = shownTabs();
     const hit = tabs[at];
-    if (hit) props.onSwitch(hit.tab.id);
+    if (hit) goTo(hit);
     else open(shownChats()[at - tabs.length]);
+  };
+  // A tab listed for its chat may have gone on to another since, and then the chat itself opens.
+  const goTo = ({ tab, chat }: TabHit) => {
+    if (!chat) {
+      props.onSwitch(tab.id);
+      return;
+    }
+    if (opening()) return;
+    setOpening(true);
+    setError(undefined);
+    tabWith(chat)
+      .finally(() => setOpening(false))
+      .then(
+        (has) => {
+          if (has !== null) {
+            props.onSwitch(has);
+            return;
+          }
+          const free = { ...chat, openIn: null };
+          add([free]);
+          open(free);
+        },
+        (failure: unknown) =>
+          setError(`Could not open the chat: ${String(failure)}`),
+      );
   };
 
   const accountName = (id: number | null) =>
@@ -465,7 +490,7 @@ export function FindChat(props: {
                 title={hit.tab.folder ?? undefined}
                 onPointerMove={() => setSelected(at())}
                 onClick={() => {
-                  props.onSwitch(hit.tab.id);
+                  goTo(hit);
                 }}
               >
                 <div class="find-line">

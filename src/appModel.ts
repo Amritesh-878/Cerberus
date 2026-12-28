@@ -429,6 +429,7 @@ export function createAppModel() {
       tabs.notify(id, state);
       tabs.setBoard((b) => reported(b, id, state, shown()));
     },
+    heldByQuestion,
     // Typed into the chat's input for the user to send; a shell tab or an ended chat gets nothing.
     typeIntoChat: (text: string) => {
       const id = chatShown();

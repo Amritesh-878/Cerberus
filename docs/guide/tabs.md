@@ -30,13 +30,13 @@ Ctrl+Shift+E (Cmd+Shift+E) folds the sidebar down to one icon per project. A dot
 
 ## Drop files into a chat
 
-Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter.
+Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter. While the chat is asking you something, a drop types nothing and the tab says to answer first.
 
 ## Close a tab
 
 Closing a tab ends its program and whatever that program started. If a chat is still working or a command is running, Cerberus tells you what would end and asks first.
 
-It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, `sleep` in Git Bash, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
+It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
 
 ### Bring a closed tab back
 

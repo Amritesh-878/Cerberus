@@ -114,15 +114,47 @@ fn below_in(listed: &[Listed], root: u32, since_ms: u64) -> Vec<u32> {
     )
 }
 
-/// The programs the shell `root`, started at `since_ms`, runs itself; `None` when Windows' process list can't be read.
+/// How often, and how far apart, a Git Bash is looked at while all it runs may only be drawing its prompt.
 #[cfg(windows)]
-pub fn commands_below(root: u32, since_ms: u64) -> Option<Vec<u32>> {
+const PROMPT_LOOKS: (u32, std::time::Duration) = (4, std::time::Duration::from_millis(150));
+
+/// The programs the shell `root`, running `program` since `since_ms`, runs itself; `None` when the system doesn't say.
+#[cfg(windows)]
+pub fn commands_below(program: &std::path::Path, root: u32, since_ms: u64) -> Option<Vec<u32>> {
     let listed = listed()?;
-    Some(commands_in(
-        &listed,
-        root,
-        &below_in(&listed, root, since_ms),
-    ))
+    let below = below_in(&listed, root, since_ms);
+    if !is_bash(&listed, root) {
+        return Some(commands_in(&listed, root, &below));
+    }
+    let shell = real_bash(&listed, root, &below);
+    settled(|| super::msys::below(program, shell), std::thread::sleep)
+}
+
+/// One look at what a Git Bash runs, with its commands apart from what draws its prompt.
+#[cfg(all(test, windows))]
+pub fn bash_now(program: &std::path::Path, root: u32, since_ms: u64) -> Option<super::msys::Below> {
+    let listed = listed()?;
+    let below = below_in(&listed, root, since_ms);
+    super::msys::below(program, real_bash(&listed, root, &below))
+}
+
+/// What draws the prompt is soon gone, so it counts as a command only when every look finds some.
+#[cfg(windows)]
+fn settled(
+    look: impl Fn() -> Option<super::msys::Below>,
+    wait: impl Fn(std::time::Duration),
+) -> Option<Vec<u32>> {
+    let (looks, apart) = PROMPT_LOOKS;
+    let mut below = look()?;
+    for _ in 1..looks {
+        if !below.jobs.is_empty() || below.helpers.is_empty() {
+            break;
+        }
+        wait(apart);
+        below = look()?;
+    }
+    below.jobs.append(&mut below.helpers);
+    Some(below.jobs)
 }
 
 #[cfg(windows)]
@@ -133,25 +165,29 @@ struct Listed {
     name: String,
 }
 
+#[cfg(windows)]
+fn is_bash(listed: &[Listed], pid: u32) -> bool {
+    listed.iter().any(|p| p.pid == pid && p.name == "bash.exe")
+}
+
 /// Git Bash's `bash.exe` only starts the real one, so that one below it is the shell itself.
 #[cfg(windows)]
-fn commands_in(listed: &[Listed], root: u32, below: &[u32]) -> Vec<u32> {
-    let find = |pid: u32| listed.iter().find(|p| p.pid == pid);
-    let real_bash = |pid: &u32| {
-        find(*pid).is_some_and(|p| p.parent == root && p.name == "bash.exe")
-            && find(root).is_some_and(|p| p.name == "bash.exe")
-    };
-    // The console's own host can be listed below the first program that uses it.
-    let host = |pid: &u32| find(*pid).is_some_and(|p| p.name == "conhost.exe");
-    let own = below.iter().copied().find(real_bash);
-    let by_shell = |pid: &u32| {
-        find(*pid).is_some_and(|p| p.parent == root || own.is_some_and(|own| p.parent == own))
-    };
-    below
+fn real_bash(listed: &[Listed], root: u32, below: &[u32]) -> u32 {
+    listed
         .iter()
-        .copied()
-        .filter(|pid| Some(*pid) != own && !host(pid) && by_shell(pid))
-        .collect()
+        .find(|p| p.parent == root && p.name == "bash.exe" && below.contains(&p.pid))
+        .map_or(root, |p| p.pid)
+}
+
+/// What the shell started itself; the console's own host can be listed below the first program that uses it.
+#[cfg(windows)]
+fn commands_in(listed: &[Listed], root: u32, below: &[u32]) -> Vec<u32> {
+    let own = |pid: &u32| {
+        listed
+            .iter()
+            .any(|p| p.pid == *pid && p.parent == root && p.name != "conhost.exe")
+    };
+    below.iter().copied().filter(own).collect()
 }
 
 #[cfg(windows)]
@@ -475,14 +511,46 @@ mod tests {
         })
         .into();
 
-        assert!(commands_in(&listed, 10, &[20, 21]).is_empty());
-        assert_eq!(commands_in(&listed, 10, &[20, 21, 30]), [30], "a script");
+        assert!(is_bash(&listed, 10) && !is_bash(&listed, 40));
+        assert_eq!(real_bash(&listed, 10, &[20, 21, 30]), 20);
+        assert_eq!(real_bash(&listed, 20, &[]), 20, "started without the other");
+        assert!(commands_in(&listed, 10, &[21]).is_empty());
         assert_eq!(
             commands_in(&listed, 40, &[50, 60]),
             [50],
             "what a command starts is part of it"
         );
         assert!(commands_in(&listed, 40, &[]).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_draws_the_prompt_is_no_command_unless_it_never_ends() {
+        use crate::sessions::msys::Below;
+        let looked = |looks: &[(&[u32], &[u32])]| {
+            let left = std::cell::RefCell::new(looks.iter());
+            let look = || {
+                left.borrow_mut().next().map(|(jobs, helpers)| Below {
+                    jobs: jobs.to_vec(),
+                    helpers: helpers.to_vec(),
+                })
+            };
+            settled(look, |_| {})
+        };
+
+        assert_eq!(looked(&[(&[], &[])]), Some(vec![]));
+        assert_eq!(
+            looked(&[(&[5], &[6])]),
+            Some(vec![5, 6]),
+            "one look is enough"
+        );
+        assert_eq!(
+            looked(&[(&[], &[6]), (&[], &[7]), (&[], &[])]),
+            Some(vec![])
+        );
+        let waits: [(&[u32], &[u32]); 4] = [(&[], &[6]), (&[], &[7]), (&[], &[8]), (&[], &[9])];
+        assert_eq!(looked(&waits), Some(vec![9]), "a loop of `x=$(...)`");
+        assert_eq!(looked(&waits[..2]), None, "a look that fails");
     }
 
     #[test]

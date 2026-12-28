@@ -1,12 +1,13 @@
 //! Antigravity's chats for Find a chat: `agy conversations list`, read by title only and held while the dialog is open.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::agy::lists_chats;
 use crate::findchat::fuzzy;
 use crate::findchat::read::{Query, epoch_ms, field, one_line};
 use crate::findchat::{Found, Group, IN_NAME, Place, letter_ranges};
-use crate::panel::agy::ask_this;
+use crate::panel::agy::ask_while;
 use crate::programs::Finder;
 use crate::sessions::{Cli, is_session_id};
 
@@ -29,11 +30,33 @@ pub enum Listed {
     Chats(Vec<AgyChat>),
 }
 
-/// The answer of one opening of the dialog, asked for once however many searches wait on it.
-pub type Listing = OnceLock<Listed>;
+/// Asks `agy` for its chats until told the dialog has closed.
+pub type Ask = fn(&AtomicBool) -> Listed;
 
-/// Asks `agy` for every chat it has saved.
-pub fn list() -> Listed {
+/// The answer of one opening of the dialog, asked for once however many searches wait on it.
+#[derive(Default)]
+pub struct Listing {
+    answer: OnceLock<Listed>,
+    closed: AtomicBool,
+}
+
+impl Listing {
+    pub fn get(&self, list: Ask) -> &Listed {
+        self.answer.get_or_init(|| list(&self.closed))
+    }
+
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub fn answered(&self) -> bool {
+        self.answer.get().is_some()
+    }
+}
+
+/// Asks `agy` for every chat it has saved, and stops it once `closed`.
+pub fn list(closed: &AtomicBool) -> Listed {
     let Some(agy) = Finder::from_env().agy() else {
         return Listed::Missing;
     };
@@ -41,10 +64,16 @@ pub fn list() -> Listed {
     if !lists_chats(&agy) {
         return Listed::Failed;
     }
-    ask_this(&agy, &["conversations", "list", "--limit", "0"], None)
-        .ok()
-        .and_then(|table| chats(&String::from_utf8_lossy(&table)))
-        .map_or(Listed::Failed, Listed::Chats)
+    let wanted = || !closed.load(Ordering::Acquire);
+    ask_while(
+        &agy,
+        &["conversations", "list", "--limit", "0"],
+        None,
+        wanted,
+    )
+    .ok()
+    .and_then(|table| chats(&String::from_utf8_lossy(&table)))
+    .map_or(Listed::Failed, Listed::Chats)
 }
 
 // Control characters, and ones that reorder or hide the text around them.

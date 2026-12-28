@@ -296,6 +296,7 @@ pub fn run() {
             findchat::app::chat_find,
             findchat::app::chat_find_close,
             findchat::app::chat_resume,
+            findchat::app::chat_tab,
             services::app::services_view,
             services::app::service_add,
             services::app::service_update,

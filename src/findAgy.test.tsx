@@ -85,7 +85,12 @@ const AGYS: FoundChat = {
 };
 
 async function dialog(
-  options: { tree?: SavedTree; resume?: () => unknown; active?: string } = {},
+  options: {
+    tree?: SavedTree;
+    resume?: () => unknown;
+    active?: string;
+    has?: number;
+  } = {},
 ) {
   const pty = ptyCore();
   const finds: unknown[] = [];
@@ -102,6 +107,7 @@ async function dialog(
     },
     chat_find: (args: unknown) => finds.push(args),
     chat_find_close: () => null,
+    chat_tab: () => options.has ?? null,
     chat_resume: (args: unknown) => {
       resumed.push(args);
       return options.resume?.() ?? null;
@@ -253,7 +259,7 @@ test("another folder can be picked, which is all there is with no project", asyn
 });
 
 test("a chat a tab already has shows as that tab and Enter goes to it", async () => {
-  const { root, resumed, send } = await dialog();
+  const { root, resumed, send } = await dialog({ has: 4 });
   await send(DONE, found({ ...AGYS, openIn: 4 }), antigravity("listed"));
 
   expect(rows(root)).toEqual([]);
@@ -263,6 +269,33 @@ test("a chat a tab already has shows as that tab and Enter goes to it", async ()
 
   expect(activeTitle(root)).toBe("agy notes");
   expect(resumed).toEqual([]);
+});
+
+test("a chat its tab has left since opens by itself instead of leading there", async () => {
+  const { root, resumed, send } = await dialog({ active: "planner" });
+  const box = root.querySelector<HTMLInputElement>(".find-chat input");
+  if (!box) throw new Error("no search box");
+  box.value = "garden";
+  box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await send({
+    kind: "found",
+    search: 2,
+    chats: [{ ...AGYS, openIn: 4 }],
+  });
+  expect(root.querySelector(".find-tab .find-title")?.textContent).toBe(
+    "agy notes",
+  );
+
+  press("Enter");
+  await settle();
+
+  expect(activeTitle(root)).toBe("planner");
+  expect(rows(root)).toEqual(["Plan the garden"]);
+  click(root.querySelector(".find-ask") ?? root, "Open");
+  await settle();
+  await settle();
+  expect(resumed).toHaveLength(1);
 });
 
 test("a chat another tab took meanwhile opens nothing and says why", async () => {

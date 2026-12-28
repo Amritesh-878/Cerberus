@@ -258,6 +258,7 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
     drop: (id, paths) => {
       // The other half of a split takes the keyboard, as a click on it does.
       if (tabs().shown() !== id) tabs().select(id);
+      if (props.app.heldByQuestion(id)) return;
       inputs().droppers.get(id)?.(paths);
     },
   });

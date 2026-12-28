@@ -1,6 +1,8 @@
 pub mod carry;
 pub mod hold;
 mod limit;
+#[cfg(windows)]
+pub mod msys;
 pub mod procs;
 pub mod shell;
 mod watch;
@@ -98,7 +100,7 @@ pub fn is_session_id(id: &str) -> bool {
 }
 
 /// A CLI whose chats Cerberus resumes by id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Cli {
     Claude,
