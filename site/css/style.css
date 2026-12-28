@@ -1107,6 +1107,10 @@ footer p:first-child {
 .app .views {
   display: none;
 }
+.cam,
+.win {
+  display: contents;
+}
 .body {
   flex: 1;
   min-height: 0;
@@ -1440,8 +1444,18 @@ footer p:first-child {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The row that opens the checklist, lit to the edges of the card's words. */
+.app .card button.row {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 3px 6px;
+  border-radius: 6px;
+}
+.app .card button.row:hover {
+  background: var(--selected);
+}
 .card .row em {
-  width: 54px;
+  width: 58px;
   flex: none;
   font-style: normal;
   color: var(--faint);
@@ -1576,6 +1590,42 @@ footer p:first-child {
   margin: 0;
   accent-color: var(--accent);
 }
+.pop.checks ul {
+  max-height: 260px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.pop.checks label {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 5px 0;
+}
+.pop.checks input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  transform: translateY(1px);
+  accent-color: var(--accent);
+}
+.pop.checks .done span {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+.pop.checks .add {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+.pop.checks .add input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--side);
+}
 .pop.search {
   align-self: start;
   width: min(560px, 100%);
@@ -1651,54 +1701,72 @@ mark {
 
 /* ---------- a narrow window shows one part at a time ---------- */
 
-@container app (max-width: 700px) {
-  .panel .card:last-child {
-    order: -1;
-  }
-  .views {
-    flex: none;
-    display: flex !important;
-    background: var(--side);
-    border-bottom: 1px solid var(--line);
-  }
-  .views button {
-    flex: 1;
-    padding: 9px 4px !important;
-    text-align: center !important;
-    color: var(--dim);
-    border-bottom: 2px solid transparent !important;
-  }
-  .views button[aria-pressed="true"] {
-    color: var(--text);
-    border-color: var(--accent) !important;
-  }
-  .body,
-  .body.no-panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .body > * {
-    display: none !important;
-  }
-  .body[data-view="tabs"] .sidebar,
-  .body[data-view="chat"] .main,
-  .body[data-view="panel"] .panel {
-    display: flex !important;
-    border: 0;
-  }
-  .panes.split .pane:not(.shown) {
-    display: none;
-  }
-  .pop {
-    padding: 14px;
-  }
-  /* A long popup scrolls under its buttons, which always show. */
-  .pop .btns {
-    position: sticky;
-    bottom: -14px;
-    margin: 0 -14px -14px;
-    padding: 12px 14px 14px;
-    background: var(--raised);
-  }
+/* On a phone the window keeps its desktop size, and a camera shows all of it or goes close to one part. */
+.app.small .views {
+  flex: none;
+  display: flex;
+  background: var(--side);
+  border-bottom: 1px solid var(--line);
+}
+.app.small .views button {
+  flex: 1;
+  padding: 9px 4px;
+  text-align: center;
+  color: var(--dim);
+  border-bottom: 2px solid transparent;
+}
+.app.small .views button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.app.small .cam {
+  position: relative;
+  flex: 1;
+  display: block;
+  min-height: 0;
+  overflow: hidden;
+  overflow: clip;
+}
+.app.small .win {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  transform-origin: 0 0;
+  transition: transform 0.5s cubic-bezier(0.3, 0, 0.2, 1);
+}
+.app.small .body {
+  grid-template-columns: 208px minmax(0, 1fr) 236px;
+}
+.app.small .body.no-panel {
+  grid-template-columns: 208px minmax(0, 1fr);
+}
+/* The newest lines lie on the prompt, so both are in the picture. */
+.app.small .log {
+  display: flex;
+  flex-direction: column;
+}
+.app.small .log > :first-child {
+  margin-top: auto;
+}
+.app.small .pop {
+  width: min(400px, 100vw - 36px);
+  max-height: calc(var(--cam) - 16px);
+  padding: 14px;
+}
+/* Only the items scroll, so the field and the line under it stay in view. */
+.app.small .pop.checks ul {
+  max-height: max(76px, var(--cam) - 214px);
+}
+/* A long popup scrolls under its buttons, which always show. */
+.app.small .pop .btns {
+  position: sticky;
+  bottom: -14px;
+  margin: 0 -14px -14px;
+  padding: 12px 14px 14px;
+  background: var(--raised);
 }
 
 @media (min-width: 1001px) and (max-width: 1260px) {
@@ -1868,22 +1936,64 @@ mark {
   .ledge {
     padding-right: 18px;
   }
-  .row-of-keys {
-    display: contents;
+  /* All of it, as wide as the screen: thin gaps and tall keys leave room for letters that can be read. A key's edge stays under it, or neighbours would touch. */
+  .desk {
+    margin: 0 calc(6px - var(--edge));
+  }
+  .readout {
+    margin: 8px 8px 4px;
+    padding: 16px 18px;
   }
   .board {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 8px;
-    padding: 14px 12px 22px;
+    gap: 9px;
+    padding: 8px 6px 16px;
+  }
+  .row-of-keys {
+    gap: 4px;
   }
   .cap {
-    flex: 1 0 calc(25% - 8px);
-    height: 48px;
-    font-size: 15px;
+    display: grid;
+    place-items: center;
+    height: 42px;
+    padding: 0;
+    border-radius: 5px;
+    box-shadow:
+      inset 0 1px 0 #474747,
+      0 3px 0 #0b0b0b;
   }
-  .cap.wide-only {
-    display: none;
+  .cap.lit {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.4),
+      0 3px 0 color-mix(in srgb, var(--c) 58%, #000);
+  }
+  .cap.down,
+  .cap.held,
+  .cap:active {
+    transform: translateY(3px);
+    box-shadow: inset 0 1px 0 #474747;
+  }
+  /* Drawn inside the key, where the next one can't cover it. */
+  .cap.on {
+    outline-offset: -2px;
+  }
+  .cap span {
+    font-size: 0;
+  }
+  .cap span::before {
+    content: attr(data-short);
+    color: #c9c9c9;
+    font-size: clamp(12px, 4cqw, 17px);
+  }
+  .cap.word span::before {
+    font-size: clamp(8.5px, 2.75cqw, 13px);
+    letter-spacing: -0.03em;
+  }
+  .cap.lit span::before {
+    color: inherit;
+  }
+  /* Room for the longest text, so the keys never move under a thumb. */
+  .readout {
+    min-height: 234px;
   }
   .files li {
     grid-template-columns: minmax(0, 1fr);

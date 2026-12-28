@@ -39,6 +39,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         mark={(id) => markOf(tabs().board(), id)}
         running={tabs().isRunning}
         movingTo={(id) => app().limits.moving().get(id)}
+        comingBack={(id) => tabs().comingBack().has(id)}
         ended={(id) => tabs().ended().has(id)}
         removed={tabs().onRemoved}
         onContinue={(id, account) => {
@@ -51,7 +52,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
             ? app().startTaskFrom(id)
             : undefined
         }
-        onResume={tabs().resume}
+        onResume={app().closing.resume}
         canStartAgain={tabs().programDown}
         onStartAgain={(id) => {
           tabs().startAgain(id);
@@ -97,6 +98,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         services={
           <ServicesSection
             view={services().view()}
+            byChat={services().byChat}
             onFold={(folded) => {
               foldServices(folded).then(services().set, stage().onServiceError);
             }}

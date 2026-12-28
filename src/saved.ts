@@ -45,8 +45,12 @@ export function loadTree(): Promise<Loaded> {
   return invoke<Loaded>("tree_load");
 }
 
-export function saveTree(tree: SavedTree): Promise<void> {
-  return invoke("tree_save", { tree });
+/** `closed`: the closed tabs that can still come back, whose chats and variables the core keeps in memory. */
+export function saveTree(
+  tree: SavedTree,
+  closed: readonly TabId[],
+): Promise<void> {
+  return invoke("tree_save", { tree, closed });
 }
 
 /** Lets the tab start `claude --resume` again; the caller restarts the tab. */

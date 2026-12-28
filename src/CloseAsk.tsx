@@ -7,7 +7,7 @@ import { Dialog, DialogActions } from "./ui/Dialog";
 
 type Asked = NonNullable<ReturnType<Closing["question"]>>;
 
-/** Asks once before a close ends work; Escape, a click outside and Enter all keep it. */
+/** Asks once before a close or Resume chat ends work; Escape, a click outside and Enter all keep it. */
 export function CloseAsk(props: {
   asked: Asked;
   /** The project's name, for a question about one. */
@@ -22,10 +22,12 @@ export function CloseAsk(props: {
   const title = () => {
     const { what } = props.asked;
     if (what.kind === "window") return "Close Cerberus?";
+    if (what.kind === "resume") return "End the shell and resume the chat?";
     return what.kind === "tab"
       ? `Close ${props.place(what.id)}?`
       : `Remove ${props.project ?? "this project"} and close its tabs?`;
   };
+  const resumes = () => props.asked.what.kind === "resume";
   onMount(() => {
     props.onShown();
   });
@@ -54,14 +56,14 @@ export function CloseAsk(props: {
               <For each={work()}>
                 {(one) => (
                   <p>
-                    <Show when={props.asked.what.kind !== "tab"}>
+                    <Show when={!resumes() && props.asked.what.kind !== "tab"}>
                       <strong>{props.place(one.tab)}:</strong>{" "}
                     </Show>
                     {workText(one)}
                   </p>
                 )}
               </For>
-              <p>Closing ends what is running.</p>
+              <p>{resumes() ? "Resuming" : "Closing"} ends what is running.</p>
             </>
           )}
         </Show>
@@ -75,7 +77,7 @@ export function CloseAsk(props: {
             props.onEnd();
           }}
         >
-          End and close
+          {resumes() ? "End and resume" : "End and close"}
         </Button>
         <Button
           kind="primary"
@@ -86,7 +88,7 @@ export function CloseAsk(props: {
             props.onKeep();
           }}
         >
-          Keep open
+          {resumes() ? "Keep the shell" : "Keep open"}
         </Button>
       </DialogActions>
     </Dialog>

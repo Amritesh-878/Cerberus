@@ -96,7 +96,8 @@ export function createLimitMoves(
     afterLimit = false,
     quiet = false,
   ): Promise<boolean> => {
-    if (moving().has(id)) return Promise.resolve(false);
+    if (moving().has(id) || tabs.comingBack().has(id))
+      return Promise.resolve(false);
     setMovingTab(id, account.name);
     const initialRun = runOf(id);
     // The pane stays, paused, so the chat resumes in the same terminal with its scroll kept.

@@ -155,7 +155,7 @@ export function planners(tree: Tree, projectId: ProjectId): TreeTab[] {
   return tree.tabs.filter((t) => t.projectId === projectId && isPlanner(t));
 }
 
-function canParent(
+export function canParent(
   tree: Tree,
   projectId: ProjectId | null,
   parentId: TabId | null,

@@ -89,8 +89,11 @@ function worktree(path: string, overrides: Partial<Worktree> = {}): Worktree {
     pr: null,
     gone: false,
     tabs: [],
+    services: [],
+    projects: [],
     stale: false,
     refusal: null,
+    ignored: null,
     ...overrides,
   };
 }
@@ -122,7 +125,11 @@ const WORKTREES: Worktree[] = [
 ];
 
 function worktreeCore(
-  options: { projectRepo?: boolean; cleaned?: () => string[] } = {},
+  options: {
+    projectRepo?: boolean;
+    cleaned?: () => string[];
+    rows?: Worktree[];
+  } = {},
 ) {
   const pty = ptyCore();
   const calls: { cmd: string; args: unknown }[] = [];
@@ -158,18 +165,21 @@ function worktreeCore(
       panel_skills: () => [],
       ...record("panel_written", () => written),
       ...record("panel_worktrees", () => ({
-        rows: WORKTREES,
+        rows: options.rows ?? WORKTREES,
         cleaned: options.cleaned?.() ?? [],
         projectRepo: options.projectRepo ?? true,
       })),
       ...record("panel_clean_merged", () => null),
       ...record("panel_remove_worktrees", (args): Removed[] =>
-        (field(args, "paths") as string[]).map((path) => ({
+        (field(args, "agreed") as { path: string }[]).map(({ path }) => ({
           path,
           name: path.split("\\").at(-1) ?? path,
           refusal: null,
           branch: path === MERGED ? "feat/merged" : "feat/closed",
           branchDeleted: path === MERGED,
+          tabs: [],
+          services: [],
+          projects: [],
         })),
       ),
       ...record("panel_open_vscode", () => null),
@@ -303,7 +313,14 @@ test("Remove stale asks first with the list and removes only after the confirm, 
   await settle();
 
   expect(core.named("panel_remove_worktrees").map((c) => c.args)).toEqual([
-    { tab: 3, folder: ALPHA, paths: [MERGED, CLOSED] },
+    {
+      tab: 3,
+      folder: ALPHA,
+      agreed: [
+        { path: MERGED, ignored: null },
+        { path: CLOSED, ignored: null },
+      ],
+    },
   ]);
   const text = changesCard(root).textContent;
   expect(text).toContain(
@@ -312,6 +329,51 @@ test("Remove stale asks first with the list and removes only after the confirm, 
   expect(text).toContain("alpha-closed: removed, branch feat/closed kept");
   // The list is read again after the removal.
   expect(core.named("panel_worktrees")).toHaveLength(2);
+});
+
+test("the question names the ignored files that go too, and the core hears which list was shown", async () => {
+  const env = { names: [".env.local"], more: 0, list: "aa11" };
+  const names = [".env", "app.db", "data/", "logs/a.log", "notes/"];
+  const core = worktreeCore({
+    rows: [
+      worktree(ALPHA, { branch: "main", main: true, refusal: "main" }),
+      worktree(MERGED, { stale: true, ignored: env }),
+      worktree(CLOSED, {
+        stale: true,
+        ignored: { names, more: 12, list: "bb22" },
+      }),
+    ],
+  });
+  const root = await renderApp(() => PROFILES, core.core);
+  await open(root, "planner");
+  await showWorktrees(root);
+  expect(worktreeRow(root, "alpha-merged").textContent).toContain(
+    "has ignored files",
+  );
+
+  click(changesCard(root), "Remove stale (2)");
+  await settle();
+
+  const asked = [...changesCard(root).querySelectorAll(".worktree-lost")];
+  expect(asked.map((line) => line.textContent)).toEqual([
+    "Also deletes .env.local",
+    "Also deletes .env, app.db, data/, logs/a.log, notes/ and 12 more",
+  ]);
+  expect(
+    changesCard(root).querySelector(".worktree-confirm")?.textContent,
+  ).toContain("can't be brought back");
+  click(changesCard(root), "Remove");
+  await settle();
+  expect(core.named("panel_remove_worktrees").map((c) => c.args)).toEqual([
+    {
+      tab: 3,
+      folder: ALPHA,
+      agreed: [
+        { path: MERGED, ignored: "aa11" },
+        { path: CLOSED, ignored: "bb22" },
+      ],
+    },
+  ]);
 });
 
 test("Remove on a dirty or in-use worktree says why and asks the core for nothing", async () => {
@@ -439,14 +501,22 @@ test("a repo that isn't the project's shows no automatic removal switch", async 
 });
 
 test("refusals and results read plainly", () => {
-  expect(refusalText("inUse", ["coder", "planner"])).toBe(
-    "a tab runs in it (coder, planner)",
-  );
+  const users = {
+    tabs: ["coder", "planner"],
+    services: ["dev server"],
+    projects: ["alpha-wt"],
+  };
+  expect(refusalText("inUse", users)).toBe("a tab runs in it (coder, planner)");
+  expect(refusalText("service", users)).toBe("a service uses it (dev server)");
+  expect(refusalText("project", users)).toBe("a project uses it (alpha-wt)");
+  expect(refusalText("unnamed")).toBe("it has commits that no branch has");
   expect(refusalText("locked")).toBe("git has it locked");
   expect(refusalText("moved")).toBe(
     "its branch has a commit after its merged PR",
   );
-  expect(refusalText("noTabs")).toBe("the saved tabs could not be read");
+  expect(refusalText("noTabs")).toBe(
+    "the saved tabs or services could not be read",
+  );
   expect(
     worktreeDetail(
       worktree(MERGED, {
@@ -458,15 +528,28 @@ test("refusals and results read plainly", () => {
       [],
     ),
   ).toBe("detached at abc1234 · no PR · remote branch gone · folder gone");
-  expect(
-    removedText({
-      path: DIRTY,
-      name: "alpha-dirty",
-      refusal: "dirty",
-      branch: "feat/dirty",
-      branchDeleted: false,
-    }),
-  ).toBe("alpha-dirty: kept, it has uncommitted changes");
+  const kept: Removed = {
+    path: DIRTY,
+    name: "alpha-dirty",
+    refusal: "dirty",
+    branch: "feat/dirty",
+    branchDeleted: false,
+    tabs: [],
+    services: [],
+    projects: [],
+  };
+  expect(removedText(kept)).toBe(
+    "alpha-dirty: kept, it has uncommitted changes",
+  );
+  expect(removedText({ ...kept, refusal: "service" }, users)).toBe(
+    "alpha-dirty: kept, a service uses it (dev server)",
+  );
+  expect(removedText({ ...kept, refusal: "emptied" })).toBe(
+    "alpha-dirty: its files were deleted, but the folder is still in use",
+  );
+  expect(removedText({ ...kept, refusal: "partly" })).toBe(
+    "alpha-dirty: git stopped half way, so some of its files may be deleted",
+  );
 });
 
 test("a written worktree of the same GitHub repo does not list that repo's PRs again", async () => {

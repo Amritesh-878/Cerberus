@@ -17,6 +17,38 @@ The dot shows how the service is doing: green for running, amber for starting, r
 
 If it prints an address, like `http://localhost:5173` or a tunnel's link, that shows on the row. Click it to open it, or copy it. Click the service's name to see what it has printed.
 
+## Ask Claude
+
+A Claude Code chat can use the services of its own project. Try "start the dev server and give me a tunnel link", or "why did the api service stop?".
+
+| Claude wants to | What happens |
+|---|---|
+| See the services, their addresses and what they printed | It just works |
+| Start, stop or restart one | Claude Code asks you first, and you can tell it not to ask again |
+| Add a new one | A popup in Cerberus shows it to you |
+
+The popup names the tab that asks, and shows the whole command, the folder and the shell. You can change all of it, then **Approve** or **Reject** it. Nothing is saved or run before that, whatever mode Claude Code is in. The service starts when you approve it, and its row says for a while which chat started it.
+
+A chat sees the services that run in its tab's folder, in its project's folder, in a folder you added to the tab, or anywhere inside those. Of the others it only learns how many there are.
+
+Your home folder, the folders above it and a whole drive hold every project, so for one of those only the services that run in exactly that folder count. A tab in your home folder still sees the services in its project's folder and in the folders you added. A service in the home folder itself shows only to a tab opened there.
+
+Claude can't change, rename or remove a service, and it can't set **Start with Cerberus**.
+
+To block any of this, add the tools to `permissions` in Claude Code's `settings.json`. A rule under `ask` makes it ask you, and one under `deny` takes the tool away:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "mcp__cerberus__read_services",
+      "mcp__cerberus__control_service",
+      "mcp__cerberus__add_service"
+    ]
+  }
+}
+```
+
 ## When it stops
 
 Cerberus starts it again after 1 second, then 2, then 4, and up to 30. If it exits five times within two minutes, Cerberus marks it as crashed and leaves it alone until you press **Restart**.

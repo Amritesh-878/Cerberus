@@ -18,12 +18,13 @@ import {
   dirsFull,
   type EnvironmentChange,
 } from "./environment";
-import { shortcutFor } from "./keys";
+import { isRedoKey, shortcutFor } from "./keys";
 import type { PickedLink } from "./links";
 import { createLimitMoves } from "./limitMoves";
 import { createLoginWatch } from "./loginWatch";
 import { createMessaging } from "./messaging";
 import { followOpenRequests } from "./open";
+import { createReopen } from "./reopenTab";
 import { createShortcutKeys } from "./shortcutKeys";
 import { createSidebarState } from "./sidebarState";
 import { createStageState } from "./stageState";
@@ -39,6 +40,15 @@ import { createUpdates } from "./updateState";
 
 function inTerminal(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(".xterm") !== null;
+}
+
+/** A field of Cerberus's own; the terminal's hidden one is the program's. */
+function inTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !inTerminal(target) &&
+    target.closest("input, textarea, [contenteditable]") !== null
+  );
 }
 
 /** Every part of the window's state, made in the order they depend on each other. */
@@ -63,6 +73,7 @@ export function createAppModel() {
   const checklists = createChecklists();
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
+  const reopening = createReopen(setup, tabs);
   // A started task's prompt, typed once its chat is ready.
   const prefills = new Prefills();
   const limits = createLimitMoves(setup, tabs, prefills);
@@ -155,6 +166,8 @@ export function createAppModel() {
     handBack: tabs.hands.handBack,
     setAlert,
   };
+  const environmentBusy = (id: TabId) =>
+    applying().has(id) || tabs.comingBack().has(id);
   const saveEnvironment = (id: TabId, change: EnvironmentChange) => {
     setApplying((all) => new Set(all).add(id));
     return applyEnvironment(environment, id, change).finally(() => {
@@ -166,8 +179,8 @@ export function createAppModel() {
     });
   };
 
-  // A modal dialog other than the limit popup is open.
-  const otherDialog = () =>
+  // One the user opened, or that asks something; the notice of a failed reopen waits for these.
+  const dialogOpen = () =>
     editing() !== undefined ||
     checklistOpen() !== undefined ||
     tasks.startingTask() !== undefined ||
@@ -177,13 +190,29 @@ export function createAppModel() {
     closing.question() !== undefined ||
     stage.serviceForm() !== undefined ||
     sheet();
-  // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
-  const layerOpen = () =>
-    otherDialog() ||
+  // A modal dialog other than the limit popup is open.
+  const otherDialog = () => dialogOpen() || reopening.failed() !== undefined;
+  const menuOpen = () =>
     pillMenu() !== undefined ||
     linkMenu() !== undefined ||
     sidebarMenu() ||
-    tabs.opening() !== undefined ||
+    tabs.opening() !== undefined;
+  // Only after the key that closed the last one is over, or that Escape would close the notice too.
+  const [nothingOpen, setNothingOpen] = createSignal(true);
+  createEffect(() => {
+    if (dialogOpen() || menuOpen()) {
+      setNothingOpen(false);
+      return;
+    }
+    const timer = setTimeout(() => setNothingOpen(true));
+    onCleanup(() => {
+      clearTimeout(timer);
+    });
+  });
+  // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
+  const layerOpen = () =>
+    otherDialog() ||
+    menuOpen() ||
     limits.limitShown() !== undefined ||
     limits.warnShown() !== undefined;
   const chatShown = () => {
@@ -234,6 +263,7 @@ export function createAppModel() {
 
   const onShortcut = (event: KeyboardEvent) => {
     if (keys.waiting()) return;
+    if (isRedoKey(event) && inTextField(event.target)) return;
     const shortcut = shortcutFor(event, undefined, keys.bindings());
     if (!shortcut || setup.profiles() === undefined) return;
     // Under a layer the keys stay with it, as a shortcut could stack a second one or close the tab it is about; its own toggle still works.
@@ -265,6 +295,8 @@ export function createAppModel() {
     } else if (shortcut === "closeTab") {
       const id = shown();
       if (id !== undefined) closing.tab(id);
+    } else if (shortcut === "reopenTab") {
+      if (!event.repeat) reopening.reopen();
     } else if (shortcut === "nextWaiting") {
       const id = nextWaiting(tabs.board(), tabOrder(tabs.tree()), shown());
       if (id !== undefined) tabs.select(id);
@@ -350,6 +382,9 @@ export function createAppModel() {
     },
     stage,
     launch,
+    reopening,
+    /** Why the last closed tab didn't come back, once nothing else is open to read it over. */
+    reopenFailed: () => (nothingOpen() ? reopening.failed() : undefined),
     prefills,
     limits,
     logins,
@@ -368,7 +403,7 @@ export function createAppModel() {
     setFinding,
     editing,
     setEditing,
-    applying,
+    environmentBusy,
     saveEnvironment,
     otherDialog,
     chatShown,
@@ -394,6 +429,7 @@ export function createAppModel() {
       tabs.notify(id, state);
       tabs.setBoard((b) => reported(b, id, state, shown()));
     },
+    heldByQuestion,
     // Typed into the chat's input for the user to send; a shell tab or an ended chat gets nothing.
     typeIntoChat: (text: string) => {
       const id = chatShown();
@@ -423,7 +459,7 @@ export function createAppModel() {
     addFolder: (folder: string) => {
       const id = shown();
       const tab = id === undefined ? undefined : tabById(id);
-      if (id === undefined || !tab || applying().has(id)) return;
+      if (id === undefined || !tab || environmentBusy(id)) return;
       const dirs = tab.launch.spec.dirs ?? [];
       if (tab.launch.spec.cwd === folder || dirs.includes(folder)) return;
       const full = dirsFull(dirs);

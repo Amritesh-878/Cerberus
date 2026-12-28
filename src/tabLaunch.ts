@@ -1,6 +1,6 @@
 import { pickFolder, preselectedAccount } from "./accounts";
 import type { AppSetup } from "./appSetup";
-import { type FoundChat, projectFor, resumeFound } from "./chatSearch";
+import { type FoundChat, projectFor, resumeFound, tabWith } from "./chatSearch";
 import { tabMoveFolder } from "./environment";
 import type { Launch } from "./NewTab";
 import { defaultEntry } from "./newTabs";
@@ -59,11 +59,16 @@ export function createTabLaunch(
     select(id);
   };
 
-  // A found chat: its tab if it has one, else a new tab that resumes it in its folder on its account.
-  // An Antigravity chat has neither, so `folder` is the project the user picked for it.
-  const openFound = async (chat: FoundChat, folder?: string) => {
-    if (chat.openIn !== null && tabs.tabById(chat.openIn)) {
-      select(chat.openIn);
+  /** Shows a found chat's tab, else resumes it in a new one; `folder` is the project picked for an Antigravity chat, and once `wanted` says no nothing opens. */
+  const openFound = async (
+    chat: FoundChat,
+    folder: string | undefined,
+    wanted: () => boolean,
+  ) => {
+    const has = await tabWith(chat);
+    if (!wanted()) return;
+    if (has !== null && tabs.tabById(has)) {
+      select(has);
       return;
     }
     const program = programList()?.find((p) => p.id === chat.cli);
@@ -88,6 +93,12 @@ export function createTabLaunch(
     tabs.setRun(id, 0);
     // The default name, since a tab's name is saved to disk and the chat's title is transcript text.
     setTree(added);
+    const takeAway = () => {
+      // A project made for this chat goes with it, unless another tab joined it while this one waited.
+      const left = closeTab(tree(), id);
+      const empty = !left.tabs.some((t) => t.projectId === projectId);
+      setTree(madeProject && empty ? removeProject(left, projectId) : left);
+    };
     try {
       // The core resumes only a tab it has saved, so the save this change queued goes first.
       await tabs.saved();
@@ -101,11 +112,12 @@ export function createTabLaunch(
         setTree(setFolders(tree(), id, folder, []));
       }
     } catch (error) {
-      // A project made for this chat goes with it, unless another tab joined it while this one waited.
-      const left = closeTab(tree(), id);
-      const empty = !left.tabs.some((t) => t.projectId === projectId);
-      setTree(madeProject && empty ? removeProject(left, projectId) : left);
+      takeAway();
       throw error;
+    }
+    if (!wanted()) {
+      takeAway();
+      return;
     }
     tabs.setRun(id, 1);
     select(id);

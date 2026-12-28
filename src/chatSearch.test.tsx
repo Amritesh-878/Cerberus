@@ -81,7 +81,10 @@ const GONE: FoundChat = {
   snippet: null,
 };
 
-function findCore(resume: (args: unknown) => unknown = () => null) {
+function findCore(
+  resume: (args: unknown) => unknown = () => null,
+  tabNow: () => number | null | Promise<number | null> = () => null,
+) {
   const pty = ptyCore();
   const calls: { cmd: string; args: unknown }[] = [];
   const finds: unknown[] = [];
@@ -107,6 +110,7 @@ function findCore(resume: (args: unknown) => unknown = () => null) {
       },
       chat_find_close: record("chat_find_close"),
       chat_resume: record("chat_resume", resume),
+      chat_tab: record("chat_tab", tabNow),
       tab_move_folder: record("tab_move_folder"),
       "plugin:dialog|open": () => String.raw`C:\code\new-home`,
     },
@@ -202,6 +206,23 @@ test("a chat opens in a new tab on its account, in the project holding its folde
   expect(field(spawn, "account")).toBe(0);
   expect(field(field(spawn, "request"), "cwd")).toBe(ELSEWHERE.folder);
   expect(activeTitle(root)).toBe("Claude Code · personal");
+});
+
+test("a chat that got a tab after it was listed leads to that tab, not to a second one", async () => {
+  const find = findCore(undefined, () => 3);
+  const root = await openDialog(find);
+
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  await settle();
+
+  expect(find.of("chat_tab")).toEqual([
+    { cli: "claude", session: ELSEWHERE.id },
+  ]);
+  expect(find.of("chat_resume")).toEqual([]);
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(activeTitle(root)).toBe("planner");
 });
 
 test("claude --resume for another account's chat says where it is, and its button copies it to the tab's account", async () => {
@@ -570,4 +591,72 @@ test("open tabs match each word's letters in order in a title, project, folder n
     [3, 1],
     [6, 1],
   ]);
+});
+
+/** Opens the dialog and picks its first chat, whose tab the core names only once `say` is called. */
+async function pickSlowly() {
+  let say: (tab: number | null) => void = () => undefined;
+  const slow = new Promise<number | null>((resolve) => {
+    say = resolve;
+  });
+  const find = findCore(undefined, () => slow);
+  const root = await openDialog(find);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  expect(find.of("chat_tab")).toHaveLength(1);
+  return { find, root, say };
+}
+
+test("a late answer for a picked chat opens nothing once the dialog is closed", async () => {
+  const { find, root, say } = await pickSlowly();
+  press("Escape");
+  await settle();
+  press("F", { ctrlKey: true, shiftKey: true });
+  await settle();
+
+  say(null);
+  await settle();
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(find.of("chat_resume")).toEqual([]);
+  expect(find.pty.spawned).toEqual([]);
+  expect(root.querySelector(".find-chat")).not.toBeNull();
+});
+
+test("a late answer that a tab has the chat shows nothing once the dialog is closed", async () => {
+  const { root, say } = await pickSlowly();
+  press("Escape");
+  await settle();
+
+  say(3);
+  await settle();
+
+  expect(activeTitle(root)).toBeUndefined();
+});
+
+test("a dialog closed while the core readies the chat leaves no tab behind", async () => {
+  let ready: (value: null) => void = () => undefined;
+  const find = findCore(
+    () =>
+      new Promise<null>((resolve) => {
+        ready = resolve;
+      }),
+  );
+  const root = await openDialog(find);
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  await settle();
+  expect(find.of("chat_resume")).toHaveLength(1);
+  press("Escape");
+  await settle();
+
+  ready(null);
+  await settle();
+  await settle();
+
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(find.pty.spawned).toEqual([]);
 });
