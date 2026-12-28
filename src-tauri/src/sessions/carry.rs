@@ -269,10 +269,13 @@ fn replace(
     Ok(())
 }
 
-/// Windows gives a file the time its name's last owner was made, when that one went seconds ago. The newest copy of a
-/// chat is told by that time, so it is set right; without it only the folder a search opens the chat in can be the older one.
-#[cfg(windows)]
+/// Sets when a copy was made, which tells the newest one of a chat. A Mac's copy keeps its source's time, and Windows
+/// gives a file the time of the one that had its name seconds ago. Without it a search can open the chat in the older folder.
+#[cfg(any(windows, target_os = "macos"))]
 fn made_now(file: &Path) {
+    #[cfg(target_os = "macos")]
+    use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
     use std::os::windows::fs::FileTimesExt;
     let times = fs::FileTimes::new().set_created(std::time::SystemTime::now());
     let set = fs::File::options()
@@ -284,7 +287,7 @@ fn made_now(file: &Path) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn made_now(_: &Path) {}
 
 fn logged(

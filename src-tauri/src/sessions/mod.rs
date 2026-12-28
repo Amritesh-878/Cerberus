@@ -251,7 +251,7 @@ pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
 }
 
 /// Sorts the copies of one chat, the newest last. Search and resume both go by it, or they could pick different ones.
-/// A copy keeps its source's time on Windows, so until it is written in, only when it was made tells the two apart.
+/// A copy keeps its source's time on Windows and a Mac, so until it is written in, only when it was made tells the two apart.
 pub fn copy_order(copy: &Path) -> (Option<SystemTime>, Option<SystemTime>, &Path) {
     let info = copy.metadata().ok();
     let modified = info.as_ref().and_then(|m| m.modified().ok());
