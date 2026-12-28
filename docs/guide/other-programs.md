@@ -16,6 +16,7 @@ You sign in to them inside their own tabs. Cerberus never signs in for you, and 
 | Find a chat | By title | No |
 | Messages between accounts | No | No |
 | A checklist | No | No |
+| Using your services | No | No |
 
 Shift+Enter makes a new line in both.
 

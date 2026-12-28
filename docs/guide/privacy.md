@@ -63,6 +63,17 @@ A tab's [checklist](panel.md#keep-a-checklist) is the only text from a chat that
 
 If `checklists.json` or the file with your tabs is damaged or your tabs are gone, Cerberus starts with empty lists and keeps the old file beside it as `checklists.json.bad`. It never deletes that file. If it can't open one of the two at all, it leaves both alone and switches checklists off until the next start.
 
+## The services
+
+A chat can use the [services](services.md#ask-claude) of its own project through Cerberus.
+
+- **What it can read:** each service's number, name, state and address, why its last start failed, and the last lines it printed, up to 200. Of the services in other projects it learns only how many there are. When it asks for a new one, it also learns which shell yours run in.
+- **What it is never told:** a service's command. Where the output repeats the command, or something in it that looks like a token or a password, Cerberus puts `[hidden]` in its place. That can't catch everything: whatever else a service prints, the chat can read.
+- **Where it goes:** what Claude reads goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file. So does the command of a service that Claude itself asks for.
+- **Who else can ask:** programs that a chat starts can use the tab's key to Cerberus too. They can read, start and stop the same services, without Claude Code asking you. A new service still needs your click.
+
+A request that waits for you is kept in memory only.
+
 ## What goes over the network
 
 - **GitHub's releases page**, when you check for updates or have said yes to automatic checks
