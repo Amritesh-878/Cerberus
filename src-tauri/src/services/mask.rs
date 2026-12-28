@@ -609,7 +609,11 @@ mod tests {
             shown("https://demo.trycloudflare.com/FAKE-SECRET-token-0000/app"),
             "https://demo.trycloudflare.com/[hidden]/app"
         );
-        for plain in ["https://demo.trycloudflare.com", "http://localhost:5173/"] {
+        for plain in [
+            "https://demo.trycloudflare.com",
+            "https://four-fake-words.z1.trycloudflare.com",
+            "http://localhost:5173/",
+        ] {
             assert_eq!(shown(plain), plain);
         }
     }

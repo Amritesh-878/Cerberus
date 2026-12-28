@@ -91,7 +91,15 @@ pub fn find(rule: Rule, text: &str) -> Option<String> {
                 .split(':')
                 .next()?
                 .strip_suffix(".trycloudflare.com")?;
-            (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            // Cloudflare can put a zone of its own after the words, as in `four-words.z1`.
+            let part = |part: &str| {
+                !part.is_empty()
+                    && !part.starts_with('-')
+                    && !part.ends_with('-')
+                    && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            };
+            name.split('.')
+                .all(part)
                 .then(|| format!("https://{name}.trycloudflare.com"))
         }),
         Rule::Local => text.match_indices("http://").find_map(|(at, _)| {
@@ -168,6 +176,46 @@ mod tests {
             public.as_deref(),
             Some("https://fake-words-here.trycloudflare.com")
         );
+    }
+
+    /// As cloudflared 2026.7.3 prints it, with a zone before its own domain.
+    const ZONED_BOX: &str = "2026-12-28T17:14:00Z INF +--------------------------------------------------------------------------------------------+\r\n2026-12-28T17:14:00Z INF |  Your quick Tunnel has been created! Visit it at (it may take some time to be reachable):  |\r\n2026-12-28T17:14:00Z INF |  https://four-fake-words-here.z1.trycloudflare.com                                         |\r\n";
+
+    #[test]
+    fn a_tunnels_name_can_have_more_than_one_part() {
+        let zoned = "https://four-fake-words-here.z1.trycloudflare.com";
+        assert_eq!(
+            Finder::new(Rule::Tunnel)
+                .feed(ZONED_BOX.as_bytes())
+                .as_deref(),
+            Some(zoned)
+        );
+        for printed in [
+            format!("{zoned}:8443"),
+            format!("{zoned}/login?next=x#y"),
+            format!("see {zoned}."),
+        ] {
+            assert_eq!(
+                find(Rule::Tunnel, &printed).as_deref(),
+                Some(zoned),
+                "{printed}"
+            );
+        }
+        for printed in [
+            "https://.trycloudflare.com",
+            "https://.z1.trycloudflare.com",
+            "https://a..z1.trycloudflare.com",
+            "https://a.z1..trycloudflare.com",
+            "https://-a.z1.trycloudflare.com",
+            "https://a.z1-.trycloudflare.com",
+            "https://a.z_1.trycloudflare.com",
+            "https://a.z1.trycloudflare.com.evil.example",
+            "https://a.z1.trycloudflare.com@evil.example",
+            "https://evil.example/a.z1.trycloudflare.com",
+            "https://a.z1.nottrycloudflare.com",
+        ] {
+            assert_eq!(find(Rule::Tunnel, printed), None, "{printed}");
+        }
     }
 
     #[test]
