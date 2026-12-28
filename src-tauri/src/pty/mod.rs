@@ -1205,6 +1205,16 @@ for %%a in (%*) do echo ARG=[%%~a]
         }
     }
 
+    /// Presses Ctrl+C until the prompt is back, since Git Bash can miss one while a program is just starting.
+    #[cfg(windows)]
+    fn interrupted(manager: &PtyManager, id: SessionId) -> bool {
+        soon(|| {
+            manager.write(id, b"\x03").unwrap();
+            thread::sleep(Duration::from_millis(200));
+            at_prompt(manager, id)
+        })
+    }
+
     /// Runs `check` on a Git Bash tab at its prompt, or on nothing where Git isn't installed.
     #[cfg(windows)]
     fn in_git_bash(check: impl Fn(&PtyManager, SessionId)) {
@@ -1243,8 +1253,7 @@ for %%a in (%*) do echo ARG=[%%~a]
                         let said = String::from_utf8_lossy(line);
                         manager.write(id, line).unwrap();
                         assert!(soon(|| busy(manager, id)), "{said}");
-                        manager.write(id, b"\x03").unwrap();
-                        assert!(soon(|| at_prompt(manager, id)), "{said} ended");
+                        assert!(interrupted(manager, id), "{said} ended");
                     });
                 });
             }
@@ -1257,8 +1266,13 @@ for %%a in (%*) do echo ARG=[%%~a]
         in_git_bash(|manager, id| {
             let now = || crate::work::in_shell(manager, 9, id);
             manager.write(id, b"while :; do sleep 0.3; done\r").unwrap();
-            assert!(soon(|| now().is_some()));
-            let agreed = now().unwrap();
+            // One look, as a second one can fall between two sleeps.
+            let mut found = None;
+            assert!(soon(|| {
+                found = now();
+                found.is_some()
+            }));
+            let agreed = found.unwrap();
             let first = manager.commands(id).unwrap();
 
             assert!(soon(|| manager.commands(id).is_some_and(
@@ -1268,8 +1282,7 @@ for %%a in (%*) do echo ARG=[%%~a]
                 assert!(now().is_none_or(|work| work.within(&agreed)));
             }
 
-            manager.write(id, b"\x03").unwrap();
-            assert!(soon(|| at_prompt(manager, id)));
+            assert!(interrupted(manager, id));
             manager.write(id, b"sleep 60\r").unwrap();
             assert!(soon(|| now().is_some_and(|work| !work.within(&agreed))));
         });
