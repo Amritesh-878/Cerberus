@@ -297,7 +297,8 @@ fn an_import_cut_short_before_the_file_was_deleted_is_not_made_twice() {
     fs::write(old_file(&dir), &copy).unwrap();
 
     let lists = open(&dir, &tabs);
-    assert!(!old_file(&dir).exists());
+    assert!(!old_file(&dir).exists() && lists.view().notice.is_none());
+    assert!(!dir.path().join("checklists.json.bad").exists());
     assert_eq!(texts(&lists, 3), ["too"]);
     assert_eq!(texts(&lists, 4), ["in none"]);
     drop(lists);
