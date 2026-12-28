@@ -1609,14 +1609,105 @@ footer p:first-child {
   transform: translateY(1px);
   accent-color: var(--accent);
 }
-.pop.checks .done span {
+.pop.checks .title-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pop.checks .title-line button {
+  width: 36px;
+  height: 36px;
+  /* The cross ends where the fields below do. */
+  margin: -8px -12px -8px 0;
+  color: var(--dim);
+  font-size: 20px;
+  line-height: 1;
+}
+.pop.checks .title-line button:hover {
+  color: var(--text);
+}
+/* One switch for what shows, round labels to put on and take off, as in the app. */
+.pop.checks .by {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  justify-items: start;
+  margin-top: 8px;
+}
+.pop.checks .by > span {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 28px;
+}
+.pop.checks .parts {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.pop.checks .pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pop.checks .choice {
+  height: 26px;
+  padding: 0 12px;
+  color: var(--dim);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pop.checks .choice:hover {
+  color: var(--text);
+}
+.pop.checks .parts .choice + .choice {
+  border-left: 1px solid var(--line-strong);
+}
+.pop.checks .parts .choice[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+.pop.checks .pills .choice {
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+}
+.pop.checks .pills .choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text);
+}
+.pop.checks .pills .choice[aria-pressed="true"]::after {
+  content: " \00d7" / "";
+}
+.pop.checks .choice:focus-visible {
+  outline-offset: -2px;
+}
+.pop.checks .choice[aria-pressed="true"]:focus-visible {
+  outline-color: var(--text);
+}
+.pop.checks li i {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--line);
+  color: var(--dim);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.pop.checks .done .words {
   color: var(--dim);
   text-decoration: line-through;
 }
 .pop.checks .add {
   display: flex;
   gap: 8px;
-  margin: 8px 0 10px;
+  margin: 8px 0 0;
+}
+.pop.checks .add + p {
+  margin: 10px 0 0;
 }
 .pop.checks .add input {
   flex: 1;
@@ -1779,9 +1870,13 @@ mark {
   max-height: calc(var(--cam) - 16px);
   padding: 14px;
 }
-/* Only the items scroll, so the field and the line under it stay in view. */
+/* Only the items scroll, so the field under them stays in view. */
 .app.small .pop.checks ul {
-  max-height: max(76px, var(--cam) - 214px);
+  max-height: max(76px, var(--cam) - 204px);
+}
+/* The filters need its room here. */
+.app.small .pop.checks .add + p {
+  display: none;
 }
 /* A long popup scrolls under its buttons, which always show. */
 .app.small .pop .btns {
