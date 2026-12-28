@@ -87,7 +87,7 @@ async function bridge(
   pending: PendingMessage[],
   senderGone: number[] = [],
 ): Promise<void> {
-  await emitEvent("bridge", { pending, notes: [], senderGone });
+  await emitEvent("bridge", { pending, notes: [], senderGone, services: [] });
   await settle();
 }
 

@@ -286,6 +286,7 @@ pub fn run() {
             cards::set_warn_at,
             messages::bridge_snapshot,
             messages::bridge_decide,
+            messages::bridge_decide_service,
             messages::bridge_discard,
             messages::bridge_type_in,
             open::launch::open_take,

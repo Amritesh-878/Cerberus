@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createSignal, onCleanup, onMount } from "solid-js";
-import { createStore } from "solid-js/store";
+
+import { createBriefly } from "./briefly";
+import type { Draft } from "./services";
 
 /** A message from one tab to a tab on another account, waiting for the user. */
 export interface PendingMessage {
@@ -28,7 +30,20 @@ export interface BridgeSnapshot {
   notes: TabNote[];
   /** Recent messages dropped because the chat that sent them is gone. */
   senderGone: number[];
+  /** Services that chats ask to add. */
+  services: ServiceAsk[];
 }
+
+/** A service one tab's chat asks to add; nothing is saved or run until the user approves it. */
+export interface ServiceAsk {
+  id: number;
+  tab: number;
+  draft: Draft;
+  /** Approved, and being saved. */
+  busy: boolean;
+}
+
+export type Verdict = { kind: "approve"; draft: Draft } | { kind: "reject" };
 
 export type Decision = { kind: "approve"; text: string } | { kind: "reject" };
 
@@ -41,6 +56,11 @@ export type Decided =
 
 export function decide(id: number, decision: Decision): Promise<Decided> {
   return invoke<Decided>("bridge_decide", { id, decision });
+}
+
+/** Adds and starts the service, or tells the chat no; fails with the reason when it can't be added. */
+export function decideService(id: number, verdict: Verdict): Promise<void> {
+  return invoke("bridge_decide_service", { id, verdict });
 }
 
 /** Types a message that reached an inbox but never showed into the target's input box. */
@@ -90,31 +110,15 @@ export function createMessaging() {
     pending: [],
     notes: [],
     senderGone: [],
+    services: [],
   });
   // Who last read each tab's reply, by tab, shown for a few seconds.
-  const [readBy, setReadBy] = createStore<Record<number, string | undefined>>(
-    {},
-  );
-  const timers = new Set<ReturnType<typeof setTimeout>>();
-  // A newer read of the same tab outlives an older read's timer.
-  let generation = 0;
-  const latest = new Map<number, number>();
+  const readBy = createBriefly(READ_SHOWN_MS);
   onMount(() => {
     const reading = listen<ReadBy>("bridge-read", (event) => {
-      const { tab, by } = event.payload;
-      const mine = ++generation;
-      latest.set(tab, mine);
-      setReadBy(tab, by);
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        if (latest.get(tab) !== mine) return;
-        latest.delete(tab);
-        setReadBy(tab, undefined);
-      }, READ_SHOWN_MS);
-      timers.add(timer);
+      readBy.say(event.payload.tab, event.payload.by);
     });
     onCleanup(() => {
-      for (const timer of timers) clearTimeout(timer);
       void reading.then((stop) => {
         stop();
       });
@@ -148,13 +152,14 @@ export function createMessaging() {
     snapshot,
     pending: () => snapshot().pending,
     senderGone: () => snapshot().senderGone,
+    services: () => snapshot().services,
     note: (tab: number | undefined): TabNote | undefined =>
       tab === undefined
         ? undefined
         : snapshot().notes.find((n) => n.tab === tab),
     /** "Read by <tab>" while another chat's read of this tab's reply is recent. */
     readBy: (tab: number | undefined): string | undefined => {
-      const by = tab === undefined ? undefined : readBy[tab];
+      const by = tab === undefined ? undefined : readBy.said(tab);
       return by === undefined ? undefined : `Read by ${by}`;
     },
   };

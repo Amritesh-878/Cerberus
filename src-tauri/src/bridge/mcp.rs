@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::bridge::inbox::{self, Letter};
@@ -17,6 +18,8 @@ use crate::bridge::wire::{
     Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
 };
 use crate::checklist::list::{MOST_ITEMS, MOST_TEXT};
+use crate::services::chat::{Action, MOST_LINES, Wanted};
+use crate::services::store::ServiceId;
 
 const PROTOCOL: &str = "2025-06-18";
 const FACTS_TRIES: u32 = 300;
@@ -25,6 +28,9 @@ const DEFAULT_WAIT_S: u64 = 600;
 
 pub const READ_CHECKLIST: &str = "read_checklist";
 pub const UPDATE_CHECKLIST: &str = "update_checklist";
+const READ_SERVICES: &str = "read_services";
+const CONTROL_SERVICE: &str = "control_service";
+const ADD_SERVICE: &str = "add_service";
 
 const CHECKLIST: &str = "Cerberus runs this chat in a tab, and the tab has a checklist that the user can open beside the chat and edit too. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
 
@@ -45,6 +51,7 @@ fn tools(messages: bool) -> Vec<Value> {
         Vec::new()
     };
     tools.extend(checklist_tools());
+    tools.extend(service_tools());
     tools
 }
 
@@ -94,6 +101,55 @@ fn checklist_tools() -> Vec<Value> {
                 "additionalProperties": false
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        }),
+    ]
+}
+
+// Short, since they load into every chat's first prompt.
+fn service_tools() -> Vec<Value> {
+    let number = json!({ "type": "integer", "minimum": 0, "description": "Its number, from read_services." });
+    vec![
+        json!({
+            "name": READ_SERVICES,
+            "description": "List the services Cerberus runs for this tab's project, such as a dev server or a tunnel: number, name, state, address and why the last start failed. With a number, the last lines that one printed. The user has them in the sidebar.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "service": number,
+                    "lines": { "type": "integer", "minimum": 1, "maximum": MOST_LINES, "description": "How many lines; 40 when left out." }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true }
+        }),
+        json!({
+            "name": CONTROL_SERVICE,
+            "description": "Start, stop or restart one of them. A start waits up to 30 seconds, then gives its address, or its last lines if it failed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "service": number,
+                    "action": { "type": "string", "enum": ["start", "stop", "restart"] }
+                },
+                "required": ["service", "action"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false }
+        }),
+        json!({
+            "name": ADD_SERVICE,
+            "description": "Ask the user to add a service: one command that Cerberus keeps running, shown in the sidebar with its address. For something that should outlive this turn or that the user wants a link to, such as a dev server or a cloudflared tunnel. For a build, a test run or a server only you need, use your own background command. The user can change it, and approves or rejects it, so the call can take a while. Call read_services first: it may be there already, and it names the shell the command runs in.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "A short name for the sidebar." },
+                    "command": { "type": "string", "description": "One line. It is saved as plain text, so no tokens in it." },
+                    "folder": { "type": "string", "description": "Where it runs, inside this tab's or its project's folder; the tab's own when left out." }
+                },
+                "required": ["name", "command"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false }
         }),
     ]
 }
@@ -160,7 +216,7 @@ pub struct Env {
     pub socket: Option<String>,
     pub child_token: Option<String>,
     pub config_dir: Option<PathBuf>,
-    /// Without it the chat gets only its checklist.
+    /// Without it the chat gets only its checklist and services.
     pub messages: bool,
 }
 
@@ -296,6 +352,9 @@ fn call_tool(
     if name == READ_CHECKLIST || name == UPDATE_CHECKLIST {
         return checklist(client, name, args);
     }
+    if [READ_SERVICES, CONTROL_SERVICE, ADD_SERVICE].contains(&name) {
+        return services(client, call, name, args);
+    }
     let client = client.filter(|_| messages);
     let Some(client) = client else {
         return text_result(
@@ -371,10 +430,65 @@ fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
         };
         AskKind::UpdateChecklist { changes }
     };
+    told(client, kind)
+}
+
+fn told(client: &Client, kind: AskKind) -> Value {
     match client.ask(kind) {
         Ok(Reply::Told { text, error }) => text_result(&text, error),
         Ok(_) => text_result("Cerberus sent an answer this helper cannot read.", true),
         Err(e) => text_result(&format!("Cerberus is not reachable: {e}"), true),
+    }
+}
+
+fn services(client: Option<&Client>, call: String, name: &str, args: &Value) -> Value {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Read {
+        service: Option<ServiceId>,
+        lines: Option<u32>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Control {
+        service: ServiceId,
+        action: Action,
+    }
+    let Some(client) = client else {
+        return text_result(
+            "This chat was not started by Cerberus, so it has no services.",
+            true,
+        );
+    };
+    // A call with nothing to say may come without arguments.
+    let args = if args.is_null() {
+        json!({})
+    } else {
+        args.clone()
+    };
+    // Not the reader's own error, which would quote the command.
+    let (kind, takes) = match name {
+        READ_SERVICES => (
+            serde_json::from_value(args)
+                .map(|Read { service, lines }| AskKind::ReadServices { service, lines }),
+            "Nothing was read. It takes service (a number) and lines (a number), both optional.",
+        ),
+        CONTROL_SERVICE => (
+            serde_json::from_value(args)
+                .map(|Control { service, action }| AskKind::ControlService { service, action }),
+            "Nothing was done. It takes service (a number) and action (start, stop or restart).",
+        ),
+        _ if args.to_string().len() > MOST_MESSAGE => {
+            return text_result("Not added: that is too long for a service.", true);
+        }
+        _ => (
+            serde_json::from_value(args).map(|wanted: Wanted| AskKind::AddService { call, wanted }),
+            "Not added. It takes name, command and, if it isn't the tab's own, folder. The user chooses the rest.",
+        ),
+    };
+    match kind {
+        Ok(kind) => told(client, kind),
+        Err(_) => text_result(&format!("{name} could not read that. {takes}"), true),
     }
 }
 
@@ -565,7 +679,7 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
             Step::Cancel(key) => {
                 if let Some(flag) = lock(&cancelled).get_mut(&key) {
                     *flag = true;
-                    if let Some(client) = client.clone().filter(|_| messages) {
+                    if let Some(client) = client.clone() {
                         let call = format!("{run_tag}:{key}");
                         thread::spawn(move || {
                             let _ = client.ask(AskKind::Cancel { call });
@@ -604,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_are_the_message_ones_and_the_checklist() {
+    fn the_tools_are_the_message_ones_the_checklist_and_the_services() {
         let Step::Reply(reply) = step(
             &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
             true,
@@ -626,15 +740,27 @@ mod tests {
                 "wait_for_tab",
                 "read_tab",
                 "read_checklist",
-                "update_checklist"
+                "update_checklist",
+                "read_services",
+                "control_service",
+                "add_service"
             ]
         );
     }
 
     #[test]
-    fn with_messages_off_only_the_checklist_is_offered_or_mentioned() {
+    fn with_messages_off_no_message_tool_is_offered_or_mentioned() {
         let names: Vec<_> = tools(false).iter().map(|t| t["name"].clone()).collect();
-        assert_eq!(names, ["read_checklist", "update_checklist"]);
+        assert_eq!(
+            names,
+            [
+                "read_checklist",
+                "update_checklist",
+                "read_services",
+                "control_service",
+                "add_service"
+            ]
+        );
         let said = instructions(false);
         assert!(said.contains("read_checklist") && !said.contains("send_to_tab"));
         let client = Client {
@@ -655,8 +781,8 @@ mod tests {
     }
 
     #[test]
-    fn no_checklist_tool_takes_a_tab() {
-        for tool in checklist_tools() {
+    fn no_tool_for_the_tabs_own_things_takes_a_tab() {
+        for tool in tools(false) {
             assert!(tool["inputSchema"]["properties"].get("tab").is_none());
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
         }
@@ -680,6 +806,38 @@ mod tests {
             let text = result["content"][0]["text"].as_str().unwrap();
             assert_eq!(result["isError"], true);
             assert!(text.contains("Nothing was changed") && !text.contains("FAKE"));
+        }
+    }
+
+    #[test]
+    fn a_service_call_that_does_not_read_is_refused_without_its_text() {
+        let client = Client {
+            name: link::name_for("nobody-listens"),
+            token: "t".to_owned(),
+        };
+        let long = "FAKE-SECRET".repeat(MOST_MESSAGE);
+        for (name, args) in [
+            (
+                ADD_SERVICE,
+                json!({"name": "x", "command": ["FAKE-SECRET"]}),
+            ),
+            (ADD_SERVICE, json!({"command": "FAKE-SECRET"})),
+            (
+                ADD_SERVICE,
+                json!({"name": "x", "command": "FAKE-SECRET", "startWithApp": true}),
+            ),
+            (ADD_SERVICE, json!({"name": "x", "command": long})),
+            (
+                CONTROL_SERVICE,
+                json!({"service": 1, "action": "remove FAKE-SECRET"}),
+            ),
+            (READ_SERVICES, json!({"service": "FAKE-SECRET"})),
+        ] {
+            let result = services(Some(&client), "r:1".to_owned(), name, &args);
+
+            let text = result["content"][0]["text"].as_str().unwrap();
+            assert_eq!(result["isError"], true);
+            assert!(text.contains("Not") && !text.contains("FAKE"), "{text}");
         }
     }
 

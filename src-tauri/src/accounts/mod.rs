@@ -1060,7 +1060,7 @@ fn resolved(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn plain(path: PathBuf) -> PathBuf {
+pub(crate) fn plain(path: PathBuf) -> PathBuf {
     path
 }
 
@@ -1080,7 +1080,7 @@ fn lexical(path: &Path) -> PathBuf {
 
 // `canonicalize` returns `\\?\C:\...`, which never equals a path the user typed.
 #[cfg(windows)]
-fn plain(path: PathBuf) -> PathBuf {
+pub(crate) fn plain(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{share}"))

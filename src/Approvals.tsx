@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, on, Show } from "solid-js";
 
 import type { AccountId } from "./accounts";
 import { AccountTag } from "./AccountTag";
@@ -14,7 +14,8 @@ export interface TabName {
   place: string;
 }
 
-function TabLine(props: { label: string; name: TabName }) {
+/** One end of a message, or the chat that asks. */
+export function TabLine(props: { label: string; name: TabName }) {
   return (
     <div class="approval-tab">
       <span class="approval-role">{props.label}</span>
@@ -53,8 +54,12 @@ export function Approvals(props: {
   discard: (id: number) => Promise<void>;
   /** An approved message reached its tab or its input box, so both chats show side by side. */
   onApproved: (from: number, to: number) => void;
+  /** What waits for the user too, shown once no message or notice is. */
+  next?: JSX.Element;
+  /** `next` is on screen, so the messages wait for it. */
+  held?: boolean;
 }) {
-  const first = () => props.pending.at(0);
+  const first = () => (props.held ? undefined : props.pending.at(0));
   const [text, setText] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
@@ -161,7 +166,11 @@ export function Approvals(props: {
     <Show
       when={notice()}
       fallback={
-        <Show when={first()}>
+        <Show
+          when={first()}
+          // A message being delivered can still bring a notice.
+          fallback={<Show when={!busy()}>{props.next}</Show>}
+        >
           {(message) => (
             <section
               class="approval"

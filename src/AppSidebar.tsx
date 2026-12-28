@@ -97,6 +97,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
         services={
           <ServicesSection
             view={services().view()}
+            byChat={services().byChat}
             onFold={(folded) => {
               foldServices(folded).then(services().set, stage().onServiceError);
             }}

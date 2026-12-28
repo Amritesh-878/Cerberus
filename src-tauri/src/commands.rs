@@ -680,7 +680,7 @@ impl Report for TabReport {
     }
 }
 
-/// Links the tab to the bridge and adds the `cerberus` MCP server, for its checklist and, with messages on, those.
+/// Links the tab to the bridge and adds the `cerberus` MCP server, for its checklist, its services and, with messages on, those.
 fn link_server(
     app: &AppHandle,
     accounts: &Accounts,
