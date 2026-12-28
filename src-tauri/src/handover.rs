@@ -400,7 +400,11 @@ fn move_within(
     // Read once all has ended, as a chat typed in the tab can become its own, in another folder, at the last look.
     let saved_tab = saved.tab(tab).ok_or(ContinueError::NoTab)?;
     // A shell, or a chat that never started, has nothing to carry.
-    let Some(id) = saved.session_of(tab, Cli::Claude) else {
+    let Some(id) = saved.session_of(tab, Cli::Claude).or_else(|| {
+        // A found chat whose start failed is tied to the tab again at its next start, which looks in the new folder.
+        let found = saved.found_for(tab)?;
+        (found.cli == Cli::Claude).then_some(found.id)
+    }) else {
         return Ok(());
     };
     let home = accounts.chat_home(saved_tab.account)?;
@@ -670,6 +674,30 @@ mod tests {
         let home = world.dir.path().join(".claude-personal");
         assert!(crate::sessions::transcript(&home, &plans, ID).is_some());
         assert!(!world.copied(ID).exists(), "the chat left its account");
+    }
+
+    #[test]
+    fn a_found_chat_whose_start_failed_goes_along_to_the_new_folder() {
+        let world = world();
+        world.saved.give_found(2, Cli::Claude, ID);
+        world.saved.found_tried(2, false);
+        assert_eq!(world.saved.session_of(2, Cli::Claude), None);
+        let plans = world.dir.path().join("plans");
+        fs::create_dir_all(&plans).unwrap();
+        let plans = plans.to_string_lossy().into_owned();
+
+        move_within(
+            &world.saved,
+            &world.accounts,
+            &world.running,
+            2,
+            &plans,
+            Duration::from_millis(300),
+        )
+        .unwrap();
+
+        let home = world.dir.path().join(".claude-personal");
+        assert!(crate::sessions::transcript(&home, &plans, ID).is_some());
     }
 
     #[test]
