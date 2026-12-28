@@ -15,6 +15,8 @@ const MOST_TITLE: usize = 100;
 const SNIPPET_SIDE: usize = 40;
 /// The list fields sit in the first and last records, so a listing reads this much of each end first.
 const FIRST_READ: u64 = 64 * 1024;
+/// A read past this ends the search for a chat's folder.
+const MOST_SEARCHED: usize = 512 * 1024;
 
 /// A typed word this long, of ASCII letters and digits, also matches a word one edit away.
 pub const TYPO_FROM: usize = 5;
@@ -216,18 +218,24 @@ pub fn meta_of(file: &mut (impl io::Read + Seek), len: u64) -> io::Result<Meta> 
 }
 
 /// The newest folder the chat worked in whose chats are kept in `project`, since a moved chat still begins with its old one.
+/// Only the end of a long chat is searched, where one that went on after a move names its folder in most records.
 pub fn folder_in(
     file: &mut (impl io::Read + Seek),
     len: u64,
     project: &str,
+    cancelled: &dyn Fn() -> bool,
 ) -> io::Result<Option<String>> {
-    from_an_end(file, len, End::Finish, |bytes, _| {
-        bytes
+    let found = from_an_end(file, len, End::Finish, |bytes, whole| {
+        let folder = bytes
             .rsplit(|&b| b == b'\n')
             .filter(|line| memmem::find(line, b"\"cwd\"").is_some())
             .filter_map(|line| record(line)?.cwd)
-            .find(|cwd| is_project_of(project, cwd))
-    })
+            .find(|cwd| is_project_of(project, cwd));
+        // Answered with "none" to stop the reading there.
+        let enough = whole || bytes.len() >= MOST_SEARCHED || cancelled();
+        (folder.is_some() || enough).then_some(folder)
+    })?;
+    Ok(found.flatten())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -892,6 +900,32 @@ pub(crate) mod tests {
                 .unwrap()
                 .meta
         );
+    }
+
+    #[test]
+    fn a_folder_no_record_names_is_searched_for_at_the_end_alone() {
+        let last = r#"{"type":"assistant","message":{"content":"Done."}}"#;
+        let chat = long_chat("Fix the login redirect bug", 1_000, last);
+        let look = |project: &str, cancelled: bool| {
+            let mut file = Counted {
+                bytes: std::io::Cursor::new(chat.as_bytes()),
+                read: 0,
+            };
+            let len = u64::try_from(chat.len()).unwrap();
+            let found = folder_in(&mut file, len, project, &|| cancelled).unwrap();
+            (found, file.read)
+        };
+
+        let (found, read) = look("C--code-beta", false);
+        let (_, stopped) = look("C--code-beta", true);
+
+        assert_eq!(found, None);
+        assert!(
+            read < 2 * 1024 * 1024,
+            "{read} of {} bytes read",
+            chat.len()
+        );
+        assert!(stopped <= 64 * 1024, "{stopped} bytes read once stopped");
     }
 
     #[test]

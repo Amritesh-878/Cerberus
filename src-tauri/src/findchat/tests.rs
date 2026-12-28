@@ -938,8 +938,8 @@ fn a_moved_chat_not_written_in_since_is_in_the_folder_a_tab_or_project_has() {
         .join(slug(&beta))
         .join(format!("{ONE}.jsonl"));
 
-    let known = meta_at(&file, &[folder("gamma"), beta.clone()]).unwrap();
-    let unknown = meta_at(&file, &[]).unwrap();
+    let known = meta_at(&file, &[folder("gamma"), beta.clone()], &|| false).unwrap();
+    let unknown = meta_at(&file, &[], &|| false).unwrap();
 
     assert_eq!(known.folder, Some(beta));
     assert_eq!(unknown.folder.as_ref(), Some(&alpha));
@@ -1004,4 +1004,25 @@ fn a_moved_chat_is_found_by_the_name_of_its_new_folder() {
             .count(),
         0
     );
+}
+
+#[test]
+fn a_known_folder_is_taken_before_the_file_is_searched() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acct");
+    // Both have one project folder, so which of them comes back shows where it was looked for.
+    let (began, recorded, known) = (r"C:\code\alpha", r"C:\code\be.ta", r"C:\code\be-ta");
+    let body = [began, recorded]
+        .map(|cwd| chat("Begun here", cwd, "2026-11-01T10:00:00.000Z", "giraffe"))
+        .join("\n");
+    put(&home, recorded, ONE, &body);
+    let file = home
+        .join("projects")
+        .join(slug(recorded))
+        .join(format!("{ONE}.jsonl"));
+
+    let with = |folders: &[String]| meta_at(&file, folders, &|| false).unwrap().folder;
+
+    assert_eq!(with(&[known.to_owned()]).as_deref(), Some(known));
+    assert_eq!(with(&[]).as_deref(), Some(recorded));
 }

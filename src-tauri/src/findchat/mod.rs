@@ -485,7 +485,7 @@ impl ChatFinder {
             Some(meta) => meta,
             None => {
                 // Only the ends of the file, so listing a chat never reads all of it.
-                let quick = meta_at(path, folders).ok()?;
+                let quick = meta_at(path, folders, cancelled).ok()?;
                 let mut cache = self.cache();
                 // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
                 if self.current.load(Ordering::Acquire) == search {
@@ -628,7 +628,7 @@ pub fn session_id_in(text: &str) -> Option<String> {
 }
 
 /// The list fields of a chat, as long as the file is now: it may have grown since it was listed.
-fn meta_at(path: &Path, folders: &[String]) -> std::io::Result<Meta> {
+fn meta_at(path: &Path, folders: &[String], cancelled: &dyn Fn() -> bool) -> std::io::Result<Meta> {
     let mut file = fs::File::open(path)?;
     let len = file.metadata()?.len();
     let mut meta = meta_of(&mut file, len)?;
@@ -639,8 +639,10 @@ fn meta_at(path: &Path, folders: &[String]) -> std::io::Result<Meta> {
     let here = |folder: &String| is_project_of(&project, folder);
     // A chat moved to another folder begins with records of the old one, where an older copy may still be.
     if !meta.folder.as_ref().is_some_and(here) {
-        let moved_to = folder_in(&mut file, len, &project)?
-            .or_else(|| folders.iter().find(|f| here(f)).cloned());
+        let moved_to = match folders.iter().find(|f| here(f)) {
+            Some(known) => Some(known.clone()),
+            None => folder_in(&mut file, len, &project, cancelled)?,
+        };
         meta.folder = moved_to.or(meta.folder);
     }
     Ok(meta)
@@ -656,7 +658,10 @@ fn newest_copies(files: Vec<Transcript>) -> Vec<Transcript> {
             continue;
         };
         let key = (file.1, id.to_ascii_lowercase());
-        if newest.get(&key).is_none_or(|was| is_newer(&file, was)) {
+        if newest
+            .get(&key)
+            .is_none_or(|was| is_newer(&file, was))
+        {
             newest.insert(key, file);
         }
     }
