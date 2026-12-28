@@ -217,6 +217,15 @@ struct Snapshot {
     closed: HashMap<TabId, ClosedTab>,
 }
 
+/// Why nothing of a closed tab was given to another; the closed one is still as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotBack {
+    /// The new tab never got here, or its project is gone by now.
+    NoTab,
+    /// Nothing is saved this run.
+    Off,
+}
+
 /// What a tab has that the page doesn't, its variables' values above all.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ClosedTab {
@@ -721,17 +730,18 @@ impl Saved {
     }
 
     /// Gives `tab` what the closed one had, or keeps it for `tab` if that is closed by now too; whether the chat had ended.
-    pub fn bring_back(&self, closed: TabId, tab: TabId) -> bool {
-        let Ok(live) = self.live() else { return false };
+    pub fn bring_back(&self, closed: TabId, tab: TabId) -> Result<bool, NotBack> {
+        let live = self.live().map_err(|_| NotBack::Off)?;
         let (chat, ended) = {
             let mut snapshot = lock(&live.snapshot);
-            let had = snapshot.closed.remove(&closed).unwrap_or_default();
-            if let Some(again) = snapshot.closed.get_mut(&tab) {
-                *again = had;
-                return false;
+            let again = snapshot.closed.contains_key(&tab);
+            if !again && !snapshot.tree.tabs.iter().any(|t| t.id == tab) {
+                return Err(NotBack::NoTab);
             }
-            if !snapshot.tree.tabs.iter().any(|t| t.id == tab) {
-                return false;
+            let had = snapshot.closed.remove(&closed).unwrap_or_default();
+            if again {
+                snapshot.closed.insert(tab, had);
+                return Ok(false);
             }
             if let Some(chat) = &had.chat {
                 snapshot.sessions.insert(tab, chat.clone());
@@ -748,7 +758,7 @@ impl Saved {
             live.tell_chat(tab, chat.as_ref());
         }
         live.changed();
-        ended
+        Ok(ended)
     }
 
     /// Which tab has each of `cli`'s saved chats, so Find a chat can switch to it instead of opening it twice.

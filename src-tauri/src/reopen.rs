@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Serialize, Serializer};
 use tauri::{AppHandle, Manager};
@@ -11,13 +12,26 @@ use crate::checklist::Checklists;
 use crate::findchat::app::open_chats;
 use crate::handover::{LAST_LOOK_WAIT, RunningTabs};
 use crate::pty::PtyManager;
-use crate::saved::{Saved, TabId};
+use crate::saved::{NotBack, Saved, TabId};
 use crate::sessions::{ChatId, Cli};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReopenError {
     #[error("its program is still closing, so try again in a moment")]
     StillClosing,
+    #[error("the new tab isn't saved, so try again in a moment")]
+    NoTab,
+    #[error("Cerberus can't save tabs right now")]
+    SavingOff,
+}
+
+impl From<NotBack> for ReopenError {
+    fn from(why: NotBack) -> Self {
+        match why {
+            NotBack::NoTab => Self::NoTab,
+            NotBack::Off => Self::SavingOff,
+        }
+    }
 }
 
 impl Serialize for ReopenError {
@@ -48,6 +62,41 @@ fn open_in(
         .map(|(_, tab)| tab)
 }
 
+/// Whether the closed tab's program has ended and the last look at its chat is over, or a newer chat could still be named.
+fn over(
+    close: impl FnOnce() -> bool,
+    running: &RunningTabs,
+    closed: TabId,
+    wait: Duration,
+) -> bool {
+    close() && running.saved_last(closed, wait)
+}
+
+fn stop(app: &AppHandle, closed: TabId) -> bool {
+    over(
+        || app.state::<PtyManager>().close_tab(closed),
+        &app.state::<Arc<RunningTabs>>(),
+        closed,
+        LAST_LOOK_WAIT,
+    )
+}
+
+/// The tab to go to instead; judged again once `stop` is over, as the closed tab may have gone on to another chat.
+fn go_to(
+    saved: &Saved,
+    stop: impl FnOnce() -> bool,
+    open: impl Fn(Cli) -> HashMap<String, TabId>,
+    closed: TabId,
+) -> Result<Option<TabId>, ReopenError> {
+    if open_in(saved, &open, closed).is_none() {
+        return Ok(None);
+    }
+    if !stop() {
+        return Err(ReopenError::StillClosing);
+    }
+    Ok(open_in(saved, &open, closed))
+}
+
 /// `stop` ends the closed tab's program and waits for the last look at its chat, which can still name a newer one.
 fn bring_back(
     saved: &Saved,
@@ -62,14 +111,21 @@ fn bring_back(
     if let Some(tab) = open_in(saved, open, closed) {
         return Ok(Reopened::OpenIn { tab });
     }
-    let ended = saved.bring_back(closed, tab);
+    let ended = saved.bring_back(closed, tab)?;
     Ok(Reopened::Here { ended })
 }
 
 /// The tab that has a closed tab's chat open, so the key can go there and open nothing.
 #[tauri::command]
-pub async fn closed_tab_open_in(app: AppHandle, closed: TabId) -> Option<TabId> {
-    blocking(move || open_in(&app.state::<Saved>(), |cli| open_chats(&app, cli), closed)).await
+pub async fn closed_tab_open_in(
+    app: AppHandle,
+    closed: TabId,
+) -> Result<Option<TabId>, ReopenError> {
+    blocking(move || {
+        let open = |cli| open_chats(&app, cli);
+        go_to(&app.state::<Saved>(), || stop(&app, closed), open, closed)
+    })
+    .await
 }
 
 /// Gives the saved, not yet started `tab` what the closed one had.
@@ -80,23 +136,18 @@ pub async fn tab_bring_back(
     tab: TabId,
 ) -> Result<Reopened, ReopenError> {
     blocking(move || {
-        let stop = || {
-            let gone = app.state::<PtyManager>().close_tab(closed);
-            app.state::<Arc<RunningTabs>>()
-                .saved_last(closed, LAST_LOOK_WAIT);
-            gone
-        };
+        let lists = app.state::<Arc<Checklists>>();
+        lists.hold(closed);
         let done = bring_back(
             &app.state::<Saved>(),
-            stop,
+            || stop(&app, closed),
             |cli| open_chats(&app, cli),
             closed,
             tab,
-        )?;
-        if matches!(done, Reopened::Here { .. }) {
-            app.state::<Arc<Checklists>>().bring_back(closed, tab);
-        }
-        Ok(done)
+        );
+        let here = matches!(done, Ok(Reopened::Here { .. }));
+        lists.came_back(closed, here.then_some(tab));
+        done
     })
     .await
 }
@@ -195,6 +246,56 @@ mod tests {
         assert!(matches!(stuck, Err(ReopenError::StillClosing)));
         assert!(saved.session_of(9, Cli::Claude).is_none());
         assert!(saved.closed_chat(3).is_some());
+    }
+
+    #[test]
+    fn a_last_look_that_is_not_over_counts_as_still_closing() {
+        let running = RunningTabs::default();
+        let soon = Duration::from_millis(20);
+        assert!(over(|| true, &running, 3, soon));
+        assert!(!over(|| false, &running, 3, soon));
+
+        running.started(3);
+
+        assert!(!over(|| true, &running, 3, soon));
+    }
+
+    #[test]
+    fn a_new_tab_that_never_got_here_or_saving_off_leaves_the_closed_one_whole() {
+        let dir = TestDir::new();
+        let saved = closed(&dir);
+
+        let lost = bring_back(&saved, || true, nowhere, 3, 9);
+
+        assert!(matches!(lost, Err(ReopenError::NoTab)));
+        saved.save_keeping(tree(&[4, 9]), &[3]).unwrap();
+        bring_back(&saved, || true, nowhere, 3, 9).unwrap();
+        assert_eq!(saved.session_of(9, Cli::Claude).as_deref(), Some(SESSION));
+        assert_eq!(saved.env_of(9)[0].value, "FAKE-SECRET");
+
+        // Another copy holds the file, so this one saves nothing.
+        let off = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let refused = bring_back(&off, || true, nowhere, 3, 9);
+        assert!(matches!(refused, Err(ReopenError::SavingOff)));
+    }
+
+    #[test]
+    fn the_key_goes_to_another_tab_only_for_the_closed_ones_last_chat() {
+        let dir = TestDir::new();
+        let saved = closed(&dir);
+        saved.set_session(4, Cli::Claude, SESSION);
+        let open = |cli| saved.open_sessions(cli);
+
+        assert_eq!(go_to(&saved, || true, open, 3).unwrap(), Some(4));
+        let stuck = go_to(&saved, || false, open, 3);
+        assert!(matches!(stuck, Err(ReopenError::StillClosing)));
+        let went_on = || {
+            saved.set_session(3, Cli::Claude, OTHER_SESSION);
+            true
+        };
+        assert_eq!(go_to(&saved, went_on, open, 3).unwrap(), None);
+        let unasked = || panic!("nothing has the chat, so nothing is waited for");
+        assert_eq!(go_to(&saved, unasked, open, 3).unwrap(), None);
     }
 
     #[test]

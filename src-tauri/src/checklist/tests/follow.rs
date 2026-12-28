@@ -108,8 +108,11 @@ fn a_tab_brought_back_has_its_list_with_or_without_a_chat() {
     app.world.told();
 
     for (closed, tab) in [(3, 8), (4, 9)] {
-        app.saved.bring_back(closed, tab);
-        app.lists.bring_back(closed, tab);
+        app.lists.hold(closed);
+        app.saved.bring_back(closed, tab).unwrap();
+        // The file is written, and lists of unknown tabs dropped, before this one is handed over.
+        app.saved.flush();
+        app.lists.came_back(closed, Some(tab));
     }
 
     assert_eq!(texts(&app.lists, 8), ["a chat's"]);
@@ -117,6 +120,10 @@ fn a_tab_brought_back_has_its_list_with_or_without_a_chat() {
     let told = |tab, text: &str| (tab, vec![text.to_owned()]);
     assert_eq!(app.world.told(), [told(8, "a chat's"), told(9, "waits")]);
 
+    // One that couldn't come back yet keeps its list for the next try.
+    app.tabs_keeping(&[8], &[9]);
+    app.lists.hold(9);
+    app.lists.came_back(9, None);
     // Once it can't come back, what waited with it goes.
     app.tabs_keeping(&[8], &[9]);
     assert!(on_disk(&dir, "waits"));
