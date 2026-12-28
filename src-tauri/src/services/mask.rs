@@ -12,6 +12,8 @@ const ECHO: usize = 12;
 const TOKEN: usize = 20;
 /// A named secret shorter than this could be an ordinary word of the log.
 const SECRET: usize = 6;
+/// A secret of this many characters is hidden also inside a longer word: it is no chance match, and an escape such as `%3D` or `\n` can stand right before it.
+const LONG: usize = 8;
 /// A word of a quoted secret is hidden by itself too, down to this length.
 const PART: usize = 3;
 /// So many bytes of commands inside one another are searched, far more than any real one needs.
@@ -79,13 +81,14 @@ impl Flat {
         }
     }
 
-    /// Marks each place `needle` stands as words of its own.
-    fn mark_words(&self, needle: &[char], hidden: &mut [bool]) {
+    /// Marks each place `needle` stands as words of its own, or as a secret when it is one.
+    fn mark_each(&self, needle: &[char], is_secret: bool, hidden: &mut [bool]) {
         if needle.is_empty() {
             return;
         }
         for (i, window) in self.chars.windows(needle.len()).enumerate() {
-            if window == needle && !self.joined(i) && !self.joined(i + needle.len()) {
+            let alone = !self.joined(i) && !self.joined(i + needle.len());
+            if window == needle && (alone || (is_secret && needle.len() >= LONG)) {
                 hidden[i..i + needle.len()].fill(true);
             }
         }
@@ -96,9 +99,9 @@ impl Flat {
         // A character cut in two reads as this.
         let start = self.chars.iter().take_while(|&&c| c == '\u{FFFD}').count();
         let kept = &self.chars[start..];
-        let rest = (1..needle.len())
-            .map(|from| &needle[from..])
-            .find(|rest| kept.starts_with(rest) && !self.joined(start + rest.len()));
+        let rest = (1..needle.len()).map(|from| &needle[from..]).find(|rest| {
+            kept.starts_with(rest) && (rest.len() >= LONG || !self.joined(start + rest.len()))
+        });
         if let Some(rest) = rest {
             hidden[start..start + rest.len()].fill(true);
         }
@@ -119,7 +122,9 @@ impl Flat {
         let begun = (1..needle.len())
             .rev()
             .map(|to| &needle[..to])
-            .find(|begun| kept.ends_with(begun) && !self.joined(stop - begun.len()));
+            .find(|begun| {
+                kept.ends_with(begun) && (begun.len() >= LONG || !self.joined(stop - begun.len()))
+            });
         if let Some(begun) = begun {
             hidden[stop - begun.len()..stop].fill(true);
         }
@@ -137,7 +142,7 @@ impl Flat {
             return;
         }
         if chars.len() < ECHO {
-            self.mark_words(&chars, hidden);
+            self.mark_each(&chars, false, hidden);
             return;
         }
         let echoes: HashSet<&[char]> = chars
@@ -173,7 +178,7 @@ pub fn hide<'a>(
         flat.mark_echoes(command, &mut echoed);
         for word in words {
             let needle: Vec<char> = word.chars().filter(|c| !c.is_whitespace()).collect();
-            flat.mark_words(&needle, &mut secret);
+            flat.mark_each(&needle, true, &mut secret);
             if cut.start {
                 flat.mark_rest(&needle, &mut secret);
             }
@@ -366,8 +371,11 @@ fn named_values(words: &[String]) -> Vec<String> {
             add(word);
         }
         named = match word.split_once('=') {
-            // A value with its own pair of quotes is a command around the value, read by itself.
-            Some((name, value)) if is_secret_name(name) && !has_quotes(value) => {
+            // One with quotes and spaces is a command around the value, read by itself.
+            Some((name, value))
+                if is_secret_name(name)
+                    && !(has_quotes(value) && value.contains(char::is_whitespace)) =>
+            {
                 add(value);
                 value.is_empty()
             }
@@ -585,6 +593,47 @@ mod tests {
             hidden("key abcdefghi", "API_KEY=abcdefghi app"),
             "key [hidden]"
         );
+    }
+
+    #[test]
+    fn a_long_secret_is_hidden_also_right_after_an_escape() {
+        let command = "API_KEY=FAKEq7kPw3nXv9sLm2t npm run dev";
+        for (output, shown) in [
+            (
+                "GET /cb?next=token%3DFAKEq7kPw3nXv9sLm2t 200",
+                "GET /cb?next=token%3D[hidden] 200",
+            ),
+            (
+                r#"{"err":"bad key:\nFAKEq7kPw3nXv9sLm2t"}"#,
+                r#"{"err":"bad key:\n[hidden]"}"#,
+            ),
+            (
+                r#"{"err":"\u001b[31mFAKEq7kPw3nXv9sLm2t\u001b[0m"}"#,
+                r#"{"err":"\u001b[31m[hidden]\u001b[0m"}"#,
+            ),
+        ] {
+            assert_eq!(hidden(output, command), shown);
+        }
+        assert_eq!(
+            hidden("the abcdefs", "API_KEY=abcdef app"),
+            "the abcdefs",
+            "a short one inside a word is a chance match"
+        );
+    }
+
+    #[test]
+    fn a_secret_with_quotes_inside_is_hidden() {
+        for command in [
+            "DB_PASSWORD='p\"4ss\"w0rd' app",
+            "$env:DB_PASSWORD='p\"4ss\"w0rd'; app",
+            "app --password 'p\"4ss\"w0rd'",
+        ] {
+            assert_eq!(
+                hidden("login p\"4ss\"w0rd failed", command),
+                "login [hidden] failed",
+                "{command}"
+            );
+        }
     }
 
     #[test]
