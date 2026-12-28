@@ -44,7 +44,7 @@ Closed the wrong one? Press Ctrl+Shift+Z (Cmd+Shift+T on a Mac). The tab returns
 
 If the chat is open in another tab by now, Cerberus takes you there. Tabs that were under a closed tab stay where they moved to.
 
-Cerberus remembers closed tabs only while it runs, and forgets the ones of a project you remove. After a restart, [search for the chat](find-chats.md) instead.
+Cerberus remembers closed tabs only while it runs, and forgets the ones of a project you remove. After a restart, [search for the chat](search.md) instead.
 
 ## Come back after a restart
 
