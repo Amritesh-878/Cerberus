@@ -2772,6 +2772,14 @@ button.card-row:focus-visible,
   white-space: nowrap;
 }
 
+/* What a removal deletes for good is read in full. */
+.worktree-lost {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--warn);
+}
+
 /* Services: background programs at the foot of the sidebar, their form and their output. */
 .services {
   display: flex;

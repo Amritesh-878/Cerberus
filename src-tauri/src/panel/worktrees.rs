@@ -1,6 +1,7 @@
 //! A repo's worktrees for the Changes card: which are stale, and removing them without losing work.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -8,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::panel::gh::{Pr, PrState};
-use crate::panel::git::{Branch, Git};
+use crate::panel::git::{Branch, Git, Loose};
 use crate::saved::TabId;
 
 /// A written file's folder is asked of git again after this, in case it became or stopped being a repo.
@@ -17,6 +18,8 @@ const ROOT_EVERY: Duration = Duration::from_secs(60);
 const MOST_ROOTS: usize = 512;
 /// `git status` runs this many at once, one per worktree.
 const AT_ONCE: usize = 8;
+/// Ignored files the question names, before it only counts.
+const NAMED: usize = 5;
 
 /// A worktree as `git worktree list --porcelain -z` names it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,6 +94,8 @@ pub enum Refusal {
     Failed,
     /// Its branch has a commit after the one its PR merged.
     Moved,
+    /// It has ignored files that nobody was asked about.
+    Ignored,
     /// The saved tabs could not be read, so it can't be shown to be out of use.
     NoTabs,
 }
@@ -99,6 +104,34 @@ pub enum Refusal {
 pub struct Wanted {
     pub path: PathBuf,
     pub tip: Option<String>,
+    /// The `Ignored::list` the user agreed to lose; `None` when nobody was asked or there was nothing to name.
+    pub ignored: Option<String>,
+}
+
+/// The git-ignored files that go with a worktree and can't be made again, for the question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ignored {
+    pub names: Vec<String>,
+    /// How many more there are than `names`.
+    pub more: usize,
+    /// Stands for the whole list, so a removal goes ahead only for the files that were shown.
+    pub list: String,
+}
+
+impl Ignored {
+    fn of(files: &[String]) -> Option<Self> {
+        if files.is_empty() {
+            return None;
+        }
+        let mut hash = DefaultHasher::new();
+        files.hash(&mut hash);
+        Some(Self {
+            names: files.iter().take(NAMED).cloned().collect(),
+            more: files.len().saturating_sub(NAMED),
+            list: format!("{:016x}", hash.finish()),
+        })
+    }
 }
 
 /// One row of the Worktrees list, decided in the core.
@@ -121,6 +154,8 @@ pub struct Worktree {
     pub tabs: Vec<TabId>,
     pub stale: bool,
     pub refusal: Option<Refusal>,
+    /// The git-ignored files a removal deletes; never a refusal by itself, since the user can agree.
+    pub ignored: Option<Ignored>,
     #[serde(skip)]
     head: Option<String>,
 }
@@ -245,11 +280,12 @@ fn is_stale(pr: Option<PrState>, gone: bool, missing: bool, refused: bool) -> bo
 fn row(
     main: bool,
     listed: &Listed,
-    dirty: Option<bool>,
+    loose: Option<&Loose>,
     branches: &[Branch],
     prs: &[Pr],
     tabs: &[TabFolders],
 ) -> Worktree {
+    let dirty = loose.map(|l| l.dirty);
     let missing = !listed.bare && (listed.prunable || !listed.path.is_dir());
     let pr = listed.branch.as_deref().and_then(|b| pr_for(prs, b));
     let mark = pr.and_then(|pr| {
@@ -287,6 +323,9 @@ fn row(
         stale: is_stale(mark.map(|m| m.state), gone, missing, refused.is_some()),
         tabs: in_tabs,
         refusal: refused,
+        ignored: loose
+            .filter(|_| !main)
+            .and_then(|l| Ignored::of(&l.ignored)),
         head: listed.head.clone(),
     }
 }
@@ -320,7 +359,7 @@ fn rows_where(
         .collect();
     let tabs = tabs.as_slice();
     let branches = git.branches(folder);
-    let mut dirty = Vec::with_capacity(listed.len());
+    let mut loose = Vec::with_capacity(listed.len());
     for chunk in listed.chunks(AT_ONCE) {
         std::thread::scope(|scope| {
             let asks: Vec<_> = chunk
@@ -329,21 +368,21 @@ fn rows_where(
                     scope.spawn(move || {
                         // A bare repo has no files, and a gone folder has none left to lose.
                         if w.bare || w.prunable || !w.path.is_dir() {
-                            Some(false)
+                            Some(Loose::default())
                         } else {
-                            git.dirty(&w.path)
+                            git.loose(&w.path)
                         }
                     })
                 })
                 .collect();
-            dirty.extend(asks.into_iter().map(|ask| ask.join().unwrap_or(None)));
+            loose.extend(asks.into_iter().map(|ask| ask.join().unwrap_or(None)));
         });
     }
     Some(
         listed
             .iter()
-            .zip(dirty)
-            .map(|((main, w), dirty)| row(*main, w, dirty, &branches, prs, tabs))
+            .zip(loose)
+            .map(|((main, w), loose)| row(*main, w, loose.as_ref(), &branches, prs, tabs))
             .collect(),
     )
 }
@@ -412,10 +451,17 @@ pub fn remove(
             .tip
             .as_deref()
             .is_some_and(|tip| row.head.as_deref() != Some(tip));
+        let unasked = row
+            .ignored
+            .as_ref()
+            .is_some_and(|now| want.ignored.as_ref() != Some(&now.list));
         let mut result = Removed {
             path: row.path.clone(),
             name: row.name.clone(),
-            refusal: row.refusal.or(moved.then_some(Refusal::Moved)),
+            refusal: row
+                .refusal
+                .or(moved.then_some(Refusal::Moved))
+                .or(unasked.then_some(Refusal::Ignored)),
             branch: row.branch.clone(),
             branch_deleted: false,
         };
@@ -554,6 +600,19 @@ mod tests {
         repo
     }
 
+    /// Has git ignore `patterns` in the whole repo of `folder`, with nothing to commit.
+    fn ignore(folder: &Path, patterns: &str) {
+        let common = std::process::Command::new("git")
+            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .current_dir(folder)
+            .output()
+            .unwrap();
+        let common = String::from_utf8(common.stdout).unwrap();
+        let info = Path::new(common.trim()).join("info");
+        fs::create_dir_all(&info).unwrap();
+        fs::write(info.join("exclude"), patterns).unwrap();
+    }
+
     /// Removes as the manual Remove does: no expected tip, the tabs as given.
     fn remove_now(repo: &Path, paths: &[PathBuf], prs: &[Pr], tabs: &[TabFolders]) -> Vec<Removed> {
         let wanted: Vec<Wanted> = paths
@@ -561,6 +620,7 @@ mod tests {
             .map(|path| Wanted {
                 path: path.clone(),
                 tip: None,
+                ignored: None,
             })
             .collect();
         remove(&git(), repo, &wanted, prs, &|| Some(tabs.to_vec())).unwrap()
@@ -765,6 +825,51 @@ mod tests {
             assert!(kept.is_dir(), "{} was removed", kept.display());
         }
         assert_eq!(list(&git(), &repo, &[], &tabs).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn ignored_files_go_only_when_the_list_shown_named_them() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["wt"]);
+        let at = dir.path().join("wt");
+        ignore(&at, "*.local\nnode_modules/\n");
+        for n in 0..7 {
+            fs::write(at.join(format!("{n}.local")), "x").unwrap();
+        }
+        fs::create_dir(at.join("node_modules")).unwrap();
+        fs::write(at.join("node_modules").join("a.js"), "x").unwrap();
+        let agreed = |ignored: Option<String>| {
+            let wanted = Wanted {
+                path: at.clone(),
+                tip: None,
+                ignored,
+            };
+            remove(&git(), &repo, &[wanted], &[], &|| Some(Vec::new())).unwrap()[0].refusal
+        };
+
+        let rows = list(&git(), &repo, &[], &[]).unwrap();
+        let shown = find(&rows, "wt").ignored.clone().unwrap();
+        assert_eq!(
+            shown.names,
+            ["0.local", "1.local", "2.local", "3.local", "4.local"]
+        );
+        assert_eq!(shown.more, 2, "and node_modules is not one of them");
+        assert_eq!(find(&rows, "wt").refusal, None, "the user may still agree");
+        assert_eq!(rows[0].ignored, None);
+
+        assert_eq!(agreed(None), Some(Refusal::Ignored));
+        fs::write(at.join("late.local"), "x").unwrap();
+        assert_eq!(
+            agreed(Some(shown.list)),
+            Some(Refusal::Ignored),
+            "one more came after the question"
+        );
+        assert!(at.join("0.local").is_file());
+
+        let now = list(&git(), &repo, &[], &[]).unwrap();
+        let now = find(&now, "wt").ignored.clone().unwrap();
+        assert_eq!(agreed(Some(now.list)), None);
+        assert!(!at.exists());
     }
 
     #[test]

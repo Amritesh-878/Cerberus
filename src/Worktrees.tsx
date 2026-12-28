@@ -58,6 +58,8 @@ export function refusalText(
       return "git could not remove it";
     case "moved":
       return "its branch has a commit after its merged PR";
+    case "ignored":
+      return "it has other ignored files now, so look at the question again";
     case "noTabs":
       return "the saved tabs could not be read";
   }
@@ -76,10 +78,23 @@ export function worktreeDetail(
     worktree.gone ? "remote branch gone" : null,
     worktree.missing ? "folder gone" : null,
     worktree.dirty ? "uncommitted changes" : null,
+    worktree.ignored ? "has ignored files" : null,
     worktree.locked ? "locked" : null,
     tabs.length > 0 ? `in ${tabs.join(", ")}` : null,
   ];
   return parts.filter((part) => part !== null).join(" · ");
+}
+
+/** ".env.local, data/ and 3 more": the ignored files that go with a worktree. */
+export function ignoredText({
+  names,
+  more,
+}: NonNullable<Worktree["ignored"]>): string {
+  if (more > 0) return `${names.join(", ")} and ${String(more)} more`;
+  const last = names.at(-1) ?? "";
+  return names.length > 1
+    ? `${names.slice(0, -1).join(", ")} and ${last}`
+    : last;
 }
 
 export function removedText(removed: Removed): string {
@@ -128,11 +143,7 @@ export function WorktreeList(props: {
   };
   const confirm = (list: Worktree[]) => {
     setBusy(true);
-    removeWorktrees(
-      props.tab,
-      props.folder,
-      list.map((w) => w.path),
-    )
+    removeWorktrees(props.tab, props.folder, list)
       .then(
         (done) => {
           setResults(done);
@@ -252,10 +263,23 @@ export function WorktreeList(props: {
                         <li title={w.path}>
                           {w.name}
                           <span class="faint"> {w.branch ?? "detached"}</span>
+                          <Show when={w.ignored}>
+                            {(ignored) => (
+                              <span class="worktree-lost">
+                                Also deletes {ignoredText(ignored())}
+                              </span>
+                            )}
+                          </Show>
                         </li>
                       )}
                     </For>
                   </ul>
+                  <Show when={list().some((w) => w.ignored !== null)}>
+                    <p>
+                      Git ignores these files, so it has no copy of them. They
+                      can't be brought back.
+                    </p>
+                  </Show>
                   <Actions>
                     <Button
                       size="small"

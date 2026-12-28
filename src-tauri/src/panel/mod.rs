@@ -13,7 +13,7 @@ mod worktrees;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use tauri::{AppHandle, Manager};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
@@ -327,13 +327,20 @@ pub async fn panel_clean_merged(app: AppHandle, project: ProjectId) {
     blocking(move || sweep_projects(&app, Some(project))).await;
 }
 
+/// A worktree the user confirmed, and which ignored files the question named for it.
+#[derive(Debug, Deserialize)]
+pub struct Agreed {
+    path: PathBuf,
+    ignored: Option<String>,
+}
+
 /// Runs `git worktree remove` (never forced) for each listed worktree the user confirmed, checked again first.
 #[tauri::command]
 pub async fn panel_remove_worktrees(
     app: AppHandle,
     tab: TabId,
     folder: PathBuf,
-    paths: Vec<PathBuf>,
+    agreed: Vec<Agreed>,
 ) -> Result<Vec<Removed>, PanelError> {
     blocking(move || {
         let git = git().ok_or(PanelError::NoWorktrees)?;
@@ -341,9 +348,13 @@ pub async fn panel_remove_worktrees(
         // Without the saved tabs nothing can be shown to be out of use, so nothing goes.
         tab_folders(&app)?;
         let prs = prs_of(&app, &git, &folder);
-        let wanted: Vec<Wanted> = paths
+        let wanted: Vec<Wanted> = agreed
             .into_iter()
-            .map(|path| Wanted { path, tip: None })
+            .map(|Agreed { path, ignored }| Wanted {
+                path,
+                tip: None,
+                ignored,
+            })
             .collect();
         // Read again before each removal, so a tab opened meanwhile keeps its worktree.
         let tabs = || tab_folders(&app).ok();

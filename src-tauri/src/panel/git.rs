@@ -44,6 +44,47 @@ pub struct Branch {
     pub gone: bool,
 }
 
+/// What a worktree's folder holds that no commit does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Loose {
+    /// Uncommitted or untracked files.
+    pub dirty: bool,
+    /// Files and folders git ignores, but for those a build or an install makes again.
+    pub ignored: Vec<String>,
+}
+
+/// Folders that a build, an install or a test run makes again.
+const MADE_AGAIN: [&str; 9] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".venv",
+    "__pycache__",
+    ".next",
+    "coverage",
+    ".turbo",
+];
+
+/// Whether an ignored path, as git lists it with `/` after a folder, is or lies in a folder that can be made again.
+fn made_again(path: &str) -> bool {
+    let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
+    folders.split('/').any(|name| MADE_AGAIN.contains(&name))
+}
+
+/// Reads `git status --porcelain -z --ignored`.
+fn loose(out: &str) -> Loose {
+    let mut found = Loose::default();
+    for entry in out.split('\0').filter(|entry| !entry.is_empty()) {
+        match entry.strip_prefix("!! ") {
+            Some(path) if made_again(path) => {}
+            Some(path) => found.ignored.push(path.to_owned()),
+            None => found.dirty = true,
+        }
+    }
+    found
+}
+
 pub struct Git {
     program: PathBuf,
 }
@@ -248,13 +289,19 @@ impl Git {
         self.output(folder, &["worktree", "list", "--porcelain", "-z"])
     }
 
-    /// Whether the worktree has uncommitted or untracked files; `None` when git cannot tell.
-    pub fn dirty(&self, worktree: &Path) -> Option<bool> {
+    /// What removing the worktree would delete that no commit has; `None` when git cannot tell.
+    pub fn loose(&self, worktree: &Path) -> Option<Loose> {
         self.output(
             worktree,
-            &["status", "--porcelain", "--untracked-files=normal"],
+            &[
+                "status",
+                "--porcelain",
+                "-z",
+                "--untracked-files=normal",
+                "--ignored=matching",
+            ],
         )
-        .map(|out| !out.is_empty())
+        .map(|out| loose(&out))
     }
 
     /// Each local branch's tip and whether the remote branch it tracked is gone.
@@ -560,6 +607,24 @@ pub(crate) mod tests {
 
         assert_eq!(git().repo(dir.path()), None);
         assert!(git().head(dir.path()).is_none());
+    }
+
+    #[test]
+    fn ignored_files_are_told_from_changes_and_from_what_can_be_made_again() {
+        let out = "!! .env.local\0!! data/\0!! dist/a/\0!! node_modules/\0!! pkg/node_modules/\0\
+                   !! logs/build\0!! my target/x\0!! app/target/debug/x\0";
+
+        let found = loose(out);
+
+        assert!(!found.dirty);
+        assert_eq!(
+            found.ignored,
+            [".env.local", "data/", "logs/build", "my target/x"],
+            "a file only named like such a folder counts too"
+        );
+        assert!(loose("R  new.txt\0old.txt\0").dirty);
+        assert!(loose("?? new.txt\0!! .env\0").dirty);
+        assert_eq!(loose(""), Loose::default());
     }
 
     #[test]

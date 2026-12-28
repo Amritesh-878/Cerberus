@@ -66,6 +66,7 @@ export type Refusal =
   | "unknown"
   | "failed"
   | "moved"
+  | "ignored"
   | "noTabs";
 
 export interface Worktree {
@@ -86,6 +87,14 @@ export interface Worktree {
   tabs: number[];
   stale: boolean;
   refusal: Refusal | null;
+  /** Files git ignores that a removal deletes and no build makes again. */
+  ignored: {
+    names: string[];
+    /** How many more there are than `names`. */
+    more: number;
+    /** Stands for the whole list; sent back so only what was shown is deleted. */
+    list: string;
+  } | null;
 }
 
 export interface Removed {
@@ -155,9 +164,16 @@ export function cleanMergedNow(project: number): Promise<void> {
 export function removeWorktrees(
   tab: number,
   folder: string,
-  paths: string[],
+  list: readonly Worktree[],
 ): Promise<Removed[]> {
-  return invoke<Removed[]>("panel_remove_worktrees", { tab, folder, paths });
+  return invoke<Removed[]>("panel_remove_worktrees", {
+    tab,
+    folder,
+    agreed: list.map((w) => ({
+      path: w.path,
+      ignored: w.ignored?.list ?? null,
+    })),
+  });
 }
 
 /** Where a PR row came from: the folder it was read through and the repo the card showed for it. */

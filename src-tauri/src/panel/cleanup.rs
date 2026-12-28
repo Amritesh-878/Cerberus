@@ -44,7 +44,8 @@ impl CleanLog {
 /// Worktrees stale because their PR merged at the commit their branch is still on, with that PR's number and commit.
 pub fn merged_ones(rows: &[Worktree], prs: &[Pr]) -> Vec<(PathBuf, u64, String)> {
     rows.iter()
-        .filter(|w| w.stale && !w.main)
+        // Nobody is asked here, so files that git ignores and can't be made again keep it.
+        .filter(|w| w.stale && !w.main && w.ignored.is_none())
         .filter_map(|w| {
             let mark = w.pr.filter(|pr| pr.state == PrState::Merged)?;
             // A commit after the merge is work the PR doesn't hold, so its worktree stays.
@@ -98,6 +99,7 @@ pub fn sweep(
         .map(|(path, _, tip)| Wanted {
             path: path.clone(),
             tip: Some(tip.clone()),
+            ignored: None,
         })
         .collect();
     // `remove` reads the tabs and lists again before each one, and keeps any now in use, changed or moved on.
@@ -235,6 +237,57 @@ mod tests {
             at.is_dir(),
             "the commit after the merge is still checked out there"
         );
+    }
+
+    #[test]
+    fn a_merged_worktree_with_an_ignored_file_stays_and_one_with_only_built_folders_goes() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["env", "built"]);
+        let (env, built) = (dir.path().join("env"), dir.path().join("built"));
+        fs::write(
+            repo.join(".git").join("info").join("exclude"),
+            ".env.local\nnode_modules/\ntarget/\n",
+        )
+        .unwrap();
+        fs::write(env.join(".env.local"), "KEY=fake").unwrap();
+        for folder in ["node_modules", "target"] {
+            fs::create_dir(built.join(folder)).unwrap();
+            fs::write(built.join(folder).join("made"), "x").unwrap();
+        }
+        let prs = [
+            pr(1, "MERGED", "env", &tip(&env)),
+            pr(2, "MERGED", "built", &tip(&built)),
+        ];
+
+        let (_, lines) = sweep(&git(), &repo, &prs, &no_tabs).unwrap();
+
+        assert_eq!(lines, ["Removed built, merged in #2"]);
+        assert_eq!(
+            fs::read_to_string(env.join(".env.local")).unwrap(),
+            "KEY=fake"
+        );
+    }
+
+    #[test]
+    fn an_ignored_file_made_between_the_listings_keeps_its_worktree() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["merged"]);
+        let at = dir.path().join("merged");
+        fs::write(repo.join(".git").join("info").join("exclude"), "*.db\n").unwrap();
+        let reads = std::cell::Cell::new(0);
+        let tabs = || {
+            reads.set(reads.get() + 1);
+            if reads.get() == 2 {
+                fs::write(at.join("app.db"), "x").unwrap();
+            }
+            Some(Vec::new())
+        };
+
+        let prs = [pr(1, "MERGED", "merged", &tip(&at))];
+        let (_, lines) = sweep(&git(), &repo, &prs, &tabs).unwrap();
+
+        assert!(lines.is_empty());
+        assert!(at.join("app.db").is_file());
     }
 
     #[test]

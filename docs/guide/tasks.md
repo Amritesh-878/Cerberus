@@ -33,4 +33,6 @@ After a few tasks you'll have folders you no longer need. Open the **⋯** menu 
 
 A worktree is marked **Stale** when its pull request is merged or closed, or its branch is gone from GitHub, and nothing in it is uncommitted. **Remove stale** shows you the list and asks before it removes them. It never removes a worktree that has uncommitted work or an open tab, and it never touches GitHub.
 
-You can also turn on **Remove merged worktrees automatically** for a project.
+A worktree can also hold files that git ignores, like a `.env.local` or a local database. They're deleted with it, so the question names them first. Folders that a build or an install makes again, like `node_modules` or `target`, are deleted without a mention.
+
+You can also turn on **Remove merged worktrees automatically** for a project. Nobody is asked then, so a worktree with ignored files stays, unless they're all in folders like `node_modules`.
