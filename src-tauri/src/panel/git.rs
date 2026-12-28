@@ -66,23 +66,17 @@ pub enum Removal {
     Unfinished,
 }
 
-/// Folders that a build, an install or a test run makes again.
-const MADE_AGAIN: [&str; 9] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    ".venv",
-    "__pycache__",
-    ".next",
-    "coverage",
-    ".turbo",
-];
+/// Folders that only an install or a run writes in, so all in them is made again.
+const TOOLS_OWN: [&str; 5] = ["node_modules", ".venv", "__pycache__", ".next", ".turbo"];
+/// Folders that a build makes again when git ignores them whole; one that a project keeps files in can hold the user's own.
+const BUILT: [&str; 4] = ["target", "dist", "build", "coverage"];
 
-/// Whether an ignored path, as git lists it with `/` after a folder, is or lies in a folder that can be made again.
+/// Whether what git lists as ignored, with `/` after a folder, can be made again.
 fn made_again(path: &str) -> bool {
-    let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
-    folders.split('/').any(|name| MADE_AGAIN.contains(&name))
+    let (folders, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let named = folders.rsplit('/').next().unwrap_or(folders);
+    folders.split('/').any(|name| TOOLS_OWN.contains(&name))
+        || (file.is_empty() && BUILT.contains(&named))
 }
 
 /// Reads `git status --porcelain -z --ignored`.
@@ -641,16 +635,24 @@ pub(crate) mod tests {
 
     #[test]
     fn ignored_files_are_told_from_changes_and_from_what_can_be_made_again() {
-        let out = "!! .env.local\0!! data/\0!! dist/a/\0!! node_modules/\0!! pkg/node_modules/\0\
-                   !! logs/build\0!! my target/x\0!! app/target/debug/x\0";
+        let out = "!! .env.local\0!! data/\0!! dist/\0!! node_modules/\0!! pkg/node_modules/\0\
+                   !! logs/build\0!! my target/x\0!! app/target/\0!! app/.venv/lib/\0\
+                   !! src/__pycache__/a.pyc\0!! build/.env\0!! target/data/\0";
 
         let found = loose(out);
 
         assert!(!found.dirty);
         assert_eq!(
             found.ignored,
-            [".env.local", "data/", "logs/build", "my target/x"],
-            "a file only named like such a folder counts too"
+            [
+                ".env.local",
+                "data/",
+                "logs/build",
+                "my target/x",
+                "build/.env",
+                "target/data/"
+            ],
+            "a file only named like such a folder counts too, and one in a folder that isn't ignored itself"
         );
         assert!(loose("R  new.txt\0old.txt\0").dirty);
         assert!(loose("?? new.txt\0!! .env\0").dirty);
