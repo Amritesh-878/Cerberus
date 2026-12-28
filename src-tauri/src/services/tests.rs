@@ -457,3 +457,32 @@ fn a_service_that_cant_start_says_why_without_its_command() {
         }
     }
 }
+
+#[cfg(unix)]
+const IGNORES_TERM: &str =
+    "sh -c 'trap \"\" TERM HUP; echo \"child=$$=\"; sleep 120; sleep 120' & wait";
+
+#[cfg(unix)]
+#[test]
+fn a_quit_waits_for_a_service_that_ignores_term_and_ends_it_for_good() {
+    for stopped_before in [false, true] {
+        let dir = TestDir::new();
+        let (services, _) = services(&dir);
+        services.add(&draft(IGNORES_TERM, false)).unwrap();
+        services.start(0).unwrap();
+        wait_for("the child", || !children(&services, 0).is_empty());
+        let child = children(&services, 0)[0];
+        if stopped_before {
+            services.stop(0).unwrap();
+            assert!(is_running(child), "it has its grace");
+        }
+
+        let started = Instant::now();
+        services.stop_all();
+
+        // Killed, it only waits to be reaped.
+        thread::sleep(Duration::from_millis(300));
+        assert!(gone(child), "stopped before: {stopped_before}");
+        assert!(started.elapsed() < Duration::from_secs(8));
+    }
+}

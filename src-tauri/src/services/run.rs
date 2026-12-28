@@ -96,7 +96,7 @@ impl Inner {
     /// Ends what a run held, with no lock held, since that waits for its programs.
     pub(super) fn end(&self, (session, tree): Cut) {
         if let Some(tree) = tree {
-            tree.end();
+            self.endings.end(tree);
         }
         if let Some(session) = session {
             self.pty.kill(session);

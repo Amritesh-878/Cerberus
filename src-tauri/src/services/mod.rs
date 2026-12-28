@@ -30,7 +30,7 @@ use crate::services::backoff::Backoff;
 use crate::services::chat::{Did, START_WAIT};
 use crate::services::output::Output;
 use crate::services::store::{Command, Draft, Saved, ServiceId, Store, StoreError};
-use crate::services::tree::Tree;
+use crate::services::tree::{Endings, Tree};
 use crate::services::url::{Finder, Rule};
 
 /// What services need from the rest of the app.
@@ -217,6 +217,7 @@ struct Inner {
     sink: Box<dyn Sink>,
     state: Mutex<State>,
     landed: Condvar,
+    endings: Endings,
     /// Woken by every change, for a start that waits to see what comes of it.
     moved: Condvar,
     start_wait: Duration,
@@ -245,6 +246,7 @@ impl Services {
                     ..State::default()
                 }),
                 landed: Condvar::new(),
+                endings: Endings::default(),
                 moved: Condvar::new(),
                 start_wait: START_WAIT,
             }),
@@ -490,21 +492,24 @@ impl Services {
 
     /// The app is closing: every service's tree ends now.
     pub fn stop_all(&self) {
-        let ids: Vec<ServiceId> = {
+        let trees: Vec<Tree> = {
             let mut state = self.inner.state();
             state.closing = true;
             // A start already past `begin` lands first, so its run holds its session and tree when it is stopped.
-            let (state, _) = self
+            let (mut state, _) = self
                 .inner
                 .landed
                 .wait_timeout_while(state, LANDING_WAIT, |s| s.landing > 0)
                 .unwrap_or_else(PoisonError::into_inner);
-            state.runs.keys().copied().collect()
+            state.runs.values_mut().filter_map(|r| r.cut().1).collect()
         };
         self.inner.moved.notify_all();
-        for id in ids {
-            self.inner.stop(id);
+        // All at once, so several slow ones share one grace.
+        for tree in trees {
+            self.inner.endings.end(tree);
         }
         self.inner.pty.kill_all();
+        // Also those stopped just before: the app's exit would take the threads that end them for good.
+        self.inner.endings.wait();
     }
 }
