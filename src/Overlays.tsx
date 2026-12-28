@@ -236,6 +236,12 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             tab={id}
             list={app().checklists.list(id)}
             items={app().checklists.items(id)}
+            show={app().checklists.show()}
+            onShow={app().checklists.setShow}
+            label={app().checklists.label(id)}
+            onLabel={(label) => {
+              app().checklists.setLabel(id, label);
+            }}
             notice={app().checklists.notice()}
             off={app().checklists.off()}
             onClose={() => {

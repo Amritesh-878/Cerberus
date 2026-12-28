@@ -11,9 +11,14 @@ import {
 import {
   changeChecklist,
   type CheckChange,
+  checkAfter,
   checkCount,
   type CheckItem,
+  checkLabels,
   checkNudge,
+  type CheckShow,
+  checkShown,
+  nothingShown,
 } from "./checklist";
 import { DiscardAsk } from "./DiscardAsk";
 import { CloseIcon, EditIcon, GripIcon } from "./icons";
@@ -22,6 +27,7 @@ import { type TabDragEvents, tabDrag } from "./tabDrag";
 import type { TabId } from "./tree";
 import { Actions } from "./ui/Ask";
 import { Button, IconButton } from "./ui/Button";
+import { Chip } from "./ui/Chip";
 import { Dialog } from "./ui/Dialog";
 import { Input, Note, TextArea } from "./ui/Form";
 
@@ -84,7 +90,17 @@ function ItemRow(props: {
             });
           }}
         />
-        <span class="check-text">{props.item.text}</span>
+        <span class="check-text">
+          <span class="check-words">{props.item.text}</span>
+          <Show when={props.item.label}>
+            {(label) => (
+              <>
+                {" "}
+                <span class="check-tag">{label()}</span>
+              </>
+            )}
+          </Show>
+        </span>
       </label>
       <IconButton
         size="small"
@@ -113,14 +129,81 @@ function ItemRow(props: {
   );
 }
 
+const SHOWS: readonly (readonly [CheckShow, string])[] = [
+  ["all", "All"],
+  ["todo", "To do"],
+  ["done", "Done"],
+];
+
+/** What the list shows, and the labels in use; each number is how many items that press would show. */
+function Filters(props: {
+  items: readonly CheckItem[];
+  show: CheckShow;
+  label: string | undefined;
+  onShow: (show: CheckShow) => void;
+  onLabel: (label: string | undefined) => void;
+}) {
+  const count = (show: CheckShow, label: string | undefined) =>
+    props.items.filter((item) => checkShown(item, show, label)).length;
+  return (
+    <div class="check-filters">
+      <div role="group" aria-label="Show">
+        <For each={SHOWS}>
+          {([show, name]) => (
+            <Chip
+              kind="quiet"
+              aria-pressed={props.show === show}
+              onClick={() => {
+                props.onShow(show);
+              }}
+            >
+              {name} <span>{count(show, props.label)}</span>
+            </Chip>
+          )}
+        </For>
+      </div>
+      <Show when={checkLabels(props.items).length > 0}>
+        <div role="group" aria-label="Labels">
+          <For each={checkLabels(props.items)}>
+            {(label) => (
+              <Chip
+                kind="quiet"
+                aria-pressed={props.label === label}
+                onClick={() => {
+                  props.onLabel(props.label === label ? undefined : label);
+                }}
+              >
+                {label} <span>{count(props.show, label)}</span>
+              </Chip>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 /** The item being edited in its row's place; it stays while Claude changes or removes the item. */
 function ItemEditor(props: {
   draft: string;
+  label: string;
   note: string | undefined;
   onDraft: (text: string) => void;
+  onLabel: (label: string) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const onKey = (event: KeyboardEvent) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      props.onSave();
+    } else if (event.key === "Escape") {
+      // Ends the edit, not the whole popup.
+      event.stopPropagation();
+      props.onCancel();
+    }
+  };
   return (
     <li class="check-item editing">
       <TextArea
@@ -137,40 +220,42 @@ function ItemEditor(props: {
         onInput={(event) => {
           props.onDraft(event.currentTarget.value);
         }}
-        onKeyDown={(event) => {
-          if (event.isComposing) return;
-          if (event.key === "Enter") {
-            event.preventDefault();
-            props.onSave();
-          } else if (event.key === "Escape") {
-            // Ends the edit, not the whole popup.
-            event.stopPropagation();
-            props.onCancel();
-          }
-        }}
+        onKeyDown={onKey}
       />
       <Show when={props.note}>
         {(note) => <Note role="status">{note()}</Note>}
       </Show>
-      <Actions end>
-        <Button
-          size="small"
-          onClick={() => {
-            props.onCancel();
+      <div class="check-edit-foot">
+        <Input
+          aria-label="Label"
+          placeholder="Label, if any"
+          autocomplete="off"
+          value={props.label}
+          onInput={(event) => {
+            props.onLabel(event.currentTarget.value);
           }}
-        >
-          Cancel
-        </Button>
-        <Button
-          kind="primary"
-          size="small"
-          onClick={() => {
-            props.onSave();
-          }}
-        >
-          Save
-        </Button>
-      </Actions>
+          onKeyDown={onKey}
+        />
+        <Actions end>
+          <Button
+            size="small"
+            onClick={() => {
+              props.onCancel();
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            kind="primary"
+            size="small"
+            onClick={() => {
+              props.onSave();
+            }}
+          >
+            Save
+          </Button>
+        </Actions>
+      </div>
     </li>
   );
 }
@@ -181,6 +266,11 @@ export function ChecklistDialog(props: {
   /** Which list the tab shows; another number means another chat's. */
   list: number;
   items: readonly CheckItem[];
+  show: CheckShow;
+  onShow: (show: CheckShow) => void;
+  /** The one label the list is narrowed to. */
+  label: string | undefined;
+  onLabel: (label: string | undefined) => void;
   /** An old file was set aside. */
   notice: string | null;
   /** Why checklists are off this run. */
@@ -191,8 +281,10 @@ export function ChecklistDialog(props: {
   const [editing, setEditing] = createSignal<{
     item: CheckItem;
     was: string;
+    wasLabel: string;
   }>();
   const [draft, setDraft] = createSignal("");
+  const [labelDraft, setLabelDraft] = createSignal("");
   const [error, setError] = createSignal<string>();
   const [discarding, setDiscarding] = createSignal(false);
   const [drag, setDrag] = createSignal<{ id: number; before: number | null }>();
@@ -219,12 +311,14 @@ export function ChecklistDialog(props: {
   };
 
   const has = (id: number) => props.items.some((item) => item.id === id);
-  // Keeps the edited item's row where it was if Claude removes it, so the field and what is typed in it stay.
+  // Keeps the edited item's row where it was if Claude removes it or a filter would hide it, so the field and what is typed in it stay.
   let place = 0;
   let after: number[] = [];
   const rows = createMemo(() => {
-    const items = [...props.items];
     const edited = editing()?.item;
+    const items = props.items.filter((item) =>
+      checkShown(item, props.show, props.label),
+    );
     if (!edited) return items;
     const at = items.findIndex((item) => item.id === edited.id);
     if (at === -1) {
@@ -258,8 +352,13 @@ export function ChecklistDialog(props: {
       field.focus();
       return;
     }
-    if (!last) return;
-    const all = [...(list?.querySelectorAll("[data-item]") ?? [])];
+    if (!last) {
+      addField?.focus();
+      return;
+    }
+    // With no rows left the list is off the page, but still holds its last one.
+    const shown = list?.isConnected ? list : undefined;
+    const all = [...(shown?.querySelectorAll("[data-item]") ?? [])];
     const { id, at, control: name } = last;
     const own = all.find((row) => row.getAttribute("data-item") === String(id));
     const next = own ?? all[Math.min(at, all.length - 1)];
@@ -297,8 +396,14 @@ export function ChecklistDialog(props: {
     if (saving || adding().trim() === "") return;
     saving = true;
     const text = adding();
-    void change({ kind: "add", text }, true).then((saved) => {
+    const { label } = props;
+    void change(
+      { kind: "add", text, ...(label === undefined ? {} : { label }) },
+      true,
+    ).then((saved) => {
       saving = false;
+      // A new item is not done, so it would be out of view.
+      if (saved && untrack(() => props.show) === "done") props.onShow("todo");
       // Only what was sent goes, never what was typed since.
       if (saved && adding() === text) setAdding("");
       list?.lastElementChild?.scrollIntoView({ block: "nearest" });
@@ -314,28 +419,43 @@ export function ChecklistDialog(props: {
   const saveEdit = () => {
     const now = editing();
     if (!now || saving) return;
-    const text = draft();
+    const [text, label] = [draft(), labelDraft()];
     const { id } = now.item;
-    if (has(id) && text === now.item.text) {
+    const relabelled = label.trim() !== now.wasLabel;
+    // With only the label touched, words that Claude wrote meanwhile stay.
+    const reworded =
+      text !== now.item.text && !(relabelled && text === now.was);
+    if (has(id) && !reworded && !relabelled) {
       endEdit();
       return;
     }
     saving = true;
     void change(
-      has(id) ? { kind: "edit", id, text } : { kind: "add", text },
+      has(id)
+        ? {
+            kind: "edit",
+            id,
+            ...(reworded ? { text } : {}),
+            ...(relabelled ? { label } : {}),
+          }
+        : { kind: "add", text, ...(label.trim() === "" ? {} : { label }) },
     ).then((saved) => {
       saving = false;
       if (!saved || untrack(editing) !== now) return;
-      if (untrack(draft) === text) endEdit();
+      if (untrack(draft) === text && untrack(labelDraft) === label) endEdit();
       // Typed on while it was saved, so the field stays with what is newer.
-      else setEditing({ ...now, was: text });
+      else setEditing({ ...now, was: text, wasLabel: label.trim() });
     });
   };
 
-  const dirty = () => {
+  const editTouched = () => {
     const now = editing();
-    return adding().trim() !== "" || (now && draft() !== now.was) === true;
+    return (
+      now !== undefined &&
+      (draft() !== now.was || labelDraft().trim() !== now.wasLabel)
+    );
   };
+  const dirty = () => adding().trim() !== "" || editTouched();
   // Escape and the backdrop are easy to hit by accident, so typed text asks first.
   const leave = () => {
     if (discarding()) setDiscarding(false);
@@ -352,17 +472,26 @@ export function ChecklistDialog(props: {
     });
     return found ? Number(found.dataset.item) : null;
   };
-  /** Whether dropping there changes the order. */
+  /** Whether dropping there changes the order of what is shown. */
   const moves = (id: number, before: number | null) => {
-    const at = props.items.findIndex((item) => item.id === id);
-    return before !== id && before !== (props.items[at + 1]?.id ?? null);
+    const at = rows().findIndex((item) => item.id === id);
+    return before !== id && before !== (rows()[at + 1]?.id ?? null);
+  };
+  /** `null` is the end of what is shown, which may not be the list's. */
+  const move = (id: number, before: number | null) => {
+    const others = rows().filter((item) => item.id !== id);
+    void change({
+      kind: "move",
+      id,
+      before: before ?? checkAfter(props.items, id, others.at(-1)?.id),
+    });
   };
   const dragOf = (id: number): TabDragEvents => ({
     move: (_, y) => setDrag({ id, before: spotAt(y) }),
     drop: (_, y) => {
       setDrag(undefined);
       const before = spotAt(y);
-      if (moves(id, before)) void change({ kind: "move", id, before });
+      if (moves(id, before)) move(id, before);
     },
     cancel: () => {
       setDrag(undefined);
@@ -372,7 +501,7 @@ export function ChecklistDialog(props: {
     const now = drag();
     if (!now || !moves(now.id, now.before)) return undefined;
     if (now.before === id) return "before";
-    return now.before === null && props.items.at(-1)?.id === id
+    return now.before === null && rows().at(-1)?.id === id
       ? "after"
       : undefined;
   };
@@ -393,10 +522,23 @@ export function ChecklistDialog(props: {
         {(text) => <Note>{text()}</Note>}
       </Show>
       <Show when={props.off === null}>
+        <Show when={props.items.length > 0}>
+          <Filters
+            items={props.items}
+            show={props.show}
+            label={props.label}
+            onShow={props.onShow}
+            onLabel={props.onLabel}
+          />
+        </Show>
         <Show
           when={rows().length > 0}
           fallback={
-            <Note>Nothing here yet. Add something, or ask Claude to.</Note>
+            <Note role="status">
+              {props.items.length === 0
+                ? "Nothing here yet. Add something, or ask Claude to."
+                : nothingShown(props.items, props.show, props.label)}
+            </Note>
           }
         >
           <ul
@@ -419,9 +561,8 @@ export function ChecklistDialog(props: {
               if (step === undefined || !row) return;
               event.preventDefault();
               const id = Number(row.dataset.item);
-              const before = checkNudge(props.items, id, step);
-              if (before !== undefined)
-                void change({ kind: "move", id, before });
+              const before = checkNudge(rows(), id, step);
+              if (before !== undefined) move(id, before);
             }}
           >
             <For each={rows()}>
@@ -439,13 +580,14 @@ export function ChecklistDialog(props: {
                       }
                       onEdit={() => {
                         // One field at a time; an unsaved edit is never dropped for another.
-                        const now = untrack(editing);
-                        if (now && draft() !== now.was) {
+                        if (untrack(editTouched)) {
                           setError("Save or cancel the item you're editing.");
                           return;
                         }
+                        const wasLabel = item.label ?? "";
                         setDraft(item.text);
-                        setEditing({ item, was: item.text });
+                        setLabelDraft(wasLabel);
+                        setEditing({ item, was: item.text, wasLabel });
                       }}
                       onRemove={() =>
                         void change({ kind: "remove", id: item.id })
@@ -455,8 +597,10 @@ export function ChecklistDialog(props: {
                 >
                   <ItemEditor
                     draft={draft()}
+                    label={labelDraft()}
                     note={editNote()}
                     onDraft={setDraft}
+                    onLabel={setLabelDraft}
                     onSave={saveEdit}
                     onCancel={endEdit}
                   />
@@ -515,7 +659,7 @@ export function ChecklistDialog(props: {
                 void change({ kind: "clear", ids });
               }}
             >
-              Clear ticked
+              Clear {ticked().length} ticked
             </Button>
           </Show>
         </div>
