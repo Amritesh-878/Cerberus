@@ -116,7 +116,9 @@ pub fn sweep(
             let name = &r.name;
             let why = match r.refusal {
                 None => return Some(format!("Removed {name}, merged in #{number}")),
-                Some(Refusal::Emptied) => "its files were deleted, but the folder is still in use",
+                Some(Refusal::Emptied) => {
+                    "its files were deleted, but the folder could not be removed"
+                }
                 Some(Refusal::Partly) => {
                     "git stopped half way, so some of its files may be deleted"
                 }
@@ -341,7 +343,7 @@ mod tests {
 
         assert_eq!(
             swept.unwrap().1,
-            ["merged, merged in #1: its files were deleted, but the folder is still in use"]
+            ["merged, merged in #1: its files were deleted, but the folder could not be removed"]
         );
     }
 

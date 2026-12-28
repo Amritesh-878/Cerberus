@@ -545,7 +545,7 @@ test("refusals and results read plainly", () => {
     "alpha-dirty: kept, a service uses it (dev server)",
   );
   expect(removedText({ ...kept, refusal: "emptied" })).toBe(
-    "alpha-dirty: its files were deleted, but the folder is still in use",
+    "alpha-dirty: its files were deleted, but the folder could not be removed",
   );
   expect(removedText({ ...kept, refusal: "partly" })).toBe(
     "alpha-dirty: git stopped half way, so some of its files may be deleted",
