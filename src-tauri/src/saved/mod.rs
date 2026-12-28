@@ -305,6 +305,8 @@ struct Live {
     cases: Mutex<Cases>,
     on_disk: Arc<OnDisk>,
     on_chat: OnChat,
+    /// Held while a chat is told, so the last one told is the one saved.
+    telling: Mutex<()>,
     /// The one connection the file allows, shared with what else is kept in it.
     db: Option<Arc<Mutex<Db>>>,
 }
@@ -404,6 +406,7 @@ impl Saved {
             cases: Mutex::default(),
             on_disk,
             on_chat: OnChat::new(),
+            telling: Mutex::default(),
             db: None,
         }
     }
@@ -795,10 +798,21 @@ impl Live {
         let _ = lock(&self.saver).send(Message::Changed);
     }
 
+    /// `chat` counts only for a tab that is gone; for another, what is saved by now is told.
     fn tell_chat(&self, tab: TabId, chat: Option<&ChatId>) {
-        if let Some(hear) = self.on_chat.get() {
-            hear(tab, chat);
-        }
+        let Some(hear) = self.on_chat.get() else {
+            return;
+        };
+        let _telling = lock(&self.telling);
+        let now = {
+            let snapshot = lock(&self.snapshot);
+            if snapshot.tree.tabs.iter().any(|t| t.id == tab) {
+                snapshot.sessions.get(&tab).cloned()
+            } else {
+                chat.cloned()
+            }
+        };
+        hear(tab, now.as_ref());
     }
 }
 
@@ -1605,6 +1619,46 @@ pub(crate) mod tests {
         assert_eq!(folders.own, cwd);
         assert_eq!(folders.others, [folder, PathBuf::from("/added")]);
         assert!(live.folders(9999).is_none());
+    }
+
+    #[test]
+    fn the_last_chat_told_is_the_one_saved_however_late_the_others_are() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        let (told, hears) = mpsc::channel();
+        let (go, waits) = mpsc::channel::<()>();
+        let first = Mutex::new(Some(waits));
+        saved.when_chat_saved(move |_, chat| {
+            told.send(chat.map(|c| c.id.clone())).unwrap();
+            // The first one told is slow, as with a disk to look at.
+            if let Some(waits) = lock(&first).take() {
+                waits.recv().unwrap();
+            }
+        });
+        let until = |id: Option<&str>| {
+            let end = Instant::now() + Duration::from_secs(10);
+            while saved.session_of(5, Cli::Claude).as_deref() != id {
+                assert!(Instant::now() < end, "the chat was never saved");
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+
+        thread::scope(|s| {
+            s.spawn(|| saved.set_session(5, Cli::Claude, SESSION));
+            assert_eq!(hears.recv().unwrap().as_deref(), Some(SESSION));
+            s.spawn(|| saved.forget_chat(5, &ChatId::new(Cli::Claude, SESSION)));
+            until(None);
+            s.spawn(|| saved.set_session(5, Cli::Claude, "newer-chat"));
+            until(Some("newer-chat"));
+            go.send(()).unwrap();
+        });
+
+        let later: Vec<_> = hears.try_iter().collect();
+        assert_eq!(
+            later,
+            [Some("newer-chat".to_owned()), Some("newer-chat".to_owned())]
+        );
     }
 
     #[test]

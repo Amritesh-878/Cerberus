@@ -25,7 +25,7 @@ Cerberus types nothing into the chat when you change the list. Claude sees your 
 
 The list belongs to the chat. It stays when you restart Cerberus, compact the chat, move it to another account or close its tab, and it's there again in whichever tab you resume the chat. `/clear` and any other new chat start with an empty list, and `/resume` brings the old chat's list back.
 
-What you add before a chat has its first message waits with the tab. If the tab goes on to another chat instead, those items go to the end of that chat's list. If they don't fit there, they wait for the tab's next chat.
+What you add before a chat has its first message waits with the tab. If the tab goes on to another chat instead, those items go to the end of that chat's list. If they don't fit there, they wait for the tab's next chat. The same happens to the list of a chat that can't be resumed any more, because its own file is gone.
 
 A list holds up to 100 items of 200 characters each. Once no tab has the chat open, Cerberus keeps its list for at least 30 days. It can be longer if you don't use Cerberus for a while.
 

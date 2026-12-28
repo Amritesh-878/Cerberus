@@ -63,7 +63,7 @@ A chat's [checklist](panel.md#keep-a-checklist) is text from a chat that Cerberu
 
 If `tree.db` is damaged, Cerberus starts without tabs or lists and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists off until the next start.
 
-Cerberus 1.3.0 kept one list per tab in `checklists.json`. The first start of a newer version gives each list to the chat of its tab and deletes that file. If it can't read the file, or your tabs are gone, it keeps it as `checklists.json.bad`.
+Cerberus 1.3.0 kept one list per tab in `checklists.json`. The first start of a newer version gives each list to the chat of its tab and deletes that file. If the file is damaged, or your tabs are gone, it keeps it as `checklists.json.bad`. If it can't open the file, it leaves it where it is and switches checklists off until the next start.
 
 ## The services
 
