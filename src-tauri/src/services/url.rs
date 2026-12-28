@@ -79,13 +79,20 @@ pub fn find(rule: Rule, text: &str) -> Option<String> {
     match rule {
         Rule::Tunnel => text.match_indices("https://").find_map(|(at, _)| {
             let url = url_at(&text[at..]);
-            let host = url
+            let authority = url
                 .trim_start_matches("https://")
-                .split(['/', ':'])
+                .split(['/', '?', '#', '\\'])
                 .next()?;
-            let name = host.strip_suffix(".trycloudflare.com")?;
+            // What stands before an `@` is a sign-in, and the site is the one after it.
+            if authority.contains('@') {
+                return None;
+            }
+            let name = authority
+                .split(':')
+                .next()?
+                .strip_suffix(".trycloudflare.com")?;
             (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-                .then(|| url.trim_end_matches('/').to_owned())
+                .then(|| format!("https://{name}.trycloudflare.com"))
         }),
         Rule::Local => text.match_indices("http://").find_map(|(at, _)| {
             let url = url_at(&text[at..]);
@@ -161,6 +168,30 @@ mod tests {
             public.as_deref(),
             Some("https://fake-words-here.trycloudflare.com")
         );
+    }
+
+    #[test]
+    fn a_tunnels_address_is_its_name_and_nothing_else() {
+        for printed in [
+            "https://ok-name.trycloudflare.com/",
+            "https://ok-name.trycloudflare.com:8443/login?next=x#y",
+            "https://ok-name.trycloudflare.com?x=@evil.example",
+        ] {
+            assert_eq!(
+                find(Rule::Tunnel, printed).as_deref(),
+                Some("https://ok-name.trycloudflare.com"),
+                "{printed}"
+            );
+        }
+        for printed in [
+            "https://ok-name.trycloudflare.com:443@evil.example/login",
+            "https://ok-name.trycloudflare.com@evil.example",
+            "https://me:pass@ok-name.trycloudflare.com",
+            "https://evil.example\\@ok-name.trycloudflare.com",
+            "https://ok-name.trycloudflare.com.evil.example",
+        ] {
+            assert_eq!(find(Rule::Tunnel, printed), None, "{printed}");
+        }
     }
 
     #[test]

@@ -400,15 +400,10 @@ fn an_address_is_told_without_the_commands_token() {
     let (list, _) = desk.services.read_by_chat(&desk.tab("web"), None, None);
 
     assert!(!error);
-    assert!(
-        desk.services.url(id).unwrap().contains("FAKE"),
-        "the user's own row has it whole"
-    );
+    let address = "https://demo.trycloudflare.com";
+    assert_eq!(desk.services.url(id).as_deref(), Some(address));
     for said in [started, list] {
-        assert!(
-            said.contains("https://demo.trycloudflare.com/?token=[hidden]"),
-            "{said}"
-        );
+        assert!(said.contains(address), "{said}");
         assert!(!said.contains("FAKE"), "{said}");
     }
     desk.services.stop_all();
