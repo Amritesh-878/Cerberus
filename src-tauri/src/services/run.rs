@@ -1,5 +1,6 @@
 //! Starting, stopping and restarting a service's runs, and passing their output on.
 
+use std::path::Path;
 use std::sync::{Arc, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use crate::services::backoff::Next;
 use crate::services::store::{Service, ServiceId};
 use crate::services::tree::{Tree, shell_args};
 use crate::services::url::{Finder, Rule};
-use crate::services::{Cause, Inner, Phase, ServiceView, State, View, Watcher};
+use crate::services::{Cause, Cut, Inner, Phase, Run, ServiceView, State, View, Watcher};
 
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_ANSWER: &[u8] = b"\x1b[1;1R";
@@ -72,16 +73,28 @@ impl Inner {
     }
 
     pub(super) fn stop(&self, id: ServiceId) {
-        let (session, tree) = {
+        let cut = self.state().runs.get_mut(&id).map(Run::cut);
+        if let Some(cut) = cut {
+            self.end(cut);
+        }
+    }
+
+    /// Stops it only while it runs in `folder`; whether it was on, or `None` when it has moved or gone.
+    pub(super) fn stop_in(&self, id: ServiceId, folder: Option<&Path>) -> Option<bool> {
+        let (was_on, cut) = {
             let mut state = self.state();
-            let Some(run) = state.runs.get_mut(&id) else {
-                return;
-            };
-            run.generation += 1;
-            run.phase = Phase::Stopped;
-            run.url = None;
-            (run.session.take(), run.tree.take())
+            if !state.is_in(id, folder) {
+                return None;
+            }
+            let run = state.runs.get_mut(&id)?;
+            (run.phase.is_on(), run.cut())
         };
+        self.end(cut);
+        Some(was_on)
+    }
+
+    /// Ends what a run held, with no lock held, since that waits for its programs.
+    pub(super) fn end(&self, (session, tree): Cut) {
         if let Some(tree) = tree {
             tree.end();
         }
@@ -92,8 +105,9 @@ impl Inner {
 
     /// The new run's generation, or `None` when nothing was begun.
     pub(super) fn launch(inner: &Arc<Inner>, id: ServiceId, cause: Cause) -> Option<u64> {
-        let (service, generation) = inner.begin(id, cause)?;
+        let (service, generation, cut) = inner.begin(id, cause)?;
         let _landing = Landing(inner);
+        inner.end(cut);
         let request = match inner.request(&service) {
             Ok(request) => request,
             Err(problem) => {
@@ -141,25 +155,28 @@ impl Inner {
     }
 
     /// Marks a new run; `None` when the service is gone or already on. One lock for the look and the mark, so two starts at once are one.
-    pub(super) fn begin(&self, id: ServiceId, cause: Cause) -> Option<(Service, u64)> {
+    pub(super) fn begin(&self, id: ServiceId, cause: Cause) -> Option<(Service, u64, Cut)> {
         let mut state = self.state();
         if state.closing {
             return None;
         }
         let service = state.saved.services.iter().find(|s| s.id == id)?.clone();
         let run = state.runs.get_mut(&id)?;
+        let is_on = matches!(run.phase, Phase::Starting | Phase::Running);
         match cause {
-            Cause::Asked if matches!(run.phase, Phase::Starting | Phase::Running) => return None,
+            Cause::Asked if is_on => return None,
             Cause::Asked => run.backoff.reset(),
+            Cause::Chat { folder, .. } if service.folder.as_deref() != folder => return None,
+            Cause::Chat { again: false, .. } if is_on => return None,
+            Cause::Chat { .. } => run.backoff.reset(),
             Cause::Again(ended) => {
                 if run.generation != ended || run.phase != Phase::Restarting {
                     return None;
                 }
             }
         }
-        run.generation += 1;
+        let cut = run.cut();
         run.phase = Phase::Starting;
-        run.url = None;
         run.problem = None;
         run.started = Instant::now();
         run.finder = Finder::new(Rule::for_command(service.command.text()));
@@ -178,7 +195,7 @@ impl Inner {
             send(STARTED);
         }
         state.landing += 1;
-        Some((service, generation))
+        Some((service, generation, cut))
     }
 
     pub(super) fn request(&self, service: &Service) -> Result<SpawnRequest, String> {

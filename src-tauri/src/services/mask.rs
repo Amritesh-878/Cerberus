@@ -10,6 +10,8 @@ const ECHO: usize = 12;
 const TOKEN: usize = 20;
 /// A named secret shorter than this could be an ordinary word of the log.
 const SECRET: usize = 6;
+/// A word of a quoted secret is hidden by itself too, down to this length.
+const PART: usize = 3;
 
 const SECRET_NAMES: [&str; 8] = [
     "token",
@@ -117,7 +119,8 @@ pub fn hide<'a>(lines: &[String], commands: impl IntoIterator<Item = &'a str>) -
     for command in commands {
         flat.mark_echoes(command, &mut echoed);
         for word in secrets(command) {
-            flat.mark_words(&word.chars().collect::<Vec<_>>(), &mut secret);
+            let needle: Vec<char> = word.chars().filter(|c| !c.is_whitespace()).collect();
+            flat.mark_words(&needle, &mut secret);
         }
     }
     let kept: Vec<Vec<bool>> = lines.iter().map(|l| addresses(l)).collect();
@@ -204,13 +207,92 @@ fn address_in(word: &str) -> Option<(usize, usize)> {
         .then_some((from, host + authority.len()))
 }
 
+/// One line with the commands' secrets and echoes hidden, for an address or a reason.
+pub fn hide_line<'a>(line: &str, commands: impl IntoIterator<Item = &'a str>) -> String {
+    hide(&[line.to_owned()], commands).concat()
+}
+
+/// The words of a command as a shell sees them: quotes hold spaces together, and are left out.
+fn quoted_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote = None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            // Escaped, as `\"` in most shells and `` `" `` in PowerShell.
+            Some('"') if matches!(c, '\\' | '`') && chars.peek() == Some(&'"') => {
+                word.extend(chars.next());
+            }
+            Some(q) if c == q => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            None if c.is_whitespace() || matches!(c, ';' | '|' | '&') => {
+                words.push(std::mem::take(&mut word));
+            }
+            _ => word.push(c),
+        }
+    }
+    words.push(word);
+    words.retain(|w| !w.is_empty());
+    words
+}
+
+fn has_quotes(text: &str) -> bool {
+    ['"', '\''].iter().any(|&q| text.matches(q).count() > 1)
+}
+
+/// Values that a name or a flag calls secret, whole when quotes hold spaces inside.
+fn named_values(command: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut add = |value: &str| {
+        if value.contains(char::is_whitespace) {
+            found.push(value.to_owned());
+            let parts = value.split_whitespace();
+            found.extend(
+                parts
+                    .filter(|p| p.chars().count() >= PART)
+                    .map(str::to_owned),
+            );
+        } else if value.chars().count() >= SECRET {
+            found.push(value.to_owned());
+        }
+    };
+    let mut inner = Vec::new();
+    let mut named = false;
+    for word in quoted_words(command) {
+        // `$env:NAME = 'value'` in PowerShell.
+        if word == "=" {
+            continue;
+        }
+        if named {
+            add(&word);
+        }
+        named = match word.split_once('=') {
+            // A value with its own pair of quotes is a command around the value, looked at below.
+            Some((name, value)) if is_secret_name(name) && !has_quotes(value) => {
+                add(value);
+                value.is_empty()
+            }
+            _ => !word.contains(char::is_whitespace) && is_secret_name(&word),
+        };
+        // A command inside quotes, as after `sh -c`; shorter each time, since its quotes are gone.
+        if word.contains(char::is_whitespace) && word.len() < command.len() {
+            inner.push(word);
+        }
+    }
+    for command in inner {
+        found.extend(named_values(&command));
+    }
+    found
+}
+
 /// The words of a command that are likely tokens or passwords.
 fn secrets(command: &str) -> Vec<String> {
-    let mut found = Vec::new();
+    let mut found = named_values(command);
     // The last word named a secret, so this one is its value: `--token abc`.
     let mut named = false;
     for word in command.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`')) {
-        if word.is_empty() {
+        if word.is_empty() || word == "=" {
             continue;
         }
         let mut names_next = false;
@@ -339,6 +421,72 @@ mod tests {
             for secret in ["FAKE", "hunter22", "abc123xyz"] {
                 assert!(!shown.contains(secret), "{command}: {shown}");
             }
+        }
+    }
+
+    #[test]
+    fn a_quoted_secret_with_spaces_is_hidden_whole_and_by_its_words() {
+        for command in [
+            "API_KEY='abc def ghi' app",
+            "API_KEY=\"abc def ghi\" app",
+            "$env:API_KEY = 'abc def ghi'; app",
+            "app --token 'abc def ghi' run",
+            "app --token \"abc def ghi\" run",
+            "app --token='abc def ghi' run",
+            "sh -c 'API_KEY=\"abc def ghi\" app'",
+            "sh -c \"API_KEY='abc def ghi' app\"",
+        ] {
+            assert_eq!(
+                hidden("key abc def ghi.", command),
+                "key [hidden].",
+                "{command}"
+            );
+            assert_eq!(
+                hidden("key abc d\nef ghi.", command),
+                "key [hidden]\n[hidden].",
+                "{command}"
+            );
+            assert_eq!(
+                hidden("1 abc, 2 ghi", command),
+                "1 [hidden], 2 [hidden]",
+                "{command}"
+            );
+            assert_eq!(
+                hidden("run app abcdef", command),
+                "run app abcdef",
+                "{command}"
+            );
+        }
+        assert_eq!(
+            hidden("key abcdefghi", "API_KEY=abcdefghi app"),
+            "key [hidden]"
+        );
+    }
+
+    #[test]
+    fn quoted_words_that_are_no_secret_stay() {
+        let command = "app --title 'run the dev server' --greeting \"it's up\"";
+
+        assert_eq!(
+            hidden("a dev server, up and run", command),
+            "a dev server, up and run"
+        );
+    }
+
+    #[test]
+    fn a_secret_in_an_address_goes_and_the_rest_of_it_stays() {
+        let shown = |url: &str| hide_line(url, [NAMED]);
+
+        assert_eq!(
+            shown("https://demo.trycloudflare.com/?token=FAKE-SECRET-token-0000&x=1"),
+            "https://demo.trycloudflare.com/?token=[hidden]&x=1"
+        );
+        assert_eq!(
+            shown("https://demo.trycloudflare.com/FAKE-SECRET-token-0000/app"),
+            "https://demo.trycloudflare.com/[hidden]/app"
+        );
+        for plain in ["https://demo.trycloudflare.com", "http://localhost:5173/"] {
+            assert_eq!(shown(plain), plain);
         }
     }
 

@@ -9,7 +9,7 @@ use crate::checklist::list::Raw;
 use crate::saved::TabId;
 use crate::services::folders::{Reach, TabFolders, real};
 use crate::services::store::{Draft, MOST_NAME, ServiceId, StoreError};
-use crate::services::{Begun, Phase, ServiceView, Services, Settled, lines, mask};
+use crate::services::{Begun, Cause, Phase, ServiceView, Services, Settled, lines, mask};
 
 /// How long a start is watched for an address, from the moment the run began.
 pub const START_WAIT: Duration = Duration::from_secs(30);
@@ -67,31 +67,51 @@ impl Services {
     }
 
     /// The tab's own services, and how many others there are. Looked up on disk, so with no lock held.
-    fn seen(&self, reach: &Reach) -> (Vec<ServiceView>, usize) {
+    fn seen(&self, reach: &Reach) -> (Vec<Look>, usize) {
         let (seen, others): (Vec<_>, Vec<_>) = self
-            .view()
-            .services
+            .looks()
             .into_iter()
-            .partition(|s| reach.sees(s.folder.as_deref()));
+            .partition(|l| reach.sees(l.view.folder.as_deref()));
         (seen, others.len())
+    }
+
+    /// Every service as it is at one moment, with its command's secrets hidden.
+    fn looks(&self) -> Vec<Look> {
+        let state = self.inner.state();
+        let look = |mut view: ServiceView| {
+            let run = state.runs.get(&view.id)?;
+            view.url = view.url.map(|url| run.hidden(&url));
+            view.problem = view.problem.map(|problem| run.hidden(&problem));
+            // Of the last run only; one that Stop ended has no exit of its own.
+            let exit = run.exit.filter(|(ended, _)| *ended == run.generation);
+            Some(Look {
+                view,
+                exit: exit.map(|(_, code)| code),
+            })
+        };
+        let views = self.inner.view_of(&state).services;
+        views.into_iter().filter_map(look).collect()
     }
 
     pub fn read_by_chat(&self, tab: &TabFolders, id: Option<ServiceId>, most: Option<u32>) -> Told {
         let (seen, others) = self.seen(&self.reach(tab));
         if let Some(id) = id {
-            let Some(service) = seen.iter().find(|s| s.id == id) else {
+            let Some(look) = seen.iter().find(|l| l.view.id == id) else {
                 return no_such(id);
             };
             let most = most.unwrap_or(DEFAULT_LINES).clamp(1, MOST_LINES);
-            let last = self.last_lines(id, usize::try_from(most).unwrap_or(LAST_LINES));
-            let state = self.state_line(service);
+            let most = usize::try_from(most).unwrap_or(LAST_LINES);
+            let Some(last) = self.last_lines(id, look.view.folder.as_deref(), most) else {
+                return moved();
+            };
+            let state = look.line();
             return if last.is_empty() {
                 (format!("{state}\nIt has printed nothing."), false)
             } else {
                 (format!("{state}\nThe last it printed:\n{last}"), false)
             };
         }
-        let mut lines: Vec<String> = seen.iter().map(|s| self.state_line(s)).collect();
+        let mut lines: Vec<String> = seen.iter().map(Look::line).collect();
         if lines.is_empty() {
             lines.push("This tab's project has no services.".to_owned());
         }
@@ -106,45 +126,17 @@ impl Services {
         (lines.join("\n"), false)
     }
 
-    fn state_line(&self, service: &ServiceView) -> String {
-        let state = match service.phase {
-            Phase::Starting => "starting",
-            Phase::Running => "running",
-            Phase::Restarting => "restarting",
-            Phase::Crashed => "crashed",
-            Phase::Stopped => "stopped",
-        };
-        let mut line = format!("{} \"{}\": {state}", service.id, service.name);
-        if let Some(url) = &service.url {
-            line.push_str(&format!(", {url}"));
-        }
-        let ended = {
-            let state = self.inner.state();
-            let run = state.runs.get(&service.id);
-            // Of the last run only; one that Stop ended has no exit of its own.
-            run.and_then(|r| r.exit.filter(|(run, _)| *run == r.generation))
-        };
-        if let Some(problem) = &service.problem {
-            line.push_str(&format!(". The last start failed: {problem}"));
-        } else if let Some((_, code)) = ended {
-            line.push_str(&format!(". It stopped by itself{}", with_code(code)));
-        }
-        line
-    }
-
-    /// The end of what it printed, without its command.
-    fn last_lines(&self, id: ServiceId, most: usize) -> String {
+    /// The end of what it printed, without its command; `None` once it runs in another folder.
+    fn last_lines(&self, id: ServiceId, folder: Option<&Path>, most: usize) -> Option<String> {
         let (bytes, commands) = {
             let state = self.inner.state();
-            let Some(run) = state.runs.get(&id) else {
-                return String::new();
-            };
+            let run = state.runs.get(&id).filter(|_| state.is_in(id, folder))?;
             (run.output.replay(), run.commands.clone())
         };
         let all = lines::plain(&bytes);
         let from = all.len().saturating_sub(most + SEARCHED_MORE);
         let shown = mask::hide(&all[from..], commands.iter().map(|c| c.text()));
-        shown[shown.len().saturating_sub(most)..].join("\n")
+        Some(shown[shown.len().saturating_sub(most)..].join("\n"))
     }
 
     pub fn control_by_chat(
@@ -154,44 +146,46 @@ impl Services {
         action: Action,
     ) -> Told {
         let (seen, _) = self.seen(&self.reach(folders));
-        let Some(service) = seen.iter().find(|s| s.id == id) else {
+        let Some(look) = seen.iter().find(|l| l.view.id == id) else {
             return no_such(id);
         };
-        let name = &service.name;
-        if action != Action::Start {
-            let was_on = service.phase.is_on();
-            if self.stop(id).is_err() {
-                return no_such(id);
+        self.control_seen(tab, &look.view, action)
+    }
+
+    /// Acts on it only while it runs in the folder it was seen in, which is looked at under the same lock.
+    pub(super) fn control_seen(&self, tab: TabId, seen: &ServiceView, action: Action) -> Told {
+        let (id, name, folder) = (seen.id, &seen.name, seen.folder.as_deref());
+        if action == Action::Stop {
+            let Some(was_on) = self.inner.stop_in(id, folder) else {
+                return moved();
+            };
+            self.inner.changed();
+            if !was_on {
+                return (format!("\"{name}\" was not running."), false);
             }
-            if action == Action::Stop {
-                if !was_on {
-                    return (format!("\"{name}\" was not running."), false);
-                }
-                self.inner.sink.by_chat(id, Did::Stopped, tab);
-                return (format!("Stopped \"{name}\"."), false);
-            }
+            self.inner.sink.by_chat(id, Did::Stopped, tab);
+            return (format!("Stopped \"{name}\"."), false);
         }
-        let Ok(begun) = self.begin(id) else {
+        let again = action == Action::Restart;
+        let Ok(begun) = self.begin(id, Cause::Chat { folder, again }) else {
             return no_such(id);
         };
         if begun.new {
-            let did = match action {
-                Action::Restart => Did::Restarted,
-                _ => Did::Started,
-            };
+            let did = if again { Did::Restarted } else { Did::Started };
             self.inner.sink.by_chat(id, did, tab);
         }
-        self.outcome(id, name, begun)
+        self.outcome(seen, begun)
     }
 
     /// Waits for what came of a start and puts it in words.
-    fn outcome(&self, id: ServiceId, name: &str, begun: Begun) -> Told {
+    fn outcome(&self, seen: &ServiceView, begun: Begun) -> Told {
+        let (id, name, folder) = (seen.id, &seen.name, seen.folder.as_deref());
         let already = if begun.new {
             ""
         } else {
             " It was already on, so nothing was started."
         };
-        match self.settle(id, begun, self.inner.start_wait) {
+        match self.settle(id, folder, begun, self.inner.start_wait) {
             Settled::Address(url) => (format!("\"{name}\" is running at {url}.{already}"), false),
             Settled::Quiet => (
                 format!(
@@ -200,13 +194,15 @@ impl Services {
                 false,
             ),
             Settled::Exited { code, again } => {
+                let Some(last) = self.last_lines(id, folder, LAST_LINES) else {
+                    return moved();
+                };
                 let next = if again {
                     " Cerberus is starting it again."
                 } else {
                     ""
                 };
                 let ended = with_code(code);
-                let last = self.last_lines(id, LAST_LINES);
                 (
                     format!(
                         "\"{name}\" stopped by itself{ended}.{next} The last it printed:\n{last}"
@@ -219,6 +215,7 @@ impl Services {
                 format!("\"{name}\" was stopped before it had an address."),
                 true,
             ),
+            Settled::Moved => moved(),
             Settled::Closing => (
                 "Cerberus is closing, and its services stop with it.".to_owned(),
                 true,
@@ -249,10 +246,10 @@ impl Services {
         let folder = self.folder_for(&reach, wanted.folder.as_deref())?;
         let (seen, _) = self.seen(&reach);
         let name = wanted.name.trim();
-        if let Some(there) = seen.iter().find(|s| s.name.eq_ignore_ascii_case(name)) {
+        if let Some(there) = seen.iter().find(|l| l.view.name.eq_ignore_ascii_case(name)) {
             return Err(format!(
                 "service {} already has that name. Start that one with control_service, or pick another name.",
-                there.id
+                there.view.id
             ));
         }
         let mut draft = Draft {
@@ -307,7 +304,7 @@ impl Services {
     ) -> Result<Added, StoreError> {
         let id = self.add_one(approved)?;
         self.inner.changed();
-        let begun = self.begin(id)?;
+        let begun = self.begin(id, Cause::Asked)?;
         self.inner.sink.by_chat(id, Did::Started, tab);
         let changed = [
             (asked.command.trim() != approved.command.trim(), "command"),
@@ -348,9 +345,46 @@ impl Services {
             said.push_str(" It runs in a folder outside this tab's, so you can't see or control it from here.");
             return (said, false);
         }
-        let (outcome, error) = self.outcome(id, &service.name, added.begun);
+        let (outcome, error) = self.outcome(&service, added.begun);
         (format!("{said} {outcome}"), error)
     }
+}
+
+/// One service as a chat may be told of it.
+struct Look {
+    view: ServiceView,
+    /// The exit code of a last run that ended by itself.
+    exit: Option<Option<u32>>,
+}
+
+impl Look {
+    fn line(&self) -> String {
+        let service = &self.view;
+        let state = match service.phase {
+            Phase::Starting => "starting",
+            Phase::Running => "running",
+            Phase::Restarting => "restarting",
+            Phase::Crashed => "crashed",
+            Phase::Stopped => "stopped",
+        };
+        let mut line = format!("{} \"{}\": {state}", service.id, service.name);
+        if let Some(url) = &service.url {
+            line.push_str(&format!(", {url}"));
+        }
+        if let Some(problem) = &service.problem {
+            line.push_str(&format!(". The last start failed: {problem}"));
+        } else if let Some(code) = self.exit {
+            line.push_str(&format!(". It stopped by itself{}", with_code(code)));
+        }
+        line
+    }
+}
+
+fn moved() -> Told {
+    (
+        "The user has just changed that service's folder, so it may not be this tab's any more. read_services shows the ones that are.".to_owned(),
+        true,
+    )
 }
 
 fn no_such(id: ServiceId) -> Told {

@@ -383,3 +383,140 @@ fn an_approval_that_cannot_be_saved_says_why_and_adds_nothing() {
     assert_eq!(refused.to_string(), "another service is named site");
     assert_eq!(desk.services.view().services.len(), 1);
 }
+
+/// Prints a tunnel's address with the command's own token in it; the last word only makes it read as a tunnel.
+#[cfg(windows)]
+const LEAKS: &str = "Write-Output 'https://demo.trycloudflare.com/?token=FAKE-SECRET-token-0000'; Start-Sleep 60 # cloudflared";
+#[cfg(unix)]
+const LEAKS: &str =
+    "echo 'https://demo.trycloudflare.com/?token=FAKE-SECRET-token-0000'; sleep 60 # cloudflared";
+
+#[test]
+fn an_address_is_told_without_the_commands_token() {
+    let desk = desk(LONG);
+    let id = desk.add("tunnel", Some("web"), LEAKS);
+
+    let (started, error) = desk.control("web", id, Action::Start);
+    let (list, _) = desk.services.read_by_chat(&desk.tab("web"), None, None);
+
+    assert!(!error);
+    assert!(
+        desk.services.url(id).unwrap().contains("FAKE"),
+        "the user's own row has it whole"
+    );
+    for said in [started, list] {
+        assert!(
+            said.contains("https://demo.trycloudflare.com/?token=[hidden]"),
+            "{said}"
+        );
+        assert!(!said.contains("FAKE"), "{said}");
+    }
+    desk.services.stop_all();
+}
+
+impl Desk {
+    fn edit(&self, id: u32, folder: &str, command: &str) {
+        let name = self.services.view().services[0].name.clone();
+        let edited = Draft {
+            name,
+            folder: Some(self.at(folder)),
+            ..draft(command, false)
+        };
+        self.services.update(id, &edited).unwrap();
+    }
+}
+
+#[test]
+fn a_service_that_moved_since_it_was_seen_is_neither_started_nor_stopped() {
+    let desk = desk(LONG);
+    let id = desk.add("site", Some("web"), STAYS_UP);
+    let seen = desk.services.view().services.remove(0);
+    desk.edit(id, "api", STAYS_UP);
+
+    let (start, refused) = desk.services.control_seen(TAB, &seen, Action::Start);
+    assert!(
+        refused && start.contains("changed that service's folder"),
+        "{start}"
+    );
+    assert_eq!(desk.services.view().services[0].phase, Phase::Stopped);
+
+    desk.services.start(id).unwrap();
+    wait_for("the start", || {
+        desk.services.view().services[0].phase == Phase::Running
+    });
+    let runs = desk.services.inner.state().runs[&id].generation;
+    for action in [Action::Stop, Action::Restart] {
+        assert_eq!(
+            desk.services.control_seen(TAB, &seen, action),
+            (start.clone(), true)
+        );
+    }
+    assert_eq!(desk.services.inner.state().runs[&id].generation, runs);
+    assert_eq!(desk.services.view().services[0].phase, Phase::Running);
+    assert!(desk.by.lock().unwrap().is_empty());
+    desk.services.stop_all();
+}
+
+#[test]
+fn a_service_that_moves_during_the_wait_is_answered_without_address_or_output() {
+    for new_run in [SERVES, BROKEN] {
+        let desk = desk(LONG);
+        let id = desk.add("site", Some("web"), STAYS_UP);
+        let (said, error) = thread::scope(|scope| {
+            scope.spawn(|| {
+                wait_for("the start", || {
+                    desk.services.view().services[0].phase == Phase::Running
+                });
+                desk.edit(id, "api", new_run);
+            });
+            desk.control("web", id, Action::Start)
+        });
+
+        assert!(
+            error && said.contains("changed that service's folder"),
+            "{said}"
+        );
+        assert!(!said.contains("4321") && !said.contains("nosuch"), "{said}");
+        desk.services.stop_all();
+    }
+}
+
+#[test]
+fn a_new_folder_drops_what_the_old_one_printed_and_the_same_folder_keeps_it() {
+    let desk = desk(LONG);
+    let id = desk.add("broken", Some("web"), BROKEN);
+    desk.control("web", id, Action::Start);
+    let read = |folder: &str| {
+        desk.services
+            .read_by_chat(&desk.tab(folder), Some(id), Some(200))
+            .0
+    };
+
+    desk.edit(id, "web", "exit 0");
+    assert!(read("web").contains("nosuch-program"));
+
+    desk.edit(id, "api", "exit 0");
+    let said = read("api");
+    assert!(said.contains("It has printed nothing."), "{said}");
+    assert!(!said.contains("exit code"), "{said}");
+    assert!(desk.services.inner.state().runs[&id].commands.is_empty());
+}
+
+#[test]
+fn a_running_service_that_moves_ends_and_only_its_new_run_is_kept() {
+    let desk = desk(LONG);
+    let id = desk.add("site", Some("web"), STAYS_UP);
+    desk.services.start(id).unwrap();
+    let read = |folder: &str| {
+        desk.services
+            .read_by_chat(&desk.tab(folder), Some(id), None)
+            .0
+    };
+    wait_for("the child", || read("web").contains("child="));
+
+    desk.edit(id, "api", SERVES);
+
+    wait_for("the address", || desk.services.url(id).is_some());
+    assert!(!read("api").contains("child="), "{}", read("api"));
+    desk.services.stop_all();
+}
