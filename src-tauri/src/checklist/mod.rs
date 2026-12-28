@@ -355,14 +355,16 @@ impl Checklists {
         self.state().coming.insert(closed);
     }
 
-    /// `tab` is the closed one again, so what waited with that waits with it; `None` when it couldn't come back.
+    /// `tab` is the closed one again, so what waited with that goes to the list it shows; `None` when it couldn't come back.
     pub fn came_back(&self, closed: TabId, tab: Option<TabId>) {
         let mut state = self.state();
         state.coming.remove(&closed);
         let Some(tab) = tab else { return };
         state.at.remove(&closed);
         let before = state.shown(tab);
-        state.hand_over(&Key::Tab(closed), &Key::Tab(tab));
+        // Its chat can be known by now, and the tab then shows that chat's list.
+        let shows = state.key(tab);
+        state.hand_over(&Key::Tab(closed), &shows);
         self.settle(&mut state);
         let now = state.shown(tab);
         if now != before {

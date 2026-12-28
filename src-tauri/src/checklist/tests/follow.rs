@@ -618,3 +618,20 @@ fn a_move_that_could_not_be_written_is_made_again_at_the_next_start() {
     assert_eq!(texts(&lists, 4), ["waits"]);
     assert_eq!(texts(&lists, 3), ["old one", "old two"]);
 }
+
+#[test]
+fn a_list_that_waited_shows_at_once_when_its_tab_is_back_on_a_chat() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[9]), Arc::clone(&world));
+    by_user(&lists, 9, &add("waits")).unwrap();
+    lists.hold(9);
+    world.closed.lock().unwrap().insert(9);
+    lists.follow(3, Some(NEW));
+    world.told();
+
+    lists.came_back(9, Some(3));
+
+    assert_eq!(world.told(), [(3, vec!["waits".to_owned()])]);
+    assert_eq!(texts(&lists, 3), ["waits"]);
+}
