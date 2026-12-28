@@ -565,21 +565,21 @@ pub fn remove(
 /// What a removal that failed left, as git and the disk say now; `None` when the worktree is gone after all.
 fn what_is_left(git: &Git, from: &Path, row: &Worktree, ended: Removal) -> Option<Refusal> {
     let path = Path::new(&row.path);
+    let wanted = real(path);
     let listed = git.worktrees(from).map(|out| {
-        let wanted = real(path);
-        parse(&out)
-            .iter()
-            .any(|w| !w.prunable && same(&real(&w.path), &wanted))
+        let mut all = parse(&out).into_iter();
+        all.find(|w| same(&real(&w.path), &wanted))
     });
     if matches!(path.try_exists(), Ok(false)) {
-        return (listed != Some(false)).then_some(Refusal::Partly);
+        // Still listed, or no answer, means git's record of it is not known to be gone.
+        return (listed != Some(None)).then_some(Refusal::Partly);
     }
     if !holds_a_file(path) {
         return Some(Refusal::Emptied);
     }
     // Git checks before it deletes anything, so one that answered and left all as it was only refused.
     let whole = ended == Removal::Refused
-        && listed == Some(true)
+        && listed.flatten().is_some_and(|w| !w.prunable)
         && row.loose.is_some()
         && git.loose(path) == row.loose;
     Some(if whole {
@@ -1034,12 +1034,16 @@ mod tests {
     #[test]
     fn what_a_failed_removal_left_is_read_from_git_and_the_disk() {
         let dir = TestDir::new();
-        let repo = repo_with(&dir, &["whole", "cut", "hidden", "stopped", "gone"]);
+        let repo = repo_with(
+            &dir,
+            &["whole", "cut", "hidden", "stopped", "gone", "listed"],
+        );
         let at = |name: &str| dir.path().join(name);
         let rows = list(&git(), &repo, &[], &[]).unwrap();
         fs::remove_file(at("cut").join("cut.txt")).unwrap();
         fs::remove_file(at("hidden").join(".git")).unwrap();
         sh(&repo, &["worktree", "remove", at("gone").to_str().unwrap()]);
+        fs::remove_dir_all(at("listed")).unwrap();
         let left = |name, ended| what_is_left(&git(), &repo, find(&rows, name), ended);
 
         assert_eq!(left("whole", Removal::Refused), Some(Refusal::Failed));
@@ -1051,6 +1055,11 @@ mod tests {
             "git was stopped, so nobody knows what it had deleted"
         );
         assert_eq!(left("gone", Removal::Unfinished), None);
+        assert_eq!(
+            left("listed", Removal::Refused),
+            Some(Refusal::Partly),
+            "git still has its record"
+        );
     }
 
     #[test]
