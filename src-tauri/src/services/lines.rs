@@ -34,8 +34,12 @@ impl Ended {
     /// Whether it reaches the console's edge, so that the console may have wrapped it. A wide character takes two columns,
     /// and anything but plain letters counts as one, so rather too many lines do than too few.
     fn fills(&self) -> bool {
-        let columns = self.line.iter().map(|c| if c.is_ascii() { 1 } else { 2 });
-        columns.sum::<usize>() >= EDGE
+        // So many characters are enough to tell, and a line that was joined many times is not counted anew each time.
+        let start = self.line.iter().take(EDGE);
+        start
+            .map(|c| if c.is_ascii() { 1 } else { 2 })
+            .sum::<usize>()
+            >= EDGE
     }
 
     /// Where the line goes on when `c` comes after a jump back to its edge. Once its rows scroll, a Windows console
@@ -309,7 +313,10 @@ mod tests {
         }
         bytes.push_str(" end\r\nnext\r\n");
 
+        let began = std::time::Instant::now();
         let (screen, whole) = draw(bytes.as_bytes());
+        // A second at most even on a slow computer, and minutes when each wrap reads the line anew.
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
 
         let wraps = bytes.matches('\n').count() - 2;
         assert!(whole && wraps > 10_000);
