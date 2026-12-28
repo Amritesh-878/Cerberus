@@ -200,12 +200,11 @@ export function ChecklistDialog(props: {
   let list: HTMLUListElement | undefined;
   let addField: HTMLInputElement | undefined;
 
-  const change = (what: CheckChange): Promise<boolean> => {
+  const change = (what: CheckChange, fromAdding = false): Promise<boolean> => {
     const about = props.list;
     // An answer about the old chat's list says nothing about the one shown now, except that a new item's text is still here.
     const tell = (failure?: string) => {
-      if (what.kind === "add" || untrack(() => props.list) === about)
-        setError(failure);
+      if (fromAdding || untrack(() => props.list) === about) setError(failure);
     };
     return changeChecklist(props.tab, about, what).then(
       () => {
@@ -298,7 +297,7 @@ export function ChecklistDialog(props: {
     if (saving || adding().trim() === "") return;
     saving = true;
     const text = adding();
-    void change({ kind: "add", text }).then((saved) => {
+    void change({ kind: "add", text }, true).then((saved) => {
       saving = false;
       // Only what was sent goes, never what was typed since.
       if (saved && adding() === text) setAdding("");
