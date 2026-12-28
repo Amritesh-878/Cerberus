@@ -26,8 +26,6 @@ pub struct Plain {
 /// A line that has just ended, in case the console only wrapped it.
 struct Ended {
     line: Vec<char>,
-    /// How many lines were done before it.
-    before: usize,
     /// The column the console went back to, near its edge.
     back_to: Option<usize>,
 }
@@ -51,22 +49,22 @@ struct Screen {
     column: usize,
     places: usize,
     ended: Option<Ended>,
+    #[cfg(test)]
+    copied: usize,
 }
 
 impl Screen {
     fn put(&mut self, c: char) {
-        if let Some(ended) = self.ended.take()
-            && let Some(column) = ended.back_to
-        {
-            match ended.edge(c) {
-                Some(edge) => {
-                    self.done.truncate(ended.before);
+        if let Some(column) = self.ended.as_ref().and_then(|ended| ended.back_to) {
+            match self.ended.take_if(|ended| ended.edge(c).is_some()) {
+                Some(ended) => {
+                    self.column = ended.edge(c).unwrap_or(ended.line.len());
                     self.line = ended.line;
-                    self.column = edge;
                 }
                 None => self.go(column),
             }
         }
+        self.finish();
         if self.line.len() <= self.column {
             self.places += self.column + 1 - self.line.len();
             self.line.resize(self.column + 1, ' ');
@@ -81,20 +79,29 @@ impl Screen {
     }
 
     fn end_line(&mut self) {
-        let before = self.done.len();
-        let line = std::mem::take(&mut self.line);
-        let text: String = line.iter().collect();
+        self.finish();
+        self.ended = Some(Ended {
+            line: std::mem::take(&mut self.line),
+            back_to: None,
+        });
+        self.column = 0;
+    }
+
+    /// Makes the text of the line that ended, once the console can't go on in it, so a line it wraps a thousand times is copied once.
+    fn finish(&mut self) {
+        let Some(ended) = self.ended.take() else {
+            return;
+        };
+        #[cfg(test)]
+        {
+            self.copied += ended.line.len();
+        }
+        let text: String = ended.line.iter().collect();
         let text = text.trim_end();
         // One empty line says as much as many.
         if !text.is_empty() || self.done.last().is_some_and(|last| !last.is_empty()) {
             self.done.push(text.to_owned());
         }
-        self.column = 0;
-        self.ended = Some(Ended {
-            line,
-            before,
-            back_to: None,
-        });
     }
 
     /// Whether the last line may go on: it has no end yet, or it fills the console, which may have wrapped it.
@@ -136,7 +143,7 @@ impl Screen {
                 }
                 self.end_line();
                 // Only a line break can be the console's own.
-                self.ended = None;
+                self.finish();
                 self.go(column);
             }
             'K' => match first.unwrap_or(0) {
@@ -182,19 +189,16 @@ pub fn cut(line: &str) -> String {
     line.chars().take(MOST_COLUMNS).collect()
 }
 
-/// The lines of `bytes`, up to a bound of work.
-pub fn plain(bytes: &[u8]) -> Plain {
+/// Draws `bytes` up to a bound of work, and whether that was all of them.
+fn draw(bytes: &[u8]) -> (Screen, bool) {
     let text = String::from_utf8_lossy(bytes);
     let mut chars = text.chars().peekable();
     let mut screen = Screen::default();
-    let mut whole = true;
-    let mut open = false;
     while let Some(c) = chars.next() {
         if screen.places > MOST_PLACES {
             // The line it stopped in may have been drawn over next, so it is no line anyone saw.
             screen.line.clear();
-            whole = false;
-            break;
+            return (screen, false);
         }
         match c {
             '\n' => screen.end_line(),
@@ -206,10 +210,15 @@ pub fn plain(bytes: &[u8]) -> Plain {
             c => screen.put(c),
         }
     }
-    if whole {
-        open = screen.is_open();
-    }
+    (screen, true)
+}
+
+/// The lines of `bytes`, as far as a bound of work allows.
+pub fn plain(bytes: &[u8]) -> Plain {
+    let (mut screen, whole) = draw(bytes);
+    let open = whole && screen.is_open();
     screen.end_line();
+    screen.finish();
     while screen.done.last().is_some_and(String::is_empty) {
         screen.done.pop();
     }
@@ -287,6 +296,24 @@ mod tests {
         ] {
             assert_eq!(wrapped(name), [line, "next".to_owned()], "{name}");
         }
+    }
+
+    #[test]
+    fn a_line_wrapped_ten_thousand_times_is_copied_once() {
+        let row = "a".repeat(119);
+        let mut bytes = "a".to_owned();
+        while bytes.len() < 2 * 1024 * 1024 {
+            bytes.push_str(&row);
+            bytes.push_str("\r\n\x1b[39;120Ha");
+        }
+        bytes.push_str(" end\r\nnext\r\n");
+
+        let (screen, whole) = draw(bytes.as_bytes());
+
+        let wraps = bytes.matches('\n').count() - 2;
+        assert!(whole && wraps > 10_000);
+        assert_eq!(screen.copied, 1 + wraps * 119 + " end".len());
+        assert_eq!(plain(bytes.as_bytes()).len(), 2);
     }
 
     #[test]
