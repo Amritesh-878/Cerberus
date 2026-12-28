@@ -135,7 +135,12 @@ const demo = (() => {
   let pop = null;
   let drawnPop = null;
   let opener = {};
-  let view = "chat";
+  let view = "all";
+  /** The feature last pointed at or run, whose part of the window a phone shows. */
+  let look = "";
+  let leaving = false;
+  /** Whether the visitor has picked a part of the window. */
+  let moved = false;
   let dead = "";
   // True while the page lies in pieces: what they fly back to must not change meanwhile.
   let broken = false;
@@ -1090,6 +1095,150 @@ const demo = (() => {
     }
   }
 
+  /* ---------- a phone sees the whole window small, and close up where something happens ---------- */
+
+  const parts = h("div", {
+    class: "views",
+    role: "group",
+    "aria-label": "Part of the window",
+  });
+  const win = h("div", { class: "win" });
+  const cam = h("div", { class: "cam" }, win);
+  root.append(parts, cam);
+  const SIDES = { left: 208, right: 236 };
+  const SPOTS = {
+    limit: '[data-spot="limit"]',
+    task: '[data-key="task"]',
+    services: '[data-spot="services"]',
+  };
+  let scale = 1;
+
+  /** An element's place in the window, whatever the window's scale is at the moment. */
+  function placeOf(el) {
+    let x = 0;
+    let y = 0;
+    for (let at = el; at && at !== win; at = at.offsetParent) {
+      x += at.offsetLeft;
+      y += at.offsetTop - (at === el ? el.parentElement.scrollTop : 0);
+    }
+    return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+  }
+
+  /** Moves the window under the camera: all of it, or one part at its real size. */
+  function frame(cut) {
+    const small = root.clientWidth <= 700;
+    root.classList.toggle("small", small);
+    scale = 1;
+    if (!small) return win.removeAttribute("style");
+    const width = cam.clientWidth;
+    const height = cam.clientHeight;
+    const whole = SIDES.left + width + SIDES.right;
+    const tall = Math.max(height, (height * whole) / width);
+    win.style.width = `${whole}px`;
+    win.style.height = `${tall}px`;
+    cam.style.setProperty("--cam", `${height}px`);
+    const box = win.querySelector(".pop");
+    const spot = SPOTS[look] && win.querySelector(SPOTS[look]);
+    let to = { x: 0, y: 0 };
+    if (box) {
+      const at = placeOf(box);
+      to = { x: at.x + at.w / 2 - width / 2, y: at.y + at.h / 2 - height / 2 };
+    } else if (view === "all") scale = width / whole;
+    else if (view === "chat") {
+      const at = placeOf(
+        win.querySelector(".pane.shown") ?? win.querySelector(".main"),
+      );
+      to = { x: at.x + at.w / 2 - width / 2, y: tall };
+    } else {
+      const side = win.querySelector(view === "panel" ? ".panel" : ".sidebar");
+      const at = spot && side.contains(spot) ? placeOf(spot) : null;
+      to = {
+        x: view === "panel" ? whole : 0,
+        y: at ? at.y + at.h / 2 - height / 2 : 0,
+      };
+    }
+    const keep = (at, most) => Math.round(Math.max(0, Math.min(most, at)));
+    const x = scale < 1 ? 0 : keep(to.x, whole - width);
+    const y = scale < 1 ? 0 : keep(to.y, tall - height);
+    win.style.transition = cut ? "none" : "";
+    win.style.transform = `translate(${-x}px, ${-y}px) scale(${scale})`;
+  }
+  new ResizeObserver(() => frame(true)).observe(cam);
+  // The whole window is only the opening picture: its words are too small to read, so the camera soon goes close.
+  const opening = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      opening.disconnect();
+      if (still.matches) return closer();
+      setTimeout(closer, 1500);
+    },
+    { threshold: 0.7 },
+  );
+  opening.observe(cam);
+  /** Unless the visitor was quicker. */
+  function closer() {
+    if (scale === 1 || moved) return;
+    view = "chat";
+    drawParts();
+    frame();
+  }
+
+  // From far away a tap goes closer, since nobody can hit a button that small.
+  cam.addEventListener(
+    "click",
+    (e) => {
+      if (scale === 1 || !e.detail) return;
+      e.preventDefault();
+      e.stopPropagation();
+      look = "";
+      view = e.target.closest(".sidebar")
+        ? "tabs"
+        : e.target.closest(".panel")
+          ? "panel"
+          : "chat";
+      draw();
+    },
+    true,
+  );
+  // The focus must never be somewhere the camera isn't.
+  let tabbed = false;
+  addEventListener("keydown", (e) => (tabbed = e.key === "Tab"), true);
+  cam.addEventListener("focusin", (e) => {
+    if (!tabbed || !root.classList.contains("small") || pop) return;
+    const part = e.target.closest(".sidebar")
+      ? "tabs"
+      : e.target.closest(".panel")
+        ? "panel"
+        : "chat";
+    if (part === view) return;
+    view = part;
+    look = "";
+    drawParts();
+    frame();
+  });
+
+  function drawParts() {
+    parts.replaceChildren(
+      ...[
+        ["all", "All of it"],
+        ["tabs", "Tabs"],
+        ["chat", "Chat"],
+        ["panel", "Panel"],
+      ].map(([id, label]) =>
+        h(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": String(view === id),
+            "data-key": `view-${id}`,
+            onclick: () => ((view = id), (look = ""), (moved = true), draw()),
+          },
+          label,
+        ),
+      ),
+    );
+  }
+
   /** Draws everything again, keeping the focus, the caret, the scroll and the moving bars. */
   function draw() {
     if (broken) return;
@@ -1111,47 +1260,27 @@ const demo = (() => {
     );
     focus = "";
 
-    root.replaceChildren(
-      h(
-        "div",
-        { class: "views", role: "group", "aria-label": "Part of the window" },
-        [
-          ["tabs", "Tabs"],
-          ["chat", "Chat"],
-          ["panel", "Usage"],
-        ].map(([id, label]) =>
-          h(
-            "button",
-            {
-              type: "button",
-              "aria-pressed": String(view === id),
-              "data-key": `view-${id}`,
-              onclick: () => ((view = id), draw()),
-            },
-            label,
-          ),
-        ),
-      ),
-      h(
-        "div",
-        {
-          class: `body${s.split?.includes(s.active) ? " no-panel" : ""}`,
-          "data-view": view,
-        },
-        sidebar(),
-        main(),
-        panel(),
-      ),
+    drawParts();
+    win.replaceChildren(
       ...[
+        h(
+          "div",
+          { class: `body${s.split?.includes(s.active) ? " no-panel" : ""}` },
+          sidebar(),
+          main(),
+          panel(),
+        ),
         popup(),
-        dead ? h("div", { class: "dead", role: "status" }, dead) : null,
       ].filter(Boolean),
     );
+    root.querySelector(".dead")?.remove();
+    if (dead) root.append(h("div", { class: "dead", role: "status" }, dead));
 
     for (const log of root.querySelectorAll(".log"))
       log.scrollTop = log.scrollHeight;
     for (const [name, at] of scrolls)
       root.querySelector(`[data-scroll="${name}"]`).scrollTop = at;
+    frame();
     [...root.querySelectorAll(".track i")].forEach((el, i) => {
       const now = el.style.width;
       if (widths[i] === undefined || widths[i] === now) return;
@@ -1186,8 +1315,20 @@ const demo = (() => {
     crash,
   };
   function begin(name, words, how) {
-    if (dead) return false;
+    if (dead || leaving) return false;
+    // The page breaks into pieces of the size they are on screen, so the camera goes close first.
+    if (name === "crash" && scale < 1) {
+      view = "tabs";
+      leaving = true;
+      draw();
+      later(520, () => {
+        leaving = false;
+        begin(name, words, how);
+      });
+      return true;
+    }
     done.add(name);
+    look = name;
     delete root.dataset.spot;
     emit("feature", name);
     ACTIONS[name](words, how);
@@ -1201,6 +1342,7 @@ const demo = (() => {
     s.split = null;
     waiting = false;
     if (name === "crash") rubble.warmUp();
+    look = name;
     root.dataset.spot = name;
     view = { limit: "panel", task: "panel", message: "chat" }[name] ?? "tabs";
     if (["limit", "message", "task"].includes(name)) planner();
@@ -1215,7 +1357,7 @@ const demo = (() => {
 
   /** The command to suggest now: the next step of what is on screen, else the next feature. */
   function next(wanted) {
-    if (dead) return "";
+    if (dead || leaving) return "";
     if (wanted) return FIRST[wanted];
     if (waiting || s.tabs.some((t) => t.state === "busy")) return "";
     if (pop?.kind === "limit") return `move it to ${pop.free[0]}`;
