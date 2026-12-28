@@ -71,7 +71,7 @@ function closing(profiles: () => Profiles = () => SAVED) {
     openIn: null as number | null,
     /** The closed tabs the core was last told can come back. */
     keeps: () => field(core.of("tree_save").at(-1), "closed"),
-    refuseSave: (_tree: string): boolean => false,
+    refuseSave: (tree: string): boolean => tree === "",
     back: (): unknown => ({ kind: "here", ended: false }),
     start: (more: Record<string, (args: unknown) => unknown> = {}) =>
       renderApp(profiles, {
