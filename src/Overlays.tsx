@@ -66,7 +66,10 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
               app().setup.statuses.get,
             )}
             running={tabs().isRunning(menu.tab)}
-            busy={app().limits.moving().has(menu.tab)}
+            busy={
+              app().limits.moving().has(menu.tab) ||
+              tabs().comingBack().has(menu.tab)
+            }
             // A call, not `a && b`, because Solid wraps a logical prop in a memo and one read from a click handler has no owner.
             ended={tabs().endedHere(menu.tab)}
             at={menu.at}
@@ -201,7 +204,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           onOpenFile={app().stage.openFile}
           onEditEnvironment={() => {
             const id = tabs().shown();
-            if (id !== undefined && !app().applying().has(id))
+            if (id !== undefined && !app().environmentBusy(id))
               app().setEditing(id);
           }}
           checklist={app().checklistRow()}
@@ -299,7 +302,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           />
         )}
       </Show>
-      <Show when={app().reopening.failed()}>
+      <Show when={app().reopenFailed()}>
         {(why) => (
           <NoticePopup
             title="Couldn't bring the tab back"

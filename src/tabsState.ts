@@ -137,27 +137,26 @@ export function createTabs(
   };
   // One call at a time, so an older tree can never reach the core after a newer one.
   let saving: Promise<void> = Promise.resolve();
-  createEffect(
-    on(
-      () => kept(tree()),
-      (current) => {
-        if (!restored() || treeError() !== undefined) return;
-        const next = toSaved(current);
-        const closed = closedTabs.ids();
-        saving = saving
-          .then(() => saveTree(next, closed))
-          .then(
-            () => {
-              setCallError(undefined);
-            },
-            (error: unknown) => {
-              setCallError(String(error));
-            },
-          );
+  // Rejects when the last save failed, for what may only go on with the core knowing the tree.
+  let lastSave: Promise<void> = saving;
+  // The closed tabs the core was last told can still come back.
+  let coreKeeps: readonly TabId[] = [];
+  const save = (current: Tree) => {
+    if (!untrack(restored) || untrack(treeError) !== undefined) return;
+    const next = toSaved(current);
+    const closed = closedTabs.ids();
+    coreKeeps = closed;
+    lastSave = saving.then(() => saveTree(next, closed));
+    saving = lastSave.then(
+      () => {
+        setCallError(undefined);
       },
-      { defer: true },
-    ),
-  );
+      (error: unknown) => {
+        setCallError(String(error));
+      },
+    );
+  };
+  createEffect(on(() => kept(tree()), save, { defer: true }));
 
   createEffect(
     on(
@@ -244,7 +243,20 @@ export function createTabs(
   const [resumeFailed, setResumeFailed] = createSignal<
     ReadonlyMap<TabId, string>
   >(new Map());
+  // Tabs whose chat and variables are still on their way from the closed ones, so nothing may start them yet.
+  const [comingBack, setComingBack] = createSignal<ReadonlySet<TabId>>(
+    new Set(),
+  );
+  const setComing = (id: TabId, on: boolean) => {
+    setComingBack((all) => {
+      const next = new Set(all);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const setRun = (id: TabId, run: number) => {
+    if (untrack(comingBack).has(id)) return;
     // A new run is a new chat, which has drawn nothing yet.
     inputs.lastState.delete(id);
     if (lost().has(id))
@@ -450,6 +462,7 @@ export function createTabs(
     hands.forget(id);
     for (const forget of closeHooks) forget(id);
     inputs.lastState.delete(id);
+    setComing(id, false);
   };
   /** Drops the tab without a way back, as for one that never got to open. */
   const discard = (id: TabId) => {
@@ -501,8 +514,27 @@ export function createTabs(
     treeError,
     treeNotice,
     saveError: () => callError() ?? writeError(),
-    /** Settles once every tree change queued so far is saved. */
-    saved: () => saving,
+    /** Settles once every tree change queued so far is saved, and rejects when the core didn't take the last; a failed save is tried again first. */
+    saved: () => {
+      if (untrack(callError) !== undefined) save(untrack(() => kept(tree())));
+      return lastSave;
+    },
+    /** Tells the core at once when a closed tab can't come back any more, as nothing in the tree changed. */
+    tellClosed: () => {
+      const now = closedTabs.ids();
+      if (coreKeeps.some((id) => !now.includes(id)))
+        save(untrack(() => kept(tree())));
+    },
+    /** Holds a new tab stopped until what its closed one had is in it. */
+    holdBack: (id: TabId) => {
+      setRun(id, 0);
+      setComing(id, true);
+    },
+    letStart: (id: TabId) => {
+      setComing(id, false);
+      setRun(id, 1);
+    },
+    comingBack,
     tabIds,
     tabById,
     titleOf: (id: TabId) => {

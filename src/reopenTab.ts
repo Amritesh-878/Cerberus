@@ -19,8 +19,10 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
 
   /** Undoes a tab that could not come back; it was never the user's to close. */
   const undo = (id: TabId, before: TabId | undefined) => {
+    const here = tabs.active() === id;
     tabs.discard(id);
-    if (before !== undefined && tabs.tabById(before)) tabs.select(before);
+    if (here && before !== undefined && tabs.tabById(before))
+      tabs.select(before);
   };
 
   const bringLast = async (): Promise<void> => {
@@ -59,7 +61,7 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
       id = added;
       batch(() => {
         // Held until the core has given it its chat, or it would start a new one.
-        tabs.setRun(added, 0);
+        tabs.holdBack(added);
         setTree(next);
         tabs.select(added);
       });
@@ -77,17 +79,20 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
       if (!tabs.tabById(added)) return;
       batch(() => {
         tabs.markEnded(added, done.ended);
-        tabs.setRun(added, 1);
+        tabs.letStart(added);
       });
     } catch (error) {
       if (id !== undefined) {
         undo(id, before);
         closedTabs.renamed(id, old);
       }
-      closedTabs.putBack(closed);
+      // Its project went meanwhile, and its closed tabs with it.
+      if (!tree().projects.some((p) => p.id === closed.tab.projectId)) return;
+      closedTabs.putBack(closed, id);
       setFailed(`"${closed.tab.title}" could not come back: ${String(error)}.`);
     } finally {
       closedTabs.done(old);
+      tabs.tellClosed();
     }
   };
 

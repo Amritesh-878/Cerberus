@@ -21,6 +21,11 @@ export interface ClosedTab {
   after: TabId[];
 }
 
+/** One in the list, with its number in the order of closing. */
+interface Listed extends ClosedTab {
+  nth: number;
+}
+
 const MOST = 10;
 
 /** The tab as it is before it closes; none for a setup tab. */
@@ -74,14 +79,16 @@ export function withClosed(
 
 /** The tabs closed since Cerberus started, the last one first to come back; kept in memory only. */
 export function createClosedTabs() {
-  let list: ClosedTab[] = [];
+  let list: Listed[] = [];
+  let closes = 0;
   // Taken off the list, but not brought back yet, so the core must not forget them.
   const coming = new Set<TabId>();
   return {
     add: (closed: ClosedTab | undefined) => {
-      if (closed) list = [...list, closed].slice(-MOST);
+      closes += 1;
+      if (closed) list = [...list, { ...closed, nth: closes }].slice(-MOST);
     },
-    take: (): ClosedTab | undefined => {
+    take: (): Listed | undefined => {
       const last = list.at(-1);
       list = list.slice(0, -1);
       if (last) coming.add(last.tab.id);
@@ -91,9 +98,15 @@ export function createClosedTabs() {
     done: (id: TabId) => {
       coming.delete(id);
     },
-    /** It couldn't come back just now, so the next press tries it again. */
-    putBack: (closed: ClosedTab) => {
-      list = [...list, closed];
+    /** It couldn't come back just now, so a later press tries it again; `made` is the tab opened for it, which the user may have closed too. */
+    putBack: (closed: Listed, made?: TabId) => {
+      const again = list.find((other) => other.tab.id === made);
+      const back = again
+        ? { ...again, tab: { ...again.tab, id: closed.tab.id } }
+        : closed;
+      list = [...list.filter((other) => other !== again), back]
+        .sort((a, b) => a.nth - b.nth)
+        .slice(-MOST);
     },
     /** The others find the tab they were under or before by its new id. */
     renamed: (old: TabId, id: TabId) => {

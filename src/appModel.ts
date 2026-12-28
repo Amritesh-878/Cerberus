@@ -166,6 +166,8 @@ export function createAppModel() {
     handBack: tabs.hands.handBack,
     setAlert,
   };
+  const environmentBusy = (id: TabId) =>
+    applying().has(id) || tabs.comingBack().has(id);
   const saveEnvironment = (id: TabId, change: EnvironmentChange) => {
     setApplying((all) => new Set(all).add(id));
     return applyEnvironment(environment, id, change).finally(() => {
@@ -177,8 +179,8 @@ export function createAppModel() {
     });
   };
 
-  // A modal dialog other than the limit popup is open.
-  const otherDialog = () =>
+  // One the user opened, or that asks something; the notice of a failed reopen waits for these.
+  const dialogOpen = () =>
     editing() !== undefined ||
     checklistOpen() !== undefined ||
     tasks.startingTask() !== undefined ||
@@ -187,15 +189,30 @@ export function createAppModel() {
     finding() ||
     closing.question() !== undefined ||
     stage.serviceForm() !== undefined ||
-    reopening.failed() !== undefined ||
     sheet();
-  // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
-  const layerOpen = () =>
-    otherDialog() ||
+  // A modal dialog other than the limit popup is open.
+  const otherDialog = () => dialogOpen() || reopening.failed() !== undefined;
+  const menuOpen = () =>
     pillMenu() !== undefined ||
     linkMenu() !== undefined ||
     sidebarMenu() ||
-    tabs.opening() !== undefined ||
+    tabs.opening() !== undefined;
+  // Only after the key that closed the last one is over, or that Escape would close the notice too.
+  const [nothingOpen, setNothingOpen] = createSignal(true);
+  createEffect(() => {
+    if (dialogOpen() || menuOpen()) {
+      setNothingOpen(false);
+      return;
+    }
+    const timer = setTimeout(() => setNothingOpen(true));
+    onCleanup(() => {
+      clearTimeout(timer);
+    });
+  });
+  // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
+  const layerOpen = () =>
+    otherDialog() ||
+    menuOpen() ||
     limits.limitShown() !== undefined ||
     limits.warnShown() !== undefined;
   const chatShown = () => {
@@ -246,14 +263,9 @@ export function createAppModel() {
 
   const onShortcut = (event: KeyboardEvent) => {
     if (keys.waiting()) return;
+    if (isRedoKey(event) && inTextField(event.target)) return;
     const shortcut = shortcutFor(event, undefined, keys.bindings());
     if (!shortcut || setup.profiles() === undefined) return;
-    if (
-      shortcut === "reopenTab" &&
-      isRedoKey(event) &&
-      inTextField(event.target)
-    )
-      return;
     // Under a layer the keys stay with it, as a shortcut could stack a second one or close the tab it is about; its own toggle still works.
     const ownToggle =
       (shortcut === "shortcuts" && sheet()) ||
@@ -371,6 +383,8 @@ export function createAppModel() {
     stage,
     launch,
     reopening,
+    /** Why the last closed tab didn't come back, once nothing else is open to read it over. */
+    reopenFailed: () => (nothingOpen() ? reopening.failed() : undefined),
     prefills,
     limits,
     logins,
@@ -389,7 +403,7 @@ export function createAppModel() {
     setFinding,
     editing,
     setEditing,
-    applying,
+    environmentBusy,
     saveEnvironment,
     otherDialog,
     chatShown,
@@ -444,7 +458,7 @@ export function createAppModel() {
     addFolder: (folder: string) => {
       const id = shown();
       const tab = id === undefined ? undefined : tabById(id);
-      if (id === undefined || !tab || applying().has(id)) return;
+      if (id === undefined || !tab || environmentBusy(id)) return;
       const dirs = tab.launch.spec.dirs ?? [];
       if (tab.launch.spec.cwd === folder || dirs.includes(folder)) return;
       const full = dirsFull(dirs);

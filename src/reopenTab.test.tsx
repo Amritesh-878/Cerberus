@@ -69,6 +69,9 @@ function closing(profiles: () => Profiles = () => SAVED) {
     calls,
     of: (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
     openIn: null as number | null,
+    /** The closed tabs the core was last told can come back. */
+    keeps: () => field(core.of("tree_save").at(-1), "closed"),
+    refuseSave: (_tree: string): boolean => false,
     back: (): unknown => ({ kind: "here", ended: false }),
     start: (more: Record<string, (args: unknown) => unknown> = {}) =>
       renderApp(profiles, {
@@ -76,6 +79,8 @@ function closing(profiles: () => Profiles = () => SAVED) {
         ...more,
         tree_load: () => ({ tree: TREE, notice: null, ended: [] }),
         tree_save: (args) => {
+          if (core.refuseSave(JSON.stringify(field(args, "tree"))))
+            throw new Error("the tabs file is busy");
           calls.push({ cmd: "tree_save", args });
         },
         closed_tab_open_in: (args) => {
@@ -249,18 +254,25 @@ test("a tab whose account or program is gone says so, and the next press takes t
 
 test("a program that is not installed any more is named", async () => {
   const core = closing();
+  const saves: unknown[] = [];
   const tree = structuredClone(TREE);
   tree.tabs.push(tab(9, 2, "gone", { program: "codex", account: null }));
   tree.nextId = 10;
   const root = await renderApp(() => SAVED, {
     ...core.pty.core,
     tree_load: () => ({ tree, notice: null, ended: [] }),
+    tree_save: (args) => {
+      saves.push(args);
+    },
   });
   await close(root, "gone");
+  expect(field(saves.at(-1), "closed")).toEqual([9]);
 
   await reopen();
 
   expect(popup(root)).toContain('"gone" ran codex, which is not installed.');
+  // At once, so its variables and its list don't wait for the next change.
+  expect(field(saves.at(-1), "closed")).toEqual([]);
   expect(sidebarTitles(root)).toEqual(ALL);
 });
 
@@ -280,6 +292,165 @@ test("a program still closing keeps the tab for the next press", async () => {
   core.back = () => ({ kind: "here", ended: false });
   await reopen();
   expect(sidebarTitles(root)).toEqual(ALL);
+});
+
+/** Closes the coder and presses the key, and leaves the core's answer to the test. */
+async function pending(core: ReturnType<typeof closing>) {
+  const root = await core.start();
+  await close(root, "coder");
+  let give: (value: unknown) => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  core.back = () =>
+    new Promise((resolve, reject) => {
+      give = resolve;
+      fail = reject;
+    });
+  await reopen();
+  return {
+    root,
+    give: async (value: unknown) => {
+      give(value);
+      await settleAll();
+    },
+    fail: async () => {
+      fail(new Error("its program is still closing"));
+      await settleAll();
+    },
+  };
+}
+
+test("a new tab the core couldn't save takes nothing, goes, and comes back at the next press", async () => {
+  const core = closing();
+  const root = await core.start();
+  await close(root, "coder");
+  const left = sidebarTitles(root);
+  core.refuseSave = (tree) => tree.includes('"id":8');
+
+  await reopen();
+
+  expect(popup(root)).toContain("the tabs file is busy");
+  expect(core.of("tab_bring_back")).toEqual([]);
+  expect(sidebarTitles(root)).toEqual(left);
+  expect(core.keeps()).toEqual([4]);
+  click(root, "Close");
+  await settle();
+  core.refuseSave = () => false;
+  await reopen();
+  expect(core.of("tab_bring_back")).toEqual([{ closed: 4, tab: 9 }]);
+  expect(sidebarTitles(root)).toEqual(ALL);
+});
+
+test("a close the core couldn't save is saved again before the tab comes back", async () => {
+  const core = closing();
+  const root = await core.start();
+  core.refuseSave = () => true;
+  await close(root, "coder");
+  await reopen();
+  expect(popup(root)).toContain("the tabs file is busy");
+  click(root, "Close");
+  await settle();
+
+  core.refuseSave = () => false;
+  await reopen();
+
+  const order = core.calls.map((c) => c.cmd);
+  expect(order.indexOf("tree_save")).toBeLessThan(
+    order.indexOf("closed_tab_open_in"),
+  );
+  expect(sidebarTitles(root)).toEqual(ALL);
+});
+
+test("nothing starts or edits the tab while its chat and variables are on their way", async () => {
+  const core = closing(() => ({
+    ...SAVED,
+    panel: { ...SAVED.panel, open: true },
+  }));
+  const { root, give } = await pending(core);
+  const before = core.pty.spawned.length;
+
+  click(root, "Edit environment");
+  await settle();
+  expect(root.querySelector('[aria-modal="true"]')).toBeNull();
+  row(root, "coder").dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true }),
+  );
+  await settle();
+  const moves = [
+    ...root.querySelectorAll<HTMLButtonElement>(".tab-menu button"),
+  ].filter((b) => b.textContent.startsWith("Move to"));
+  expect(moves.length).toBeGreaterThan(0);
+  expect(moves.every((b) => b.disabled)).toBe(true);
+  press("Escape");
+  expect(core.pty.spawned).toHaveLength(before);
+
+  await give({ kind: "here", ended: false });
+  expect(core.pty.spawned).toHaveLength(before + 1);
+  click(root, "Edit environment");
+  await settle();
+  expect(root.querySelector('[aria-modal="true"]')).not.toBeNull();
+});
+
+test("a tab closed again before it failed to come back is one closed tab, not two", async () => {
+  const core = closing();
+  const { root, fail } = await pending(core);
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settleAll();
+  const left = sidebarTitles(root);
+  await fail();
+  expect(popup(root)).toContain("still closing");
+  click(root, "Close");
+  await settle();
+  expect(core.keeps()).toEqual([4]);
+
+  core.back = () => ({ kind: "here", ended: false });
+  await reopen();
+  await reopen();
+
+  expect(sidebarTitles(root)).toEqual(ALL);
+  expect(left).not.toContain("  coder");
+});
+
+test("a tab closed again before it came back can come back once more", async () => {
+  const core = closing();
+  const { root, give } = await pending(core);
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settleAll();
+  await give({ kind: "here", ended: false });
+  expect(core.keeps()).toEqual([8]);
+
+  core.back = () => ({ kind: "here", ended: false });
+  await reopen();
+
+  expect(core.of("tab_bring_back").at(-1)).toEqual({ closed: 8, tab: 9 });
+  expect(sidebarTitles(root)).toEqual(ALL);
+});
+
+test("a project removed while its tab was coming back takes it along, without a word", async () => {
+  const core = closing();
+  const { root, fail } = await pending(core);
+  await removeProject(root, "alpha");
+
+  await fail();
+
+  expect(popup(root)).toBeUndefined();
+  expect(core.keeps()).toEqual([]);
+});
+
+test("why it failed waits until the search opened meanwhile is closed", async () => {
+  const core = closing();
+  const { root, fail } = await pending(core);
+  press("F", { ctrlKey: true, shiftKey: true });
+  await settle();
+  expect(root.querySelector(".find-chat")).not.toBeNull();
+
+  await fail();
+  expect(popup(root)).toBeUndefined();
+  // The same key must not close the notice it uncovers.
+  press("Escape");
+  await settleAll();
+
+  expect(root.querySelector(".find-chat")).toBeNull();
+  expect(popup(root)).toContain("still closing");
 });
 
 test("two quick presses bring a planner back and then its tab under it", async () => {
@@ -308,13 +479,14 @@ test("a deleted project takes its closed tabs along, and the tabs it closed don'
   await close(root, "site");
   await removeProject(root, "alpha");
   expect(sidebarTitles(root)).toEqual([]);
+  expect(core.keeps()).toEqual([7]);
 
   await reopen();
   expect(sidebarTitles(root)).toEqual(["site"]);
   await reopen();
 
   expect(sidebarTitles(root)).toEqual(["site"]);
-  expect(field(core.of("tree_save").at(-1), "closed")).toEqual([7]);
+  expect(core.keeps()).toEqual([]);
 });
 
 test("with no closed tab the key does nothing, and in a text field it stays redo", async () => {
@@ -360,6 +532,65 @@ test("the last 10 are kept, and none of them has more than its place in the save
   expect(closed.ids()).toContain(21);
   closed.done(21);
   expect(closed.ids()).not.toContain(21);
+});
+
+test("one that couldn't come back keeps its turn, and its place among the last 10", () => {
+  const tree = fromSaved(
+    {
+      ...TREE,
+      tabs: Array.from({ length: 13 }, (_, i) =>
+        tab(i + 10, 1, `t${String(i)}`),
+      ),
+      nextId: 40,
+    },
+    SAVED,
+    [],
+  );
+  const closed = createClosedTabs();
+  const add = (...ids: number[]) => {
+    for (const id of ids) closed.add(closedFrom(tree, id));
+  };
+  add(10, 11);
+  const failed = closed.take();
+  if (!failed) throw new Error("nothing to take");
+  add(12);
+  closed.putBack(failed);
+  closed.done(11);
+  expect(closed.ids()).toEqual([10, 11, 12]);
+
+  const last = closed.take();
+  if (!last) throw new Error("nothing to take");
+  add(13, 14, 15, 16, 17, 18, 19, 20, 21, 22);
+  closed.putBack(last);
+  closed.done(12);
+
+  expect(closed.ids()).toEqual([13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+});
+
+test("redo stays redo in a text field when the user gave its keys to something else", async () => {
+  const core = closing(() => ({
+    ...SAVED,
+    shortcuts: { findChat: ["Ctrl+Shift+Z"] },
+  }));
+  const root = await core.start();
+  const input = document.createElement("input");
+  root.append(input);
+  const redo = new KeyboardEvent("keydown", {
+    key: "Z",
+    ctrlKey: true,
+    shiftKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+
+  input.dispatchEvent(redo);
+  await settle();
+  expect(redo.defaultPrevented).toBe(false);
+  expect(root.querySelector(".find-chat")).toBeNull();
+
+  press("Z", { ctrlKey: true, shiftKey: true });
+  await settle();
+  expect(root.querySelector(".find-chat")).not.toBeNull();
 });
 
 test("a setup tab is no closed tab", () => {
