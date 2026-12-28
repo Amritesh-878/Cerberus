@@ -135,12 +135,11 @@ const demo = (() => {
   let pop = null;
   let drawnPop = null;
   let opener = {};
-  let view = "all";
+  // On a phone the whole window is too small to read, so it opens close up.
+  let view = "chat";
   /** The feature last pointed at or run, whose part of the window a phone shows. */
   let look = "";
   let leaving = false;
-  /** Whether the visitor has picked a part of the window. */
-  let moved = false;
   let dead = "";
   // True while the page lies in pieces: what they fly back to must not change meanwhile.
   let broken = false;
@@ -1095,7 +1094,7 @@ const demo = (() => {
     }
   }
 
-  /* ---------- a phone sees the whole window small, and close up where something happens ---------- */
+  /* ---------- a phone sees one part of the window close up, or all of it small ---------- */
 
   const parts = h("div", {
     class: "views",
@@ -1164,24 +1163,6 @@ const demo = (() => {
     win.style.transform = `translate(${-x}px, ${-y}px) scale(${scale})`;
   }
   new ResizeObserver(() => frame(true)).observe(cam);
-  // The whole window is only the opening picture: its words are too small to read, so the camera soon goes close.
-  const opening = new IntersectionObserver(
-    (entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      opening.disconnect();
-      if (still.matches) return closer();
-      setTimeout(closer, 1500);
-    },
-    { threshold: 0.7 },
-  );
-  opening.observe(cam);
-  /** Unless the visitor was quicker. */
-  function closer() {
-    if (scale === 1 || moved) return;
-    view = "chat";
-    drawParts();
-    frame();
-  }
 
   // From far away a tap goes closer, since nobody can hit a button that small.
   cam.addEventListener(
@@ -1231,7 +1212,7 @@ const demo = (() => {
             type: "button",
             "aria-pressed": String(view === id),
             "data-key": `view-${id}`,
-            onclick: () => ((view = id), (look = ""), (moved = true), draw()),
+            onclick: () => ((view = id), (look = ""), draw()),
           },
           label,
         ),
