@@ -365,3 +365,19 @@ test("a message longer than its box says so", async () => {
 
   expect(note()).toContain("longer than this box");
 });
+
+test("another message in the queue doesn't hold up the one on screen", async () => {
+  const { root, decisions, setPending } = show([message(1, "hi")]);
+  expect(button(root, "Approve").disabled).toBe(false);
+
+  setPending([message(1, "hi"), message(2, "later")]);
+  await settle();
+
+  expect(root.querySelector(".approval-count")?.textContent).toBe("1 of 2");
+  for (const name of ["Approve", "Reject"]) {
+    expect(button(root, name).disabled).toBe(false);
+  }
+  click(root, "Approve");
+  await settle();
+  expect(decisions).toEqual([[1, { kind: "approve", text: "hi" }]]);
+});
