@@ -104,8 +104,8 @@ async function app(
     /** The window's own check, which the core starts and answers later. */
     windowCheck: () => {
       const check = ++started;
-      return (work: TabWork[] | null) =>
-        emitEvent("window-close", { check, work });
+      return (work: TabWork[] | null, services: string[] = []) =>
+        emitEvent("window-close", { check, work, services });
     },
   };
 }
@@ -260,6 +260,29 @@ test("closing the window asks once for every tab, and only a yes closes it", asy
 
   await windowCheck()([PLANNER]);
   await settle();
+  click(root, "End and close");
+  await settle();
+  expect(calls).toEqual(["shown 1", "shown 2", "close 2"]);
+});
+
+test("closing the window names the services that would stop, also with no work in a tab", async () => {
+  const { root, calls, windowCheck } = await app(() => []);
+
+  await windowCheck()([], ["Tunnel"]);
+  await settle();
+  expect(question()?.textContent).toContain(
+    "Services: Tunnel is still running.",
+  );
+  click(root, "Keep open");
+  await settle();
+  expect(calls).toEqual(["shown 1"]);
+
+  await windowCheck()([PLANNER], ["Tunnel", "Dev server", "Docs"]);
+  await settle();
+  expect(question()?.textContent).toContain("alpha / planner:");
+  expect(question()?.textContent).toContain(
+    "Tunnel, Dev server and Docs are still running.",
+  );
   click(root, "End and close");
   await settle();
   expect(calls).toEqual(["shown 1", "shown 2", "close 2"]);

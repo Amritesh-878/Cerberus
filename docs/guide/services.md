@@ -53,6 +53,6 @@ To block any of this, add the tools to `permissions` in Claude Code's `settings.
 
 Cerberus starts it again after 1 second, then 2, then 4, and up to 30. If it exits five times within two minutes, Cerberus marks it as crashed and leaves it alone until you press **Restart**.
 
-Closing Cerberus stops every service. The ones set to start with it come back the next time.
+Closing Cerberus stops every service. The ones set to start with it come back the next time. If any other still runs, Cerberus names it and asks before it closes. A quick tunnel gets a new link the next time it starts.
 
 A service's command is saved as plain text on your computer, so keep tokens out of it.

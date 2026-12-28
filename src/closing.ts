@@ -27,6 +27,8 @@ export interface TabWork {
 interface Checked {
   check: number;
   work: TabWork[] | null;
+  /** For the window: the running services that the next start won't bring back. */
+  services: string[];
 }
 
 export type ClosingWhat =
@@ -40,6 +42,8 @@ interface Question {
   what: ClosingWhat;
   /** `undefined` when the core could not say. */
   work: TabWork[] | undefined;
+  /** The names of the services that would stop for good. */
+  services: readonly string[];
   end: () => void;
 }
 
@@ -83,6 +87,16 @@ export function workText(work: TabWork): string {
   if (work.unseen)
     parts.push("Cerberus can't see whether it has background tasks.");
   return parts.join(" ");
+}
+
+/** The services that closing the window stops, in one sentence. */
+export function servicesText(names: readonly string[]): string {
+  const [first = "", ...rest] = names;
+  const all =
+    rest.length === 0
+      ? first
+      : `${[first, ...rest.slice(0, -1)].join(", ")} and ${rest.slice(-1).join("")}`;
+  return `${all} ${rest.length === 0 ? "is" : "are"} still running.`;
 }
 
 /** The same over every tab, for a question that names none: "1 chat still working, 2 background tasks". */
@@ -162,7 +176,7 @@ export function createClosing(tabs: Tabs) {
             if (checked.work?.length === 0) idle();
             else {
               show(
-                { what, work: checked.work ?? undefined, end },
+                { what, work: checked.work ?? undefined, services: [], end },
                 checked.check,
               );
             }
@@ -170,7 +184,8 @@ export function createClosing(tabs: Tabs) {
         },
         (error: unknown) => {
           console.error("could not read what the tabs run:", error);
-          if (looking === mine) setQuestion({ what, work: undefined, end });
+          if (looking === mine)
+            setQuestion({ what, work: undefined, services: [], end });
         },
       )
       .finally(() => {
@@ -180,17 +195,17 @@ export function createClosing(tabs: Tabs) {
 
   onMount(() => {
     const listening = listen<Checked>("window-close", ({ payload }) => {
-      const { check, work } = payload;
+      const { check, work, services } = payload;
       const end = () => {
         invoke("window_close_now", { check }).catch((error: unknown) => {
           console.error("could not close the window:", error);
         });
       };
       void ifCurrent(check, () => {
-        if (work?.length === 0) end();
+        if (work?.length === 0 && services.length === 0) end();
         else {
           const what = { kind: "window", check } as const;
-          show({ what, work: work ?? undefined, end }, check);
+          show({ what, work: work ?? undefined, services, end }, check);
         }
       });
     });

@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 use crate::blocking::blocking;
 use crate::saved::TabId;
+use crate::services::{ServiceView, Services};
 use crate::work::{self, Work};
 
 /// The page's event with what a close would end.
@@ -26,6 +27,36 @@ type CheckId = u64;
 pub struct Checked {
     check: CheckId,
     work: Option<Vec<Work>>,
+    /// Services that closing the window would stop and that don't come back with the next start.
+    services: Vec<String>,
+}
+
+/// What closing the window would end.
+struct Ends {
+    work: Vec<Work>,
+    services: Vec<String>,
+}
+
+impl Ends {
+    fn now(app: &AppHandle) -> Self {
+        Self {
+            work: work::under_way(app, None),
+            services: lost(app.state::<Services>().view().services),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.work.is_empty() && self.services.is_empty()
+    }
+}
+
+/// The names of those that run and that only the user starts again; one that starts with Cerberus loses nothing.
+fn lost(services: Vec<ServiceView>) -> Vec<String> {
+    services
+        .into_iter()
+        .filter(|service| service.phase.is_on() && !service.start_with_app)
+        .map(|service| service.name)
+        .collect()
 }
 
 #[derive(Default)]
@@ -117,13 +148,13 @@ impl Quit {
         }
     }
 
-    fn window_check(&self, check: CheckId, look: impl FnOnce() -> Option<Vec<Work>>) -> Verdict {
-        let work = look();
+    fn window_check(&self, check: CheckId, look: impl FnOnce() -> Option<Ends>) -> Verdict {
+        let ends = look();
         let mut checks = self.checks();
         if checks.is_stale(check) {
             return Verdict::Drop;
         }
-        if work.as_ref().is_none_or(|work| !work.is_empty()) {
+        if ends.as_ref().is_none_or(|ends| !ends.is_empty()) {
             checks.ask(check);
         } else if checks.asked <= checks.kept {
             return Verdict::Close;
@@ -131,7 +162,12 @@ impl Quit {
         if let Some(window) = checks.window.as_mut().filter(|w| w.check == check) {
             window.told.get_or_insert_with(Instant::now);
         }
-        Verdict::Page(Checked { check, work })
+        let (work, services) = ends.map_or((None, Vec::new()), |e| (Some(e.work), e.services));
+        Verdict::Page(Checked {
+            check,
+            work,
+            services,
+        })
     }
 
     /// `None` when Keep open or a newer question came first.
@@ -147,6 +183,7 @@ impl Quit {
         Some(Checked {
             check,
             work: Some(work),
+            services: Vec::new(),
         })
     }
 
@@ -190,14 +227,14 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let looking = app.clone();
     // Off the main thread, since looking for running commands walks processes.
     let started = thread::Builder::new().spawn(move || {
-        close_or_ask(&looking, check, || Some(work::under_way(&looking, None)));
+        close_or_ask(&looking, check, || Some(Ends::now(&looking)));
     });
     if started.is_err() {
         close_or_ask(app, check, || None);
     }
 }
 
-fn close_or_ask(app: &AppHandle, check: CheckId, look: impl FnOnce() -> Option<Vec<Work>>) {
+fn close_or_ask(app: &AppHandle, check: CheckId, look: impl FnOnce() -> Option<Ends>) {
     let quit = app.state::<Quit>();
     let checked = match quit.window_check(check, look) {
         Verdict::Drop => return,
@@ -262,6 +299,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::services::Phase;
 
     /// Runs `meanwhile` once the check has started looking and before it is told what runs.
     fn window_check_around(quit: &Quit, found: Vec<Work>, meanwhile: impl FnOnce()) -> Verdict {
@@ -276,7 +314,10 @@ mod tests {
                 quit.window_check(check, move || {
                     looking.send(()).unwrap();
                     gate.recv().unwrap();
-                    Some(found)
+                    Some(Ends {
+                        work: found,
+                        services: Vec::new(),
+                    })
                 })
             });
             started.recv().unwrap();
@@ -325,7 +366,8 @@ mod tests {
                 quit.window_check(1, || None),
                 Verdict::Page(Checked {
                     check: 1,
-                    work: None
+                    work: None,
+                    services: Vec::new(),
                 })
             );
             assert_eq!(quit.request(Instant::now()), Request::Wait);
@@ -401,6 +443,7 @@ mod tests {
             Verdict::Page(Checked {
                 check: first + 1,
                 work: Some(Vec::new()),
+                services: Vec::new(),
             }),
             "Keep open may be on its way"
         );
@@ -437,6 +480,46 @@ mod tests {
     }
 
     #[test]
+    fn a_running_service_that_the_next_start_does_not_bring_back_asks_too() {
+        let service = |name: &str, phase, start_with_app| ServiceView {
+            id: 1,
+            name: name.to_owned(),
+            phase,
+            url: None,
+            folder: None,
+            shell: None,
+            start_with_app,
+            restart: true,
+            problem: None,
+        };
+        let services = lost(vec![
+            service("tunnel", Phase::Running, false),
+            service("comes back", Phase::Running, true),
+            service("waits", Phase::Restarting, false),
+            service("ended", Phase::Stopped, false),
+            service("broken", Phase::Crashed, false),
+        ]);
+        assert_eq!(services, ["tunnel", "waits"]);
+
+        let quit = Quit::default();
+        let Request::Look(check) = quit.request(Instant::now()) else {
+            panic!("a first close is looked into");
+        };
+        let ends = Ends {
+            work: Vec::new(),
+            services: services.clone(),
+        };
+        assert_eq!(
+            quit.window_check(check, || Some(ends)),
+            Verdict::Page(Checked {
+                check,
+                work: Some(Vec::new()),
+                services,
+            })
+        );
+    }
+
+    #[test]
     fn a_check_that_could_not_look_asks() {
         let quit = Quit::default();
         let Request::Look(check) = quit.request(Instant::now()) else {
@@ -444,7 +527,11 @@ mod tests {
         };
         assert_eq!(
             quit.window_check(check, || None),
-            Verdict::Page(Checked { check, work: None })
+            Verdict::Page(Checked {
+                check,
+                work: None,
+                services: Vec::new(),
+            })
         );
     }
 }
