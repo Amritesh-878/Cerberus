@@ -637,6 +637,7 @@ const demo = (() => {
     const text = field.value.trim();
     if (!text) return;
     listOf(t).push([text, false]);
+    pop.draft = "";
     focus = "check-add";
     draw();
     root.querySelector(".checks ul").scrollTop = 1e4;
@@ -751,6 +752,11 @@ const demo = (() => {
     );
   }
 
+  const unsplit = () => {
+    s.split = null;
+    draw();
+  };
+
   function pane(t, inSplit) {
     const area = h("textarea", {
       rows: 1,
@@ -791,7 +797,16 @@ const demo = (() => {
       "div",
       { class: `pane${t.id === s.active ? " shown" : ""}` },
       inSplit
-        ? h("div", { class: "who" }, dot(t.account), `${t.project} / ${t.name}`)
+        ? h(
+            "div",
+            { class: "who" },
+            dot(t.account),
+            h("span", null, `${t.project} / ${t.name}`),
+            // For a phone, where the window's own button is out of the picture.
+            t.id === s.active
+              ? button("Close split", unsplit, "mini", "unsplit-here")
+              : null,
+          )
         : null,
       t.stage === "Handoff ready"
         ? h(
@@ -842,15 +857,7 @@ const demo = (() => {
         { class: "top" },
         h("span", null, `${t.project} / `, h("b", null, t.name)),
         split
-          ? button(
-              "Close split",
-              () => {
-                s.split = null;
-                draw();
-              },
-              "mini",
-              "unsplit",
-            )
+          ? button("Close split", unsplit, "mini", "unsplit")
           : h("span", { class: "pill" }, dot(t.account), t.account),
       ),
       h(
@@ -1081,7 +1088,9 @@ const demo = (() => {
         "aria-label": "Add an item",
         autocomplete: "off",
         maxlength: 80,
+        value: pop.draft ?? "",
         "data-key": "check-add",
+        oninput: () => (pop.draft = field.value),
         onkeydown: (e) => {
           if (e.key !== "Enter" || e.isComposing) return;
           e.preventDefault();
@@ -1232,7 +1241,9 @@ const demo = (() => {
     if (!small) return win.removeAttribute("style");
     const width = cam.clientWidth;
     const height = cam.clientHeight;
-    const whole = SIDES.left + width + SIDES.right;
+    // Two chats side by side get the panel's width too, and the panel stays beside them.
+    const both = win.querySelector(".no-panel") ? SIDES.right : 0;
+    const whole = SIDES.left + width + both + SIDES.right;
     const tall = Math.max(height, (height * whole) / width);
     win.style.width = `${whole}px`;
     win.style.height = `${tall}px`;
@@ -1263,7 +1274,10 @@ const demo = (() => {
     win.style.transition = cut ? "none" : "";
     win.style.transform = `translate(${-x}px, ${-y}px) scale(${scale})`;
   }
-  new ResizeObserver(() => frame(true)).observe(cam);
+  const sizes = new ResizeObserver(() => frame(true));
+  sizes.observe(cam);
+  // On a wide page the camera has no box of its own, so only the window shows that it got narrow.
+  sizes.observe(root);
 
   // From far away a tap goes closer, since nobody can hit a button that small.
   cam.addEventListener(
