@@ -514,14 +514,15 @@ impl ChatFinder {
         }
         let bytes = fs::read(path).ok()?;
         // Most files lack a word, and these checks are far cheaper than parsing their records.
+        let folder = meta.folder.as_deref();
         let could = match pass {
-            Pass::Main => holds_all(&bytes, query),
-            Pass::Close => holds_any(&bytes, query),
+            Pass::Main => holds_all(&bytes, folder, query),
+            Pass::Close => holds_any(&bytes, folder, query),
         };
         if !could {
             return None;
         }
-        let found = read(&bytes, meta.folder.as_deref(), query, cancelled)?;
+        let found = read(&bytes, folder, query, cancelled)?;
         let words = usize::try_from(found.rank.words).unwrap_or(usize::MAX);
         let all = query.words().len();
         match pass {

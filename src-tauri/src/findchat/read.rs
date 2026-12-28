@@ -320,22 +320,23 @@ fn newest_time(bytes: &[u8]) -> Option<u64> {
         .find_map(|r| r.timestamp.as_deref().and_then(epoch_ms))
 }
 
-/// Whether any word could match the raw file, exactly or by one edit. A file where none can is skipped.
-pub fn holds_any(bytes: &[u8], query: &Query) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    let lower = bytes.to_ascii_lowercase();
-    query.words.iter().any(|word| could_hold(&lower, word))
+/// Whether any word could match the raw file or the chat's `folder`, exactly or by one edit. A file where none can is skipped.
+pub fn holds_any(bytes: &[u8], folder: Option<&str>, query: &Query) -> bool {
+    let could = could_match(bytes, folder);
+    query.is_empty() || query.words.iter().any(|word| could(word))
 }
 
-/// Whether every word could match the raw file; a file where one can't is skipped by the all-words search.
-pub fn holds_all(bytes: &[u8], query: &Query) -> bool {
-    if query.is_empty() {
-        return true;
-    }
+/// Whether every word could match the raw file or the chat's `folder`; a file where one can't is skipped by the all-words search.
+pub fn holds_all(bytes: &[u8], folder: Option<&str>, query: &Query) -> bool {
+    let could = could_match(bytes, folder);
+    query.words.iter().all(|word| could(word))
+}
+
+// A chat moved to another folder may not name it anywhere, so the folder is looked at as well.
+fn could_match(bytes: &[u8], folder: Option<&str>) -> impl Fn(&str) -> bool {
     let lower = bytes.to_ascii_lowercase();
-    query.words.iter().all(|word| could_hold(&lower, word))
+    let folder = folder.unwrap_or_default().to_ascii_lowercase();
+    move |word| could_hold(&lower, word) || could_hold(folder.as_bytes(), word)
 }
 
 // A word without a plain piece can't be checked here, so it lets the file through.
@@ -928,7 +929,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_raw_check_lets_through_a_file_that_could_hold_any_word() {
-        let holds = |query: &str| holds_any(FAKE_CHAT.as_bytes(), &Query::new(query));
+        let holds = |query: &str| holds_any(FAKE_CHAT.as_bytes(), None, &Query::new(query));
 
         assert!(holds("LOGIN Dashboard"));
         assert!(holds("giraffe login"), "one word is enough");
@@ -944,7 +945,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_all_words_check_skips_a_file_missing_any_word() {
-        let holds = |query: &str| holds_all(FAKE_CHAT.as_bytes(), &Query::new(query));
+        let holds = |query: &str| holds_all(FAKE_CHAT.as_bytes(), None, &Query::new(query));
 
         assert!(holds("LOGIN Dashboard"));
         assert!(!holds("giraffe login"), "every word is needed");
@@ -994,7 +995,7 @@ pub(crate) mod tests {
                 let query = Query::new(typo);
                 let found = read(chat.as_bytes(), None, &query, &never).unwrap();
                 assert!(found.matched, "{typo} in {text}");
-                assert!(holds_any(chat.as_bytes(), &query), "{typo} in {text}");
+                assert!(holds_any(chat.as_bytes(), None, &query), "{typo} in {text}");
             }
         }
     }

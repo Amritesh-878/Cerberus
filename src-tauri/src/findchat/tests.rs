@@ -964,3 +964,44 @@ fn an_older_copy_in_the_folder_a_chat_opens_in_gives_way_to_the_newest() {
     assert!(kept.is_file(), "the older copy is kept beside it");
     assert!(ready_found(&home, alpha, TWO).is_err(), "no such chat");
 }
+
+#[test]
+fn a_moved_chat_is_found_by_the_name_of_its_new_folder() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acct");
+    let folder = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let (alpha, beta) = (folder("alpha"), folder("beta"));
+    let body = chat("Begun here", &alpha, "2026-11-01T10:00:00.000Z", "giraffe");
+    // No record names beta, only the folder that a tab or project has.
+    put(&home, &beta, ONE, &body);
+    let find = |query: &str| {
+        let (tx, rx) = mpsc::channel();
+        let source = Source {
+            account: Some(1),
+            config_dir: home.clone(),
+        };
+        let places = Places {
+            sources: vec![source],
+            folders: vec![beta.clone()],
+        };
+        let finder = ChatFinder::default();
+        finder.search(places, query, HashMap::new, move |batch| {
+            let _ = tx.send(batch);
+        });
+        let batches: Vec<Batch> = rx.iter().collect();
+        chats_in(&batches)
+    };
+
+    for query in ["beta giraffe", "giraffe beta", "bta giraffe"] {
+        let found = find(query);
+        assert_eq!(found.len(), 1, "{query}");
+        assert_eq!(found[0].folder.as_deref(), Some(beta.as_str()));
+    }
+    assert_eq!(
+        find("gamma giraffe")
+            .iter()
+            .filter(|c| c.group != Group::Close)
+            .count(),
+        0
+    );
+}
