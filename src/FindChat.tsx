@@ -78,8 +78,12 @@ export function FindChat(props: {
   onSwitch: (tab: TabId) => void;
   /** Where an Antigravity chat can open, the shown project first. */
   projects: Project[];
-  /** Opens the chat, in `folder` when its own is gone or not known; the dialog closes once it resolves. */
-  onOpen: (chat: FoundChat, folder?: string) => Promise<void>;
+  /** Opens the chat, in `folder` when its own is gone or not known; the dialog closes once it resolves. Nothing opens once `wanted` says no. */
+  onOpen: (
+    chat: FoundChat,
+    folder: string | undefined,
+    wanted: () => boolean,
+  ) => Promise<void>;
   onClose: () => void;
 }) {
   const [query, setQuery] = createSignal("");
@@ -167,6 +171,14 @@ export function FindChat(props: {
     if (picked !== undefined)
       setSelected(Math.max(0, rowKeys().indexOf(picked)));
   };
+  // Each pick outdates the one before, as closing the dialog does, so a late answer changes nothing.
+  let picks = 0;
+  const picked = () => {
+    picks += 1;
+    const mine = picks;
+    return () => mine === picks;
+  };
+  onCleanup(picked);
   const pick = (at: number) => {
     const tabs = shownTabs();
     const hit = tabs[at];
@@ -176,16 +188,19 @@ export function FindChat(props: {
   // A tab listed for its chat may have gone on to another since, and then the chat itself opens.
   const goTo = ({ tab, chat }: TabHit) => {
     if (!chat) {
+      picked();
       props.onSwitch(tab.id);
       return;
     }
     if (opening()) return;
+    const wanted = picked();
     setOpening(true);
     setError(undefined);
     tabWith(chat)
       .finally(() => setOpening(false))
       .then(
         (has) => {
+          if (!wanted()) return;
           if (has !== null) {
             props.onSwitch(has);
             return;
@@ -220,19 +235,25 @@ export function FindChat(props: {
       setGone(chat);
       return;
     }
+    const wanted = picked();
     setOpening(true);
     setError(undefined);
     props
-      .onOpen(chat, folder)
-      .then(props.onClose, (failure: unknown) =>
-        setError(`Could not open the chat: ${String(failure)}`),
+      .onOpen(chat, folder, wanted)
+      .then(
+        () => {
+          if (wanted()) props.onClose();
+        },
+        (failure: unknown) =>
+          setError(`Could not open the chat: ${String(failure)}`),
       )
       .finally(() => setOpening(false));
   };
   const choose = (chat: FoundChat) => {
+    const wanted = picked();
     pickFolder(untrack(() => chat.folder) ?? undefined).then(
       (folder) => {
-        if (folder !== null) open(chat, folder);
+        if (folder !== null && wanted()) open(chat, folder);
       },
       (failure: unknown) =>
         setError(`Could not open the picker: ${String(failure)}`),
