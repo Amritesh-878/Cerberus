@@ -396,3 +396,29 @@ fn the_users_click_stands_when_the_caller_leaves_during_a_good_save() {
     assert_eq!(world.saved(), 1);
     assert!(world.asked().is_empty());
 }
+
+#[test]
+fn nothing_watches_a_caller_once_its_request_is_decided() {
+    let world = World::new("2.1.317");
+    let (_ticket, mut helper) = world.quiet_tab();
+    let watchers = || Arc::weak_count(world.bridge.0.as_ref().unwrap());
+    // Each tab's wait for a hello counts too, until it is over.
+    thread::sleep(HELLO_WAIT + Duration::from_millis(300));
+    let before = watchers();
+
+    for _ in 0..3 {
+        helper.call("add_service", &site());
+        let asked = world.one_asked();
+        world
+            .bridge
+            .decide_service(asked.id, Verdict::Reject)
+            .unwrap();
+        assert!(helper.result().1);
+    }
+
+    let started = Instant::now();
+    while watchers() > before && started.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(watchers(), before, "the helper still runs");
+}

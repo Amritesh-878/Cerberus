@@ -176,7 +176,10 @@ fn watch(core: &Arc<Core>, id: u64, stream: &link::Stream) {
     };
     let core: Weak<Core> = Arc::downgrade(core);
     let started = thread::Builder::new().spawn(move || {
-        peer.gone();
+        peer.gone_while(|| {
+            let waits = |core: Arc<Core>| core.state().asks.waiting.iter().any(|a| a.id == id);
+            core.upgrade().is_some_and(waits)
+        });
         if let Some(core) = core.upgrade()
             && core.state().asks.end(|a| a.id == id)
         {
