@@ -12,6 +12,8 @@ const TOKEN: usize = 20;
 const SECRET: usize = 6;
 /// A word of a quoted secret is hidden by itself too, down to this length.
 const PART: usize = 3;
+/// So many commands inside one another are read, however they are quoted.
+const MOST_COMMANDS: usize = 32;
 
 const SECRET_NAMES: [&str; 8] = [
     "token",
@@ -80,6 +82,19 @@ impl Flat {
         }
     }
 
+    /// Marks the end of `needle` that the output begins with, for one whose start was dropped.
+    fn mark_rest(&self, needle: &[char], hidden: &mut [bool]) {
+        // A character cut in two reads as this.
+        let start = self.chars.iter().take_while(|&&c| c == '\u{FFFD}').count();
+        let kept = &self.chars[start..];
+        let rest = (1..needle.len())
+            .map(|from| &needle[from..])
+            .find(|rest| kept.starts_with(rest) && !self.joined(start + rest.len()));
+        if let Some(rest) = rest {
+            hidden[start..start + rest.len()].fill(true);
+        }
+    }
+
     /// Marks what is shared with the command over more than one of its words.
     fn mark_echoes(&self, command: &str, hidden: &mut [bool]) {
         let mut chars = Vec::new();
@@ -111,7 +126,12 @@ impl Flat {
 }
 
 /// `lines` with every echo of the commands, and every token in them, replaced; addresses stay.
-pub fn hide<'a>(lines: &[String], commands: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+/// `starts_cut`: what came before them is gone, so they can begin inside a token.
+pub fn hide<'a>(
+    lines: &[String],
+    starts_cut: bool,
+    commands: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
     let lines: Vec<Vec<char>> = lines.iter().map(|l| l.chars().collect()).collect();
     let flat = Flat::of(&lines);
     let mut echoed = vec![false; flat.chars.len()];
@@ -121,6 +141,9 @@ pub fn hide<'a>(lines: &[String], commands: impl IntoIterator<Item = &'a str>) -
         for word in secrets(command) {
             let needle: Vec<char> = word.chars().filter(|c| !c.is_whitespace()).collect();
             flat.mark_words(&needle, &mut secret);
+            if starts_cut {
+                flat.mark_rest(&needle, &mut secret);
+            }
         }
     }
     let kept: Vec<Vec<bool>> = lines.iter().map(|l| addresses(l)).collect();
@@ -209,24 +232,62 @@ fn address_in(word: &str) -> Option<(usize, usize)> {
 
 /// One line with the commands' secrets and echoes hidden, for an address or a reason.
 pub fn hide_line<'a>(line: &str, commands: impl IntoIterator<Item = &'a str>) -> String {
-    hide(&[line.to_owned()], commands).concat()
+    hide(&[line.to_owned()], false, commands).concat()
+}
+
+/// How a command's quotes and escapes are read. All are tried, since a shell can start another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rules {
+    /// Escapes stay as they are written.
+    Written,
+    /// sh, bash and zsh.
+    Posix,
+    PowerShell,
 }
 
 /// The words of a command as a shell sees them: quotes hold spaces together, and are left out.
-fn quoted_words(command: &str) -> Vec<String> {
+fn quoted_words(command: &str, rules: Rules) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote = None;
     let mut chars = command.chars().peekable();
     while let Some(c) = chars.next() {
-        match quote {
+        match (quote, rules) {
             // Escaped, as `\"` in most shells and `` `" `` in PowerShell.
-            Some('"') if matches!(c, '\\' | '`') && chars.peek() == Some(&'"') => {
+            (Some('"'), Rules::Written)
+                if matches!(c, '\\' | '`') && chars.peek() == Some(&'"') =>
+            {
                 word.extend(chars.next());
             }
-            Some(q) if c == q => quote = None,
-            None if matches!(c, '"' | '\'') => quote = Some(c),
-            None if c.is_whitespace() || matches!(c, ';' | '|' | '&') => {
+            // Inside double quotes a backslash escapes only these.
+            (Some('"'), Rules::Posix) if c == '\\' => {
+                match chars.next_if(|n| matches!(n, '"' | '\\' | '$' | '`' | '\n')) {
+                    Some('\n') => {}
+                    Some(escaped) => word.push(escaped),
+                    None => word.push(c),
+                }
+            }
+            (None | Some('$'), Rules::Posix) if c == '\\' => match chars.next() {
+                Some('\n') if quote.is_none() => {}
+                Some('n' | 't') if quote.is_some() => word.push(' '),
+                escaped => word.extend(escaped),
+            },
+            // `$'…'` takes escapes, unlike plain single quotes.
+            (None, Rules::Posix) if c == '$' && chars.next_if_eq(&'\'').is_some() => {
+                quote = Some('$');
+            }
+            (Some('$'), Rules::Posix) if c == '\'' => quote = None,
+            (None | Some('"'), Rules::PowerShell) if c == '`' => match chars.next() {
+                Some('n' | 'r' | 't') => word.push(' '),
+                escaped => word.extend(escaped),
+            },
+            // A quote written twice inside its own kind is one of its text.
+            (Some(q), Rules::PowerShell) if c == q && chars.next_if_eq(&q).is_some() => {
+                word.push(c);
+            }
+            (Some(q), _) if c == q => quote = None,
+            (None, _) if matches!(c, '"' | '\'') => quote = Some(c),
+            (None, _) if c.is_whitespace() || matches!(c, ';' | '|' | '&') => {
                 words.push(std::mem::take(&mut word));
             }
             _ => word.push(c),
@@ -242,7 +303,7 @@ fn has_quotes(text: &str) -> bool {
 }
 
 /// Values that a name or a flag calls secret, whole when quotes hold spaces inside.
-fn named_values(command: &str) -> Vec<String> {
+fn named_values(words: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut add = |value: &str| {
         if value.contains(char::is_whitespace) {
@@ -257,38 +318,56 @@ fn named_values(command: &str) -> Vec<String> {
             found.push(value.to_owned());
         }
     };
-    let mut inner = Vec::new();
     let mut named = false;
-    for word in quoted_words(command) {
+    for word in words {
         // `$env:NAME = 'value'` in PowerShell.
         if word == "=" {
             continue;
         }
         if named {
-            add(&word);
+            add(word);
         }
         named = match word.split_once('=') {
-            // A value with its own pair of quotes is a command around the value, looked at below.
+            // A value with its own pair of quotes is a command around the value, read by itself.
             Some((name, value)) if is_secret_name(name) && !has_quotes(value) => {
                 add(value);
                 value.is_empty()
             }
-            _ => !word.contains(char::is_whitespace) && is_secret_name(&word),
+            _ => !word.contains(char::is_whitespace) && is_secret_name(word),
         };
-        // A command inside quotes, as after `sh -c`; shorter each time, since its quotes are gone.
-        if word.contains(char::is_whitespace) && word.len() < command.len() {
-            inner.push(word);
-        }
-    }
-    for command in inner {
-        found.extend(named_values(&command));
     }
     found
 }
 
-/// The words of a command that are likely tokens or passwords.
+/// The words of a command that are likely tokens or passwords, as written and as a shell passes them on.
 fn secrets(command: &str) -> Vec<String> {
-    let mut found = named_values(command);
+    let mut found = Vec::new();
+    let mut commands = vec![command.to_owned()];
+    let mut at = 0;
+    while let Some(command) = commands.get(at).cloned() {
+        at += 1;
+        found.extend(plain_values(&command));
+        for rules in [Rules::Written, Rules::Posix, Rules::PowerShell] {
+            let words = quoted_words(&command, rules);
+            found.extend(named_values(&words));
+            found.extend(plain_values(&words.join(" ")));
+            // A command inside quotes, as after `sh -c`; shorter each time, since its quotes are gone.
+            for word in words {
+                let inner = word.contains(char::is_whitespace) && word.len() < command.len();
+                if inner && commands.len() < MOST_COMMANDS && !commands.contains(&word) {
+                    commands.push(word);
+                }
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// Secrets found by the words alone, whatever quotes stand around them.
+fn plain_values(command: &str) -> Vec<String> {
+    let mut found = Vec::new();
     // The last word named a secret, so this one is its value: `--token abc`.
     let mut named = false;
     for word in command.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`')) {
@@ -369,7 +448,7 @@ mod tests {
 
     fn hidden(output: &str, command: &str) -> String {
         let lines: Vec<String> = output.lines().map(str::to_owned).collect();
-        hide(&lines, [command]).join("\n")
+        hide(&lines, false, [command]).join("\n")
     }
 
     #[test]
@@ -532,5 +611,52 @@ mod tests {
         let log = r"    at C:\work\project2\server-main-entry.js:10:3";
 
         assert_eq!(hidden(log, command), log);
+    }
+
+    #[test]
+    fn a_secret_written_with_an_escape_is_hidden_as_it_is_printed_too() {
+        for (command, printed) in [
+            (r"API_KEY=demo\$123 app", "demo$123"),
+            (r#"API_KEY="demo\$123" app"#, "demo$123"),
+            (r#"app --token "de\\mo\`123""#, r"de\mo`123"),
+            (r"app --token demo\ one\ 123", "demo one 123"),
+            (r"API_KEY='it'\''s-demo' app", "it's-demo"),
+            (r"API_KEY=$'demo\'123' app", "demo'123"),
+            (r#"sh -c "API_KEY='demo\$123' app""#, "demo$123"),
+            ("$env:API_KEY = \"demo`$123\"; app", "demo$123"),
+            ("app --token demo`&123", "demo&123"),
+            ("$env:API_KEY = 'it''s-demo'; app", "it's-demo"),
+            ("$env:API_KEY = \"say\"\"demo\"; app", "say\"demo"),
+        ] {
+            assert_eq!(
+                hidden(&format!("key {printed} refused"), command),
+                "key [hidden] refused",
+                "{command}"
+            );
+            let written = hidden(&format!("> {command}"), command);
+            assert!(
+                !written.contains("123") && !written.contains("demo"),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
+    fn many_commands_inside_each_other_are_read_only_so_far() {
+        let mut command = "API_KEY=demo1234 app".to_owned();
+        for _ in 0..12 {
+            command = format!(
+                "sh -c \"{}\"",
+                command.replace('\\', r"\\").replace('"', r#"\""#)
+            );
+            if command.len() > 60_000 {
+                break;
+            }
+        }
+        let started = std::time::Instant::now();
+
+        hidden("ready", &command);
+
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }

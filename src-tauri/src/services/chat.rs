@@ -129,15 +129,21 @@ impl Services {
 
     /// The end of what it printed, without its command; `None` once it runs in another folder.
     fn last_lines(&self, id: ServiceId, folder: Option<&Path>, most: usize) -> Option<String> {
-        let (bytes, commands) = {
+        let (bytes, dropped, commands) = {
             let state = self.inner.state();
             let run = state.runs.get(&id).filter(|_| state.is_in(id, folder))?;
-            (run.output.replay(), run.commands.clone())
+            (
+                run.output.replay(),
+                run.output.dropped(),
+                run.commands.clone(),
+            )
         };
         let all = lines::plain(&bytes);
         let from = all.len().saturating_sub(most + SEARCHED_MORE);
-        let shown = mask::hide(&all[from..], commands.iter().map(|c| c.text()));
-        Some(shown[shown.len().saturating_sub(most)..].join("\n"))
+        let starts_cut = dropped && from == 0;
+        let shown = mask::hide(&all[from..], starts_cut, commands.iter().map(|c| c.text()));
+        let last = shown[shown.len().saturating_sub(most)..].iter();
+        Some(last.map(|l| lines::cut(l)).collect::<Vec<_>>().join("\n"))
     }
 
     pub fn control_by_chat(

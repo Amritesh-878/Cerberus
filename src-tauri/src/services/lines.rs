@@ -3,7 +3,7 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-/// Past this a line is cut, so a program that prints without newlines stays readable.
+/// Past this a line is cut once it is shown, and a cursor that jumps there makes no room.
 const MOST_COLUMNS: usize = 4096;
 const TAB: usize = 8;
 
@@ -16,14 +16,16 @@ struct Screen {
 
 impl Screen {
     fn put(&mut self, c: char) {
-        if self.column >= MOST_COLUMNS {
-            return;
-        }
         if self.line.len() <= self.column {
             self.line.resize(self.column + 1, ' ');
         }
         self.line[self.column] = c;
         self.column += 1;
+    }
+
+    /// A jump past the text is held short, so a few bytes can't ask for a line of any length.
+    fn go(&mut self, column: usize) {
+        self.column = column.min(self.line.len().max(MOST_COLUMNS) + TAB);
     }
 
     fn end_line(&mut self) {
@@ -42,14 +44,14 @@ impl Screen {
         let first = numbers.next().flatten();
         let steps = first.unwrap_or(1).max(1);
         match last {
-            'C' => self.column = self.column.saturating_add(steps).min(MOST_COLUMNS),
+            'C' => self.go(self.column.saturating_add(steps)),
             'D' => self.column = self.column.saturating_sub(steps),
-            'G' => self.column = (steps - 1).min(MOST_COLUMNS),
+            'G' => self.go(steps - 1),
             'A' | 'B' | 'E' | 'F' | 'H' | 'd' | 'f' => {
                 self.end_line();
                 if matches!(last, 'H' | 'f') {
                     let column = numbers.next().flatten().unwrap_or(1).max(1);
-                    self.column = (column - 1).min(MOST_COLUMNS);
+                    self.go(column - 1);
                 }
             }
             'K' => match first.unwrap_or(0) {
@@ -90,7 +92,12 @@ impl Screen {
     }
 }
 
-/// The lines as a person would have seen them, oldest first, without empty ones at the end.
+/// What is shown of a line. Only for one with its secrets hidden, since a cut could leave half of one.
+pub fn cut(line: &str) -> String {
+    line.chars().take(MOST_COLUMNS).collect()
+}
+
+/// The lines as a person would have seen them, whole and oldest first, without empty ones at the end.
 pub fn plain(bytes: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(bytes);
     let mut chars = text.chars().peekable();
@@ -100,7 +107,7 @@ pub fn plain(bytes: &[u8]) -> Vec<String> {
             '\n' => screen.end_line(),
             '\r' => screen.column = 0,
             '\x08' => screen.column = screen.column.saturating_sub(1),
-            '\t' => screen.column = (screen.column / TAB + 1) * TAB,
+            '\t' => screen.go((screen.column / TAB + 1) * TAB),
             '\x1b' => screen.escape(&mut chars),
             c if c.is_control() => {}
             c => screen.put(c),
@@ -143,7 +150,9 @@ mod tests {
     fn a_line_without_an_end_is_cut_and_an_unfinished_escape_is_no_text() {
         let long = vec![b'x'; MOST_COLUMNS * 2];
 
-        assert_eq!(plain(&long)[0].len(), MOST_COLUMNS);
+        assert_eq!(cut(&plain(&long)[0]).len(), MOST_COLUMNS);
+        let jump = plain(b"a\x1b[999999999Cb\x1b[999999999Gc");
+        assert!(jump[0].len() < MOST_COLUMNS * 2);
         assert_eq!(plain(b"ok\x1b[3"), ["ok"]);
         assert!(plain(b"").is_empty());
     }

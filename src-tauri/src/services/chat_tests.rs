@@ -515,3 +515,57 @@ fn a_running_service_that_moves_ends_and_only_its_new_run_is_kept() {
     assert!(!read("api").contains("child="), "{}", read("api"));
     desk.services.stop_all();
 }
+
+impl Desk {
+    /// As if its command had printed `chunks`, one after the other.
+    fn prints(&self, id: u32, chunks: &[&str]) {
+        let mut state = self.services.inner.state();
+        let command = state.saved.services[0].command.clone();
+        let run = state.runs.get_mut(&id).unwrap();
+        run.commands.push(command);
+        for chunk in chunks {
+            run.output.push(chunk.as_bytes());
+        }
+    }
+
+    fn read(&self, folder: &str, id: u32) -> String {
+        self.services
+            .read_by_chat(&self.tab(folder), Some(id), None)
+            .0
+    }
+}
+
+#[test]
+fn a_secret_is_hidden_where_a_long_line_is_cut() {
+    for before in [4080, 4085, 4089, 4094] {
+        let desk = desk(SHORT);
+        let id = desk.add("site", Some("web"), "app --token 'demo1234'");
+        desk.prints(id, &[&format!("{} demo1234 on\n", "x".repeat(before))]);
+
+        let said = desk.read("web", id);
+
+        assert!(said.contains("xxx"), "{before}");
+        assert!(!said.contains("dem"), "{before}: {}", &said[4000..]);
+        assert!(said.len() < 4300, "{before}: the line is still cut");
+    }
+}
+
+#[test]
+fn the_end_of_a_secret_whose_start_was_dropped_is_hidden() {
+    for (first, rest) in [
+        ("sign-in demo", "1234 refused"),
+        ("a\nsign-in demo", "\n1234 refused"),
+    ] {
+        let desk = desk(SHORT);
+        let id = desk.add("site", Some("web"), "app --token 'demo1234'");
+        // Just enough to drop the first two.
+        let long = "y".repeat(2 * 1024 * 1024 - rest.len());
+        desk.prints(id, &[&"x".repeat(1000), first, rest, &long]);
+
+        let said = desk.read("web", id);
+
+        assert!(!said.contains("sign-in"), "it was dropped");
+        assert!(said.contains("refused"), "{}", &said[..200]);
+        assert!(!said.contains("1234"), "{}", &said[..200]);
+    }
+}

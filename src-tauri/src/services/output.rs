@@ -12,6 +12,7 @@ pub struct Output {
     chunks: VecDeque<Vec<u8>>,
     bytes: usize,
     lines: usize,
+    dropped: bool,
 }
 
 impl Output {
@@ -34,6 +35,11 @@ impl Output {
         all
     }
 
+    /// Whether the start is gone, so what is kept can begin in the middle of a word.
+    pub fn dropped(&self) -> bool {
+        self.dropped
+    }
+
     fn trim(&mut self) {
         while self.lines > MOST_LINES || self.bytes > MOST_BYTES {
             let Some(front) = self.chunks.front_mut() else {
@@ -44,6 +50,7 @@ impl Output {
                 .iter()
                 .position(|&b| b == b'\n')
                 .map_or(front.len(), |at| at + 1);
+            self.dropped = true;
             self.bytes -= cut;
             self.lines -= newlines(&front[..cut]);
             if cut == front.len() {
