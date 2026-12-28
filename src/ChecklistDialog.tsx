@@ -311,14 +311,13 @@ export function ChecklistDialog(props: {
   };
 
   const has = (id: number) => props.items.some((item) => item.id === id);
-  // Keeps the edited item's row where it was if Claude removes it, so the field and what is typed in it stay.
+  // Keeps the edited item's row where it was if Claude removes it or a filter would hide it, so the field and what is typed in it stay.
   let place = 0;
   let after: number[] = [];
   const rows = createMemo(() => {
     const edited = editing()?.item;
-    const items = props.items.filter(
-      (item) =>
-        item.id === edited?.id || checkShown(item, props.show, props.label),
+    const items = props.items.filter((item) =>
+      checkShown(item, props.show, props.label),
     );
     if (!edited) return items;
     const at = items.findIndex((item) => item.id === edited.id);
