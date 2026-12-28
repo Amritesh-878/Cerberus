@@ -371,6 +371,13 @@ test("nothing starts or edits the tab while its chat and variables are on their 
   click(root, "Edit environment");
   await settle();
   expect(root.querySelector('[aria-modal="true"]')).toBeNull();
+  const checklist = [...root.querySelectorAll("button")].find(
+    (b) => b.querySelector(".row-main")?.textContent === "Checklist",
+  );
+  if (!checklist) throw new Error("no Checklist row");
+  checklist.click();
+  await settle();
+  expect(root.querySelector('[aria-modal="true"]')).toBeNull();
   row(root, "coder").dispatchEvent(
     new MouseEvent("contextmenu", { bubbles: true }),
   );

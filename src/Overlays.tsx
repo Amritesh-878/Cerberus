@@ -209,7 +209,10 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           }}
           checklist={app().checklistRow()}
           onOpenChecklist={() => {
-            app().setChecklistOpen(tabs().shown());
+            const id = tabs().shown();
+            // An item added before the closed tab's list arrives could leave that one no room.
+            if (id !== undefined && !tabs().comingBack().has(id))
+              app().setChecklistOpen(id);
           }}
           onStartTask={(() => {
             const id = tabs().shown();
