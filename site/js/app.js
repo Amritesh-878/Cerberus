@@ -92,6 +92,20 @@ const demo = (() => {
     ],
   ];
 
+  /** Each chat's checklist as it is first seen: a text, and whether it is ticked. */
+  const LISTS = {
+    planner: [
+      ["Write the tax line up as TASK-012", true],
+      ["Try a cart with no tax", false],
+      ["Ask who rounds the old invoices", false],
+    ],
+    coder: [["Run the tests once more after the review", false]],
+    api: [
+      ["Find out why sign-ins fail", true],
+      ["Set the test server's clock", false],
+    ],
+  };
+
   const fresh = () => ({
     tabs: [
       {
@@ -135,8 +149,8 @@ const demo = (() => {
   let pop = null;
   let drawnPop = null;
   let opener = {};
-  // On a phone the whole window is too small to read, so it opens close up.
-  let view = "chat";
+  // A phone sees the whole window until something is tapped.
+  let view = "all";
   /** The feature last pointed at or run, whose part of the window a phone shows. */
   let look = "";
   let leaving = false;
@@ -157,6 +171,8 @@ const demo = (() => {
 
   const tab = (id) => s.tabs.find((t) => t.id === id);
   const active = () => tab(s.active);
+  const listOf = (t) => (t.list ??= structuredClone(LISTS[t.id] ?? []));
+  const ticked = (list) => list.filter(([, done]) => done).length;
   const top = (t) => (t?.parent ? tab(t.parent) : t);
 
   /* ---------- kept for this browser tab, so a reload brings the tabs back ---------- */
@@ -617,6 +633,15 @@ const demo = (() => {
     dead = "Cerberus closed unexpectedly.";
   }
 
+  function addCheck(t, field) {
+    const text = field.value.trim();
+    if (!text) return;
+    listOf(t).push([text, false]);
+    focus = "check-add";
+    draw();
+    root.querySelector(".checks ul").scrollTop = 1e4;
+  }
+
   /* ---------- drawing ---------- */
 
   const glyph = (account) => {
@@ -877,6 +902,26 @@ const demo = (() => {
           h("em", null, "Branch"),
           h("span", null, t.branch ?? "main"),
         ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "row",
+            "data-key": "checklist",
+            onclick: () => {
+              pop = { kind: "checklist", tab: t.id };
+              draw();
+            },
+          },
+          h("em", null, "Checklist"),
+          h(
+            "span",
+            null,
+            listOf(t).length
+              ? `${ticked(listOf(t))} of ${listOf(t).length}`
+              : "Empty",
+          ),
+        ),
         p.id === "planner"
           ? button("Start a task…", () => begin("task"), "mini", "task")
           : null,
@@ -1027,6 +1072,62 @@ const demo = (() => {
         ),
       );
     }
+    if (pop.kind === "checklist") {
+      const t = tab(pop.tab);
+      const list = listOf(t);
+      const field = h("input", {
+        type: "text",
+        placeholder: "Add an item",
+        "aria-label": "Add an item",
+        autocomplete: "off",
+        maxlength: 80,
+        "data-key": "check-add",
+        onkeydown: (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          addCheck(t, field);
+        },
+      });
+      return box(
+        "Checklist",
+        "checks",
+        h("h3", null, "Checklist"),
+        list.length
+          ? h(
+              "ul",
+              { "data-scroll": "checks" },
+              list.map((item, i) =>
+                h(
+                  "li",
+                  null,
+                  h(
+                    "label",
+                    { class: item[1] ? "done" : undefined },
+                    h("input", {
+                      type: "checkbox",
+                      checked: item[1],
+                      "data-key": `check-${i}`,
+                      onchange: () => {
+                        item[1] = !item[1];
+                        draw();
+                      },
+                    }),
+                    h("span", null, item[0]),
+                  ),
+                ),
+              ),
+            )
+          : h("p", null, "Nothing here yet."),
+        h(
+          "div",
+          { class: "add" },
+          field,
+          button("Add", () => addCheck(t, field), "mini"),
+        ),
+        h("p", null, "In the app, Claude can see and change this list too."),
+        h("div", { class: "btns" }, button("Close", close)),
+      );
+    }
     const hits = h("div", { class: "hits", role: "status" });
     const fill = () => {
       const words = pop.words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1094,7 +1195,7 @@ const demo = (() => {
     }
   }
 
-  /* ---------- a phone sees one part of the window close up, or all of it small ---------- */
+  /* ---------- a phone sees the whole window small, and close up where something is tapped ---------- */
 
   const parts = h("div", {
     class: "views",
@@ -1259,8 +1360,10 @@ const demo = (() => {
 
     for (const log of root.querySelectorAll(".log"))
       log.scrollTop = log.scrollHeight;
-    for (const [name, at] of scrolls)
-      root.querySelector(`[data-scroll="${name}"]`).scrollTop = at;
+    for (const [name, at] of scrolls) {
+      const el = root.querySelector(`[data-scroll="${name}"]`);
+      if (el) el.scrollTop = at;
+    }
     frame();
     [...root.querySelectorAll(".track i")].forEach((el, i) => {
       const now = el.style.width;
