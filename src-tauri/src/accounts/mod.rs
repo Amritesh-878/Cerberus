@@ -938,15 +938,20 @@ impl Accounts {
     pub fn other_homes(&self, own: &Path) -> Vec<PathBuf> {
         let real = |dir: &Path| std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         let own = real(own);
-        let profiles = self.load().unwrap_or_default();
-        profiles
-            .accounts
-            .iter()
-            .map(|a| a.config_dir.clone())
-            .chain(profiles.retired.iter().map(|a| a.config_dir.clone()))
-            .chain([self.home.join(".claude")])
+        self.homes_in(&self.load().unwrap_or_default())
             .filter(|dir| real(dir) != own)
             .collect()
+    }
+
+    /// Every folder that can hold a chat: each account's, removed ones' and the default one.
+    pub fn homes(&self) -> Result<Vec<PathBuf>, AccountsError> {
+        Ok(self.homes_in(&self.load()?).collect())
+    }
+
+    fn homes_in<'a>(&self, profiles: &'a Profiles) -> impl Iterator<Item = PathBuf> + use<'a> {
+        let listed = profiles.accounts.iter().map(|a| a.config_dir.clone());
+        let retired = profiles.retired.iter().map(|a| a.config_dir.clone());
+        listed.chain(retired).chain([self.home.join(".claude")])
     }
 
     /// The folder Claude Code uses for this account, where `sessions/` and `projects/` live.
@@ -1060,7 +1065,7 @@ fn resolved(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn plain(path: PathBuf) -> PathBuf {
+pub(crate) fn plain(path: PathBuf) -> PathBuf {
     path
 }
 
@@ -1080,7 +1085,7 @@ fn lexical(path: &Path) -> PathBuf {
 
 // `canonicalize` returns `\\?\C:\...`, which never equals a path the user typed.
 #[cfg(windows)]
-fn plain(path: PathBuf) -> PathBuf {
+pub(crate) fn plain(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{share}"))

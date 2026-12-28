@@ -1,4 +1,5 @@
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -9,8 +10,34 @@ use crate::sessions::procs::is_running;
 
 const WAIT: Duration = Duration::from_secs(40);
 
-struct TestSink {
-    views: Arc<Mutex<Vec<View>>>,
+/// What a chat did: the service, what, and the tab.
+pub(super) type By = Arc<Mutex<Vec<(ServiceId, Did, TabId)>>>;
+
+#[derive(Default)]
+pub(super) struct TestSink {
+    pub(super) views: Arc<Mutex<Vec<View>>>,
+    pub(super) by: By,
+    pub(super) held: Option<Arc<Held>>,
+}
+
+/// Keeps the first start in its shell lookup until every other start has answered, then finds no shell.
+pub(super) struct Held {
+    others: usize,
+    answered: AtomicUsize,
+    asked: AtomicUsize,
+}
+
+impl Held {
+    fn wait(&self) -> Option<ProgramChoice> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let start = Instant::now();
+        while self.answered.load(Ordering::SeqCst) < self.others
+            && start.elapsed() < Duration::from_secs(3)
+        {
+            thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
 }
 
 impl Sink for TestSink {
@@ -19,7 +46,14 @@ impl Sink for TestSink {
     }
 
     fn shell(&self, _wanted: Option<&str>) -> Option<ProgramChoice> {
-        test_shell()
+        match &self.held {
+            Some(held) => held.wait(),
+            None => test_shell(),
+        }
+    }
+
+    fn by_chat(&self, service: ServiceId, did: Did, tab: TabId) {
+        self.by.lock().unwrap().push((service, did, tab));
     }
 }
 
@@ -54,11 +88,11 @@ const STAND_IN: &str =
     "sleep 120 & echo \"child=$!=\"; echo 'ready on http://localhost:4321'; sleep 2; exit 3";
 
 #[cfg(windows)]
-const STAYS_UP: &str = "$c = Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; Write-Output \"child=$($c.Id)=\"; Start-Sleep 120";
+pub(super) const STAYS_UP: &str = "$c = Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; Write-Output \"child=$($c.Id)=\"; Start-Sleep 120";
 #[cfg(unix)]
-const STAYS_UP: &str = "sleep 120 & echo \"child=$!=\"; sleep 120";
+pub(super) const STAYS_UP: &str = "sleep 120 & echo \"child=$!=\"; sleep 120";
 
-fn draft(command: &str, restart: bool) -> Draft {
+pub(super) fn draft(command: &str, restart: bool) -> Draft {
     Draft {
         name: "stand-in".into(),
         command: command.into(),
@@ -73,6 +107,7 @@ fn services(dir: &TestDir) -> (Services, Arc<Mutex<Vec<View>>>) {
     let views = Arc::default();
     let sink = TestSink {
         views: Arc::clone(&views),
+        ..TestSink::default()
     };
     (
         Services::new(dir.path(), dir.path().to_path_buf(), sink),
@@ -97,7 +132,7 @@ fn children(services: &Services, id: ServiceId) -> Vec<u32> {
         .collect()
 }
 
-fn wait_for(what: &str, done: impl Fn() -> bool) {
+pub(super) fn wait_for(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
         assert!(start.elapsed() < WAIT, "timed out waiting for {what}");
@@ -257,6 +292,38 @@ fn the_list_comes_back_after_a_restart_of_the_app_and_never_holds_the_command() 
             .contains("FAKE-SECRET")
     );
     assert_eq!(again.command(0).unwrap(), "echo FAKE-SECRET-token");
+}
+
+#[test]
+fn starts_at_the_same_moment_are_one_start() {
+    const STARTS: usize = 8;
+    for _ in 0..20 {
+        let dir = TestDir::new();
+        let held = Arc::new(Held {
+            others: STARTS - 1,
+            answered: AtomicUsize::new(0),
+            asked: AtomicUsize::new(0),
+        });
+        let sink = TestSink {
+            held: Some(Arc::clone(&held)),
+            ..TestSink::default()
+        };
+        let services = Services::new(dir.path(), dir.path().to_path_buf(), sink);
+        services.add(&draft("x", true)).unwrap();
+        let together = Barrier::new(STARTS);
+        thread::scope(|scope| {
+            for _ in 0..STARTS {
+                scope.spawn(|| {
+                    together.wait();
+                    services.start(0).unwrap();
+                    held.answered.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+        });
+
+        assert_eq!(held.asked.load(Ordering::SeqCst), 1);
+        assert_eq!(services.inner.state().runs[&0].generation, 1);
+    }
 }
 
 #[test]

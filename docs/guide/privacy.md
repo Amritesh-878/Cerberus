@@ -54,14 +54,27 @@ When you move a chat, Cerberus copies its file without reading what's in it. The
 
 ## The checklists
 
-A tab's [checklist](panel.md#keep-a-checklist) is the only text from a chat that Cerberus saves, and only what Claude or you put on the list.
+A chat's [checklist](panel.md#keep-a-checklist) is text from a chat that Cerberus saves, and only what Claude or you put on the list. The only other text it saves from a chat is a [service](services.md#ask-claude) that Claude asked for and you approved: its name, command and folder, in `services.json`.
 
-- **What it stores:** each item's text, its number, its place in the list and whether it's ticked, with the number of its tab.
-- **Where:** in `checklists.json`, as plain text on this computer. Don't put passwords or keys on a list.
-- **When it goes:** an item when you or Claude remove it, and the whole list when you close its tab.
-- **Who sees it:** only the chat in that tab, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
+- **What it stores:** each item's text and label, its number, its place in the list and whether it's ticked, with the chat's id. For a chat that no tab has open, it also stores how many days that has been, and the days it counts from. Before a chat's first message, the list is stored with the number of its tab instead.
+- **Where:** in `tree.db`, with your tabs, as plain text on this computer. When an item goes, its text is overwritten in the file. Don't put passwords or keys on a list.
+- **When it goes:** an item when you or Claude remove it, and the whole list once no tab has had its chat open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. A list whose chat had no message yet goes with its tab, once you can't [bring the closed tab back](tabs.md#bring-a-closed-tab-back) any more.
+- **Who sees it:** only that chat, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
 
-If `checklists.json` or the file with your tabs is damaged or your tabs are gone, Cerberus starts with empty lists and keeps the old file beside it as `checklists.json.bad`. It never deletes that file. If it can't open one of the two at all, it leaves both alone and switches checklists off until the next start.
+If `tree.db` is damaged, Cerberus starts without tabs or lists and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists off until the next start.
+
+Cerberus 1.3.0 kept one list per tab in `checklists.json`. The first start of a newer version gives each list to the chat of its tab and deletes that file. If the file is damaged, or your tabs are gone, it keeps it as `checklists.json.bad`. If it can't open the file, it leaves it where it is and switches checklists off until the next start.
+
+## The services
+
+A chat can use the [services](services.md#ask-claude) of its own project through Cerberus.
+
+- **What it can read:** each service's number, name, state and address, why its last start failed, and the last lines it printed, up to 200. Of the services in other projects it learns only how many there are, and if it asks for a name that one of them has, it can tell that the name is taken. When it asks for a new one, it also learns which shell yours run in.
+- **What it is never told:** a service's command. Where the output repeats the command, or something in it that looks like a token or a password, Cerberus puts `[hidden]` in its place. That can't catch everything: whatever else a service prints, the chat can read.
+- **Where it goes:** what Claude reads goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file. So does the command of a service that Claude itself asks for.
+- **Who else can ask:** programs that a chat starts can use the tab's key to Cerberus too. They can read, start and stop the same services, without Claude Code asking you. A new service still needs your click.
+
+A request that waits for you is kept in memory only.
 
 ## What goes over the network
 
@@ -82,6 +95,6 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 | Mac | `~/Library/Application Support/com.cerberus.terminal` |
 | Linux | `~/.config/com.cerberus.terminal` and `~/.local/share/com.cerberus.terminal` |
 
-In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `checklists.json` (your tabs' checklists), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
+In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs and your chats' checklists), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
 [Uninstalling Cerberus](install.md#uninstall) leaves these folders unless you delete them.

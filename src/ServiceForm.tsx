@@ -1,9 +1,8 @@
-import { createSignal, For, Show, untrack } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
 
-import { pickFolder } from "./accounts";
 import { DiscardAsk } from "./DiscardAsk";
-import { FolderIcon } from "./icons";
 import type { ProgramChoice } from "./pty";
+import { ServiceFields } from "./ServiceFields";
 import {
   BLANK,
   type Draft,
@@ -14,16 +13,15 @@ import {
   serviceCommand,
   tunnelDraft,
 } from "./services";
-import { folderName } from "./tree";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
-import { Field, Input, Note, Select } from "./ui/Form";
+import { Input, Note } from "./ui/Form";
 
 /** Adds a service, or edits one; nothing is saved until Save. */
 export function ServiceForm(props: {
   /** The service being edited; absent adds a new one. */
   editing?: ServiceRow;
-  /** Installed shells, the Shell setting's first. */
+  /** Installed shells. */
   shells: ProgramChoice[];
   onSave: (draft: Draft) => Promise<void>;
   onClose: () => void;
@@ -88,15 +86,6 @@ export function ServiceForm(props: {
     setDraft((now) => tunnelDraft(chosen, now));
     setAsking(false);
   };
-  const pick = () => {
-    pickFolder(draft().folder ?? undefined).then(
-      (folder) => {
-        if (folder !== null) set({ folder });
-      },
-      (failure: unknown) =>
-        setError(`Could not open the picker: ${String(failure)}`),
-    );
-  };
   const save = () => {
     setSaving(true);
     props
@@ -159,72 +148,13 @@ export function ServiceForm(props: {
           </div>
         </Show>
       </Show>
-      <Field label="Name">
-        <Input
-          value={draft().name}
-          onInput={(event) => {
-            set({ name: event.currentTarget.value });
-          }}
-        />
-      </Field>
-      <Field label="Command">
-        <Input
-          class="service-command"
-          spellcheck={false}
-          disabled={!loaded()}
-          placeholder={loaded() ? "npm run dev" : "Reading…"}
-          value={draft().command}
-          onInput={(event) => {
-            set({ command: event.currentTarget.value });
-          }}
-        />
-      </Field>
-      <div class="env-row">
-        <FolderIcon />
-        <span class="env-name" title={draft().folder ?? "Your home folder"}>
-          {draft().folder === null
-            ? "Home folder"
-            : folderName(draft().folder ?? "")}
-        </span>
-        <span class="spacer" />
-        <Button size="small" onClick={pick}>
-          Choose folder…
-        </Button>
-      </div>
-      <Field label="Shell">
-        <Select
-          value={draft().shell ?? ""}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            set({ shell: value === "" ? null : value });
-          }}
-        >
-          <option value="">The Shell setting's</option>
-          <For each={props.shells}>
-            {(shell) => <option value={shell.id}>{shell.label}</option>}
-          </For>
-        </Select>
-      </Field>
-      <label class="service-check">
-        <input
-          type="checkbox"
-          checked={draft().startWithApp}
-          onChange={(event) => {
-            set({ startWithApp: event.currentTarget.checked });
-          }}
-        />
-        <span>Start with Cerberus</span>
-      </label>
-      <label class="service-check">
-        <input
-          type="checkbox"
-          checked={draft().restart}
-          onChange={(event) => {
-            set({ restart: event.currentTarget.checked });
-          }}
-        />
-        <span>Restart if it stops</span>
-      </label>
+      <ServiceFields
+        draft={draft()}
+        onChange={set}
+        shells={props.shells}
+        onError={setError}
+        loading={!loaded()}
+      />
       <Note>
         Runs hidden and stops when Cerberus closes. The command is saved with
         Cerberus's settings.

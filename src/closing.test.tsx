@@ -42,6 +42,7 @@ const IDLE: Omit<TabWork, "tab"> = {
   unchecked: false,
   unseen: false,
   marks: [],
+  line: null,
 };
 const PLANNER: TabWork = { ...IDLE, tab: 3, tasks: 2 };
 const GEMINI: TabWork = { ...IDLE, tab: 4, chat: "asking" };

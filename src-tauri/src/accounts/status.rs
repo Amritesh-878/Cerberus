@@ -51,6 +51,7 @@ pub fn read(claude: Option<&Path>, config_dir: Option<&Path>, timeout: Duration)
         Err(RunError::TimedOut(t)) => {
             unknown(&format!("Claude Code did not answer in {} s", t.as_secs()))
         }
+        Err(RunError::Unwanted) => unknown("Claude Code's answer was no longer wanted"),
     }
 }
 

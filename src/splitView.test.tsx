@@ -372,6 +372,24 @@ test("files dropped on a chat type their paths at the cursor, quoted for it, and
   expect(writes.some((w) => /[\r\n]/.test(w.data))).toBe(false);
 });
 
+test("a file dropped on a chat that asks is not typed into its question", async () => {
+  const { app, writes } = writesCore();
+  const root = await renderApp(() => SAVED, app.core);
+  await open(root, "planner");
+  const terminal = () => pane(root, 3).querySelector(".terminal");
+  emit(app.pty.spawned, 0, { state: "asking" });
+  await settle();
+
+  await fileDrag(terminal, "drop", DROPPED);
+
+  expect(writes).toEqual([]);
+  expect(root.textContent).toContain("Answer the chat's question first.");
+  emit(app.pty.spawned, 0, { state: "working" });
+  await settle();
+  await fileDrag(terminal, "drop", DROPPED);
+  expect(writes).toHaveLength(1);
+});
+
 test("a chat that asked for bracketed paste gets the paths as one paste, as a pasted image path", async () => {
   const { app, writes } = writesCore();
   const root = await renderApp(() => SAVED, app.core);

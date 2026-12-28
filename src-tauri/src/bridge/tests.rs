@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::accounts::testdir::TestDir;
+use crate::bridge::adding::{AskedView, Verdict};
 use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
@@ -23,13 +24,21 @@ use crate::bridge::wire::{
     Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR,
 };
 use crate::bridge::{
-    Bridge, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote, Ticket, Why,
-    link, lock,
+    Bridge, BridgeError, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote,
+    Ticket, Why, link, lock,
 };
 use crate::checklist::chat::Changes;
 use crate::checklist::list::{Change, Raw};
+use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
-use crate::saved::TabId;
+use crate::programs::ProgramChoice;
+use crate::saved::{Saved, TabId};
+use crate::services::chat::{Action, Added, Did, Told, Wanted};
+use crate::services::folders::TabFolders;
+use crate::services::store::{Draft, ServiceId, StoreError};
+use crate::services::{Services, Sink, View};
+
+mod services;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -39,11 +48,30 @@ type Typed = Arc<Mutex<Vec<(u32, Vec<u8>)>>>;
 #[cfg(windows)]
 const ARRIVAL: &[u8] = b"\x1b[1m\xe2\x80\xba Message\x1b[1Cfrom @a-p-t1: hi";
 
+/// The services, each tab's folder being `p<tab>`, with a shell that is never there so nothing runs.
+struct NoShell;
+
+impl Sink for NoShell {
+    fn changed(&self, _view: View) {}
+
+    fn shell(&self, _wanted: Option<&str>) -> Option<ProgramChoice> {
+        None
+    }
+
+    fn by_chat(&self, _service: ServiceId, _did: Did, _tab: TabId) {}
+}
+
+/// Told that a save began, and heard when it may go on.
+type HeldSave = (Sender<()>, Receiver<()>);
+
 /// Each tab's last reply as the live cards would hold it, each read as (read tab, reader), and the checklists.
 #[derive(Clone)]
 struct Peeks {
     lists: Arc<Checklists>,
-    _dir: Arc<TestDir>,
+    services: Services,
+    /// Holds the next save of an approved service: says it began, then waits to be let go.
+    saving: Arc<Mutex<Option<HeldSave>>>,
+    dir: Arc<TestDir>,
     replies: Arc<Mutex<HashMap<TabId, String>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
     /// Tabs whose chat waits for an answer.
@@ -53,14 +81,28 @@ struct Peeks {
 impl Default for Peeks {
     fn default() -> Self {
         let dir = TestDir::new();
-        let path = dir.path().join("checklists.json");
-        let tabs = Tabs::Saved((1..=5).collect());
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let old = dir.path().join("checklists.json");
+        let tabs = Tabs::Saved((1..=5).map(|tab| (tab, None)).collect());
         Self {
-            lists: Arc::new(Checklists::open(&path, &tabs, |_| true, |_, _| {})),
-            _dir: Arc::new(dir),
+            lists: Arc::new(Checklists::open(&saved, &old, &tabs, Lists::new())),
+            services: Services::new(dir.path(), dir.path().join("home"), NoShell),
+            saving: Arc::default(),
+            dir: Arc::new(dir),
             replies: Arc::default(),
             reads: Arc::default(),
             asking: Arc::default(),
+        }
+    }
+}
+
+impl Peeks {
+    fn folders(&self, tab: TabId) -> TabFolders {
+        let own = self.dir.path().join("home").join(format!("p{tab}"));
+        fs::create_dir_all(&own).unwrap();
+        TabFolders {
+            own: Some(own),
+            others: Vec::new(),
         }
     }
 }
@@ -98,6 +140,42 @@ impl Hooks for TestHooks {
 
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
         self.1.lists.changed_by_chat(tab, changes)
+    }
+
+    fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {
+        self.1
+            .services
+            .read_by_chat(&self.1.folders(tab), service, lines)
+    }
+
+    fn control_service(&self, tab: TabId, service: ServiceId, action: Action) -> Told {
+        self.1
+            .services
+            .control_by_chat((tab, &self.1.folders(tab)), service, action)
+    }
+
+    fn service_wanted(&self, tab: TabId, wanted: &Wanted) -> Result<Draft, String> {
+        self.1.services.proposed(&self.1.folders(tab), wanted)
+    }
+
+    fn add_service(
+        &self,
+        tab: TabId,
+        asked: &Draft,
+        approved: &Draft,
+    ) -> Result<Added, StoreError> {
+        let held = lock(&self.1.saving).take();
+        if let Some((entered, release)) = held {
+            entered.send(()).unwrap();
+            let _ = release.recv();
+        }
+        self.1.services.add_for_chat(tab, asked, approved)
+    }
+
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told {
+        self.1
+            .services
+            .added_for_chat(&self.1.folders(tab), asked, added)
     }
 }
 
@@ -1517,6 +1595,26 @@ impl Hooks for HeldHooks {
     fn update_checklist(&self, _tab: TabId, _changes: &Changes) -> (String, bool) {
         (String::new(), false)
     }
+
+    fn read_services(&self, _: TabId, _: Option<ServiceId>, _: Option<u32>) -> Told {
+        (String::new(), false)
+    }
+
+    fn control_service(&self, _: TabId, _: ServiceId, _: Action) -> Told {
+        (String::new(), false)
+    }
+
+    fn service_wanted(&self, _: TabId, _: &Wanted) -> Result<Draft, String> {
+        Err(String::new())
+    }
+
+    fn add_service(&self, _: TabId, _: &Draft, _: &Draft) -> Result<Added, StoreError> {
+        Err(StoreError::Gone)
+    }
+
+    fn service_added(&self, _: TabId, _: &Draft, _: &Added) -> Told {
+        (String::new(), false)
+    }
 }
 
 #[test]
@@ -1557,23 +1655,29 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
     let mut world = World::new("2.1.317");
     let theirs = Change::Add {
         text: Raw("FAKE-SECRET of tab 2".to_owned()),
+        label: None,
     };
-    world.peeks.lists.by_user(2, &theirs).unwrap();
+    world.peeks.lists.by_user(2, 0, &theirs).unwrap();
 
     world
         .helper(1)
         .call("update_checklist", &json!({"add": ["mine"]}));
     let (mine, error) = world.helper(1).result();
     assert!(!error);
-    assert!(mine.ends_with("1 [ ] mine"), "{mine}");
-    // Item 1 is in both lists, and the call names a tab as another chat might try to.
+    // Numbered past the other tab's item, so neither chat can name the other's.
+    assert!(mine.ends_with("2 [ ] mine"), "{mine}");
+    // The call names a tab as another chat might try to.
     world
         .helper(1)
-        .call("update_checklist", &json!({"tab": 2, "remove": [1]}));
+        .call("update_checklist", &json!({"tab": 2, "remove": [2]}));
     assert!(world.helper(1).result().1);
     world
         .helper(1)
         .call("update_checklist", &json!({"remove": [1]}));
+    assert!(world.helper(1).result().1);
+    world
+        .helper(1)
+        .call("update_checklist", &json!({"remove": [2]}));
     assert!(!world.helper(1).result().1);
     world.helper(1).call("read_checklist", &json!({"tab": "2"}));
     assert_eq!(world.helper(1).result().0, "The checklist is empty.");
@@ -1584,7 +1688,7 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
 }
 
 #[test]
-fn with_messages_off_a_tab_has_its_checklist_and_nothing_else() {
+fn with_messages_off_no_message_ask_is_answered() {
     let mut world = World::new("2.1.317");
     let ticket = world.bridge.register(5, Path::new("acc-b"), false).unwrap();
     assert!(!ticket.env.iter().any(|(name, _)| *name == MESSAGES_VAR));

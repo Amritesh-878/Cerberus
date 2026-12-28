@@ -201,7 +201,7 @@ pub struct ChatFinder {
     cache: Arc<Mutex<HashMap<PathBuf, (Stamp, Meta)>>>,
     /// Antigravity's chats for this opening of the dialog.
     listing: Arc<Mutex<Option<Arc<Listing>>>>,
-    list_agy: fn() -> Listed,
+    list_agy: agy::Ask,
     wait: Duration,
 }
 
@@ -231,7 +231,7 @@ impl ChatFinder {
         &self,
         sources: Vec<Source>,
         text: &str,
-        open: HashMap<String, TabId>,
+        open: impl Fn() -> HashMap<String, TabId> + Send + Sync + 'static,
         send: impl Fn(Batch) + Send + Sync + 'static,
     ) -> u64 {
         let search = self.current.fetch_add(1, Ordering::AcqRel) + 1;
@@ -264,7 +264,10 @@ impl ChatFinder {
         // Held from before the number moves on, so the next opening never finds this one's answer.
         let mut listing = self.listing();
         self.current.fetch_add(1, Ordering::AcqRel);
-        *listing = None;
+        // An `agy` still listing is stopped, so its titles never come.
+        if let Some(listing) = listing.take() {
+            listing.close();
+        }
         drop(listing);
         self.cache().clear();
     }
@@ -278,7 +281,7 @@ impl ChatFinder {
         &self,
         search: u64,
         text: &str,
-        open: HashMap<String, TabId>,
+        open: impl Fn() -> HashMap<String, TabId> + Send + Sync + 'static,
         send: impl Fn(Batch) + Send + Sync + 'static,
     ) {
         let finder = self.clone();
@@ -300,7 +303,7 @@ impl ChatFinder {
         &self,
         search: u64,
         text: &str,
-        open: &HashMap<String, TabId>,
+        open: &dyn Fn() -> HashMap<String, TabId>,
         send: &dyn Fn(Batch),
     ) {
         let cancelled = || self.current.load(Ordering::Acquire) != search;
@@ -312,7 +315,7 @@ impl ChatFinder {
             }
             Arc::clone(listing.get_or_insert_default())
         };
-        let listed = listing.get_or_init(self.list_agy);
+        let listed = listing.get(self.list_agy);
         if cancelled() {
             return;
         }
@@ -327,6 +330,8 @@ impl ChatFinder {
             .iter()
             .filter(|chat| wanted.as_deref().is_none_or(|id| chat.is(id)))
             .collect();
+        // Read only now, as `agy` can take seconds to answer and a tab may have moved on since.
+        let open = open();
         let found: Vec<Found> = looked
             .iter()
             .filter_map(|chat| {
@@ -350,7 +355,7 @@ impl ChatFinder {
         search: u64,
         sources: &[Source],
         (query, wanted): (&Query, Option<&str>),
-        open: &HashMap<String, TabId>,
+        open: &dyn Fn() -> HashMap<String, TabId>,
         send: &dyn Fn(Batch),
     ) {
         let cancelled = || self.current.load(Ordering::Acquire) != search;
@@ -368,6 +373,13 @@ impl ChatFinder {
         let mut batch = Vec::new();
         let mut sent = Instant::now();
         let mut found_any = false;
+        let emit = |mut chats: Vec<Found>| {
+            let open = open();
+            for chat in &mut chats {
+                chat.open_in = open.get(&chat.id).copied();
+            }
+            send(Batch::found(search, chats));
+        };
         // "Close matches" are read only when nothing holds every word, so they never mix into the main list.
         let close_pass = query.words().len() >= 2;
         for pass in [Pass::Main, Pass::Close] {
@@ -380,7 +392,7 @@ impl ChatFinder {
                 }
                 // Checked on every file, so a lone early match shows while the rest are still read.
                 if !batch.is_empty() && sent.elapsed() >= self.wait {
-                    send(Batch::found(search, std::mem::take(&mut batch)));
+                    emit(std::mem::take(&mut batch));
                     sent = Instant::now();
                 }
                 let Some(hit) = self.check(search, path, *stamp, query, pass, &cancelled) else {
@@ -408,10 +420,10 @@ impl ChatFinder {
                     place: hit.place,
                     marks: hit.marks,
                     snippet: hit.snippet,
-                    open_in: open.get(id).copied(),
+                    open_in: None,
                 });
                 if batch.len() >= BATCH || sent.elapsed() >= self.wait {
-                    send(Batch::found(search, std::mem::take(&mut batch)));
+                    emit(std::mem::take(&mut batch));
                     sent = Instant::now();
                 }
             }
@@ -420,7 +432,7 @@ impl ChatFinder {
             return;
         }
         if !batch.is_empty() {
-            send(Batch::found(search, batch));
+            emit(batch);
         }
         send(Batch::Done {
             search,

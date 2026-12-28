@@ -7,6 +7,7 @@ Press Ctrl+Shift+/ (Cmd+/ on a Mac) to see every shortcut.
 | New tab | Ctrl+Shift+T | Cmd+T |
 | New tab, always with the full choice | Ctrl+Shift+N | Cmd+Shift+N |
 | Close the tab | Ctrl+Shift+W | Cmd+W |
+| Bring back the last closed tab | Ctrl+Shift+Z | Cmd+Shift+T |
 | Next tab | Ctrl+Tab | Cmd+Shift+] |
 | Previous tab | Ctrl+Shift+Tab | Cmd+Shift+[ |
 | Next chat waiting for you | Ctrl+Shift+A | Cmd+Shift+A |
@@ -25,6 +26,8 @@ Click a shortcut in that list and press the new keys. Backspace removes the keys
 If another action already has those keys, you can take them with **Use here instead**. Some keys can't be used because Claude Code or your shell needs them, like Ctrl+C. The list tells you why when that happens.
 
 F2, Shift+Enter and the keys that move rows can't be changed.
+
+In a text field of Cerberus's own, Ctrl+Shift+Z stays redo.
 
 ## Copy and paste
 

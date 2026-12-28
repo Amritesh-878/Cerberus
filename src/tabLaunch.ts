@@ -1,6 +1,6 @@
 import { pickFolder, preselectedAccount } from "./accounts";
 import type { AppSetup } from "./appSetup";
-import { type FoundChat, projectFor, resumeFound } from "./chatSearch";
+import { type FoundChat, projectFor, resumeFound, tabWith } from "./chatSearch";
 import { tabMoveFolder } from "./environment";
 import type { Launch } from "./NewTab";
 import { defaultEntry } from "./newTabs";
@@ -62,8 +62,9 @@ export function createTabLaunch(
   // A found chat: its tab if it has one, else a new tab that resumes it in its folder on its account.
   // An Antigravity chat has neither, so `folder` is the project the user picked for it.
   const openFound = async (chat: FoundChat, folder?: string) => {
-    if (chat.openIn !== null && tabs.tabById(chat.openIn)) {
-      select(chat.openIn);
+    const has = await tabWith(chat);
+    if (has !== null && tabs.tabById(has)) {
+      select(has);
       return;
     }
     const program = programList()?.find((p) => p.id === chat.cli);

@@ -11,7 +11,7 @@ use serde_json::Value;
 
 pub type ServiceId = u32;
 
-const MOST_NAME: usize = 80;
+pub const MOST_NAME: usize = 80;
 const MOST_COMMAND: usize = 8 * 1024;
 
 /// A command may carry a token, so it never prints in a debug line, a panic or an error.
@@ -64,8 +64,8 @@ fn on() -> bool {
     true
 }
 
-/// What the form sends to add or change one.
-#[derive(Clone, Deserialize)]
+/// What the form sends to add or change one, and what the popup for a chat's request shows.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub name: String,

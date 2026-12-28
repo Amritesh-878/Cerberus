@@ -46,6 +46,8 @@ pub trait Host: Send + Sync + 'static {
     fn keep_typed(&self, id: &str, cwd: Option<&str>);
     /// Lets go of the chat a typed `agy` ran.
     fn left(&self);
+    /// The program is on a chat another tab runs, so no longer on the tab's own.
+    fn away(&self);
     fn keep_ended(&self);
     fn tell(&self, told: Told);
     fn tell_hand(&self, chat: HandChat);
@@ -92,6 +94,8 @@ struct State {
     continued: bool,
     newest: u64,
     chat: Option<String>,
+    /// It went on to a chat another tab runs, so `chat` is only the one it would resume.
+    away: bool,
     up: Option<Told>,
     doing: Option<TabState>,
     /// The first idle line with no chat since a resume; `None` once that is settled.
@@ -176,13 +180,16 @@ impl Follower {
             return;
         };
         state.resuming = false;
-        if state.chat.as_ref() != Some(id) {
+        if state.away || state.chat.as_ref() != Some(id) {
             if let Err(tab) = self.host.take(id) {
                 // Only a chat `--continue` found is stopped; one picked inside `agy` is the user's to leave.
                 if state.continued && state.chat.is_none() {
                     state.stopped = true;
                     self.host.tell(Told::OpenIn { tab });
                     self.host.stop(state.process);
+                } else if !state.away {
+                    state.away = true;
+                    self.host.away();
                 }
                 // Not saved while another tab has it, or both would resume it; asked again on the next line.
                 return;
@@ -193,6 +200,7 @@ impl Follower {
                 self.host.keep(id);
             }
             state.chat = Some(id.clone());
+            state.away = false;
         }
         let up = Told::Up {
             title: report.title.clone(),
@@ -383,6 +391,9 @@ mod tests {
         fn left(&self) {
             self.note("left");
         }
+        fn away(&self) {
+            self.note("away");
+        }
         fn keep_ended(&self) {
             self.note("keep ended");
         }
@@ -471,6 +482,22 @@ mod tests {
             ]
         );
         assert!(follower.has_chat());
+    }
+
+    #[test]
+    fn a_tab_that_goes_to_a_chat_another_tab_runs_has_left_its_own() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(1, Some(FIRST), true));
+        fake.calls();
+        *fake.other.lock().unwrap() = Some((SECOND.to_owned(), 7));
+
+        follower.hear(&line(2, Some(SECOND), true));
+        follower.hear(&line(3, Some(SECOND), true));
+        assert_eq!(fake.calls(), ["away"], "told once, and nothing is saved");
+        assert!(follower.has_chat(), "its exit still ends a chat");
+
+        follower.hear(&line(4, Some(FIRST), true));
+        assert_eq!(fake.calls(), ["keep 1"], "held again once it is back");
     }
 
     #[test]
@@ -638,7 +665,7 @@ mod tests {
         *fake.other.lock().unwrap() = Some((SECOND.to_owned(), 7));
 
         follower.hear(&line(2, Some(SECOND), true));
-        assert_eq!(fake.calls(), Vec::<String>::new());
+        assert_eq!(fake.calls(), ["away"]);
 
         *fake.other.lock().unwrap() = None;
         follower.hear(&line(3, Some(SECOND), true));
