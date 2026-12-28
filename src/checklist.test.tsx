@@ -535,3 +535,40 @@ test("a change sent as the chat changes is refused, says so and keeps the text",
     "another chat",
   );
 });
+
+test("an edit of the old chat's item that fails late says nothing on the new chat's list, a new item does", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  let answer: () => void = () => undefined;
+  const slow = () =>
+    new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+  core.hold(slow());
+  core.refuse("The checklist could not be saved.");
+  click(popup(root), "Edit one");
+  await settle();
+  await type(editor(root), "old words");
+  await key(editor(root), "Enter");
+
+  await core.otherChat([item(4, "the new chat's")]);
+  answer();
+  await settle();
+
+  expect(core.changes).toHaveLength(1);
+  expect(popup(root).querySelector("[role=alert]")).toBeNull();
+
+  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  if (!add) throw new Error("no field");
+  core.hold(slow());
+  await type(add, "for any chat");
+  add.form?.requestSubmit();
+  await core.otherChat([]);
+  answer();
+  await settle();
+
+  expect(add.value).toBe("for any chat");
+  expect(popup(root).querySelector("[role=alert]")?.textContent).toContain(
+    "could not be saved",
+  );
+});

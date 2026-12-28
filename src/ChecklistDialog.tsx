@@ -200,17 +200,24 @@ export function ChecklistDialog(props: {
   let list: HTMLUListElement | undefined;
   let addField: HTMLInputElement | undefined;
 
-  const change = (what: CheckChange): Promise<boolean> =>
-    changeChecklist(props.tab, props.list, what).then(
+  const change = (what: CheckChange): Promise<boolean> => {
+    const about = props.list;
+    // An answer about the old chat's list says nothing about the one shown now, except that a new item's text is still here.
+    const tell = (failure?: string) => {
+      if (what.kind === "add" || untrack(() => props.list) === about)
+        setError(failure);
+    };
+    return changeChecklist(props.tab, about, what).then(
       () => {
-        setError(undefined);
+        tell();
         return true;
       },
       (failure: unknown) => {
-        setError(String(failure));
+        tell(String(failure));
         return false;
       },
     );
+  };
 
   const has = (id: number) => props.items.some((item) => item.id === id);
   // Keeps the edited item's row where it was if Claude removes it, so the field and what is typed in it stay.
