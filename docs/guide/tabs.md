@@ -30,7 +30,7 @@ Ctrl+Shift+E (Cmd+Shift+E) folds the sidebar down to one icon per project. A dot
 
 ## Drop files into a chat
 
-Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter.
+Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter. While the chat is asking you something, a drop types nothing and the tab says to answer first.
 
 ## Close a tab
 
