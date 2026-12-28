@@ -2418,6 +2418,11 @@ button.card-row:focus-visible,
   gap: var(--space-half);
 }
 
+/* Lighter than a quiet chip in a card, as these are there to be pressed. */
+.check-filters .chip:not([aria-pressed="true"], :hover) {
+  color: var(--dim);
+}
+
 .check-filters span {
   color: var(--faint);
 }
@@ -2534,7 +2539,7 @@ button.card-row:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.check-item.done .check-text {
+.check-item.done .check-words {
   color: var(--dim);
   text-decoration: line-through;
 }
