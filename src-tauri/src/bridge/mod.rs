@@ -117,8 +117,8 @@ pub trait Hooks: Send + Sync + 'static {
     /// Only on the user's click: saves the service and starts it.
     fn add_service(&self, tab: TabId, asked: &Draft, approved: &Draft)
     -> Result<Added, StoreError>;
-    /// What the chat hears of an added service, once its start came to something.
-    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told;
+    /// What the chat hears of an added service, once its start came to something, or at once when its call was `cancelled`.
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added, cancelled: bool) -> Told;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

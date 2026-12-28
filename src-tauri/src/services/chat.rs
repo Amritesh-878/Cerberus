@@ -363,8 +363,14 @@ impl Services {
         })
     }
 
-    /// What the chat hears of an approved service, once its start came to something.
-    pub fn added_for_chat(&self, tab: &TabFolders, asked: &Draft, added: &Added) -> Told {
+    /// What the chat hears of an approved service, once its start came to something; a `cancelled` call waits for no start.
+    pub fn added_for_chat(
+        &self,
+        tab: &TabFolders,
+        asked: &Draft,
+        added: &Added,
+        cancelled: bool,
+    ) -> Told {
         let id = added.id;
         let service = self.view().services.into_iter().find(|s| s.id == id);
         let Some(service) = service else {
@@ -388,6 +394,10 @@ impl Services {
             said.push_str(" It runs in a folder outside this tab's, so you can't see or control it from here.");
             return (said, false);
         };
+        if cancelled {
+            said.push_str(" The call was cancelled after that, so its start was not waited for. read_services shows it.");
+            return (said, false);
+        }
         let (outcome, error) = self.outcome(&service, &place, added.begun);
         (format!("{said} {outcome}"), error)
     }

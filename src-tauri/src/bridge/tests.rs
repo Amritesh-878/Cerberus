@@ -172,10 +172,10 @@ impl Hooks for TestHooks {
         self.1.services.add_for_chat(tab, asked, approved)
     }
 
-    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told {
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added, cancelled: bool) -> Told {
         self.1
             .services
-            .added_for_chat(&self.1.folders(tab), asked, added)
+            .added_for_chat(&self.1.folders(tab), asked, added, cancelled)
     }
 }
 
@@ -1663,7 +1663,7 @@ impl Hooks for HeldHooks {
         Err(StoreError::Gone)
     }
 
-    fn service_added(&self, _: TabId, _: &Draft, _: &Added) -> Told {
+    fn service_added(&self, _: TabId, _: &Draft, _: &Added, _: bool) -> Told {
         (String::new(), false)
     }
 }

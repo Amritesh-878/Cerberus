@@ -338,7 +338,7 @@ fn an_approved_service_starts_and_the_chat_hears_what_changed_but_not_the_comman
     };
 
     let added = desk.services.add_for_chat(TAB, &asked, &approved).unwrap();
-    let (said, error) = desk.services.added_for_chat(&tab, &asked, &added);
+    let (said, error) = desk.services.added_for_chat(&tab, &asked, &added, false);
 
     assert_eq!(
         said,
@@ -364,7 +364,7 @@ fn a_service_the_user_put_elsewhere_is_out_of_the_chats_sight() {
     let added = desk.services.add_for_chat(TAB, &asked, &approved).unwrap();
     let (said, _) = desk
         .services
-        .added_for_chat(&desk.tab("web"), &asked, &added);
+        .added_for_chat(&desk.tab("web"), &asked, &added, false);
 
     assert!(said.contains("outside this tab's"), "{said}");
     assert!(!said.contains("4321"), "{said}");

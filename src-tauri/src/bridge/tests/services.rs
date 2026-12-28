@@ -399,9 +399,14 @@ fn the_users_click_stands_when_the_caller_leaves_during_a_good_save() {
 
 #[test]
 fn a_call_cancelled_after_the_click_hears_that_the_service_was_added() {
-    for (draft, added) in [(good(), true), (bad(), false)] {
+    for (own, added) in [(true, true), (false, true), (false, false)] {
         let world = World::new("2.1.317");
         let (ticket, _helper) = world.quiet_tab();
+        // The home folder is not the tab's, as when the user picks another one in the popup.
+        let draft = Draft {
+            folder: own.then(|| world.peeks.folders(5).own.unwrap()),
+            ..if added { good() } else { bad() }
+        };
         let request = AskKind::AddService {
             call: "r:1".to_owned(),
             wanted: serde_json::from_value(site()).unwrap(),
@@ -421,7 +426,9 @@ fn a_call_cancelled_after_the_click_hears_that_the_service_was_added() {
         };
         assert_eq!(world.saved(), usize::from(added));
         assert_eq!(error, !added, "{text}");
-        assert_eq!(text.contains("already approved"), added, "{text}");
+        assert_eq!(text.contains("The user approved it"), added, "{text}");
+        assert_eq!(text.contains("read_services"), own, "{text}");
+        assert_eq!(text.contains("outside this tab's"), added && !own, "{text}");
         assert_eq!(text.starts_with("Not added"), !added, "{text}");
     }
 }

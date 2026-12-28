@@ -31,7 +31,7 @@ pub(super) struct Asked {
 enum Answer {
     Added(Added),
     /// The call was cancelled while the service that the user had approved was being saved.
-    AddedAnyway,
+    AddedAnyway(Added),
     Rejected,
     Cancelled,
     Closing,
@@ -163,11 +163,8 @@ pub(super) fn ask(
     watch(core, id, stream);
     core.changed();
     match decided.recv() {
-        Ok(Answer::Added(added)) => core.hooks.service_added(tab, &draft, &added),
-        Ok(Answer::AddedAnyway) => (
-            "The call was cancelled, but the user had already approved the service, so it was added. read_services shows it.".to_owned(),
-            false,
-        ),
+        Ok(Answer::Added(added)) => core.hooks.service_added(tab, &draft, &added, false),
+        Ok(Answer::AddedAnyway(added)) => core.hooks.service_added(tab, &draft, &added, true),
         Ok(Answer::Rejected) => not_added("the user rejected it."),
         Ok(Answer::Cancelled) => not_added("the call was cancelled."),
         Ok(Answer::Closing) | Err(_) => not_added("Cerberus closed before the user decided."),
@@ -228,7 +225,7 @@ impl Bridge {
                 Ok(added) => {
                     if let Some(asked) = state.asks.take(|a| a.id == id) {
                         let answer = if asked.left {
-                            Answer::AddedAnyway
+                            Answer::AddedAnyway(added)
                         } else {
                             Answer::Added(added)
                         };
