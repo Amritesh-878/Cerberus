@@ -1614,7 +1614,8 @@ footer p:first-child {
   align-items: center;
   justify-content: space-between;
 }
-.pop.checks .title-line button {
+.app .pop.checks .title-line button {
+  text-align: center;
   width: 36px;
   height: 36px;
   /* The cross ends where the fields below do. */
