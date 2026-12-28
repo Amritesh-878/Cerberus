@@ -6,17 +6,29 @@ use std::str::Chars;
 /// Past this a line is cut once it is shown, and a cursor that jumps there makes no room.
 const MOST_COLUMNS: usize = 4096;
 const TAB: usize = 8;
+/// So many places in lines are made for one reading. A console of 120 columns can't need more for all the output that is kept, even one that draws a single character at the end of each row.
+const MOST_PLACES: usize = 32 * 1024 * 1024;
+
+/// What a service printed, as far as it could be read.
+pub struct Plain {
+    /// As a person would have seen them, whole and oldest first, without empty ones at the end.
+    pub lines: Vec<String>,
+    /// False when the rest was left out.
+    pub whole: bool,
+}
 
 #[derive(Default)]
 struct Screen {
     done: Vec<String>,
     line: Vec<char>,
     column: usize,
+    places: usize,
 }
 
 impl Screen {
     fn put(&mut self, c: char) {
         if self.line.len() <= self.column {
+            self.places += self.column + 1 - self.line.len();
             self.line.resize(self.column + 1, ' ');
         }
         self.line[self.column] = c;
@@ -97,12 +109,19 @@ pub fn cut(line: &str) -> String {
     line.chars().take(MOST_COLUMNS).collect()
 }
 
-/// The lines as a person would have seen them, whole and oldest first, without empty ones at the end.
-pub fn plain(bytes: &[u8]) -> Vec<String> {
+/// The lines of `bytes`, up to a bound of work.
+pub fn plain(bytes: &[u8]) -> Plain {
     let text = String::from_utf8_lossy(bytes);
     let mut chars = text.chars().peekable();
     let mut screen = Screen::default();
+    let mut whole = true;
     while let Some(c) = chars.next() {
+        if screen.places > MOST_PLACES {
+            // The line it stopped in may have been drawn over next, so it is no line anyone saw.
+            screen.line.clear();
+            whole = false;
+            break;
+        }
         match c {
             '\n' => screen.end_line(),
             '\r' => screen.column = 0,
@@ -117,12 +136,34 @@ pub fn plain(bytes: &[u8]) -> Vec<String> {
     while screen.done.last().is_some_and(String::is_empty) {
         screen.done.pop();
     }
-    screen.done
+    Plain {
+        lines: screen.done,
+        whole,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(bytes: &[u8]) -> Vec<String> {
+        let read = super::plain(bytes);
+        assert!(read.whole);
+        read.lines
+    }
+
+    #[test]
+    fn much_ordinary_output_is_read_whole() {
+        let row = "\x1b[2K\x1b[38;5;2mrow of a full screen program\x1b[0m\x1b[100Gend\r\n";
+
+        assert_eq!(plain(row.repeat(30_000).as_bytes()).len(), 30_000);
+        let spinner = "\x1b[9;119Hx".repeat(2 * 1024 * 1024 / 9);
+        assert_eq!(plain(spinner.as_bytes()).len(), 2 * 1024 * 1024 / 9);
+        assert_eq!(
+            plain(&vec![b'x'; 2 * 1024 * 1024])[0].len(),
+            2 * 1024 * 1024
+        );
+    }
 
     #[test]
     fn colours_titles_and_empty_runs_go_and_the_words_stay() {

@@ -12,8 +12,15 @@ const TOKEN: usize = 20;
 const SECRET: usize = 6;
 /// A word of a quoted secret is hidden by itself too, down to this length.
 const PART: usize = 3;
-/// So many commands inside one another are read, however they are quoted.
-const MOST_COMMANDS: usize = 32;
+/// So many bytes of commands inside one another are searched, far more than any real one needs.
+const MOST_SEARCHED: usize = 128 * 1024;
+
+/// Which ends of the output are not where the program's own output began or ended, so a secret can be cut in two there.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CutAt {
+    pub start: bool,
+    pub end: bool,
+}
 
 const SECRET_NAMES: [&str; 8] = [
     "token",
@@ -95,6 +102,20 @@ impl Flat {
         }
     }
 
+    /// Marks the start of `needle` that the output stops in, for one whose end was left out.
+    fn mark_begun(&self, needle: &[char], hidden: &mut [bool]) {
+        let begun = (1..needle.len())
+            .rev()
+            .map(|to| &needle[..to])
+            .find(|begun| {
+                self.chars.ends_with(begun) && !self.joined(self.chars.len() - begun.len())
+            });
+        if let Some(begun) = begun {
+            let from = hidden.len() - begun.len();
+            hidden[from..].fill(true);
+        }
+    }
+
     /// Marks what is shared with the command over more than one of its words.
     fn mark_echoes(&self, command: &str, hidden: &mut [bool]) {
         let mut chars = Vec::new();
@@ -126,23 +147,27 @@ impl Flat {
 }
 
 /// `lines` with every echo of the commands, and every token in them, replaced; addresses stay.
-/// `starts_cut`: what came before them is gone, so they can begin inside a token.
+/// `None` when a command could not be searched to its end, and then nothing of the lines may be shown.
 pub fn hide<'a>(
     lines: &[String],
-    starts_cut: bool,
+    cut: CutAt,
     commands: impl IntoIterator<Item = &'a str>,
-) -> Vec<String> {
+) -> Option<Vec<String>> {
     let lines: Vec<Vec<char>> = lines.iter().map(|l| l.chars().collect()).collect();
     let flat = Flat::of(&lines);
     let mut echoed = vec![false; flat.chars.len()];
     let mut secret = echoed.clone();
     for command in commands {
+        let words = secrets(command, MOST_SEARCHED)?;
         flat.mark_echoes(command, &mut echoed);
-        for word in secrets(command) {
+        for word in words {
             let needle: Vec<char> = word.chars().filter(|c| !c.is_whitespace()).collect();
             flat.mark_words(&needle, &mut secret);
-            if starts_cut {
+            if cut.start {
                 flat.mark_rest(&needle, &mut secret);
+            }
+            if cut.end {
+                flat.mark_begun(&needle, &mut secret);
             }
         }
     }
@@ -151,11 +176,12 @@ pub fn hide<'a>(
     for (i, &(row, column)) in flat.at.iter().enumerate() {
         hidden[row][column] = secret[i] || (echoed[i] && !kept[row][column]);
     }
-    lines
-        .iter()
-        .zip(hidden)
-        .map(|(line, hidden)| replaced(line, &hidden))
-        .collect()
+    let shown = lines.iter().zip(hidden);
+    Some(
+        shown
+            .map(|(line, hidden)| replaced(line, &hidden))
+            .collect(),
+    )
 }
 
 fn replaced(line: &[char], hidden: &[bool]) -> String {
@@ -232,7 +258,8 @@ fn address_in(word: &str) -> Option<(usize, usize)> {
 
 /// One line with the commands' secrets and echoes hidden, for an address or a reason.
 pub fn hide_line<'a>(line: &str, commands: impl IntoIterator<Item = &'a str>) -> String {
-    hide(&[line.to_owned()], false, commands).concat()
+    let shown = hide(&[line.to_owned()], CutAt::default(), commands);
+    shown.map_or_else(|| HIDDEN.to_owned(), |lines| lines.concat())
 }
 
 /// How a command's quotes and escapes are read. All are tried, since a shell can start another one.
@@ -340,12 +367,17 @@ fn named_values(words: &[String]) -> Vec<String> {
 }
 
 /// The words of a command that are likely tokens or passwords, as written and as a shell passes them on.
-fn secrets(command: &str) -> Vec<String> {
+/// `None` when that takes reading more than `most` bytes, since a secret may be in what is left.
+fn secrets(command: &str, most: usize) -> Option<Vec<String>> {
     let mut found = Vec::new();
-    let mut commands = vec![command.to_owned()];
-    let mut at = 0;
-    while let Some(command) = commands.get(at).cloned() {
-        at += 1;
+    let mut known = HashSet::from([command.to_owned()]);
+    let mut left = vec![command.to_owned()];
+    let mut searched = 0;
+    while let Some(command) = left.pop() {
+        searched += command.len();
+        if searched > most {
+            return None;
+        }
         found.extend(plain_values(&command));
         for rules in [Rules::Written, Rules::Posix, Rules::PowerShell] {
             let words = quoted_words(&command, rules);
@@ -354,15 +386,15 @@ fn secrets(command: &str) -> Vec<String> {
             // A command inside quotes, as after `sh -c`; shorter each time, since its quotes are gone.
             for word in words {
                 let inner = word.contains(char::is_whitespace) && word.len() < command.len();
-                if inner && commands.len() < MOST_COMMANDS && !commands.contains(&word) {
-                    commands.push(word);
+                if inner && known.insert(word.clone()) {
+                    left.push(word);
                 }
             }
         }
     }
     found.sort_unstable();
     found.dedup();
-    found
+    Some(found)
 }
 
 /// Secrets found by the words alone, whatever quotes stand around them.
@@ -448,7 +480,9 @@ mod tests {
 
     fn hidden(output: &str, command: &str) -> String {
         let lines: Vec<String> = output.lines().map(str::to_owned).collect();
-        hide(&lines, false, [command]).join("\n")
+        hide(&lines, CutAt::default(), [command])
+            .unwrap()
+            .join("\n")
     }
 
     #[test]
@@ -642,21 +676,43 @@ mod tests {
     }
 
     #[test]
-    fn many_commands_inside_each_other_are_read_only_so_far() {
-        let mut command = "API_KEY=demo1234 app".to_owned();
-        for _ in 0..12 {
-            command = format!(
-                "sh -c \"{}\"",
-                command.replace('\\', r"\\").replace('"', r#"\""#)
-            );
-            if command.len() > 60_000 {
-                break;
-            }
+    fn a_secret_after_many_quoted_words_is_still_found() {
+        let words: String = (0..200).map(|n| format!("'hello world{n}' ")).collect();
+        let command = format!("app {words}; sh -c \"API_KEY='abc def ghi' app\"");
+
+        assert_eq!(
+            hidden("key abc def ghi refused", &command),
+            "key [hidden] refused"
+        );
+    }
+
+    #[test]
+    fn a_command_that_cant_be_searched_to_its_end_shows_nothing() {
+        let command = "sh -c \"API_KEY='abc def' app\"";
+
+        assert!(secrets(command, command.len() * 4).is_some());
+        assert!(secrets(command, command.len() + 5).is_none());
+        // Longer than any command that can be saved.
+        let long = "x ".repeat(MOST_SEARCHED);
+        assert!(hide(&["ready".to_owned()], CutAt::default(), [long.as_str()]).is_none());
+        assert_eq!(hide_line("http://localhost:1/", [long.as_str()]), HIDDEN);
+    }
+
+    #[test]
+    fn the_longest_commands_people_write_are_searched_whole() {
+        let env: String = (0..150)
+            .map(|n| format!("NAME_{n}='some value {n}' "))
+            .collect();
+        let script = format!("{env} app --title \\\"a \\\\\\\"b c\\\\\\\" d\\\"");
+        for command in [
+            format!("sh -c \"{script}\""),
+            format!(
+                "powershell -Command \"& {{ sh -c '{}' }}\"",
+                script.replace('\'', "''")
+            ),
+        ] {
+            assert!(command.len() > 3_000 && command.len() < 8 * 1024);
+            assert!(secrets(&command, MOST_SEARCHED).is_some());
         }
-        let started = std::time::Instant::now();
-
-        hidden("ready", &command);
-
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }

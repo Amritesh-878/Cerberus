@@ -624,3 +624,47 @@ fn a_run_stays_with_the_folder_it_began_in_when_its_path_leads_elsewhere() {
     assert!(!desk.control("api", id, Action::Stop).1);
     desk.services.stop_all();
 }
+
+#[test]
+fn output_that_redraws_without_end_is_left_out_and_says_so() {
+    let desk = desk(SHORT);
+    let id = desk.add("site", Some("web"), "app --token 'demo1234'");
+    let redraws = "\u{1b}[2Kx".repeat(20_000);
+    let long = "y".repeat(1_000_000);
+    desk.prints(
+        id,
+        &["ready\nsign-in demo\n", "1234", &long, &redraws, "\nlate\n"],
+    );
+    let started = Instant::now();
+
+    let said = desk.read("web", id);
+
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(
+        said.contains("ready\n") && said.contains("The rest is left out"),
+        "{said}"
+    );
+    assert!(!said.contains("late") && said.len() < 1_000, "{said}");
+    // Its second half is in what was left out.
+    assert!(
+        said.contains("sign-in [hidden]") && !said.contains("demo"),
+        "{said}"
+    );
+}
+
+#[test]
+fn output_is_not_shown_when_the_command_is_too_tangled_to_search() {
+    let desk = desk(SHORT);
+    // Nonsense that every shell's rules read as other commands inside it, again and again.
+    let tangle = r##"\"\"a\""""`"''\\'' ``\\"##.repeat(300);
+    let command = format!("{tangle} API_KEY='abc def' app");
+    let id = desk.add("site", Some("web"), &command);
+    desk.prints(id, &["key abc def refused\n"]);
+    let started = Instant::now();
+
+    let said = desk.read("web", id);
+
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(said.contains("can't be shown safely"), "{said}");
+    assert!(!said.contains("abc") && !said.contains("def"), "{said}");
+}

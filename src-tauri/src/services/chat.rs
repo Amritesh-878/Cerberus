@@ -9,6 +9,7 @@ use crate::checklist::list::Raw;
 use crate::hidden::{self, Kind};
 use crate::saved::TabId;
 use crate::services::folders::{Place, Reach, TabFolders, real};
+use crate::services::mask::CutAt;
 use crate::services::store::{Draft, MOST_NAME, ServiceId, StoreError};
 use crate::services::{Begun, Cause, Phase, ServiceView, Services, Settled, lines, mask};
 
@@ -20,6 +21,10 @@ const DEFAULT_LINES: u32 = 40;
 const LAST_LINES: usize = 20;
 /// An echo can begin on a line that is cut, so a few more are searched than shown.
 const SEARCHED_MORE: usize = 100;
+/// In place of all it printed.
+const NOT_SAFE: &str = "(It can't be shown safely: its command is too tangled to find every secret in it. The user can see it in Cerberus.)";
+/// After the last line that was read.
+const LEFT_OUT: &str = "(The rest is left out, as it draws over its lines too often to be read here. The user can see it in Cerberus.)";
 /// More spaces than this in a row could push the rest of a command out of sight.
 const MOST_SPACES: usize = 8;
 
@@ -156,12 +161,21 @@ impl Services {
                 run.commands.clone(),
             )
         };
-        let all = lines::plain(&bytes);
+        let lines::Plain { lines: all, whole } = lines::plain(&bytes);
         let from = all.len().saturating_sub(most + SEARCHED_MORE);
-        let starts_cut = dropped && from == 0;
-        let shown = mask::hide(&all[from..], starts_cut, commands.iter().map(|c| c.text()));
+        let cut = CutAt {
+            start: dropped && from == 0,
+            end: !whole,
+        };
+        let Some(shown) = mask::hide(&all[from..], cut, commands.iter().map(|c| c.text())) else {
+            return Some(NOT_SAFE.to_owned());
+        };
         let last = shown[shown.len().saturating_sub(most)..].iter();
-        Some(last.map(|l| lines::cut(l)).collect::<Vec<_>>().join("\n"))
+        let mut said: Vec<String> = last.map(|line| lines::cut(line)).collect();
+        if !whole {
+            said.push(LEFT_OUT.to_owned());
+        }
+        Some(said.join("\n"))
     }
 
     pub fn control_by_chat(
