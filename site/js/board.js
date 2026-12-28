@@ -175,6 +175,9 @@
     (k) => `${k} is free, if you'd like to move a shortcut there.`,
   ];
 
+  // What fits on the key when the whole keyboard is as wide as a phone.
+  const SHORT = { Backspace: "Bksp", Option: "Opt", Space: "" };
+
   const caps = [];
   let shrugs = 0;
   let current = null;
@@ -207,20 +210,6 @@
     if (name === ",") extra.append(swatches());
     if (lit) for (const c of caps) c.el.tabIndex = c === cap ? 0 : -1;
     if (move) el.focus({ preventScroll: true });
-    bring(el);
-  }
-
-  /** On a phone the keyboard is wider than the screen, so it slides until the key and the ones beside it show. */
-  function bring(el) {
-    const room = board.clientWidth;
-    if (board.scrollWidth <= room) return;
-    const at = el.offsetLeft - board.scrollLeft;
-    const beside = 52;
-    if (at >= beside && at + el.offsetWidth <= room - beside) return;
-    board.scrollTo({
-      left: el.offsetLeft + el.offsetWidth / 2 - room / 2,
-      behavior: still.matches ? "auto" : "smooth",
-    });
   }
 
   const swatches = () =>
@@ -247,12 +236,16 @@
         "button",
         {
           type: "button",
-          class: `cap${lit ? " lit" : ""}`,
+          class: `cap${lit ? " lit" : ""}${name.length > 1 ? " word" : ""}`,
           c: lit ? COLOURS[lit[3]] : undefined,
           "aria-label": lit ? `${lit[0]}: ${lit[1]}` : name,
           tabindex: "-1",
         },
-        h("span", null, name === "Space" ? "" : name),
+        h(
+          "span",
+          { "data-short": SHORT[name] ?? name },
+          name === "Space" ? "" : name,
+        ),
       );
       el.style.setProperty("--w", width);
       const cap = { name, el, lit: Boolean(lit) };
