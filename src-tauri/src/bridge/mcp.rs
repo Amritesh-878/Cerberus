@@ -17,7 +17,7 @@ use crate::bridge::wire::{
     Ask, AskKind, BRIDGE_VAR, CHILD_TOKEN_VAR, MESSAGES_VAR, MOST_LINE, MOST_MESSAGE, MOST_WAIT_S,
     Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
 };
-use crate::checklist::list::{MOST_ITEMS, MOST_TEXT};
+use crate::checklist::list::{MOST_ITEMS, MOST_LABEL, MOST_LABELS, MOST_TEXT};
 use crate::services::chat::{Action, MOST_LINES, Wanted};
 use crate::services::store::ServiceId;
 
@@ -63,23 +63,35 @@ fn checklist_tools() -> Vec<Value> {
             "description": format!("Numbers of the items to {what}, from read_checklist.")
         })
     };
+    let label = json!({
+        "type": "string",
+        "description": format!("At most {MOST_LABEL} characters, and {MOST_LABELS} different ones in a list.")
+    });
     vec![
         json!({
             "name": READ_CHECKLIST,
-            "description": "Read this chat's checklist: each item's number, tick and text, and what the user changed since you last looked. The user keeps the list open beside the chat and edits it too.",
+            "description": "Read this chat's checklist: each item's number, tick, label and text, and what the user changed since you last looked. The user keeps the list open beside the chat and edits it too.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         }),
         json!({
             "name": UPDATE_CHECKLIST,
-            "description": "Change this chat's checklist: what the user wants to keep in sight across the chat, such as open questions, things to test and follow-ups. Not for the steps of your current work; your own to-do list has those. One call can do several changes, and either all of them happen or none. Returns the list as it is after.",
+            "description": "Change this chat's checklist: what the user wants to keep in sight across the chat, such as open questions, things to test and follow-ups. Not for the steps of your current work; your own to-do list has those. One call can do several changes, and either all of them happen or none. An item can have one label, such as bug or to test, which the user can filter by: use few, and only when the user asks for groups or the list is long enough to need them. Returns the list as it is after.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "add": {
                         "type": "array",
-                        "items": { "type": "string" },
-                        "description": format!("New items, put at the end. One line each, at most {MOST_TEXT} characters; the list holds {MOST_ITEMS}.")
+                        "items": { "anyOf": [
+                            { "type": "string" },
+                            {
+                                "type": "object",
+                                "properties": { "text": { "type": "string" }, "label": label },
+                                "required": ["text"],
+                                "additionalProperties": false
+                            }
+                        ] },
+                        "description": format!("New items, put at the end: a text, or a text with a label. One line each, at most {MOST_TEXT} characters; the list holds {MOST_ITEMS}.")
                     },
                     "tick": numbers("mark done"),
                     "untick": numbers("mark not done"),
@@ -89,12 +101,13 @@ fn checklist_tools() -> Vec<Value> {
                             "type": "object",
                             "properties": {
                                 "id": { "type": "integer", "minimum": 1, "description": "The item's number." },
-                                "text": { "type": "string", "description": "Its new text, whole." }
+                                "text": { "type": "string", "description": "Its new text, whole." },
+                                "label": { "type": "string", "description": "Its new label; empty takes it off." }
                             },
-                            "required": ["id", "text"],
+                            "required": ["id"],
                             "additionalProperties": false
                         },
-                        "description": "Items to reword."
+                        "description": "Items to reword or label. What you leave out stays."
                     },
                     "remove": numbers("take off the list")
                 },
@@ -424,7 +437,7 @@ fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
         // Not the reader's own error, which would quote the text.
         let Ok(changes) = serde_json::from_value(args.clone()) else {
             return text_result(
-                "update_checklist could not read that. Nothing was changed. It takes add (a list of texts), tick, untick and remove (lists of item numbers) and edit (a list of id and text).",
+                "update_checklist could not read that. Nothing was changed. It takes add (a list of texts, or of text and label), tick, untick and remove (lists of item numbers) and edit (a list of id with text, label or both).",
                 true,
             );
         };

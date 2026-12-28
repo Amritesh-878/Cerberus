@@ -78,6 +78,8 @@ export function Sidebar(props: {
   running: (id: TabId) => boolean;
   /** The account a tab's chat is moving to, while the move is under way. */
   movingTo: (id: TabId) => string | undefined;
+  /** The tab is still being brought back, so its chat can't move yet. */
+  comingBack?: (id: TabId) => boolean;
   /** The tab's chat ended, so it runs the shell until Resume chat. */
   ended: (id: TabId) => boolean;
   /** The tab's account was removed, so it runs nothing until its chat moves. */
@@ -428,7 +430,10 @@ export function Sidebar(props: {
             )}
             targets={targetsOf(open().tab)}
             running={props.running(open().tab.id)}
-            busy={props.movingTo(open().tab.id) !== undefined}
+            busy={
+              props.movingTo(open().tab.id) !== undefined ||
+              props.comingBack?.(open().tab.id) === true
+            }
             ended={resumable(open().tab.id)}
             startable={props.canStartAgain(open().tab.id)}
             onStartAgain={() => {

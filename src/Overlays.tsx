@@ -66,7 +66,10 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
               app().setup.statuses.get,
             )}
             running={tabs().isRunning(menu.tab)}
-            busy={app().limits.moving().has(menu.tab)}
+            busy={
+              app().limits.moving().has(menu.tab) ||
+              tabs().comingBack().has(menu.tab)
+            }
             // A call, not `a && b`, because Solid wraps a logical prop in a memo and one read from a click handler has no owner.
             ended={tabs().endedHere(menu.tab)}
             at={menu.at}
@@ -201,12 +204,15 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           onOpenFile={app().stage.openFile}
           onEditEnvironment={() => {
             const id = tabs().shown();
-            if (id !== undefined && !app().applying().has(id))
+            if (id !== undefined && !app().environmentBusy(id))
               app().setEditing(id);
           }}
           checklist={app().checklistRow()}
           onOpenChecklist={() => {
-            app().setChecklistOpen(tabs().shown());
+            const id = tabs().shown();
+            // An item added before the closed tab's list arrives could leave that one no room.
+            if (id !== undefined && !tabs().comingBack().has(id))
+              app().setChecklistOpen(id);
           }}
           onStartTask={(() => {
             const id = tabs().shown();
@@ -236,6 +242,12 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             tab={id}
             list={app().checklists.list(id)}
             items={app().checklists.items(id)}
+            show={app().checklists.show()}
+            onShow={app().checklists.setShow}
+            label={app().checklists.label(id)}
+            onLabel={(label) => {
+              app().checklists.setLabel(id, label);
+            }}
             notice={app().checklists.notice()}
             off={app().checklists.off()}
             onClose={() => {
@@ -295,6 +307,17 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             message={`${failed().reason}. The chat stays where it was.`}
             onClose={() => {
               app().limits.setMoveFailed(undefined);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={app().reopenFailed()}>
+        {(why) => (
+          <NoticePopup
+            title="Couldn't bring the tab back"
+            message={why()}
+            onClose={() => {
+              app().reopening.setFailed(undefined);
             }}
           />
         )}
