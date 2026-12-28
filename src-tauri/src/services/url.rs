@@ -1,5 +1,7 @@
 //! Finds a service's address in its output: a tunnel's public URL, else a local dev server's.
 
+use crate::services::lines::EDGE;
+
 /// A line longer than this is not one a server prints its address on; the rest is dropped.
 const MOST_LINE: usize = 4096;
 
@@ -37,6 +39,8 @@ impl Rule {
 pub struct Finder {
     rule: Rule,
     line: Vec<u8>,
+    /// The text of a line that fills the console, whose last word may go on in the next one.
+    held: Option<String>,
     found: Option<String>,
 }
 
@@ -45,6 +49,7 @@ impl Finder {
         Self {
             rule,
             line: Vec::new(),
+            held: None,
             found: None,
         }
     }
@@ -68,9 +73,70 @@ impl Finder {
     }
 
     fn end_line(&mut self) -> Option<String> {
-        let text = strip_escapes(&String::from_utf8_lossy(&self.line));
+        let raw = String::from_utf8_lossy(&self.line).into_owned();
+        let cut = self.line.len() >= MOST_LINE;
         self.line.clear();
+        let held = self.held.take();
+        // The second half of a line break says nothing yet.
+        if raw.is_empty() && held.is_some() {
+            self.held = held;
+            return None;
+        }
+        let rest = held.as_deref().and_then(|held| goes_on(&raw, held));
+        let (text, fills) = match (held, rest) {
+            (Some(held), Some(rest)) => {
+                // Without its first character, which `held` ends with already.
+                let mut rest = rest.chars();
+                rest.next();
+                (held + rest.as_str(), fills_a_row(rest.as_str()))
+            }
+            (held, _) => {
+                if let Some(url) = held.and_then(|held| find(self.rule, &held)) {
+                    return Some(url);
+                }
+                let text = strip_escapes(&raw);
+                let fills = fills_a_row(&text);
+                (text, fills)
+            }
+        };
+        // The last word can be the first part of an address, which with a port cut short is another one.
+        let last = text.rfind(char::is_whitespace).map_or(0, |at| at + 1);
+        let too_long = cut || text.len() > MOST_LINE;
+        if last < text.len() && (fills || too_long) {
+            let url = find(self.rule, &text[..last]);
+            if url.is_none() && !too_long {
+                self.held = Some(text);
+            }
+            return url;
+        }
         find(self.rule, &text)
+    }
+}
+
+/// Whether a line is as wide as the console, whose wide characters take two columns.
+fn fills_a_row(text: &str) -> bool {
+    let all = text.chars().count();
+    let wide = text.chars().filter(|c| !c.is_ascii()).count();
+    all <= EDGE + 1 && all + wide >= EDGE
+}
+
+/// The rest of `held` when the console only wrapped it: it jumps back to its edge and writes the character there once more.
+fn goes_on(raw: &str, held: &str) -> Option<String> {
+    let mut left = raw;
+    loop {
+        left = left.strip_prefix("\x1b[")?;
+        let end = left.find(|c: char| ('@'..='~').contains(&c))?;
+        let (params, after) = (&left[..end], &left[end + 1..]);
+        match left.as_bytes()[end] {
+            b'm' => left = after,
+            b'H' => {
+                let column: usize = params.split(';').nth(1)?.parse().ok()?;
+                let rest = strip_escapes(after);
+                let again = rest.chars().next() == held.chars().last();
+                return (column >= EDGE && again).then_some(rest);
+            }
+            _ => return None,
+        }
     }
 }
 
@@ -263,6 +329,60 @@ mod tests {
             None
         );
         assert_eq!(find(Rule::Local, "http://localhost:99999999/"), None);
+    }
+
+    #[test]
+    fn an_address_that_the_console_wraps_is_found_whole_and_never_in_part() {
+        for (rule, url) in [
+            (
+                Rule::Tunnel,
+                "https://four-fake-words-here.z1.trycloudflare.com",
+            ),
+            (Rule::Local, "http://localhost:51173/"),
+        ] {
+            for at in 1..url.len() {
+                let line = format!("{}{}", " ".repeat(120 - at), &url[..at]);
+                let rest = &url[at - 1..];
+                for jump in ["\r\n\x1b[39;120H", "\x1b[m\r\n\x1b[36m\x1b[39;120H\x1b[1m"] {
+                    let mut finder = Finder::new(rule);
+
+                    assert_eq!(finder.feed(line.as_bytes()), None, "{at}");
+                    assert_eq!(finder.feed(jump.as_bytes()), None, "{at}");
+                    let found = finder.feed(format!("{rest} |\r\n").as_bytes());
+
+                    assert_eq!(found.as_deref(), Some(url), "{at} {jump:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_line_holds_an_address_back_only_while_it_may_go_on() {
+        let url = "http://localhost:5173/";
+        let ends = format!("{}{url}", "x ".repeat(49));
+        assert_eq!(ends.len(), 120);
+        let mut finder = Finder::new(Rule::Local);
+        assert_eq!(finder.feed(format!("{ends}\r\n").as_bytes()), None);
+        assert_eq!(finder.feed(b"ready\r\n").as_deref(), Some(url));
+
+        // Nothing of it can be in the next line here.
+        let inside = format!("{url} {}", "x".repeat(97));
+        assert_eq!(inside.len(), 120);
+        for line in [
+            inside,
+            format!("{}{url}", "x ".repeat(90)),
+            format!("  {url}"),
+        ] {
+            let found = Finder::new(Rule::Local).feed(format!("{line}\r\n").as_bytes());
+            assert_eq!(found.as_deref(), Some(url), "{line}");
+        }
+    }
+
+    #[test]
+    fn an_address_cut_by_the_longest_line_is_not_taken() {
+        let line = format!("{}http://localhost:5173/\n", " ".repeat(MOST_LINE - 19));
+
+        assert_eq!(Finder::new(Rule::Local).feed(line.as_bytes()), None);
     }
 
     #[test]

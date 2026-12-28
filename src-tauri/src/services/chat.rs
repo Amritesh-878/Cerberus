@@ -384,6 +384,14 @@ impl Services {
                 true,
             );
         };
+        // By the rule read_services goes by, so nothing is said here that it wouldn't show.
+        let (seen, _) = self.seen(&self.reach(tab));
+        let Some((_, place)) = seen.into_iter().find(|(look, _)| look.view.id == id) else {
+            return (
+                "The user approved it, but it runs in a folder outside this tab's, so you can't see or control it from here.".to_owned(),
+                false,
+            );
+        };
         let mut said = format!("The user approved it: service {id}, \"{}\".", service.name);
         if service.name != asked.name.trim() {
             said.push_str(" The user picked that name.");
@@ -394,11 +402,6 @@ impl Services {
                 added.changed.join(" and its ")
             ));
         }
-        let place = self.place(service.folder.as_deref());
-        let Some(place) = place.filter(|p| self.reach(tab).holds(&p.real)) else {
-            said.push_str(" It runs in a folder outside this tab's, so you can't see or control it from here.");
-            return (said, false);
-        };
         if cancelled {
             said.push_str(" The call was cancelled after that, so its start was not waited for. read_services shows it.");
             return (said, false);
