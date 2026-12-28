@@ -133,8 +133,10 @@ export function createAppModel() {
     tab: TabId;
     chosen?: Account;
   }>();
-  // The link right-clicked in a terminal, and the tab that gets the keyboard back.
-  const [linkMenu, setLinkMenu] = createSignal<PickedLink & { tab: TabId }>();
+  // The link right-clicked in a terminal, and what gives that terminal the keyboard back.
+  const [linkMenu, setLinkMenu] = createSignal<
+    PickedLink & { focus: () => void }
+  >();
   const [sheet, setSheet] = createSignal(false);
   // The sidebar's own row menu, a layer like the tab menu above.
   const [sidebarMenu, setSidebarMenu] = createSignal(false);

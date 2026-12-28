@@ -779,3 +779,39 @@ fn a_secret_whose_first_half_was_dropped_or_never_finished_is_hidden() {
     let said = stopped.read("web", id);
     assert!(said.ends_with("ready") && !said.contains("abcd"), "{said}");
 }
+
+/// Prints what cloudflared 2026.7.3 does: its box, then some 60 lines more. The last word only makes it read as a tunnel.
+#[cfg(windows)]
+const CHATTY_TUNNEL: &str = "Write-Output 'INF |  https://four-fake-words.z1.trycloudflare.com  |'; 1..60 | ForEach-Object { \"INF line $_\" }; Start-Sleep 60 # cloudflared";
+#[cfg(unix)]
+const CHATTY_TUNNEL: &str = "echo 'INF |  https://four-fake-words.z1.trycloudflare.com  |'; seq -f 'INF line %g' 60; sleep 60 # cloudflared";
+
+#[test]
+fn a_tunnels_address_is_told_however_much_it_printed_since() {
+    let desk = desk(LONG);
+    let id = desk.add("tunnel", Some("web"), CHATTY_TUNNEL);
+    let address = "https://four-fake-words.z1.trycloudflare.com";
+
+    let (started, error) = desk.control("web", id, Action::Start);
+    wait_for("the last line", || {
+        desk.read("web", id).contains("INF line 60")
+    });
+    let said = desk.read("web", id);
+    let (list, _) = desk.services.read_by_chat(&desk.tab("web"), None, None);
+
+    assert!(
+        !error && started.contains(&format!("is running at {address}.")),
+        "{started}"
+    );
+    for said in [&said, &list] {
+        assert!(
+            said.starts_with(&format!("{id} \"tunnel\": running, {address}\n")),
+            "{said}"
+        );
+    }
+    assert!(
+        !said.contains("INF |") && said.contains("INF line 21\n"),
+        "{said}"
+    );
+    desk.services.stop_all();
+}

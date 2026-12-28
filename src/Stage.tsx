@@ -169,7 +169,14 @@ function TabPane(props: {
         }}
         onFocuser={(focus) => props.app.inputs.bindFocuser(id(), focus)}
         onLink={(link) => {
-          props.app.setLinkMenu({ ...link, tab: id() });
+          const tab = id();
+          props.app.setLinkMenu({
+            ...link,
+            focus: () => {
+              if (tab === tabs().shown())
+                props.app.inputs.focusers.get(tab)?.();
+            },
+          });
         }}
         onSender={(sender) => props.app.inputs.bindSender(id(), sender)}
       />
@@ -326,6 +333,7 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
               name={stage().viewed()?.name ?? ""}
               on={isOn(stage().viewed()?.phase ?? "stopped")}
               problem={stage().viewed()?.problem ?? null}
+              onLink={props.app.setLinkMenu}
               onStart={() => {
                 act("start", Number(key)).then(
                   stage().services.set,
