@@ -6,6 +6,7 @@ import {
   button,
   cleanup,
   click,
+  emit,
   field,
   open,
   press,
@@ -82,6 +83,16 @@ async function app(
     killed: pty.killed,
     calls,
     resumed,
+    /** The user types `claude` in the ended tab's shell. */
+    startsByHand: async () => {
+      emit(pty.spawned, pty.spawned.length - 1, {
+        chat: "started",
+        cwd: null,
+        wrapped: false,
+        cli: "claude",
+      });
+      await settle();
+    },
     /** The window's own check, which the core starts and answers later. */
     windowCheck: () => {
       const check = ++started;
@@ -433,4 +444,29 @@ test("Resume chat asks nothing while the shell is at its prompt", async () => {
 
   expect(question()).toBeNull();
   expect(resumed).toEqual([3]);
+});
+
+test("Resume chat does nothing once a chat was started by hand while it looked", async () => {
+  for (const asks of [false, true]) {
+    const look = held();
+    const { root, resumed, startsByHand } = await app(look.work, [3]);
+    await open(root, "planner");
+    await pickResume(root);
+    if (!asks) await startsByHand();
+
+    look.looks[0]?.(asks ? [{ ...IDLE, tab: 3, command: true }] : []);
+    await settle();
+    await settle();
+    if (asks) {
+      await startsByHand();
+      const go = [...root.querySelectorAll("button")].find(
+        (b) => b.textContent === "End and resume",
+      );
+      go?.click();
+      await settle();
+    }
+
+    expect(resumed, `asked: ${String(asks)}`).toEqual([]);
+    await cleanup();
+  }
 });

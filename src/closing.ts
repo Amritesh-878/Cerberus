@@ -202,8 +202,8 @@ export function createClosing(tabs: Tabs) {
   });
 
   const gone = ({ what }: Question) =>
-    ((what.kind === "tab" || what.kind === "resume") &&
-      !tabs.tabById(what.id)) ||
+    (what.kind === "tab" && !tabs.tabById(what.id)) ||
+    (what.kind === "resume" && !tabs.endedHere(what.id)) ||
     (what.kind === "project" &&
       !tabs.tree().projects.some((p) => p.id === what.id));
 
@@ -245,7 +245,8 @@ export function createClosing(tabs: Tabs) {
     },
     resume: (id: TabId) => {
       ask({ kind: "resume", id }, [id], () => {
-        tabs.resume(id);
+        // A chat started by hand meanwhile runs there now, and a resume would end it.
+        if (tabs.endedHere(id)) tabs.resume(id);
       });
     },
     /** `idle` runs instead of the removal when nothing would end, for a caller with a question of its own. */
