@@ -15,7 +15,7 @@ You can also choose:
 
 The dot shows how the service is doing: green for running, amber for starting, red for crashed and hollow for stopped.
 
-If it prints an address, like `http://localhost:5173` or a tunnel's link, that shows on the row. Click it to open it, or copy it. Click the service's name to see what it has printed.
+If it prints an address, like `http://localhost:5173` or a tunnel's link, that shows on the row. Click it to open it, or copy it. Click the service's name to see what it has printed. Links there work [as in a tab](shortcuts.md), and what you select is copied, also with Ctrl+C (Cmd+C on a Mac).
 
 ## Ask Claude
 

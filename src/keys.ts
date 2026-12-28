@@ -154,7 +154,11 @@ function chordsFor(platform: Platform): Chords {
 /** Renames the sidebar row or project that has focus. */
 export const RENAME_KEY = "F2";
 
-function matches(chord: KeyChord, keys: string, platform: Platform): boolean {
+export function matches(
+  chord: KeyChord,
+  keys: string,
+  platform: Platform,
+): boolean {
   const wanted = parseKeys(keys);
   return wanted !== undefined && presses(chord, wanted, platform);
 }

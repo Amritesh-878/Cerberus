@@ -107,13 +107,12 @@ function PillMenu(props: { app: AppModel; profiles: Profiles }) {
   );
 }
 
-// Closed first, so the tab has the keyboard back before the link opens.
+// Closed first, so the terminal has the keyboard back before the link opens.
 function TerminalLinkMenu(props: { app: AppModel }) {
   const closed = () => {
-    const tab = props.app.linkMenu()?.tab;
+    const focus = props.app.linkMenu()?.focus;
     props.app.setLinkMenu(undefined);
-    if (tab !== undefined && tab === props.app.tabs.shown())
-      props.app.inputs.focusers.get(tab)?.();
+    focus?.();
   };
   return (
     <Show when={props.app.linkMenu()}>
