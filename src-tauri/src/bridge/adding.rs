@@ -30,6 +30,8 @@ pub(super) struct Asked {
 
 enum Answer {
     Added(Added),
+    /// The call was cancelled while the service that the user had approved was being saved.
+    AddedAnyway,
     Rejected,
     Cancelled,
     Closing,
@@ -92,7 +94,10 @@ impl Asks {
         let Some(asked) = self.waiting.iter_mut().find(|a| is(a)) else {
             return false;
         };
-        let _ = asked.waiter.try_send(Answer::Cancelled);
+        // Approved already, so what the save comes to is the answer.
+        if !asked.busy {
+            let _ = asked.waiter.try_send(Answer::Cancelled);
+        }
         asked.left = true;
         self.waiting.retain(|a| a.busy || !a.left);
         true
@@ -159,6 +164,10 @@ pub(super) fn ask(
     core.changed();
     match decided.recv() {
         Ok(Answer::Added(added)) => core.hooks.service_added(tab, &draft, &added),
+        Ok(Answer::AddedAnyway) => (
+            "The call was cancelled, but the user had already approved the service, so it was added. read_services shows it.".to_owned(),
+            false,
+        ),
         Ok(Answer::Rejected) => not_added("the user rejected it."),
         Ok(Answer::Cancelled) => not_added("the call was cancelled."),
         Ok(Answer::Closing) | Err(_) => not_added("Cerberus closed before the user decided."),
@@ -218,12 +227,19 @@ impl Bridge {
             match done {
                 Ok(added) => {
                     if let Some(asked) = state.asks.take(|a| a.id == id) {
-                        let _ = asked.waiter.try_send(Answer::Added(added));
+                        let answer = if asked.left {
+                            Answer::AddedAnyway
+                        } else {
+                            Answer::Added(added)
+                        };
+                        let _ = asked.waiter.try_send(answer);
                     }
                     Ok(())
                 }
                 Err(why) => {
-                    state.asks.waiting.retain(|a| a.id != id || !a.left);
+                    if let Some(asked) = state.asks.take(|a| a.id == id && a.left) {
+                        let _ = asked.waiter.try_send(Answer::Cancelled);
+                    }
                     for asked in state.asks.waiting.iter_mut().filter(|a| a.id == id) {
                         asked.busy = false;
                     }

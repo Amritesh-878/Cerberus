@@ -398,6 +398,35 @@ fn the_users_click_stands_when_the_caller_leaves_during_a_good_save() {
 }
 
 #[test]
+fn a_call_cancelled_after_the_click_hears_that_the_service_was_added() {
+    for (draft, added) in [(good(), true), (bad(), false)] {
+        let world = World::new("2.1.317");
+        let (ticket, _helper) = world.quiet_tab();
+        let request = AskKind::AddService {
+            call: "r:1".to_owned(),
+            wanted: serde_json::from_value(site()).unwrap(),
+        };
+        let (bridge, token) = (world.bridge.clone(), ticket.token.clone());
+        let (tx, answered) = mpsc::channel();
+        thread::spawn(move || tx.send(ask(&bridge, &token, request)));
+
+        let _ = approve_with(&world, draft, |_| {
+            let call = "r:1".to_owned();
+            ask(&world.bridge, &ticket.token, AskKind::Cancel { call });
+            world.until(|state| state.asks.left());
+        });
+
+        let Reply::Told { text, error } = answered.recv_timeout(WAIT).unwrap() else {
+            panic!("no answer in words");
+        };
+        assert_eq!(world.saved(), usize::from(added));
+        assert_eq!(error, !added, "{text}");
+        assert_eq!(text.contains("already approved"), added, "{text}");
+        assert_eq!(text.starts_with("Not added"), !added, "{text}");
+    }
+}
+
+#[test]
 fn nothing_watches_a_caller_once_its_request_is_decided() {
     let world = World::new("2.1.317");
     let (_ticket, mut helper) = world.quiet_tab();
