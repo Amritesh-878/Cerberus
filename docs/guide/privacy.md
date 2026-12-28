@@ -58,7 +58,7 @@ A chat's [checklist](panel.md#keep-a-checklist) is text from a chat that Cerberu
 
 - **What it stores:** each item's text, its number, its place in the list and whether it's ticked, with the chat's id. For a chat that no tab has open, it also stores how many days that has been, and the days it counts from. Before a chat's first message, the list is stored with the number of its tab instead.
 - **Where:** in `tree.db`, with your tabs, as plain text on this computer. When an item goes, its text is overwritten in the file. Don't put passwords or keys on a list.
-- **When it goes:** an item when you or Claude remove it, and the whole list once no tab has had its chat open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. A list whose chat had no message yet goes when you close the tab.
+- **When it goes:** an item when you or Claude remove it, and the whole list once no tab has had its chat open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. A list whose chat had no message yet goes with its tab, once you can't [bring the closed tab back](tabs.md#bring-a-closed-tab-back) any more.
 - **Who sees it:** only that chat, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
 
 If `tree.db` is damaged, Cerberus starts without tabs or lists and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists off until the next start.

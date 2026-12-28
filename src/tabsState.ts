@@ -21,6 +21,7 @@ import type { AppSetup } from "./appSetup";
 import type { TabName } from "./Approvals";
 import { type Board, cleared, markOf, opened, startedTabs } from "./board";
 import type { ChatInputs } from "./chatInput";
+import { closedFrom, createClosedTabs } from "./closedTabs";
 import { createHandChats } from "./handChat";
 import { createNotifier, createWindowFocus } from "./notify";
 import type { Anchor, Side } from "./place";
@@ -127,21 +128,24 @@ export function createTabs(
       });
     });
   });
+  const closedTabs = createClosedTabs();
+  // The tree as it is saved: a shell is as it was before the chat typed in it, which may be from before a rename.
+  const kept = (now: Tree): Tree => {
+    const current = untrack(profiles);
+    const next = hands.toSave(now);
+    return current ? withAccountNames(next, current.accounts) : next;
+  };
   // One call at a time, so an older tree can never reach the core after a newer one.
   let saving: Promise<void> = Promise.resolve();
   createEffect(
     on(
-      () => {
-        const kept = hands.toSave(tree());
-        // A shell is saved as it was before the chat typed in it, which may be from before a rename.
-        const current = untrack(profiles);
-        return current ? withAccountNames(kept, current.accounts) : kept;
-      },
+      () => kept(tree()),
       (current) => {
         if (!restored() || treeError() !== undefined) return;
         const next = toSaved(current);
+        const closed = closedTabs.ids();
         saving = saving
-          .then(() => saveTree(next))
+          .then(() => saveTree(next, closed))
           .then(
             () => {
               setCallError(undefined);
@@ -447,7 +451,8 @@ export function createTabs(
     for (const forget of closeHooks) forget(id);
     inputs.lastState.delete(id);
   };
-  const close = (id: TabId) => {
+  /** Drops the tab without a way back, as for one that never got to open. */
+  const discard = (id: TabId) => {
     const closing = tabById(id);
     if (!closing) return;
     const fromSetup = closing.projectId === null;
@@ -461,7 +466,13 @@ export function createTabs(
     statuses.refresh(accountsOf([closing]));
     setup.recheckPrograms();
   };
+  /** The user's own close, which the reopen key can undo. */
+  const close = (id: TabId) => {
+    closedTabs.add(closedFrom(kept(tree()), id));
+    discard(id);
+  };
   const forgetProject = (id: ProjectId) => {
+    closedTabs.forgetProject(id);
     const gone = tree().tabs.filter((t) => t.projectId === id);
     const next = removeProject(tree(), id);
     const current = active();
@@ -569,6 +580,8 @@ export function createTabs(
       closeHooks.push(forget);
     },
     close,
+    discard,
+    closedTabs,
     forgetProject,
   };
 }

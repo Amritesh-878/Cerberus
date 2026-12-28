@@ -213,9 +213,39 @@ struct Snapshot {
     env: HashMap<TabId, Vec<EnvVar>>,
     /// Each just-kept typed chat's folder before and since, until the page sends the new one; never written.
     moved: HashMap<TabId, (Option<String>, Option<String>)>,
+    /// What closed tabs had, while the page can bring them back; never written.
+    closed: HashMap<TabId, ClosedTab>,
+}
+
+/// What a tab has that the page doesn't, its variables' values above all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ClosedTab {
+    chat: Option<ChatId>,
+    ended: bool,
+    env: Vec<EnvVar>,
 }
 
 impl Snapshot {
+    /// Forgets what the tabs that `tree` lacks had, but for those in `closed`, which can still come back.
+    fn close_tabs(&mut self, tree: &SavedTree, closed: &[TabId]) {
+        let kept: HashSet<_> = tree.tabs.iter().map(|t| t.id).collect();
+        for tab in self.tree.tabs.iter().map(|t| t.id) {
+            if !kept.contains(&tab) && closed.contains(&tab) {
+                let had = ClosedTab {
+                    chat: self.sessions.remove(&tab),
+                    ended: self.ended.contains(&tab),
+                    env: self.env.remove(&tab).unwrap_or_default(),
+                };
+                self.closed.insert(tab, had);
+            }
+        }
+        self.closed.retain(|id, _| closed.contains(id));
+        self.sessions.retain(|id, _| kept.contains(id));
+        self.ended.retain(|id| kept.contains(id));
+        self.env.retain(|id, _| kept.contains(id));
+        self.moved.retain(|id, _| kept.contains(id));
+    }
+
     /// Keeps a typed chat's folder over a save the page sent before it heard of the chat.
     fn keep_folders(&mut self) {
         for tab in &mut self.tree.tabs {
@@ -279,7 +309,7 @@ struct Live {
     db: Option<Arc<Mutex<Db>>>,
 }
 
-/// Told every tab the file holds, each time it is up to date.
+/// Told every tab the file holds or that can still be brought back, each time the file is up to date.
 type OnDisk = OnceLock<Box<dyn Fn(&HashSet<TabId>) + Send + Sync>>;
 
 /// Told the chat a tab would resume, each time it is set or dropped.
@@ -421,18 +451,20 @@ impl Saved {
         })
     }
 
-    pub fn save(&self, mut tree: SavedTree) -> Result<(), TreeError> {
+    #[cfg(test)]
+    pub fn save(&self, tree: SavedTree) -> Result<(), TreeError> {
+        self.save_keeping(tree, &[])
+    }
+
+    /// `closed`: the closed tabs that the page can still bring back.
+    pub fn save_keeping(&self, mut tree: SavedTree, closed: &[TabId]) -> Result<(), TreeError> {
         tree.validate()?;
         let live = self.live()?;
         // Kept in the disk's own case, so a chat's project folder name matches the tab's folder.
         lock(&live.cases).respell(&mut tree, Instant::now(), crate::sessions::on_disk_case);
         {
             let mut snapshot = lock(&live.snapshot);
-            let kept: HashSet<_> = tree.tabs.iter().map(|t| t.id).collect();
-            snapshot.sessions.retain(|id, _| kept.contains(id));
-            snapshot.ended.retain(|id| kept.contains(id));
-            snapshot.env.retain(|id, _| kept.contains(id));
-            snapshot.moved.retain(|id, _| kept.contains(id));
+            snapshot.close_tabs(&tree, closed);
             snapshot.tree = tree;
             // The page can still send a tab as it was before the chat typed in its shell was saved.
             snapshot.keep_folders();
@@ -451,6 +483,10 @@ impl Saved {
         let chat = ChatId::new(cli, session);
         let changed = {
             let mut snapshot = lock(&live.snapshot);
+            // The last look at a chat can come after its tab closed, and the tab may still come back.
+            if let Some(closed) = snapshot.closed.get_mut(&tab) {
+                closed.chat = Some(chat.clone());
+            }
             snapshot.tree.tabs.iter().any(|t| t.id == tab)
                 && snapshot.sessions.insert(tab, chat.clone()).as_ref() != Some(&chat)
         };
@@ -676,6 +712,42 @@ impl Saved {
         Some(chat.id.clone())
     }
 
+    pub fn closed_chat(&self, tab: TabId) -> Option<ChatId> {
+        let live = self.live().ok()?;
+        lock(&live.snapshot).closed.get(&tab)?.chat.clone()
+    }
+
+    /// Gives `tab` what the closed one had, or keeps it for `tab` if that is closed by now too; whether the chat had ended.
+    pub fn bring_back(&self, closed: TabId, tab: TabId) -> bool {
+        let Ok(live) = self.live() else { return false };
+        let (chat, ended) = {
+            let mut snapshot = lock(&live.snapshot);
+            let had = snapshot.closed.remove(&closed).unwrap_or_default();
+            if let Some(again) = snapshot.closed.get_mut(&tab) {
+                *again = had;
+                return false;
+            }
+            if !snapshot.tree.tabs.iter().any(|t| t.id == tab) {
+                return false;
+            }
+            if let Some(chat) = &had.chat {
+                snapshot.sessions.insert(tab, chat.clone());
+            }
+            if had.ended {
+                snapshot.ended.insert(tab);
+            }
+            if !had.env.is_empty() {
+                snapshot.env.insert(tab, had.env);
+            }
+            (had.chat, had.ended)
+        };
+        if chat.is_some() {
+            live.tell_chat(tab, chat.as_ref());
+        }
+        live.changed();
+        ended
+    }
+
     /// Which tab has each of `cli`'s saved chats, so Find a chat can switch to it instead of opening it twice.
     pub fn open_sessions(&self, cli: Cli) -> HashMap<String, TabId> {
         let Ok(live) = self.live() else {
@@ -859,7 +931,8 @@ fn save_loop(
         if failure.is_none()
             && let Some(hear) = on_disk.get()
         {
-            hear(&written.tree.tabs.iter().map(|t| t.id).collect());
+            let saved = written.tree.tabs.iter().map(|t| t.id);
+            hear(&saved.chain(written.closed.keys().copied()).collect());
         }
         for reply in waiting {
             let _ = reply.send(());
@@ -873,7 +946,7 @@ pub(crate) mod tests {
     use crate::accounts::testdir::TestDir;
 
     pub const SESSION: &str = "0f6c3a52-7d1e-4b8a-9c2f-5e4d3b2a1f00";
-    const OTHER_SESSION: &str = "a1b2c3d4-0000-4000-8000-000000000001";
+    pub const OTHER_SESSION: &str = "a1b2c3d4-0000-4000-8000-000000000001";
 
     pub fn project(id: ProjectId, name: &str) -> SavedProject {
         SavedProject {

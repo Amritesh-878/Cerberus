@@ -38,6 +38,14 @@ Closing a tab ends its program and whatever that program started. If a chat is s
 
 It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, `sleep` in Git Bash, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
 
+### Bring a closed tab back
+
+Closed the wrong one? Press Ctrl+Shift+Z (Cmd+Shift+T on a Mac). The tab returns to its place with its name, account, folders and variables, and its chat resumes. A shell tab starts a new shell. Press again for the tab you closed before that, up to 10.
+
+If the chat is open in another tab by now, Cerberus takes you there. Tabs that were under a closed tab stay where they moved to.
+
+Cerberus remembers closed tabs only while it runs, and forgets the ones of a project you remove. After a restart, [search for the chat](find-chats.md) instead.
+
 ## Come back after a restart
 
 Cerberus saves your projects and tabs as you change them. After a restart or a crash, the sidebar looks the way you left it.

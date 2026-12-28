@@ -345,6 +345,19 @@ impl Checklists {
         }
     }
 
+    /// `tab` is the closed one again, so what waited with that waits with it.
+    pub fn bring_back(&self, closed: TabId, tab: TabId) {
+        let mut state = self.state();
+        state.at.remove(&closed);
+        let before = state.shown(tab);
+        state.hand_over(&Key::Tab(closed), &Key::Tab(tab));
+        self.settle(&mut state);
+        let now = state.shown(tab);
+        if now != before {
+            self.host.changed(tab, &now);
+        }
+    }
+
     /// The tab's program runs `chat`, which has no file before its first message.
     pub fn runs(&self, tab: TabId, chat: &str) {
         let resumable = self.host.has_file(chat);

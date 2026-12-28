@@ -96,6 +96,7 @@ export type Shortcut =
   | "newTab"
   | "pickTab"
   | "closeTab"
+  | "reopenTab"
   | "nextWaiting"
   | "panel"
   | "findChat"
@@ -114,6 +115,8 @@ const OTHER_CHORDS: Chords = [
   ["pickTab", "Ctrl+Shift+N"],
   ["nextWaiting", "Ctrl+Shift+A"],
   ["closeTab", "Ctrl+Shift+W"],
+  // Ctrl+Shift+T is New tab here, and Ctrl+Z stays with the terminal.
+  ["reopenTab", "Ctrl+Shift+Z"],
   // Ctrl+B is Claude Code's background-task key, so the panel takes it only with Shift.
   ["panel", "Ctrl+Shift+B"],
   // Ctrl+F stays with the terminal; the search takes it only with Shift.
@@ -136,6 +139,7 @@ const MAC_CHORDS: Chords = [
   ["pickTab", "Cmd+Shift+N"],
   ["nextWaiting", "Cmd+Shift+A"],
   ["closeTab", "Cmd+W"],
+  ["reopenTab", "Cmd+Shift+T"],
   ["panel", "Cmd+Shift+B"],
   ["findChat", "Cmd+Shift+F"],
   ["sidebar", "Cmd+Shift+E"],
@@ -223,6 +227,14 @@ export function terminalAction(
   return MAC_TERMINAL_KEYS.find(([keys]) =>
     matches(chord, keys, platform),
   )?.[1];
+}
+
+/** Redo in a text field, which stays that there whatever else the keys do. */
+export function isRedoKey(
+  chord: KeyChord,
+  platform: Platform = PLATFORM,
+): boolean {
+  return platform !== "mac" && matches(chord, "Ctrl+Shift+Z", platform);
 }
 
 /** Keys that would reload the page, which ends every tab's program. */
@@ -540,6 +552,7 @@ const SHEET_ROWS: readonly (readonly [Shortcut, string])[] = [
   ["newTab", "New tab"],
   ["pickTab", "New tab options"],
   ["closeTab", "Close tab"],
+  ["reopenTab", "Reopen closed tab"],
   ["nextWaiting", "Next chat waiting on you"],
   ["panel", "Right panel"],
   ["findChat", "Search tabs and chats"],

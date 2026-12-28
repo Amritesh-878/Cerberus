@@ -56,12 +56,17 @@ impl App {
 
     /// The tabs the window holds now, saved and on disk.
     fn tabs(&self, ids: &[TabId]) {
+        self.tabs_keeping(ids, &[]);
+    }
+
+    /// The same, with the closed tabs that can still come back.
+    fn tabs_keeping(&self, ids: &[TabId], keeping: &[TabId]) {
         let tree = SavedTree {
             projects: vec![project(1, "alpha")],
             tabs: ids.iter().map(|id| tab(*id, 1, None, "claude")).collect(),
             next_id: 20,
         };
-        self.saved.save(tree).unwrap();
+        self.saved.save_keeping(tree, keeping).unwrap();
         let mut closed = self.world.closed.lock().unwrap();
         *closed = (2..20).filter(|id| !ids.contains(id)).collect();
         drop(closed);
@@ -88,6 +93,35 @@ fn a_chat_resumed_in_a_new_tab_after_its_own_was_closed_has_its_list() {
     assert_eq!(texts(&app.lists, 4), ["keep me"]);
     assert_eq!(app.world.told(), [(4, vec!["keep me".to_owned()])]);
     assert!(app.lists.read_by_chat(4).0.contains("keep me"));
+}
+
+#[test]
+fn a_tab_brought_back_has_its_list_with_or_without_a_chat() {
+    let dir = TestDir::new();
+    let app = App::start(&dir);
+    app.tabs(&[3, 4]);
+    app.saved.set_session(3, Cli::Claude, OLD);
+    by_user(&app.lists, 3, &add("a chat's")).unwrap();
+    by_user(&app.lists, 4, &add("waits")).unwrap();
+    app.tabs_keeping(&[], &[3, 4]);
+    app.tabs_keeping(&[8, 9], &[3, 4]);
+    app.world.told();
+
+    for (closed, tab) in [(3, 8), (4, 9)] {
+        app.saved.bring_back(closed, tab);
+        app.lists.bring_back(closed, tab);
+    }
+
+    assert_eq!(texts(&app.lists, 8), ["a chat's"]);
+    assert_eq!(texts(&app.lists, 9), ["waits"]);
+    let told = |tab, text: &str| (tab, vec![text.to_owned()]);
+    assert_eq!(app.world.told(), [told(8, "a chat's"), told(9, "waits")]);
+
+    // Once it can't come back, what waited with it goes.
+    app.tabs_keeping(&[8], &[9]);
+    assert!(on_disk(&dir, "waits"));
+    app.tabs(&[8]);
+    assert!(!on_disk(&dir, "waits"));
 }
 
 #[test]

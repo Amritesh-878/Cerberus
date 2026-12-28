@@ -1296,10 +1296,14 @@ pub async fn tree_load(app: AppHandle) -> Result<Loaded, TreeError> {
 }
 
 #[tauri::command]
-pub async fn tree_save(app: AppHandle, tree: SavedTree) -> Result<(), TreeError> {
+pub async fn tree_save(
+    app: AppHandle,
+    tree: SavedTree,
+    closed: Vec<TabId>,
+) -> Result<(), TreeError> {
     blocking(move || {
         let saved = app.state::<Saved>();
-        saved.save(tree)
+        saved.save_keeping(tree, &closed)
     })
     .await
 }

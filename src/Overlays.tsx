@@ -299,6 +299,17 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           />
         )}
       </Show>
+      <Show when={app().reopening.failed()}>
+        {(why) => (
+          <NoticePopup
+            title="Couldn't bring the tab back"
+            message={why()}
+            onClose={() => {
+              app().reopening.setFailed(undefined);
+            }}
+          />
+        )}
+      </Show>
       <Show when={app().finding()}>
         <FindChat
           profiles={props.profiles}

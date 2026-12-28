@@ -18,12 +18,13 @@ import {
   dirsFull,
   type EnvironmentChange,
 } from "./environment";
-import { shortcutFor } from "./keys";
+import { isRedoKey, shortcutFor } from "./keys";
 import type { PickedLink } from "./links";
 import { createLimitMoves } from "./limitMoves";
 import { createLoginWatch } from "./loginWatch";
 import { createMessaging } from "./messaging";
 import { followOpenRequests } from "./open";
+import { createReopen } from "./reopenTab";
 import { createShortcutKeys } from "./shortcutKeys";
 import { createSidebarState } from "./sidebarState";
 import { createStageState } from "./stageState";
@@ -39,6 +40,15 @@ import { createUpdates } from "./updateState";
 
 function inTerminal(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(".xterm") !== null;
+}
+
+/** A field of Cerberus's own; the terminal's hidden one is the program's. */
+function inTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !inTerminal(target) &&
+    target.closest("input, textarea, [contenteditable]") !== null
+  );
 }
 
 /** Every part of the window's state, made in the order they depend on each other. */
@@ -63,6 +73,7 @@ export function createAppModel() {
   const checklists = createChecklists();
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
+  const reopening = createReopen(setup, tabs);
   // A started task's prompt, typed once its chat is ready.
   const prefills = new Prefills();
   const limits = createLimitMoves(setup, tabs, prefills);
@@ -176,6 +187,7 @@ export function createAppModel() {
     finding() ||
     closing.question() !== undefined ||
     stage.serviceForm() !== undefined ||
+    reopening.failed() !== undefined ||
     sheet();
   // Any layer over the window, menus included; window shortcuts wait for it so two never stack.
   const layerOpen = () =>
@@ -236,6 +248,12 @@ export function createAppModel() {
     if (keys.waiting()) return;
     const shortcut = shortcutFor(event, undefined, keys.bindings());
     if (!shortcut || setup.profiles() === undefined) return;
+    if (
+      shortcut === "reopenTab" &&
+      isRedoKey(event) &&
+      inTextField(event.target)
+    )
+      return;
     // Under a layer the keys stay with it, as a shortcut could stack a second one or close the tab it is about; its own toggle still works.
     const ownToggle =
       (shortcut === "shortcuts" && sheet()) ||
@@ -265,6 +283,8 @@ export function createAppModel() {
     } else if (shortcut === "closeTab") {
       const id = shown();
       if (id !== undefined) closing.tab(id);
+    } else if (shortcut === "reopenTab") {
+      if (!event.repeat) reopening.reopen();
     } else if (shortcut === "nextWaiting") {
       const id = nextWaiting(tabs.board(), tabOrder(tabs.tree()), shown());
       if (id !== undefined) tabs.select(id);
@@ -350,6 +370,7 @@ export function createAppModel() {
     },
     stage,
     launch,
+    reopening,
     prefills,
     limits,
     logins,
