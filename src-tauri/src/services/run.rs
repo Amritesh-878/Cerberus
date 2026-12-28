@@ -30,6 +30,16 @@ impl Drop for Landing<'_> {
     }
 }
 
+/// A service's folder as it was saved, and where that led on disk.
+pub(super) struct Leads {
+    saved: Option<PathBuf>,
+    to: Option<PathBuf>,
+}
+
+/// The service's folder is another one than was looked up.
+#[derive(Debug)]
+pub(super) struct Edited;
+
 impl Inner {
     pub(super) fn state(&self) -> MutexGuard<'_, State> {
         // Every change leaves the state whole, so a panic elsewhere does not spoil it.
@@ -105,18 +115,28 @@ impl Inner {
         }
     }
 
-    fn leads_to(&self, id: ServiceId) -> Option<PathBuf> {
-        let folder = {
+    /// Looked up on disk, so with no lock held; `None` when the service is gone.
+    pub(super) fn leads_to(&self, id: ServiceId) -> Option<Leads> {
+        let saved = {
             let state = self.state();
             let service = state.saved.services.iter().find(|s| s.id == id)?;
             service.folder.clone()
         };
-        real(folder.as_deref().unwrap_or(&self.home))
+        Some(Leads {
+            to: real(saved.as_deref().unwrap_or(&self.home)),
+            saved,
+        })
     }
 
     /// The new run's generation, or `None` when nothing was begun.
     pub(super) fn launch(inner: &Arc<Inner>, id: ServiceId, cause: Cause) -> Option<u64> {
-        let (service, generation, cut) = inner.begin(id, cause, inner.leads_to(id))?;
+        let (service, generation, cut) = loop {
+            let leads = inner.leads_to(id)?;
+            // Only an edit of its folder in between makes it look again.
+            if let Ok(begun) = inner.begin(id, cause, &leads) {
+                break begun?;
+            }
+        };
         let _landing = Landing(inner);
         inner.end(cut);
         let request = match inner.request(&service) {
@@ -166,14 +186,27 @@ impl Inner {
     }
 
     /// Marks a new run; `None` when the service is gone or already on. One lock for the look and the mark, so two starts at once are one.
-    /// `leads_to` is where its folder leads now, looked up before with no lock held.
-    fn begin(
+    /// `leads` was looked up before this; an error when the service's folder has been edited since.
+    pub(super) fn begin(
         &self,
+        id: ServiceId,
+        cause: Cause,
+        leads: &Leads,
+    ) -> Result<Option<(Service, u64, Cut)>, Edited> {
+        let mut state = self.state();
+        let service = state.saved.services.iter().find(|s| s.id == id);
+        if service.is_some_and(|s| s.folder != leads.saved) {
+            return Err(Edited);
+        }
+        Ok(Self::begin_in(&mut state, id, cause, leads.to.clone()))
+    }
+
+    fn begin_in(
+        state: &mut State,
         id: ServiceId,
         cause: Cause,
         leads_to: Option<PathBuf>,
     ) -> Option<(Service, u64, Cut)> {
-        let mut state = self.state();
         if state.closing {
             return None;
         }

@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 use crate::accounts::testdir::TestDir;
 use crate::checklist::list::Raw;
 use crate::services::chat::{Action, Did, Wanted};
-use crate::services::folders::TabFolders;
+use crate::services::folders::{TabFolders, real};
 use crate::services::store::Draft;
 use crate::services::tests::{By, STAYS_UP, TestSink, draft, wait_for};
-use crate::services::{Phase, Services};
+use crate::services::{Cause, Phase, Services};
 
 const TAB: u32 = 7;
 /// Answers by itself, so no real server or tunnel runs.
@@ -667,4 +667,22 @@ fn output_is_not_shown_when_the_command_is_too_tangled_to_search() {
     assert!(started.elapsed() < Duration::from_secs(10));
     assert!(said.contains("can't be shown safely"), "{said}");
     assert!(!said.contains("abc") && !said.contains("def"), "{said}");
+}
+
+#[test]
+fn a_start_looks_again_when_its_folder_was_changed_meanwhile() {
+    let desk = desk(SHORT);
+    let id = desk.add("site", Some("web"), STAYS_UP);
+    let inner = &desk.services.inner;
+    let before = inner.leads_to(id).unwrap();
+    desk.edit(id, "api", STAYS_UP);
+
+    assert!(inner.begin(id, Cause::Asked, &before).is_err());
+    assert_eq!(desk.services.view().services[0].phase, Phase::Stopped);
+    desk.services.start(id).unwrap();
+
+    let ran_in = inner.state().runs[&id].folder.clone();
+    assert_eq!(ran_in, real(&desk.at("api")));
+    assert!(!desk.control("api", id, Action::Stop).1);
+    desk.services.stop_all();
 }
