@@ -15,10 +15,12 @@ use crate::services::{Cause, Cut, Inner, Phase, ServiceView, State, View, Watche
 
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_ANSWER: &[u8] = b"\x1b[1;1R";
-const COLS: u16 = 120;
+pub(super) const COLS: u16 = 120;
 const ROWS: u16 = 40;
 // Dim, so a viewer can tell runs apart in the replayed output.
 const STARTED: &[u8] = b"\x1b[2m--- started ---\x1b[0m\r\n";
+/// The same without spaces, as the search for secrets reads it.
+pub(super) const RUN_BEGINS: &str = "---started---";
 
 /// Counts a start as answered however its launch ends, so a quit waiting on it is never stuck.
 pub(super) struct Landing<'a>(pub(super) &'a Inner);

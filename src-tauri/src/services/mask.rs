@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 
+use crate::services::run::RUN_BEGINS;
+
 /// Shown in place of what was hidden.
 pub const HIDDEN: &str = "[hidden]";
 /// This many characters shared with the command, over more than one of its words, are an echo of it.
@@ -102,17 +104,24 @@ impl Flat {
         }
     }
 
-    /// Marks the start of `needle` that the output stops in, for one whose end was left out.
-    fn mark_begun(&self, needle: &[char], hidden: &mut [bool]) {
+    /// Where a run may have been stopped halfway through a word: before each next one.
+    fn stops(&self) -> Vec<usize> {
+        let begins: Vec<char> = RUN_BEGINS.chars().collect();
+        let at = self.chars.windows(begins.len()).enumerate();
+        at.filter(|(_, window)| *window == begins)
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// Marks the start of `needle` that the output stops in at `stop`, for one whose end isn't there.
+    fn mark_begun(&self, needle: &[char], stop: usize, hidden: &mut [bool]) {
+        let kept = &self.chars[..stop];
         let begun = (1..needle.len())
             .rev()
             .map(|to| &needle[..to])
-            .find(|begun| {
-                self.chars.ends_with(begun) && !self.joined(self.chars.len() - begun.len())
-            });
+            .find(|begun| kept.ends_with(begun) && !self.joined(stop - begun.len()));
         if let Some(begun) = begun {
-            let from = hidden.len() - begun.len();
-            hidden[from..].fill(true);
+            hidden[stop - begun.len()..stop].fill(true);
         }
     }
 
@@ -155,6 +164,8 @@ pub fn hide<'a>(
 ) -> Option<Vec<String>> {
     let lines: Vec<Vec<char>> = lines.iter().map(|l| l.chars().collect()).collect();
     let flat = Flat::of(&lines);
+    let mut stops = flat.stops();
+    stops.extend(cut.end.then_some(flat.chars.len()));
     let mut echoed = vec![false; flat.chars.len()];
     let mut secret = echoed.clone();
     for command in commands {
@@ -166,8 +177,8 @@ pub fn hide<'a>(
             if cut.start {
                 flat.mark_rest(&needle, &mut secret);
             }
-            if cut.end {
-                flat.mark_begun(&needle, &mut secret);
+            for &stop in &stops {
+                flat.mark_begun(&needle, stop, &mut secret);
             }
         }
     }
