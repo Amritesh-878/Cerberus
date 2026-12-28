@@ -403,3 +403,57 @@ fn every_saved_services_folder_is_known_unless_the_list_did_not_read_whole() {
     assert_eq!(part, None);
     assert_eq!(list("not json"), None);
 }
+
+/// Every shell is a file that no system can start.
+struct NoProgram(std::path::PathBuf, &'static str);
+
+impl Sink for NoProgram {
+    fn changed(&self, _view: View) {}
+
+    fn shell(&self, _wanted: Option<&str>) -> Option<ProgramChoice> {
+        Some(ProgramChoice {
+            id: self.1.into(),
+            label: self.1.into(),
+            program: Some(self.0.to_string_lossy().into_owned()),
+            args: vec!["-l".into()],
+            image_paste_key: None,
+            is_shell: true,
+            install_command: None,
+            install_shell: None,
+            searched: None,
+        })
+    }
+
+    fn by_chat(&self, _service: ServiceId, _did: Did, _tab: TabId) {}
+}
+
+#[test]
+fn a_service_that_cant_start_says_why_without_its_command() {
+    for shell in ["powershell", "git-bash", "sh"] {
+        let dir = TestDir::new();
+        let program = dir.path().join("shell.exe");
+        std::fs::write(&program, "not a program").unwrap();
+        let sink = NoProgram(program, shell);
+        let services = Services::new(dir.path(), dir.path().to_path_buf(), sink);
+        services
+            .add(&draft("serve --token FAKE-SECRET", false))
+            .unwrap();
+
+        services.start(0).unwrap();
+
+        wait_for("the failure", || phase(&services) == Phase::Stopped);
+        let problem = services.view().services[0].problem.clone().unwrap();
+        assert!(problem.contains("shell.exe"), "{problem}");
+        // "FAKE-SECRET" as PowerShell gets it holds this, whatever comes before it.
+        for command in [
+            "FAKE",
+            "Encoded",
+            "serve",
+            "RgBBAEsARQAt",
+            "YAQQBLAEUALQ",
+            "GAEEASwBFAC0A",
+        ] {
+            assert!(!problem.contains(command), "{shell}: {problem}");
+        }
+    }
+}

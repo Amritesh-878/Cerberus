@@ -256,7 +256,7 @@ impl PtyManager {
             .spawn_command(command)
             .map_err(|e| PtyError::Spawn {
                 program: request.program.clone(),
-                reason: e.to_string(),
+                reason: spawn_reason(&e.to_string()).to_owned(),
             })?;
         // The pseudo-console closes only when every handle to it is gone, so keep just the master's.
         drop(pair.slave);
@@ -644,6 +644,19 @@ impl Open {
     pub fn close(self) -> bool {
         close_together(self.0)
     }
+}
+
+/// The system's own words. Around them the library puts every argument, and one of those can hold a token.
+fn spawn_reason(said: &str) -> &str {
+    if said.starts_with("CreateProcessW `") {
+        return said
+            .rsplit_once("` failed: ")
+            .map_or("Windows refused it", |(_, reason)| reason);
+    }
+    if said.starts_with("invalid encoding for command line argument") {
+        return "one of its arguments holds a character that can't be passed on";
+    }
+    said
 }
 
 /// Closes each on its own thread, so one slow program does not hold the others; true once all have exited.
