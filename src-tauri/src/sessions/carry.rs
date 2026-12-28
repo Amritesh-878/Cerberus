@@ -1,3 +1,4 @@
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -119,16 +120,25 @@ pub fn settle_newest(
 ) -> Result<(), CarryError> {
     let newest = newest_chat(config, id).ok_or(CarryError::Missing)?;
     let written = |file: &Path| fs::metadata(file).and_then(|m| m.modified());
-    if let Some(here) = transcript(config, cwd, id)
-        && written(&here)? >= written(&newest)?
+    let here = transcript(config, cwd, id);
+    if let Some(here) = &here
+        && written(here)? >= written(&newest)?
     {
         return Ok(());
+    }
+    // An older copy there shows the project's name, which a long path's can't be worked out from.
+    let project = match here.as_deref().and_then(project_name) {
+        Some(project) => project.to_owned(),
+        None => project_for(cwd)?,
+    };
+    if open_in(config, id, running_by)? {
+        return Err(CarryError::OpenElsewhere);
     }
     let ops = Ops {
         copy: &mut |source, target| fs::copy(source, target).map(|_| ()),
         rename: &mut |source, target| fs::rename(source, target),
     };
-    copy_source(&newest, config, Some(cwd), id, running_by, ops)
+    copy_into(&newest, config, &project, id, ops)
 }
 
 /// `to_cwd` names another folder's project; `None` keeps the chat's own project.
@@ -160,14 +170,8 @@ fn copy_source(
 ) -> Result<(), CarryError> {
     // The same name as the source's, so a long cwd's hashed folder matches without recomputing the hash.
     let project = match to_cwd {
-        None => source
-            .parent()
-            .and_then(Path::file_name)
-            .ok_or(CarryError::Missing)?
-            .to_owned(),
-        // Claude Code hashes a longer path into its folder name, which Cerberus cannot recompute.
-        Some(to_cwd) if slug(to_cwd).len() > SLUG_MAX => return Err(CarryError::LongFolder),
-        Some(to_cwd) => slug(to_cwd).into(),
+        None => project_name(source).ok_or(CarryError::Missing)?.to_owned(),
+        Some(to_cwd) => project_for(to_cwd)?,
     };
     if open_in(to, id, running_by)? {
         return Err(if to_cwd.is_some() {
@@ -176,6 +180,31 @@ fn copy_source(
             CarryError::OpenOnTarget
         });
     }
+    copy_into(source, to, &project, id, ops)
+}
+
+/// The name of the project folder that a transcript is in.
+fn project_name(transcript: &Path) -> Option<&OsStr> {
+    transcript.parent().and_then(Path::file_name)
+}
+
+/// The name of the project folder Claude Code has for `cwd`; a longer path is hashed into it, which Cerberus cannot recompute.
+fn project_for(cwd: &str) -> Result<OsString, CarryError> {
+    let slug = slug(cwd);
+    if slug.len() > SLUG_MAX {
+        return Err(CarryError::LongFolder);
+    }
+    Ok(slug.into())
+}
+
+/// Copies a chat that is open nowhere into a project of `to`, keeping an older copy there aside.
+fn copy_into(
+    source: &Path,
+    to: &Path,
+    project: &OsStr,
+    id: &str,
+    ops: Ops<'_>,
+) -> Result<(), CarryError> {
     let target_dir = to.join("projects").join(project);
     fs::create_dir_all(&target_dir)?;
     let temp = target_dir.join(format!("{id}.jsonl.{IN_PROGRESS}"));
@@ -752,5 +781,34 @@ mod tests {
             copy_to_folder(&config, CWD, r"C:\work\plans", ID, &|pid, _| pid == 4242),
             Err(CarryError::OpenElsewhere)
         ));
+    }
+
+    #[test]
+    fn a_found_chat_in_a_folder_with_a_long_path_resumes_its_newest_copy_there() {
+        let dir = TestDir::new();
+        let config = dir.path().join("personal");
+        let cwd = format!(r"C:\{}", r"nested\deeper.dir\with space\".repeat(10));
+        let hashed = config
+            .join("projects")
+            .join(format!("{}-k3x9", &slug(&cwd)[..SLUG_MAX]));
+        fs::create_dir_all(&hashed).unwrap();
+        let here = hashed.join(format!("{ID}.jsonl"));
+        fs::write(&here, "old").unwrap();
+        let settle = || settle_newest(&config, &cwd, ID, &|_, _| false);
+
+        settle().unwrap();
+        assert_eq!(fs::read_dir(&hashed).unwrap().count(), 1, "nothing to do");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let other = config.join("projects").join(slug(CWD));
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join(format!("{ID}.jsonl")), "new").unwrap();
+        settle().unwrap();
+
+        assert_eq!(fs::read_to_string(&here).unwrap(), "new");
+        let kept = hashed.join(format!("{ID}.jsonl.{SET_ASIDE}"));
+        assert_eq!(fs::read_to_string(kept).unwrap(), "old");
+        // Without a copy there, nothing says what its project is called.
+        fs::remove_dir_all(&hashed).unwrap();
+        assert!(matches!(settle(), Err(CarryError::LongFolder)));
     }
 }
