@@ -718,3 +718,51 @@ test("a row whose tab closes before the answer opens the chat instead", async ()
   expect(find.of("chat_resume")).toEqual([{ tab: 4, session: OPEN.id }]);
   expect(sidebarTitles(root)).toHaveLength(1);
 });
+
+test.each([{ as: "a chat" }, { as: "its tab" }])(
+  "a chat picked again as $as waits for its cancelled open, and stays",
+  async ({ as }) => {
+    let ready: (value: null) => void = () => undefined;
+    let on: number | null = null;
+    const find = findCore(
+      () =>
+        on === null
+          ? new Promise<null>((resolve) => {
+              on = 4;
+              ready = resolve;
+            })
+          : null,
+      () => on,
+    );
+    const root = await openDialog(find);
+    press("ArrowDown");
+    press("Enter");
+    await settle();
+    await settle();
+    press("Escape");
+    await settle();
+    press("F", { ctrlKey: true, shiftKey: true });
+    await settle();
+    if (as === "its tab") await typeQuery(root, "qqq");
+    const openIn = as === "its tab" ? 4 : null;
+    answer(find, find.finds.length - 1, [{ ...ELSEWHERE, openIn }]);
+    await settle();
+    while (!root.querySelector('.find-row[aria-selected="true"]'))
+      await settle();
+    const at = rows(root).length - 1;
+    for (let i = 0; i < at; i += 1) press("ArrowDown");
+    press("Enter");
+    await settle();
+
+    ready(null);
+    await settle();
+    // Its tab is gone with the first open, so nobody has the chat.
+    on = null;
+    for (let i = 0; i < 6; i += 1) await settle();
+
+    expect(sidebarTitles(root)).toHaveLength(2);
+    expect(activeTitle(root)).toBeDefined();
+    expect(activeTitle(root)).not.toBe("planner");
+    expect(root.querySelector(".find-chat")).toBeNull();
+  },
+);

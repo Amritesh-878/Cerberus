@@ -329,6 +329,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
         <FindChat
           profiles={props.profiles}
           onOpen={app().launch.openFound}
+          settled={app().launch.foundSettled}
           projects={shownFirst(
             tabs().tree().projects,
             app().launch.homeProject()?.id,

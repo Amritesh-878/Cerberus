@@ -58,8 +58,16 @@ export function createTabLaunch(
     select(id);
   };
 
-  /** Shows a found chat's tab, else resumes it in a new one; `folder` is the project picked for an Antigravity chat, and once `wanted` says no nothing opens. */
-  const openFound = async (
+  // The opens of found chats under way. By chat alone, since the core finds a chat's tab whatever account its copy is on.
+  const keyOf = (chat: FoundChat) => `${chat.cli}/${chat.id}`;
+  const opens = new Map<string, Promise<void>>();
+  /** Settles once no open of this chat is under way: a cancelled one has its tab until it takes it away. */
+  const foundSettled = async (chat: FoundChat) => {
+    const key = keyOf(chat);
+    for (let now = opens.get(key); now; now = opens.get(key)) await now;
+  };
+
+  const openNow = async (
     chat: FoundChat,
     folder: string | undefined,
     wanted: () => boolean,
@@ -120,6 +128,23 @@ export function createTabLaunch(
     }
     tabs.setRun(id, 1);
     select(id);
+  };
+
+  /** Shows a found chat's tab, else resumes it in a new one; `folder` is the project picked for an Antigravity chat, and once `wanted` says no nothing opens. */
+  const openFound = async (
+    chat: FoundChat,
+    folder: string | undefined,
+    wanted: () => boolean,
+  ) => {
+    await foundSettled(chat);
+    if (!wanted()) return;
+    const key = keyOf(chat);
+    const opening = openNow(chat, folder, wanted);
+    const over = () => {
+      opens.delete(key);
+    };
+    opens.set(key, opening.then(over, over));
+    await opening;
   };
 
   // Beside the project's +, else beside the shown tab's row, else centred when the sidebar is a closed drawer.
@@ -200,6 +225,7 @@ export function createTabLaunch(
     openSetupTab,
     launch,
     openFound,
+    foundSettled,
     // The last shown tab's project, else the last project: where the start page opens a new tab.
     homeProject: () => {
       const id = tabs.active();
