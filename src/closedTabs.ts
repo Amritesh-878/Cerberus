@@ -67,7 +67,10 @@ export function withClosed(
   const [tab] = repointed(alone, profiles).tabs;
   if (!tab) return undefined;
   const title = closed.named ? tab.title : defaultTitle(tab.launch);
-  const next = closed.after.find((a) => tree.tabs.some((t) => t.id === a));
+  // One dragged to another project since says nothing about the place in this one.
+  const next = closed.after.find((a) =>
+    tree.tabs.some((t) => t.id === a && t.projectId === old.projectId),
+  );
   const at =
     next === undefined
       ? tree.tabs.length

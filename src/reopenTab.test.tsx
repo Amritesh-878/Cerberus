@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 
 import type { Profiles } from "./accounts";
-import { closedFrom, createClosedTabs } from "./closedTabs";
+import { closedFrom, createClosedTabs, withClosed } from "./closedTabs";
 import {
   activeTitle,
   cleanup,
@@ -61,7 +61,7 @@ const TREE: SavedTree = {
 const ALL = ["planner", "  coder", "  helper", "shell", "site"];
 
 /** A core that notes each call in order, and answers a bring back as `back` says. */
-function closing(profiles: () => Profiles = () => SAVED) {
+function closing(profiles: () => Profiles = () => SAVED, tree = TREE) {
   const pty = ptyCore();
   const calls: { cmd: string; args: unknown }[] = [];
   const core = {
@@ -77,7 +77,7 @@ function closing(profiles: () => Profiles = () => SAVED) {
       renderApp(profiles, {
         ...pty.core,
         ...more,
-        tree_load: () => ({ tree: TREE, notice: null, ended: [] }),
+        tree_load: () => ({ tree, notice: null, ended: [] }),
         tree_save: (args) => {
           if (core.refuseSave(JSON.stringify(field(args, "tree"))))
             throw new Error("the tabs file is busy");
@@ -645,4 +645,35 @@ test("a chat typed in a shell just before it closed comes back as that chat's ta
   });
   const saved = JSON.stringify(field(core.of("tree_save").at(-1), "tree"));
   expect(saved).toContain(JSON.stringify(cwd));
+});
+
+test("a closed tab counts only the neighbours that are still in its project", () => {
+  const programs: never[] = [];
+  const tree = fromSaved(TREE, SAVED, programs);
+  const [planner, shell] = [3, 6];
+  const closed = closedFrom(
+    { ...tree, tabs: tree.tabs.filter((t) => t.parentId === null) },
+    planner,
+  );
+  if (!closed) throw new Error("not closed");
+  const extra = tab(9, 1, "last");
+  const now = fromSaved(
+    {
+      ...TREE,
+      // The shell went to the other project since, which stands first here.
+      tabs: [tab(shell, 2, "shell"), tab(7, 2, "site"), extra],
+      nextId: 10,
+    },
+    SAVED,
+    programs,
+  );
+
+  const made = withClosed(
+    now,
+    { ...closed, after: [shell, extra.id] },
+    SAVED,
+    programs,
+  );
+
+  expect(made?.[0].tabs.map((t) => t.id)).toEqual([shell, 7, 10, extra.id]);
 });
