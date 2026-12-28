@@ -187,6 +187,7 @@ export function TabMenu(props: {
                 <MenuLine />
               </Show>
               <MenuItem
+                disabled={props.busy}
                 onClick={() => {
                   props.onStartTask?.();
                 }}

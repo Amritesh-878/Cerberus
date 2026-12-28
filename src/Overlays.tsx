@@ -217,7 +217,10 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           onStartTask={(() => {
             const id = tabs().shown();
             return id !== undefined && tasks().canStartTask(id)
-              ? () => tasks().setStartingTask(id)
+              ? () => {
+                  // Its planner may yet not come back, or turn out to be another tab.
+                  if (!tabs().comingBack().has(id)) tasks().setStartingTask(id);
+                }
               : undefined;
           })()}
         />

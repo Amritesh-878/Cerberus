@@ -707,3 +707,39 @@ test("the tabs of a planner whose chat is open elsewhere come back under that ta
     await cleanup();
   }
 });
+
+test("no task starts from a planner that is still coming back", async () => {
+  const core = closing(() => ({
+    ...SAVED,
+    panel: { ...SAVED.panel, open: true },
+  }));
+  const root = await core.start();
+  await close(root, "site");
+  let give: (value: unknown) => void = () => undefined;
+  core.back = () =>
+    new Promise((resolve) => {
+      give = resolve;
+    });
+  await reopen();
+  const starts = (within: ParentNode) =>
+    [...within.querySelectorAll("button")].find((b) =>
+      b.textContent.includes("Start a task"),
+    );
+
+  const inPanel = starts(root);
+  expect(inPanel).toBeDefined();
+  inPanel?.click();
+  await settle();
+  expect(root.querySelector('[aria-modal="true"]')).toBeNull();
+  root.querySelector<HTMLButtonElement>(".account-pill")?.click();
+  await settle();
+  const menu = root.querySelector(".tab-menu");
+  expect(menu && starts(menu)?.disabled).toBe(true);
+  press("Escape");
+
+  give({ kind: "here", ended: false });
+  await settleAll();
+  starts(root)?.click();
+  await settle();
+  expect(root.querySelector('[aria-modal="true"]')).not.toBeNull();
+});
