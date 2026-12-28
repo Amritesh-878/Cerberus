@@ -21,7 +21,7 @@ use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::live::Live;
 use crate::programs::Finder;
-use crate::saved::{ProjectId, Saved, SavedTab, TabId};
+use crate::saved::{ProjectId, Saved, SavedTab, SavedTree, TabId};
 use crate::services::Services;
 
 pub use crate::panel::cleanup::CleanLog;
@@ -206,22 +206,22 @@ fn is_tabs(
     own || written().iter().any(|r| r == folder)
 }
 
-/// Every folder that a saved tab, service or project uses, for which worktrees are in use.
-fn held_folders(app: &AppHandle) -> Result<Vec<Held>, PanelError> {
-    let tree = app
-        .state::<Saved>()
-        .load()
-        .map_err(|_| PanelError::NoTabs)?
-        .tree;
-    let services = app
-        .state::<Services>()
-        .folders()
-        .ok_or(PanelError::NoTabs)?;
+/// The folders that saved tabs, services and projects use, for which worktrees are in use.
+struct Holders {
+    held: Vec<Held>,
+    /// Whether all of them could be read.
+    whole: bool,
+}
+
+/// `None` for what could not be read; the rest still counts.
+fn holders(tree: Option<SavedTree>, services: Option<Vec<(String, PathBuf)>>) -> Holders {
+    let whole = tree.is_some() && services.is_some();
+    let tree = tree.unwrap_or_default();
     let tabs = tree.tabs.iter().map(|t| Held {
         by: Holder::Tab(t.id),
         folders: t.cwd.iter().chain(&t.dirs).map(PathBuf::from).collect(),
     });
-    let services = services.into_iter().map(|(name, folder)| Held {
+    let services = services.into_iter().flatten().map(|(name, folder)| Held {
         by: Holder::Service(name),
         folders: vec![folder],
     });
@@ -229,7 +229,24 @@ fn held_folders(app: &AppHandle) -> Result<Vec<Held>, PanelError> {
         by: Holder::Project(p.name.clone()),
         folders: vec![PathBuf::from(&p.folder)],
     });
-    Ok(tabs.chain(services).chain(projects).collect())
+    Holders {
+        held: tabs.chain(services).chain(projects).collect(),
+        whole,
+    }
+}
+
+fn read_holders(app: &AppHandle) -> Holders {
+    let tree = app.state::<Saved>().load().ok().map(|loaded| loaded.tree);
+    holders(tree, app.state::<Services>().folders())
+}
+
+/// All of the holders, for a removal; an error when any could not be read.
+fn held_folders(app: &AppHandle) -> Result<Vec<Held>, PanelError> {
+    let holders = read_holders(app);
+    holders
+        .whole
+        .then_some(holders.held)
+        .ok_or(PanelError::NoTabs)
 }
 
 /// The folder's repo and branch, and the GitHub repo its PRs are on; `None` when its push remote is missing or not GitHub.
@@ -270,9 +287,13 @@ pub async fn panel_worktrees(
     blocking(move || {
         let git = git().ok_or(PanelError::NoWorktrees)?;
         let folder = tabs_folder(&app, &git, tab, &folder)?;
-        let held = held_folders(&app).unwrap_or_default();
+        let holders = read_holders(&app);
         let prs = prs_of(&app, &git, &folder);
-        let rows = worktrees::list(&git, &folder, &prs, &held).ok_or(PanelError::NoWorktrees)?;
+        let mut rows =
+            worktrees::list(&git, &folder, &prs, &holders.held).ok_or(PanelError::NoWorktrees)?;
+        if !holders.whole {
+            worktrees::none_free(&mut rows);
+        }
         let repo = rows.first().map(|w| w.path.clone()).unwrap_or_default();
         let project_repo = project_of_tab(&app, tab)
             .and_then(|folder| worktrees::main_of(&git, &folder))
@@ -549,6 +570,35 @@ mod tests {
 
     use super::*;
     use crate::accounts::testdir::TestDir;
+
+    #[test]
+    fn unread_services_leave_the_tabs_and_projects_that_were_read() {
+        let tree: SavedTree = serde_json::from_value(serde_json::json!({
+            "projects": [{ "id": 1, "name": "app", "folder": "/p" }],
+            "tabs": [{ "id": 4, "projectId": 1, "title": "coder", "program": "claude", "cwd": "/p/wt" }],
+            "nextId": 5,
+        }))
+        .unwrap();
+        let by = |holders: &Holders| {
+            holders
+                .held
+                .iter()
+                .map(|h| h.by.clone())
+                .collect::<Vec<_>>()
+        };
+
+        let part = holders(Some(tree.clone()), None);
+        let all = holders(Some(tree), Some(vec![("web".to_owned(), "/p".into())]));
+
+        assert!(!part.whole);
+        assert_eq!(
+            by(&part),
+            [Holder::Tab(4), Holder::Project("app".to_owned())]
+        );
+        assert!(all.whole);
+        assert_eq!(all.held.len(), 3);
+        assert!(!holders(None, Some(Vec::new())).whole);
+    }
 
     #[test]
     fn a_folder_outside_any_repo_says_so_without_an_error() {
