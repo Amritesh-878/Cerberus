@@ -148,35 +148,49 @@ function Filters(props: {
   return (
     <div class="check-filters">
       <div role="group" aria-label="Show">
-        <For each={SHOWS}>
-          {([show, name]) => (
-            <Chip
-              kind="quiet"
-              aria-pressed={props.show === show}
-              onClick={() => {
-                props.onShow(show);
-              }}
-            >
-              {name} <span>{count(show, props.label)}</span>
-            </Chip>
-          )}
-        </For>
-      </div>
-      <Show when={checkLabels(props.items).length > 0}>
-        <div role="group" aria-label="Labels">
-          <For each={checkLabels(props.items)}>
-            {(label) => (
+        <span class="check-by" aria-hidden="true">
+          Show
+        </span>
+        <div class="chip-parts">
+          <For each={SHOWS}>
+            {([show, name]) => (
               <Chip
-                kind="quiet"
-                aria-pressed={props.label === label}
+                kind="part"
+                aria-pressed={props.show === show}
                 onClick={() => {
-                  props.onLabel(props.label === label ? undefined : label);
+                  props.onShow(show);
                 }}
               >
-                {label} <span>{count(props.show, label)}</span>
+                {name} <span>{count(show, props.label)}</span>
               </Chip>
             )}
           </For>
+        </div>
+      </div>
+      <Show when={checkLabels(props.items).length > 0}>
+        <div role="group" aria-label="Label">
+          <span class="check-by" aria-hidden="true">
+            Label
+          </span>
+          <div class="check-labels">
+            <For each={checkLabels(props.items)}>
+              {(label) => (
+                <Chip
+                  kind="pill"
+                  aria-pressed={props.label === label}
+                  title={props.label === label ? "Show every label" : undefined}
+                  onClick={() => {
+                    props.onLabel(props.label === label ? undefined : label);
+                  }}
+                >
+                  {label} <span>{count(props.show, label)}</span>
+                  <Show when={props.label === label}>
+                    <CloseIcon />
+                  </Show>
+                </Chip>
+              )}
+            </For>
+          </div>
         </div>
       </Show>
     </div>

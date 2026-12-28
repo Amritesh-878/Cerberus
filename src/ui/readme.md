@@ -7,7 +7,7 @@ New UI uses these. A screen's own rules in `src/index.css` only place them; size
 | A button with words | `Button`: `primary` for the one main action, `secondary` (the default), `quiet` with no box, `danger` for removing something. `small` in cards, bars and rows. `aria-pressed` makes it a choice |
 | A button with only an icon | `IconButton`, `boxed` for a row's own buttons |
 | A quiet button or an X that ends a line | `flush`, so its words or its X end where the buttons above and below do |
-| A word or two to press inside a row | `Chip`: `quiet` for a choice of a few with `aria-pressed`, `key` for a shortcut's keys |
+| A word or two to press inside a row | `Chip`: `quiet` for a choice of a few with `aria-pressed`, `part` for the same as one joined switch inside `chip-parts`, `pill` for a filter that a second press takes off, `key` for a shortcut's keys |
 | A menu over the window, or under a row of the panel | `Menu`, `RowMenu`: the place, the focus, Tab, Escape and the arrows are done |
 | A line of a menu, the line between groups | `MenuItem`, `MenuLine` |
 | Another box beside what opened it | `Popover`, which `Menu` is made of |

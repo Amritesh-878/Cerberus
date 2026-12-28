@@ -574,9 +574,69 @@ kbd {
   background: #363636;
 }
 
+/* One switch made of a few parts, of which one is always on. */
+.chip-parts {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  background: var(--control);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+}
+
+.chip:is(.part, .pill) {
+  height: var(--height-small);
+  padding: 0 var(--space-3);
+  font-size: inherit;
+  background: none;
+}
+
+.chip:is(.part, .pill):hover {
+  background: var(--control-hover);
+}
+
+.chip.part {
+  border-radius: 0;
+}
+
+.chip.part + .chip.part {
+  border-left: 1px solid var(--control-line);
+}
+
+.chip.part[aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+}
+
+.chip.pill {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  /* As tall as a switch with its edge. */
+  height: calc(var(--height-small) + 2px);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-round);
+}
+
+.chip.pill[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--picked);
+  border-color: var(--accent);
+}
+
+.chip.pill svg {
+  width: 12px;
+  height: 12px;
+}
+
 .chip:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+.chip:is(.part, .pill)[aria-pressed="true"]:focus-visible {
+  outline-color: var(--text);
 }
 
 /* What a chat or task is doing. */

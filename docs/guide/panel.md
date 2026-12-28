@@ -23,7 +23,7 @@ Drag an item by its dots to move it. You can also Tab to the item and press Alt+
 
 **All**, **To do** and **Done** choose which items you see. The choice counts for every list and goes back to **All** when Cerberus restarts. The row on **Environment** always counts the whole list.
 
-An item can have a label, like "bug" or "question". Claude can give it one, or click the pencil and type it yourself. Clear the field to take it off. The labels in use show up as filters too: click one to see only its items, and again to see the rest. What you add while a label is chosen gets that label.
+An item can have a label, like "bug" or "question". Claude can give it one, or click the pencil and type it yourself. Clear the field to take it off. The labels in use show up as filters too: click one to see only its items, and again to see the rest. Both choices count together: **To do** with "bug" shows the bugs that are left. What you add while a label is chosen gets that label.
 
 Cerberus types nothing into the chat when you change the list. Claude sees your changes the next time it reads the list, so tell it to look if they matter now.
 

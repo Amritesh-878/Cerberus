@@ -2403,28 +2403,30 @@ button.card-row:focus-visible,
   margin-top: var(--space-1-half);
 }
 
-/* Wraps when the labels are many, and never scrolls. */
 .check-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  /* The first word starts at the title's edge. */
-  margin: 0 0 var(--space-1) calc(-1 * var(--space-1-half));
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
 }
 
 .check-filters > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-half);
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  justify-items: start;
 }
 
-/* Lighter than a quiet chip in a card, as these are there to be pressed. */
-.check-filters .chip:not([aria-pressed="true"], :hover) {
+/* What the line is about, on the middle of its first row. */
+.check-by {
+  font-size: var(--text-small);
+  line-height: calc(var(--height-small) + 2px);
   color: var(--dim);
 }
 
-.check-filters span {
-  color: var(--faint);
+/* Wraps when the labels are many, and never scrolls. */
+.check-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-half);
 }
 
 /* A tab's checklist: only the list scrolls, so the field to add one stays in view. */
