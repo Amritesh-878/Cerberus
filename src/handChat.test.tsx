@@ -358,6 +358,7 @@ test.each([
           unchecked: false,
           unseen: false,
           marks: [],
+          line: null,
           ...work,
         },
       ],

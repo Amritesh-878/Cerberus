@@ -1,6 +1,8 @@
 pub mod carry;
 pub mod hold;
 mod limit;
+#[cfg(windows)]
+pub mod msys;
 pub mod procs;
 pub mod shell;
 mod watch;

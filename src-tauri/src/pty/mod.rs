@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
 use std::thread;
@@ -151,6 +151,10 @@ struct Session {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     flow: Arc<FlowGate>,
     pid: Option<u32>,
+    #[cfg(windows)]
+    program: PathBuf,
+    /// Counts what was typed or sent to it, so nothing new began in a shell while this stays.
+    typed: AtomicU64,
     owner: Option<Owner>,
     chat: Mutex<Chat>,
     started: Instant,
@@ -284,6 +288,9 @@ impl PtyManager {
             killer: Mutex::new(child.clone_killer()),
             flow,
             pid: child.process_id(),
+            #[cfg(windows)]
+            program: PathBuf::from(&request.program),
+            typed: AtomicU64::new(0),
             owner: request.owner.clone(),
             chat: Mutex::new(chat.map_or(Chat::None, |chat| Chat::Runs(chat.clone()))),
             started,
@@ -372,6 +379,11 @@ impl PtyManager {
 
     pub fn write(&self, id: SessionId, data: &[u8]) -> Result<(), PtyError> {
         let session = self.session(id)?;
+        // A pane reports by itself that it gained or lost the focus.
+        if !matches!(data, b"\x1b[I" | b"\x1b[O") {
+            // Counted first, so whatever it starts is never older than its count.
+            session.typed.fetch_add(1, Ordering::SeqCst);
+        }
         let mut writer = lock(&session.writer);
         let writer = writer.as_mut().ok_or(PtyError::NoSession(id))?;
         writer.write_all(data)?;
@@ -527,6 +539,11 @@ impl PtyManager {
             .collect()
     }
 
+    /// How often something was typed or sent to the program.
+    pub fn typed(&self, id: SessionId) -> Option<u64> {
+        Some(self.session(id).ok()?.typed.load(Ordering::SeqCst))
+    }
+
     /// The commands the shell runs now, by process id; empty at its prompt, `None` when the system doesn't say.
     pub fn commands(&self, id: SessionId) -> Option<Vec<u32>> {
         let Ok(session) = self.session(id) else {
@@ -597,10 +614,10 @@ fn commands_of(session: &Session, shell: u32) -> Option<Vec<u32>> {
     })
 }
 
-/// Windows has no foreground group, but a shell at its prompt has no programs below it; a cmdlet or a Git Bash tool isn't seen.
+/// Windows has no foreground group, but a shell at its prompt has no programs below it; a cmdlet isn't seen.
 #[cfg(windows)]
 fn commands_of(session: &Session, shell: u32) -> Option<Vec<u32>> {
-    crate::sessions::procs::commands_below(shell, session.started_ms)
+    crate::sessions::procs::commands_below(&session.program, shell, session.started_ms)
 }
 
 /// The callbacks a session's threads call.
@@ -1173,6 +1190,115 @@ for %%a in (%*) do echo ARG=[%%~a]
             assert!(soon(|| busy(&manager, id)), "{program} busy");
             manager.kill(id);
         }
+    }
+
+    /// Runs `check` on a Git Bash tab at its prompt, or on nothing where Git isn't installed.
+    #[cfg(windows)]
+    fn in_git_bash(check: impl Fn(&PtyManager, SessionId)) {
+        let Some(bash) = crate::programs::Finder::from_env().git_bash() else {
+            return;
+        };
+        let manager = PtyManager::default();
+        let owner = Some(Owner {
+            tab: 9,
+            claude: false,
+            chat: None,
+            runs: Runs::Shell,
+        });
+        let args = ["--login", "-i"];
+        let (id, rx) = start_as(&manager, bash.to_str().unwrap(), &args, owner, Vec::new());
+        manager.write(id, b"echo rea''dy\r").unwrap();
+        collect(&manager, id, &rx, |t| t.contains("ready"));
+        assert!(soon(|| at_prompt(&manager, id)), "at rest");
+        check(&manager, id);
+        manager.kill(id);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn git_bashs_own_tools_and_scripts_are_seen_until_they_end() {
+        let lines: [&[u8]; 4] = [
+            b"sleep 60\r",
+            b"tail -f /dev/null\r",
+            b"bash -c 'while :; do sleep 0.2; done'\r",
+            b"while :; do x=$(sleep 0.3); done\r",
+        ];
+        thread::scope(|scope| {
+            for line in lines {
+                scope.spawn(move || {
+                    in_git_bash(|manager, id| {
+                        let said = String::from_utf8_lossy(line);
+                        manager.write(id, line).unwrap();
+                        assert!(soon(|| busy(manager, id)), "{said}");
+                        manager.write(id, b"\x03").unwrap();
+                        assert!(soon(|| at_prompt(manager, id)), "{said} ended");
+                    });
+                });
+            }
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_loop_agreed_to_in_git_bash_is_not_asked_about_again_and_the_next_command_is() {
+        in_git_bash(|manager, id| {
+            let now = || crate::work::in_shell(manager, 9, id);
+            manager.write(id, b"while :; do sleep 0.3; done\r").unwrap();
+            assert!(soon(|| now().is_some()));
+            let agreed = now().unwrap();
+            let first = manager.commands(id).unwrap();
+
+            assert!(soon(|| manager.commands(id).is_some_and(
+                |c| !c.is_empty() && !c.iter().any(|pid| first.contains(pid))
+            )));
+            for _ in 0..5 {
+                assert!(now().is_none_or(|work| work.within(&agreed)));
+            }
+
+            manager.write(id, b"\x03").unwrap();
+            assert!(soon(|| at_prompt(manager, id)));
+            manager.write(id, b"sleep 60\r").unwrap();
+            assert!(soon(|| now().is_some_and(|work| !work.within(&agreed))));
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_draws_git_bashs_prompt_is_told_from_a_typed_command() {
+        in_git_bash(|manager, id| {
+            let session = manager.session(id).unwrap();
+            let kinds = || {
+                let below = crate::sessions::procs::bash_now(
+                    &session.program,
+                    session.pid.unwrap(),
+                    session.started_ms,
+                );
+                below.map(|b| (b.jobs.len(), b.helpers.len()))
+            };
+
+            manager.write(id, b"sleep 60\r").unwrap();
+            assert!(soon(|| kinds() == Some((1, 0))), "typed");
+            manager.write(id, b"\x03").unwrap();
+            assert!(soon(|| kinds() == Some((0, 0))));
+            // A prompt that takes long enough to be caught drawing.
+            manager.write(id, b"PS1='$(sleep 60)$ '\r").unwrap();
+            assert!(soon(|| kinds() == Some((0, 1))), "drawing its prompt");
+        });
+    }
+
+    #[test]
+    fn typing_is_counted_and_a_focus_report_is_not() {
+        let manager = PtyManager::default();
+        let (id, _rx) = shell(&manager);
+        let before = manager.typed(id).unwrap();
+
+        manager.write(id, b"\x1b[I").unwrap();
+        manager.write(id, b"\x1b[O").unwrap();
+        assert_eq!(manager.typed(id), Some(before));
+        manager.write(id, b"x").unwrap();
+        assert_eq!(manager.typed(id), Some(before + 1));
+        manager.kill(id);
+        assert_eq!(manager.typed(id), None);
     }
 
     #[test]

@@ -36,7 +36,7 @@ Drop files or folders onto a tab to type their paths at the cursor. Claude Code 
 
 Closing a tab ends its program and whatever that program started. If a chat is still working or a command is running, Cerberus tells you what would end and asks first.
 
-It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, `sleep` in Git Bash, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
+It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
 
 ## Come back after a restart
 
