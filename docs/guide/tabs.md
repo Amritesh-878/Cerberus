@@ -40,11 +40,11 @@ It can't see everything though. A few commands that run inside the shell itself 
 
 ### Bring a closed tab back
 
-Closed the wrong one? Press Ctrl+Shift+Z (Cmd+Shift+T on a Mac). The tab returns to its place with its name, account, folders and variables, and its chat resumes. A shell tab starts a new shell. Press again for the tab you closed before that, up to 10.
+Closed the wrong one? Press Ctrl+Shift+Z (Cmd+Shift+T on a Mac). The tab returns to its place with its name, account, folders and variables. A Claude Code or Antigravity chat resumes. If the chat had already ended, you get its shell again, and **Resume chat** in the tab's menu brings the chat back. A Codex tab starts a new chat, and a shell tab a new shell. Press again for the tab you closed before that, up to 10.
 
 If the chat is open in another tab by now, Cerberus takes you there. Tabs that were under a closed tab stay where they moved to.
 
-Cerberus remembers closed tabs only while it runs, and forgets the ones of a project you remove. After a restart, [search for the chat](search.md) instead.
+Cerberus remembers closed tabs only while it runs, and forgets the ones of a project you remove. After a restart, [search](search.md) for a Claude Code or Antigravity chat instead.
 
 ## Come back after a restart
 
