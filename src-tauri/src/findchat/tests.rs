@@ -45,9 +45,14 @@ fn search(
     open: HashMap<String, TabId>,
 ) -> Vec<Found> {
     let (tx, rx) = mpsc::channel();
-    let number = finder.search(sources, query, open, move |batch| {
-        let _ = tx.send(batch);
-    });
+    let number = finder.search(
+        sources,
+        query,
+        move || open.clone(),
+        move |batch| {
+            let _ = tx.send(batch);
+        },
+    );
     let mut chats = Vec::new();
     loop {
         match rx.recv_timeout(Duration::from_secs(10)).unwrap() {
@@ -402,7 +407,7 @@ fn a_new_search_stops_the_last_and_close_forgets_what_was_read() {
     let fx = corpus();
     let finder = ChatFinder::default();
     let (tx, rx) = mpsc::channel();
-    let first = finder.search(vec![fx.work.clone()], "", HashMap::new(), move |b| {
+    let first = finder.search(vec![fx.work.clone()], "", HashMap::new, move |b| {
         let _ = tx.send(b);
     });
 
@@ -495,7 +500,7 @@ fn a_lone_early_match_shows_while_the_rest_are_still_read() {
             config_dir: home,
         }],
         "quokka",
-        HashMap::new(),
+        HashMap::new,
         move |b| {
             let _ = tx.send(b);
         },
@@ -567,7 +572,7 @@ fn wait_for(what: &str, happened: impl Fn() -> bool) {
 }
 
 /// A finder whose stand-in `agy` answers with `list_agy`.
-fn with_agy(list_agy: fn() -> Listed) -> ChatFinder {
+fn with_agy(list_agy: agy::Ask) -> ChatFinder {
     ChatFinder {
         list_agy,
         ..ChatFinder::default()
@@ -583,16 +588,21 @@ fn both(
 ) -> Vec<Batch> {
     let (tx, rx) = mpsc::channel();
     let also = tx.clone();
-    let number = finder.search(sources, query, HashMap::new(), move |b| {
+    let number = finder.search(sources, query, HashMap::new, move |b| {
         let _ = tx.send(b);
     });
-    let open = open
+    let open: HashMap<String, TabId> = open
         .iter()
         .map(|(id, tab)| ((*id).to_owned(), *tab))
         .collect();
-    finder.titles(number, query, open, move |b| {
-        let _ = also.send(b);
-    });
+    finder.titles(
+        number,
+        query,
+        move || open.clone(),
+        move |b| {
+            let _ = also.send(b);
+        },
+    );
     rx.iter().collect()
 }
 
@@ -621,7 +631,7 @@ fn ended(batches: &[Batch]) -> Option<(usize, Titles)> {
 #[test]
 fn antigravitys_chats_join_the_list_by_title_with_the_tab_that_has_them() {
     let fx = corpus();
-    let finder = with_agy(|| agy::tests::listed(agy::tests::TABLE));
+    let finder = with_agy(|_| agy::tests::listed(agy::tests::TABLE));
     let sources = || vec![fx.work.clone(), fx.home.clone()];
 
     let login = both(&finder, sources(), "login", &[(agy::tests::ONE, 9)]);
@@ -654,9 +664,9 @@ fn a_failing_or_missing_agy_leaves_claudes_results_as_they_were() {
     let mut alone = search(&ChatFinder::default(), sources(), "", HashMap::new());
     alone.sort_by(Found::order);
 
-    let agys: [(fn() -> Listed, Titles); 2] = [
-        (|| Listed::Failed, Titles::Failed),
-        (|| Listed::Missing, Titles::Missing),
+    let agys: [(agy::Ask, Titles); 2] = [
+        (|_| Listed::Failed, Titles::Failed),
+        (|_| Listed::Missing, Titles::Missing),
     ];
     for (agy, state) in agys {
         let batches = both(&with_agy(agy), sources(), "", &[]);
@@ -669,15 +679,15 @@ fn a_failing_or_missing_agy_leaves_claudes_results_as_they_were() {
 #[test]
 fn a_slow_agy_is_asked_once_an_opening_and_never_holds_claudes_results() {
     let fx = corpus();
-    let finder = with_agy(|| {
+    let finder = with_agy(|_| {
         ASKED.fetch_add(1, Ordering::SeqCst);
         wait_for("the gate", || ANSWERS.load(Ordering::SeqCst));
         agy::tests::listed(agy::tests::TABLE)
     });
     let (tx, rx) = mpsc::channel();
-    let first = finder.search(vec![fx.work.clone()], "", HashMap::new(), |_| {});
+    let first = finder.search(vec![fx.work.clone()], "", HashMap::new, |_| {});
     let old = tx.clone();
-    finder.titles(first, "", HashMap::new(), move |b| {
+    finder.titles(first, "", HashMap::new, move |b| {
         let _ = old.send(b);
     });
 
@@ -685,12 +695,12 @@ fn a_slow_agy_is_asked_once_an_opening_and_never_holds_claudes_results() {
     // The next keystroke, while `agy` still runs.
     let claudes = search(&finder, vec![fx.work.clone()], "login", HashMap::new());
     let second = finder.current.load(Ordering::Acquire);
-    finder.titles(second, "login", HashMap::new(), move |b| {
+    finder.titles(second, "login", HashMap::new, move |b| {
         let _ = tx.send(b);
     });
 
     assert!(!claudes.is_empty());
-    let answered = |f: &ChatFinder| f.listing().as_ref().is_some_and(|l| l.get().is_some());
+    let answered = |f: &ChatFinder| f.listing().as_ref().is_some_and(|l| l.answered());
     assert!(!answered(&finder), "Claude's came while `agy` still ran");
     ANSWERS.store(true, Ordering::SeqCst);
     let batches: Vec<_> = rx.iter().collect();
@@ -710,7 +720,7 @@ fn a_slow_agy_is_asked_once_an_opening_and_never_holds_claudes_results() {
 #[test]
 fn the_next_opening_never_finds_the_last_ones_answer() {
     let fx = corpus();
-    let finder = with_agy(|| Listed::Failed);
+    let finder = with_agy(|_| Listed::Failed);
     both(&finder, vec![fx.work.clone()], "", &[]);
     assert!(finder.listing().is_some());
     let before = finder.current.load(Ordering::Acquire);
@@ -728,6 +738,55 @@ fn the_next_opening_never_finds_the_last_ones_answer() {
 
     assert!(!left);
 }
+
+static LISTING: AtomicBool = AtomicBool::new(false);
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn closing_stops_an_agy_that_still_lists_and_shows_nothing_of_it() {
+    let finder = with_agy(|closed| {
+        LISTING.store(true, Ordering::SeqCst);
+        wait_for("the close", || closed.load(Ordering::SeqCst));
+        STOPPED.store(true, Ordering::SeqCst);
+        agy::tests::listed(agy::tests::TABLE)
+    });
+    let (tx, rx) = mpsc::channel();
+    let search = finder.current.load(Ordering::Acquire);
+    finder.titles(search, "", HashMap::new, move |b| {
+        let _ = tx.send(b);
+    });
+    wait_for("the ask", || LISTING.load(Ordering::SeqCst));
+    let listing = Arc::downgrade(finder.listing().as_ref().unwrap());
+
+    finder.close();
+
+    wait_for("the stop", || STOPPED.load(Ordering::SeqCst));
+    assert_eq!(rx.iter().count(), 0, "no title is sent");
+    wait_for("the titles to go", || listing.strong_count() == 0);
+}
+
+#[test]
+fn a_tab_that_moved_on_while_agy_listed_is_not_offered() {
+    let finder = with_agy(|_| {
+        MOVED.store(true, Ordering::SeqCst);
+        agy::tests::listed(agy::tests::TABLE)
+    });
+    let open = || {
+        let tab = if MOVED.load(Ordering::SeqCst) { 5 } else { 4 };
+        HashMap::from([(agy::tests::ONE.to_owned(), tab)])
+    };
+    let (tx, rx) = mpsc::channel();
+    let search = finder.current.load(Ordering::Acquire);
+    finder.titles(search, "login", open, move |b| {
+        let _ = tx.send(b);
+    });
+
+    let chats = chats_in(&rx.iter().collect::<Vec<_>>());
+
+    assert_eq!(chats[0].open_in, Some(5));
+}
+
+static MOVED: AtomicBool = AtomicBool::new(false);
 
 /// Times the first list, a list from the cache, and a text search over a folder of fake accounts; prints them.
 #[test]

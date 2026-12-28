@@ -79,7 +79,6 @@ export function closeFind(): Promise<void> {
   return invoke("chat_find_close");
 }
 
-/** Gives a saved, not yet started tab the found chat to resume. */
 /** Where a chat typed with `claude --resume <id>` is: open in another tab, or held by another account. */
 export type Elsewhere =
   | { kind: "open"; tab: TabId }
@@ -95,6 +94,12 @@ export type Elsewhere =
       moveLabel: string;
     };
 
+/** The tab that has the chat now; its row may be older than that tab's move to another chat. */
+export function tabWith(chat: FoundChat): Promise<TabId | null> {
+  return invoke("chat_tab", { cli: chat.cli, session: chat.id });
+}
+
+/** Gives a saved, not yet started tab the found chat to resume. */
 export function resumeFound(tab: TabId, session: string): Promise<void> {
   return invoke("chat_resume", { tab, session });
 }

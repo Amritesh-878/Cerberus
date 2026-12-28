@@ -273,6 +273,8 @@ struct Live {
     /// Set once the app starts to quit; a chat that exits after that was closed with it, not ended.
     quitting: AtomicBool,
     cases: Mutex<Cases>,
+    /// Found chats given to tabs whose start has not worked yet. Never written, since a tab only has a chat it has run.
+    found: Mutex<HashMap<TabId, ChatId>>,
     on_disk: Arc<OnDisk>,
     on_chat: OnChat,
     /// Held while a chat is told, so the last one told is the one saved.
@@ -374,6 +376,7 @@ impl Saved {
             thread: Mutex::new(Some(thread)),
             quitting: AtomicBool::new(false),
             cases: Mutex::default(),
+            found: Mutex::default(),
             on_disk,
             on_chat: OnChat::new(),
             telling: Mutex::default(),
@@ -436,6 +439,7 @@ impl Saved {
             snapshot.ended.retain(|id| kept.contains(id));
             snapshot.env.retain(|id, _| kept.contains(id));
             snapshot.moved.retain(|id, _| kept.contains(id));
+            lock(&live.found).retain(|id, _| kept.contains(id));
             snapshot.tree = tree;
             // The page can still send a tab as it was before the chat typed in its shell was saved.
             snapshot.keep_folders();
@@ -461,6 +465,29 @@ impl Saved {
         live.tell_chat(tab, Some(&chat));
         if changed {
             live.changed();
+        }
+    }
+
+    /// Gives a tab that has not started a found chat to resume, which it loses again if that start fails.
+    pub fn give_found(&self, tab: TabId, cli: Cli, session: &str) {
+        self.set_session(tab, cli, session);
+        if let (Ok(live), true) = (self.live(), is_session_id(session)) {
+            lock(&live.found).insert(tab, ChatId::new(cli, session));
+        }
+    }
+
+    /// The found chat the tab was opened for, until a start of it has worked.
+    pub fn found_for(&self, tab: TabId) -> Option<ChatId> {
+        lock(&self.live().ok()?.found).get(&tab).cloned()
+    }
+
+    /// After a start: one that worked makes its found chat the tab's for good, and a failed one leaves it free for another tab.
+    pub fn found_tried(&self, tab: TabId, started: bool) {
+        let Ok(live) = self.live() else { return };
+        if started {
+            lock(&live.found).remove(&tab);
+        } else if let Some(chat) = self.found_for(tab) {
+            self.forget_chat(tab, &chat);
         }
     }
 
@@ -491,6 +518,7 @@ impl Saved {
     /// Starts the tab's next run on a new chat; the old one stays on disk, where Find chat still lists it.
     pub fn forget_session(&self, tab: TabId) {
         let Ok(live) = self.live() else { return };
+        lock(&live.found).remove(&tab);
         let changed = {
             let mut snapshot = lock(&live.snapshot);
             let dropped = snapshot.sessions.remove(&tab).is_some();
@@ -1410,6 +1438,54 @@ pub(crate) mod tests {
             saved.session_of(3, Cli::Claude).as_deref(),
             Some(OTHER_SESSION)
         );
+    }
+
+    #[test]
+    fn a_found_chat_is_the_tabs_only_once_a_start_has_worked() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        let told: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+        let hears = Arc::clone(&told);
+        saved.when_chat_saved(move |_, chat| lock(&hears).push(chat.map(|c| c.id.clone())));
+
+        saved.give_found(3, Cli::Claude, SESSION);
+        assert_eq!(saved.open_sessions(Cli::Claude)[SESSION], 3);
+        saved.found_tried(3, false);
+
+        assert!(saved.open_sessions(Cli::Claude).is_empty(), "free again");
+        assert_eq!(*lock(&told), [Some(SESSION.to_owned()), None]);
+        let found = ChatId::new(Cli::Claude, SESSION);
+        assert_eq!(saved.found_for(3), Some(found), "for the next try");
+
+        saved.set_session(3, Cli::Claude, SESSION);
+        saved.found_tried(3, true);
+        saved.found_tried(3, false);
+        assert_eq!(
+            saved.session_of(3, Cli::Claude).as_deref(),
+            Some(SESSION),
+            "a later start that fails keeps the tab's own chat"
+        );
+    }
+
+    #[test]
+    fn a_new_chat_or_a_closed_tab_gives_up_the_found_one() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+
+        saved.give_found(3, Cli::Claude, SESSION);
+        saved.forget_session(3);
+        assert_eq!(saved.found_for(3), None);
+
+        saved.give_found(7, Cli::Agy, SESSION);
+        let mut closed = two_projects();
+        closed.tabs.retain(|t| t.id != 7);
+        saved.save(closed).unwrap();
+        saved.save(two_projects()).unwrap();
+        assert_eq!(saved.found_for(7), None, "a new tab can get its number");
+        saved.give_found(3, Cli::Claude, r"..\..\x");
+        assert_eq!(saved.found_for(3), None);
     }
 
     #[test]

@@ -131,12 +131,14 @@ enum Chat {
         pid: u32,
     },
     Runs(ChatId),
+    /// The program went to a chat this tab can't hold, as another tab runs it.
+    Away,
 }
 
 impl Chat {
     fn is(&self, chat: &ChatId, is_running: impl Fn(u32) -> bool) -> bool {
         match self {
-            Self::None => false,
+            Self::None | Self::Away => false,
             Self::Coming { id, pid } => id.is(chat) && is_running(*pid),
             Self::Runs(id) => id.is(chat),
         }
@@ -424,6 +426,7 @@ impl PtyManager {
             None if matches!(*now, Chat::Coming { .. }) => {}
             // Another CLI's chat may have begun in the shell before this end was seen.
             None if matches!(&*now, Chat::Runs(chat) if chat.cli != Cli::Claude) => {}
+            None if matches!(*now, Chat::Away) => {}
             None => *now = Chat::None,
         }
     }
@@ -446,11 +449,18 @@ impl PtyManager {
         for session in lock(&self.sessions).values() {
             if session.owner.as_ref().is_some_and(|o| o.tab == tab) {
                 let mut now = lock(&session.chat);
-                if matches!(&*now, Chat::Runs(chat) if chat.cli == cli) {
+                if matches!(&*now, Chat::Runs(chat) if chat.cli == cli)
+                    || matches!(*now, Chat::Away)
+                {
                     *now = Chat::None;
                 }
             }
         }
+    }
+
+    /// Notes that the tab's program left its chat for one this tab can't hold.
+    pub fn away(&self, tab: TabId) {
+        self.set_chat(tab, || Chat::Away);
     }
 
     fn set_chat(&self, tab: TabId, chat: impl Fn() -> Chat) {
@@ -475,15 +485,14 @@ impl PtyManager {
         Ok(())
     }
 
-    /// Each tab whose program runs one of `cli`'s chats now, and which.
-    pub fn chats(&self, cli: Cli) -> Vec<(TabId, String)> {
+    /// Each tab whose program is on a chat now, and which; `None` for one the tab can't hold.
+    pub fn chats(&self) -> Vec<(TabId, Option<ChatId>)> {
         lock(&self.sessions)
             .values()
             .filter(|session| !session.ended.is_set())
             .filter_map(|session| match (&session.owner, &*lock(&session.chat)) {
-                (Some(owner), Chat::Runs(chat)) if chat.cli == cli => {
-                    Some((owner.tab, chat.id.clone()))
-                }
+                (Some(owner), Chat::Runs(chat)) => Some((owner.tab, Some(chat.clone()))),
+                (Some(owner), Chat::Away) => Some((owner.tab, None)),
                 _ => None,
             })
             .collect()
@@ -1359,7 +1368,7 @@ for %%a in (%*) do echo ARG=[%%~a]
 
         let own_tab = chat_shell(&manager, 1, "chat-a");
         assert!(matches!(own_tab, Err(PtyError::ChatOpen)), "{own_tab:?}");
-        assert_eq!(manager.chats(Cli::Claude), vec![(2, "chat-a".to_owned())]);
+        assert_eq!(manager.chats(), [(2, Some(claude_chat("chat-a")))]);
 
         manager.runs(hand, None);
         let after = chat_shell(&manager, 1, "chat-a");
@@ -1391,13 +1400,24 @@ for %%a in (%*) do echo ARG=[%%~a]
         assert_eq!(manager.take(1, &chat), Ok(()));
         assert_eq!(manager.take(2, &chat), Err(1), "one chat, one tab");
         assert_eq!(manager.take(2, &claude_chat("chat-a")), Ok(()));
-        assert_eq!(manager.chats(Cli::Agy), vec![(1, "chat-a".to_owned())]);
+        let mut all = manager.chats();
+        all.sort_by_key(|(tab, _)| *tab);
+        assert_eq!(
+            all,
+            [(1, Some(chat.clone())), (2, Some(claude_chat("chat-a")))]
+        );
         // A `claude` that ended in the same shell before, noticed late.
         manager.runs(first, None);
         assert_eq!(manager.take(2, &chat), Err(1));
 
         manager.left(1, Cli::Agy);
         assert_eq!(manager.take(2, &chat), Ok(()));
+
+        manager.away(2);
+        assert_eq!(manager.chats(), [(2, None)], "on a chat it can't hold");
+        assert_eq!(manager.take(1, &chat), Ok(()), "and its old one is free");
+        manager.left(2, Cli::Agy);
+        assert_eq!(manager.chats(), [(1, Some(chat))]);
         manager.kill_all();
     }
 

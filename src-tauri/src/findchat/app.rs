@@ -10,7 +10,7 @@ use crate::blocking::blocking;
 use crate::findchat::{Batch, ChatFinder, Held, Source, holder};
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
-use crate::sessions::{Cli, is_session_id, transcript};
+use crate::sessions::{ChatId, Cli, is_session_id, transcript};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindError {
@@ -57,21 +57,34 @@ fn sources(accounts: &Accounts) -> Result<Vec<Source>, AccountsError> {
 /// Which tab has each of `cli`'s chats: the one running it, else the one saved on it.
 pub fn open_chats(app: &AppHandle, cli: Cli) -> HashMap<String, TabId> {
     open_now(
+        cli,
         app.state::<Saved>().open_sessions(cli),
-        app.state::<PtyManager>().chats(cli),
+        app.state::<PtyManager>().chats(),
     )
 }
 
-/// A tab that moved on by `/clear` or `/resume` is still saved on the chat it left until its new one has a message.
+/// The tab that has this chat now.
+pub fn tab_with(app: &AppHandle, chat: &ChatId) -> Option<TabId> {
+    open_chats(app, chat.cli)
+        .get(&chat.id.to_ascii_lowercase())
+        .copied()
+}
+
+/// A tab that moved on by `/clear`, `/resume` or another program is still saved on the chat it left until its new one has a message.
 fn open_now(
+    cli: Cli,
     mut saved: HashMap<String, TabId>,
-    running: Vec<(TabId, String)>,
+    running: Vec<(TabId, Option<ChatId>)>,
 ) -> HashMap<String, TabId> {
     for (tab, chat) in &running {
-        saved.retain(|id, at| at != tab || id.eq_ignore_ascii_case(chat));
+        saved.retain(|id, at| {
+            at != tab || chat.as_ref().is_some_and(|c| c.is(&ChatId::new(cli, id)))
+        });
     }
     for (tab, chat) in running {
-        saved.insert(chat.to_ascii_lowercase(), tab);
+        if let Some(chat) = chat.filter(|chat| chat.cli == cli) {
+            saved.insert(chat.id.to_ascii_lowercase(), tab);
+        }
     }
     saved
 }
@@ -88,18 +101,24 @@ pub async fn chat_find(
         let accounts = app.state::<Accounts>();
         let sources = sources(&accounts)?;
         let titles = results.clone();
+        let (claudes, agys) = (app.clone(), app.clone());
         // Each send fails only once the dialog is gone, and its close stops the search.
         let search = finder.search(
             sources,
             &query,
-            open_chats(&app, Cli::Claude),
+            move || open_chats(&claudes, Cli::Claude),
             move |batch| {
                 let _ = results.send(batch);
             },
         );
-        finder.titles(search, &query, open_chats(&app, Cli::Agy), move |batch| {
-            let _ = titles.send(batch);
-        });
+        finder.titles(
+            search,
+            &query,
+            move || open_chats(&agys, Cli::Agy),
+            move |batch| {
+                let _ = titles.send(batch);
+            },
+        );
         Ok(search)
     })
     .await
@@ -109,6 +128,12 @@ pub async fn chat_find(
 #[tauri::command(async)]
 pub fn chat_find_close(finder: State<'_, ChatFinder>) {
     finder.close();
+}
+
+/// The tab that has a found chat now, since its row may be older than the tab's move to another chat.
+#[tauri::command]
+pub async fn chat_tab(app: AppHandle, cli: Cli, session: String) -> Option<TabId> {
+    blocking(move || tab_with(&app, &ChatId::new(cli, &session))).await
 }
 
 /// The account that has this chat, for a `claude --resume` typed in a tab on another one.
@@ -138,7 +163,7 @@ pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<
         if Cli::of_program(&saved_tab.program) == Some(Cli::Agy) {
             // Cerberus has no file of an Antigravity chat to look at; one that is gone is told once `agy` runs.
             may_resume(&session, tab, &open_chats(&app, Cli::Agy))?;
-            saved.set_session(tab, Cli::Agy, &session);
+            saved.give_found(tab, Cli::Agy, &session);
             return Ok(());
         }
         let home = accounts.chat_home(saved_tab.account)?;
@@ -146,7 +171,7 @@ pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<
             .cwd
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
         transcript(&home, &cwd, &session).ok_or(FindError::NotThere)?;
-        saved.set_session(tab, Cli::Claude, &session);
+        saved.give_found(tab, Cli::Claude, &session);
         Ok(())
     })
     .await
@@ -186,7 +211,8 @@ mod tests {
     fn a_chat_belongs_to_the_tab_running_it_and_not_to_one_that_left_it() {
         let saved = HashMap::from([("left".to_owned(), 1), ("kept".to_owned(), 2)]);
 
-        let open = open_now(saved, vec![(1, "NEW".to_owned()), (3, "typed".to_owned())]);
+        let on = |id| Some(ChatId::new(Cli::Claude, id));
+        let open = open_now(Cli::Claude, saved, vec![(1, on("NEW")), (3, on("typed"))]);
 
         assert_eq!(
             open,
@@ -196,5 +222,26 @@ mod tests {
                 ("typed".to_owned(), 3)
             ])
         );
+    }
+
+    #[test]
+    fn a_tab_now_on_another_programs_chat_or_one_it_cannot_hold_has_left_its_own() {
+        for cli in [Cli::Claude, Cli::Agy] {
+            let other = if cli == Cli::Agy {
+                Cli::Claude
+            } else {
+                Cli::Agy
+            };
+            let saved = HashMap::from([
+                ("one".to_owned(), 1),
+                ("two".to_owned(), 2),
+                ("three".to_owned(), 3),
+            ]);
+
+            let running = vec![(1, Some(ChatId::new(other, "one"))), (2, None)];
+            let open = open_now(cli, saved, running);
+
+            assert_eq!(open, HashMap::from([("three".to_owned(), 3)]));
+        }
     }
 }

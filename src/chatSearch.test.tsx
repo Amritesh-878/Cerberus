@@ -81,7 +81,10 @@ const GONE: FoundChat = {
   snippet: null,
 };
 
-function findCore(resume: (args: unknown) => unknown = () => null) {
+function findCore(
+  resume: (args: unknown) => unknown = () => null,
+  tabNow: () => number | null = () => null,
+) {
   const pty = ptyCore();
   const calls: { cmd: string; args: unknown }[] = [];
   const finds: unknown[] = [];
@@ -107,6 +110,7 @@ function findCore(resume: (args: unknown) => unknown = () => null) {
       },
       chat_find_close: record("chat_find_close"),
       chat_resume: record("chat_resume", resume),
+      chat_tab: record("chat_tab", tabNow),
       tab_move_folder: record("tab_move_folder"),
       "plugin:dialog|open": () => String.raw`C:\code\new-home`,
     },
@@ -202,6 +206,23 @@ test("a chat opens in a new tab on its account, in the project holding its folde
   expect(field(spawn, "account")).toBe(0);
   expect(field(field(spawn, "request"), "cwd")).toBe(ELSEWHERE.folder);
   expect(activeTitle(root)).toBe("Claude Code · personal");
+});
+
+test("a chat that got a tab after it was listed leads to that tab, not to a second one", async () => {
+  const find = findCore(undefined, () => 3);
+  const root = await openDialog(find);
+
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  await settle();
+
+  expect(find.of("chat_tab")).toEqual([
+    { cli: "claude", session: ELSEWHERE.id },
+  ]);
+  expect(find.of("chat_resume")).toEqual([]);
+  expect(sidebarTitles(root)).toEqual(["planner"]);
+  expect(activeTitle(root)).toBe("planner");
 });
 
 test("claude --resume for another account's chat says where it is, and its button copies it to the tab's account", async () => {

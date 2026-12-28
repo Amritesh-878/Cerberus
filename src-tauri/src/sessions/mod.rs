@@ -98,7 +98,7 @@ pub fn is_session_id(id: &str) -> bool {
 }
 
 /// A CLI whose chats Cerberus resumes by id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Cli {
     Claude,

@@ -18,6 +18,7 @@ use crate::bridge::Bridge;
 use crate::bridge::spawn::Server;
 use crate::checklist::Checklists;
 use crate::cli_link::{self, LinkError, Linked};
+use crate::findchat::app::tab_with;
 use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
     take_chat,
@@ -114,7 +115,8 @@ pub async fn pty_spawn(
     tab: Option<TabId>,
     events: Channel<InvokeResponseBody>,
 ) -> Result<Spawned, SpawnError> {
-    blocking(move || {
+    let after = app.clone();
+    let started = blocking(move || {
         let manager = app.state::<PtyManager>();
         let accounts = app.state::<Accounts>();
         let mut cli = Cli::of_program(&request.program);
@@ -135,6 +137,9 @@ pub async fn pty_spawn(
             }
             app.state::<Arc<RunningTabs>>()
                 .saved_last(tab, LAST_LOOK_WAIT);
+        }
+        if let Some(tab) = tab {
+            take_found(&app, &saved, tab)?;
         }
         let mut resume = Resume::New;
         let mut resumed = None;
@@ -487,13 +492,30 @@ pub async fn pty_spawn(
             quoting,
         })
     })
-    .await
+    .await;
+    if let Some(tab) = tab {
+        let worked = started.is_ok();
+        blocking(move || after.state::<Saved>().found_tried(tab, worked)).await;
+    }
+    started
+}
+
+/// Ties a found chat again to the tab that was opened for it, as its last start failed; refused if another tab has it by now.
+fn take_found(app: &AppHandle, saved: &Saved, tab: TabId) -> Result<(), PtyError> {
+    let Some(chat) = saved.found_for(tab) else {
+        return Ok(());
+    };
+    if tab_with(app, &chat).is_some_and(|other| other != tab) {
+        return Err(PtyError::ChatOpen);
+    }
+    saved.set_session(tab, chat.cli, &chat.id);
+    Ok(())
 }
 
 /// Unlinks a tab that left this chat by `/clear` or `/resume` but is still saved on it, or both would resume it at the next start.
 fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &ChatId) {
-    for (other, runs) in manager.chats(chat.cli) {
-        if other != tab && !runs.eq_ignore_ascii_case(&chat.id) {
+    for (other, runs) in manager.chats() {
+        if other != tab && !runs.is_some_and(|runs| runs.is(chat)) {
             saved.forget_chat(other, chat);
         }
     }
@@ -545,6 +567,10 @@ impl agy_chat::Host for TabHost {
 
     fn left(&self) {
         self.app.state::<PtyManager>().left(self.tab, Cli::Agy);
+    }
+
+    fn away(&self) {
+        self.app.state::<PtyManager>().away(self.tab);
     }
 
     fn keep_ended(&self) {

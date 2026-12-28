@@ -181,9 +181,7 @@ fn switched_to(tab: TabId) -> (String, Elsewhere) {
 /// Another tab that has the chat open; with none, the chat is held for the CLI process `pid` is about to start.
 fn open_here(app: &AppHandle, tab: TabId, chat: &ChatId, pid: u32) -> Option<TabId> {
     let saved = app.state::<Saved>();
-    let on_it = findchat::app::open_chats(app, chat.cli)
-        .get(&chat.id.to_ascii_lowercase())
-        .copied()
+    let on_it = findchat::app::tab_with(app, chat)
         // An ended chat's tab runs only a shell, so the chat can go on here.
         .filter(|&other| other != tab && !saved.is_ended(other));
     on_it.or_else(|| app.state::<PtyManager>().expect(tab, chat, pid).err())
