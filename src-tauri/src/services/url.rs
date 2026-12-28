@@ -100,7 +100,10 @@ impl Finder {
             }
         };
         // The last word can be the first part of an address, which with a port cut short is another one.
-        let last = text.rfind(char::is_whitespace).map_or(0, |at| at + 1);
+        let last = text
+            .char_indices()
+            .rfind(|(_, c)| c.is_whitespace())
+            .map_or(0, |(at, c)| at + c.len_utf8());
         let too_long = cut || text.len() > MOST_LINE;
         if last < text.len() && (fills || too_long) {
             let url = find(self.rule, &text[..last]);
@@ -375,6 +378,21 @@ mod tests {
         ] {
             let found = Finder::new(Rule::Local).feed(format!("{line}\r\n").as_bytes());
             assert_eq!(found.as_deref(), Some(url), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_wide_space_before_an_address_is_no_trouble() {
+        for space in ['\u{a0}', '\u{3000}', '\u{2003}'] {
+            let line = format!("{}{space}http://localhost:5173/\nready\n", "x".repeat(97));
+
+            let found = Finder::new(Rule::Local).feed(line.as_bytes());
+
+            assert_eq!(
+                found.as_deref(),
+                Some("http://localhost:5173/"),
+                "{space:?}"
+            );
         }
     }
 
