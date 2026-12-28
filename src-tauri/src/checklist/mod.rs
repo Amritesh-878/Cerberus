@@ -1,25 +1,24 @@
-//! The checklist each Claude chat keeps: changed by the user and by the chat, saved in `checklists.json`.
+//! The checklist each Claude chat keeps: changed by the user and by the chat, saved in the tabs' database.
 
 pub mod app;
+mod book;
 pub mod chat;
 mod days;
-mod file;
+mod import;
 pub mod list;
+mod store;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Serialize, Serializer};
 
+use crate::checklist::book::{Book, Key};
 use crate::checklist::chat::Changes;
 use crate::checklist::days::Day;
-use crate::checklist::file::{Book, Key};
 use crate::checklist::list::{Change, Item, List, ListError};
-use crate::saved::TabId;
-
-pub const FILE_NAME: &str = "checklists.json";
+use crate::saved::{Saved, TabId, TreeError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ChecklistError {
@@ -32,7 +31,7 @@ pub enum ChecklistError {
     #[error("This tab moved on to another chat, so nothing was changed.")]
     OtherChat,
     #[error("The checklist could not be saved: {0}.")]
-    Io(ErrorKind),
+    NotSaved(#[from] TreeError),
 }
 
 impl Serialize for ChecklistError {
@@ -49,7 +48,7 @@ impl ChecklistError {
             Self::Off(_) | Self::NoTab | Self::OtherChat => {
                 format!("{self} Nothing was changed. Tell the user, and carry on without it.")
             }
-            Self::Io(_) => {
+            Self::NotSaved(_) => {
                 format!("{self} Nothing was changed. Try once more, then tell the user.")
             }
         }
@@ -59,7 +58,7 @@ impl ChecklistError {
 /// The saved tabs as they were read at start, each with the Claude chat saved for it.
 pub enum Tabs {
     Saved(BTreeMap<TabId, Option<String>>),
-    /// There was no tabs file to read, so ids start over and a list that waits with a tab could land on a new one.
+    /// There was no tabs file to read, so ids start over and an old file's lists could land on new tabs.
     StartedOver,
     /// Nothing is saved this run, so no id can be trusted.
     Unavailable,
@@ -108,13 +107,13 @@ struct At {
 struct State {
     /// Or why there are none this run.
     book: Result<Book, String>,
+    /// What the database holds; behind `book` only after a write failed.
+    disk: Book,
     at: HashMap<TabId, At>,
     /// The highest number any tab's list was given.
     last_list: ListNo,
     /// What each chat was last shown, in memory only.
     seen: HashMap<Key, Vec<Item>>,
-    /// The file is behind, because it could not be written.
-    owed: bool,
 }
 
 impl State {
@@ -148,13 +147,11 @@ impl State {
         let Ok(book) = &mut self.book else {
             return false;
         };
-        let moves = book.has(from);
         let whole = book.hand_over(from, to);
         // Still there only when the other list had no room for it.
         if book.has(from) {
             return whole;
         }
-        self.owed |= moves;
         if let Some(seen) = self.seen.remove(from)
             && whole
         {
@@ -208,22 +205,44 @@ impl State {
 }
 
 pub struct Checklists {
-    path: PathBuf,
+    saved: Saved,
     notice: Option<String>,
     state: Mutex<State>,
     host: Box<dyn Host>,
 }
 
+/// The saved lists and what to tell about an old file, or why there are none this run.
+fn load(saved: &Saved, old_file: &Path, tabs: &Tabs) -> Result<(Book, Option<String>), String> {
+    if matches!(tabs, Tabs::Unavailable) {
+        return Err("Checklists are off, because the saved tabs could not be opened.".to_owned());
+    }
+    let mut book = match saved.in_db(|db| store::load(db)) {
+        Ok(Some(book)) => book,
+        found => {
+            if let Err(e) = found {
+                eprintln!("checklists: {e}");
+            }
+            return Err("Checklists are off, because they could not be read.".to_owned());
+        }
+    };
+    let tabs_are_saved = matches!(tabs, Tabs::Saved(_));
+    let notice = import::bring_over(old_file, saved, tabs_are_saved, &mut book)?;
+    Ok((book, notice))
+}
+
 impl Checklists {
-    /// Never fails: a file that can't be used leaves checklists off or empty, and `View` says why.
-    pub fn open(path: &Path, tabs: &Tabs, host: impl Host) -> Self {
-        let (book, notice) = file::load(path, tabs);
+    /// Never fails: lists that can't be used leave checklists off or empty, and `View` says why. `old_file` is 1.3.0's.
+    pub fn open(saved: &Saved, old_file: &Path, tabs: &Tabs, host: impl Host) -> Self {
+        let (book, notice) = match load(saved, old_file, tabs) {
+            Ok((book, notice)) => (Ok(book), notice),
+            Err(why) => (Err(why), None),
+        };
         let mut state = State {
+            disk: book.clone().unwrap_or_default(),
             book,
             at: HashMap::new(),
             last_list: 0,
             seen: HashMap::new(),
-            owed: false,
         };
         if let Tabs::Saved(tabs) = tabs {
             for (tab, chat) in tabs {
@@ -231,7 +250,7 @@ impl Checklists {
             }
         }
         let checklists = Self {
-            path: path.to_owned(),
+            saved: saved.clone(),
             notice,
             state: Mutex::new(state),
             host: Box::new(host),
@@ -263,13 +282,13 @@ impl Checklists {
         }
     }
 
-    /// Counts the days of closed chats, and writes the file if it is behind.
+    /// Counts the days of closed chats, and writes what the database doesn't have yet.
     fn settle(&self, state: &mut State) {
         let State {
             book,
             at,
             seen,
-            owed,
+            disk,
             ..
         } = state;
         let Ok(book) = book else { return };
@@ -281,19 +300,18 @@ impl Checklists {
                 .iter()
                 .map(|chat| chat.to_ascii_lowercase()),
         );
-        *owed |= book.count(&open, self.host.today());
+        book.count(&open, self.host.today());
         seen.retain(|key, _| match key {
             Key::Chat(chat) => open.contains(chat) || book.has(key),
             Key::Tab(_) => true,
         });
-        if !*owed {
+        if disk == book {
             return;
         }
-        let written = book.write(&self.path);
-        *owed = written.is_err();
-        if let Err(e) = written {
+        match self.saved.in_db(|db| store::write(db, disk, book)) {
+            Ok(()) => disk.clone_from(book),
             // Tried again at the next save of the tabs, and worked out again at the next start.
-            eprintln!("checklists: the file is behind: {}", e.kind());
+            Err(e) => eprintln!("checklists: not saved yet: {e}"),
         }
     }
 
@@ -306,11 +324,9 @@ impl Checklists {
             Key::Tab(tab) => stays(*tab),
             Key::Chat(_) => true,
         });
-        let dropped = state
-            .book
-            .as_mut()
-            .is_ok_and(|book| book.keep_waiting(stays));
-        state.owed |= dropped;
+        if let Ok(book) = &mut state.book {
+            book.keep_waiting(stays);
+        }
         self.settle(&mut state);
     }
 
@@ -356,10 +372,9 @@ impl Checklists {
         if book.items(&key) != items {
             let mut all = book.clone();
             all.put(key.clone(), next);
-            all.write(&self.path)
-                .map_err(|e| ChecklistError::Io(e.kind()))?;
+            self.saved.in_db(|db| store::write(db, &state.disk, &all))?;
+            state.disk.clone_from(&all);
             *book = all;
-            state.owed = false;
             // Under the lock, so the page hears changes in the order they were made.
             for tab in state.tabs_on(&key) {
                 self.host.changed(tab, &state.shown(tab));

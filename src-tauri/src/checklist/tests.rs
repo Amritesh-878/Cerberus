@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 
@@ -61,8 +62,41 @@ fn words(items: &[Item]) -> Vec<String> {
     items.iter().map(|i| i.text.as_str().to_owned()).collect()
 }
 
-fn file(dir: &TestDir) -> PathBuf {
-    dir.path().join(FILE_NAME)
+/// Where 1.3.0 kept its lists.
+fn old_file(dir: &TestDir) -> PathBuf {
+    dir.path().join(import::OLD_FILE)
+}
+
+fn db(dir: &TestDir) -> Saved {
+    Saved::open(&dir.path().join("tree.db"), |_| {})
+}
+
+/// Whether the text is anywhere in the database's bytes or its journal's, deleted or not.
+fn on_disk(dir: &TestDir, text: &str) -> bool {
+    let holds = |name: &str| {
+        fs::read(dir.path().join(name)).is_ok_and(|bytes| {
+            bytes
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        })
+    };
+    assert!(dir.path().join("tree.db").exists());
+    holds("tree.db") || holds("tree.db-journal")
+}
+
+/// Makes the database refuse one kind of write to the lists, as a full disk would.
+fn refuse(lists: &Checklists, what: &str) {
+    let trigger = format!(
+        "CREATE TRIGGER no BEFORE {what} ON checklists BEGIN SELECT RAISE(ABORT, 'disk full (fake)'); END"
+    );
+    lists.saved.in_db(|db| db.execute_batch(&trigger)).unwrap();
+}
+
+fn allow(lists: &Checklists) {
+    lists
+        .saved
+        .in_db(|db| db.execute_batch("DROP TRIGGER no"))
+        .unwrap();
 }
 
 /// Saved tabs, none with a chat yet.
@@ -71,7 +105,11 @@ fn saved(ids: &[TabId]) -> Tabs {
 }
 
 fn open(dir: &TestDir, tabs: &Tabs) -> Checklists {
-    Checklists::open(&file(dir), tabs, World::new())
+    start(dir, tabs, World::new())
+}
+
+fn start(dir: &TestDir, tabs: &Tabs, world: Arc<World>) -> Checklists {
+    Checklists::open(&db(dir), &old_file(dir), tabs, world)
 }
 
 /// A change made on the list the tab shows now.
@@ -144,7 +182,6 @@ fn a_refused_call_changes_nothing_at_all() {
     let dir = TestDir::new();
     let lists = open(&dir, &saved(&[3]));
     by_user(&lists, 3, &add("one")).unwrap();
-    let before = fs::read(file(&dir)).unwrap();
 
     let (text, error) = lists.changed_by_chat(
         3,
@@ -155,7 +192,7 @@ fn a_refused_call_changes_nothing_at_all() {
     );
 
     assert!(error && text.contains("no item 9") && !text.contains("FAKE"));
-    assert_eq!(fs::read(file(&dir)).unwrap(), before);
+    assert!(!on_disk(&dir, "FAKE"));
     assert_eq!(texts(&lists, 3), ["one"]);
     assert!(lists.changed_by_chat(3, &Changes::default()).1);
 }
@@ -164,11 +201,7 @@ fn a_refused_call_changes_nothing_at_all() {
 fn changes_at_the_same_moment_all_stay_and_are_told_in_order() {
     let dir = TestDir::new();
     let world = World::new();
-    let lists = Arc::new(Checklists::open(
-        &file(&dir),
-        &saved(&[3]),
-        Arc::clone(&world),
-    ));
+    let lists = Arc::new(start(&dir, &saved(&[3]), Arc::clone(&world)));
 
     let workers: Vec<_> = (0..4)
         .map(|n| {
@@ -206,7 +239,7 @@ fn changes_at_the_same_moment_all_stay_and_are_told_in_order() {
 }
 
 #[test]
-fn a_broken_file_is_kept_aside_and_the_lists_start_empty() {
+fn a_broken_old_file_is_kept_aside_and_the_lists_start_empty() {
     let too_many: Vec<_> = (0..=MOST_ITEMS)
         .map(|id| serde_json::json!({"id": id, "text": "x", "done": false}))
         .collect();
@@ -217,12 +250,13 @@ fn a_broken_file_is_kept_aside_and_the_lists_start_empty() {
         "",
         "{\"version\":1,\"tabs\":{\"3\":",
         "{\"tabs\":{}}",
+        "{\"version\":9,\"tabs\":{}}",
         r#"{"version":1,"tabs":{"3":{"nextId":2,"items":[{"id":2,"text":"x","done":false}]}}}"#,
         "{\"version\":1,\"tabs\":{\"3\":{\"nextId\":2,\"items\":[{\"id\":1,\"text\":\"a\\nb\",\"done\":false}]}}}",
         &too_many,
     ] {
         let dir = TestDir::new();
-        fs::write(file(&dir), broken).unwrap();
+        fs::write(old_file(&dir), broken).unwrap();
 
         let lists = open(&dir, &saved(&[3]));
 
@@ -235,81 +269,110 @@ fn a_broken_file_is_kept_aside_and_the_lists_start_empty() {
         let kept = fs::read_to_string(dir.path().join("checklists.json.bad")).unwrap();
         assert_eq!(kept, broken);
         by_user(&lists, 3, &add("new")).unwrap();
+        drop(lists);
         assert_eq!(texts(&open(&dir, &saved(&[3])), 3), ["new"]);
     }
 }
 
 #[test]
-fn a_newer_file_is_never_touched() {
+fn an_old_file_that_cannot_be_read_turns_checklists_off_until_it_can() {
     let dir = TestDir::new();
-    let newer = r#"{"version":3,"chats":["another shape"]}"#;
-    fs::write(file(&dir), newer).unwrap();
-
-    let lists = open(&dir, &saved(&[]));
-    let refused = by_user(&lists, 3, &add("x")).unwrap_err().to_string();
-    let (for_chat, error) = lists.changed_by_chat(3, &adds("x"));
-    lists.keep(&HashSet::new());
-
-    assert!(refused.contains("newer Cerberus"));
-    assert!(error && for_chat.contains("Tell the user"));
-    assert_eq!(lists.view().off.unwrap(), refused);
-    assert_eq!(fs::read_to_string(file(&dir)).unwrap(), newer);
-}
-
-#[test]
-fn a_file_that_cannot_be_read_turns_checklists_off() {
-    let dir = TestDir::new();
-    fs::create_dir(file(&dir)).unwrap();
+    fs::create_dir(old_file(&dir)).unwrap();
 
     let lists = open(&dir, &saved(&[3]));
 
     assert!(lists.view().off.is_some());
     assert!(by_user(&lists, 3, &add("x")).is_err());
-    assert!(file(&dir).is_dir());
+    let (for_chat, error) = lists.changed_by_chat(3, &adds("x"));
+    assert!(error && for_chat.contains("Tell the user"));
+    assert!(old_file(&dir).is_dir());
 }
 
 #[test]
-fn what_waits_goes_with_its_tab_only_when_the_saved_tabs_were_read() {
+fn with_saving_off_checklists_are_off_and_the_lists_stay() {
     let dir = TestDir::new();
-    let lists = open(&dir, &saved(&[3, 4]));
+    let lists = open(&dir, &saved(&[3]));
     by_user(&lists, 3, &add("three")).unwrap();
-    by_user(&lists, 4, &add("four")).unwrap();
-    drop(lists);
-    let both = fs::read(file(&dir)).unwrap();
 
+    // The first still holds the file, as another Cerberus would.
     let off = open(&dir, &Tabs::Unavailable);
     off.keep(&HashSet::new());
-    assert!(off.view().off.is_some());
-    assert_eq!(fs::read(file(&dir)).unwrap(), both, "tabs not opened");
 
-    let world = World::new();
-    world.closed.lock().unwrap().insert(3);
-    let lists = Checklists::open(&file(&dir), &saved(&[4]), world);
-    assert_eq!(lists.view().lists.keys().collect::<Vec<_>>(), [&4]);
-    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("three"));
+    assert!(off.view().off.is_some() && by_user(&off, 3, &add("x")).is_err());
+    drop((off, lists));
+    assert_eq!(texts(&open(&dir, &saved(&[3])), 3), ["three"]);
 }
 
 #[test]
-fn a_change_that_cannot_be_saved_is_not_shown_either() {
+fn lists_that_cannot_be_read_are_left_as_they_are() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    by_user(&lists, 3, &add("three")).unwrap();
+    let broken = "UPDATE checklists SET items = '[{\"id\":1}]'";
+    lists.saved.in_db(|db| db.execute(broken, [])).unwrap();
+    drop(lists);
+
+    let off = open(&dir, &saved(&[3]));
+    off.keep(&HashSet::new());
+
+    assert!(off.view().off.unwrap().contains("could not be read"));
+    let rows = "SELECT count(*) FROM checklists";
+    let left = off
+        .saved
+        .in_db(|db| db.query_row(rows, [], |row| row.get::<_, u32>(0)));
+    assert_eq!(left.unwrap(), 1);
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_leaves_the_list_as_it_was() {
     let dir = TestDir::new();
     let world = World::new();
-    let lists = Checklists::open(
-        &dir.path().join("gone").join(FILE_NAME),
-        &saved(&[3]),
-        Arc::clone(&world),
-    );
+    let lists = start(&dir, &saved(&[3]), Arc::clone(&world));
+    by_user(&lists, 3, &add("one")).unwrap();
+    world.told();
+    refuse(&lists, "INSERT");
 
     let refused = by_user(&lists, 3, &add("FAKE-SECRET")).unwrap_err();
+    let (for_chat, error) = lists.changed_by_chat(3, &adds("FAKE-SECRET"));
 
-    assert!(matches!(refused, ChecklistError::Io(_)));
-    assert!(!format!("{refused} {refused:?}").contains("FAKE"));
-    assert!(texts(&lists, 3).is_empty() && world.told().is_empty());
+    assert!(matches!(refused, ChecklistError::NotSaved(_)));
+    assert!(error && for_chat.contains("Nothing was changed"));
+    assert!(!format!("{refused} {refused:?} {for_chat}").contains("FAKE"));
+    assert_eq!(texts(&lists, 3), ["one"]);
+    assert!(world.told().is_empty());
+    allow(&lists);
+    drop(lists);
+    assert_eq!(texts(&open(&dir, &saved(&[3])), 3), ["one"]);
+}
+
+#[test]
+fn a_removed_or_changed_item_is_nowhere_in_the_file() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3, 4]));
+    // Long and many, so lists move between pages as they grow and shrink.
+    let secret = |n: usize| format!("FAKE-SECRET-{n:03} {}", "x".repeat(150));
+    for n in 0..60 {
+        by_user(&lists, 3 + TabId::from(n % 2 == 0), &add(&secret(n))).unwrap();
+    }
+    assert!(on_disk(&dir, "FAKE-SECRET-000"));
+
+    let text = Raw("harmless".to_owned());
+    by_user(&lists, 4, &Change::Edit { id: 1, text }).unwrap();
+    assert!(!on_disk(&dir, "FAKE-SECRET-000") && on_disk(&dir, "FAKE-SECRET-059"));
+    for id in 2..=60 {
+        by_user(&lists, 3 + TabId::from(id % 2 == 1), &Change::Remove { id }).unwrap();
+    }
+
+    assert!(!on_disk(&dir, "FAKE-SECRET"), "while it runs");
+    assert!(on_disk(&dir, "harmless"));
+    drop(lists);
+    assert!(!on_disk(&dir, "FAKE-SECRET"), "after it closed");
 }
 
 /// Lists that wait with tabs 3 and 4, each with an item.
 fn two_tabs(dir: &TestDir) -> (Checklists, Arc<World>) {
     let world = World::new();
-    let lists = Checklists::open(&file(dir), &saved(&[3, 4]), Arc::clone(&world));
+    let lists = start(dir, &saved(&[3, 4]), Arc::clone(&world));
     by_user(&lists, 3, &add("three")).unwrap();
     by_user(&lists, 4, &add("four")).unwrap();
     (lists, world)
@@ -322,13 +385,13 @@ fn a_waiting_list_stays_until_the_tabs_file_says_its_tab_is_gone() {
 
     world.closed.lock().unwrap().insert(3);
     lists.keep(&HashSet::from([3, 4]));
-    assert_eq!(texts(&open(&dir, &saved(&[3, 4])), 3), ["three"]);
+    assert!(on_disk(&dir, "three"));
 
     // A tab opened since the file was written is no closed tab either.
     lists.keep(&HashSet::new());
     let kept = lists.view().lists;
     assert_eq!(kept.keys().collect::<Vec<_>>(), [&4]);
-    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("three"));
+    assert!(!on_disk(&dir, "three") && on_disk(&dir, "four"));
 }
 
 #[test]
@@ -343,7 +406,7 @@ fn a_late_change_never_brings_a_closed_tabs_list_back() {
 
     assert!(matches!(by_user, Err(ChecklistError::NoTab)));
     assert!(error && by_chat.contains("Nothing was changed"));
-    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("late"));
+    assert!(!on_disk(&dir, "late"));
 }
 
 #[test]
@@ -351,14 +414,11 @@ fn a_closed_tabs_list_that_could_not_be_removed_is_removed_at_the_next_save() {
     let dir = TestDir::new();
     let (lists, world) = two_tabs(&dir);
     world.closed.lock().unwrap().insert(3);
-    // A folder where the temporary file goes makes the write fail.
-    let temp = file(&dir).with_extension(format!("json.{}.tmp", std::process::id()));
-    fs::create_dir(&temp).unwrap();
+    refuse(&lists, "DELETE");
     lists.keep(&HashSet::from([4]));
-    assert!(fs::read_to_string(file(&dir)).unwrap().contains("three"));
-    assert!(texts(&lists, 3).is_empty());
+    assert!(on_disk(&dir, "three") && texts(&lists, 3).is_empty());
 
-    fs::remove_dir(&temp).unwrap();
+    allow(&lists);
     lists.keep(&HashSet::from([4]));
-    assert!(!fs::read_to_string(file(&dir)).unwrap().contains("three"));
+    assert!(!on_disk(&dir, "three"));
 }

@@ -1,8 +1,8 @@
 //! Which chat a list belongs to, as tabs open, clear, resume and close.
 
 use super::*;
+use crate::saved::SavedTree;
 use crate::saved::tests::{project, tab};
-use crate::saved::{Saved, SavedTree};
 use crate::sessions::{ChatId, Cli};
 
 const OLD: &str = "0f6c3a52-7d1e-4b8a-9c2f-5e4d3b2a1f00";
@@ -18,7 +18,7 @@ fn on(tabs: &[(TabId, Option<&str>)]) -> Tabs {
 fn cleared(dir: &TestDir) -> (Checklists, Arc<World>) {
     let world = World::new();
     let tabs = on(&[(3, Some(OLD)), (4, None)]);
-    let lists = Checklists::open(&file(dir), &tabs, Arc::clone(&world));
+    let lists = start(dir, &tabs, Arc::clone(&world));
     by_user(&lists, 3, &add("old one")).unwrap();
     by_user(&lists, 3, &add("old two")).unwrap();
     world.told();
@@ -35,8 +35,8 @@ fn first_message(world: &World, chat: &str) {
 
 /// The real saved tabs with the lists on them, as the app has both.
 struct App {
-    saved: Saved,
     lists: Arc<Checklists>,
+    saved: Saved,
     world: Arc<World>,
 }
 
@@ -46,10 +46,10 @@ impl App {
         let had_tabs = tree.exists();
         let saved = Saved::open(&tree, |_| {});
         let world = World::new();
-        let lists = app::start(&file(dir), &saved, had_tabs, Arc::clone(&world));
+        let lists = app::start(&old_file(dir), &saved, had_tabs, Arc::clone(&world));
         Self {
-            saved,
             lists,
+            saved,
             world,
         }
     }
@@ -236,7 +236,7 @@ fn what_waits_stays_whole_when_the_chats_list_has_no_room() {
     let dir = TestDir::new();
     let world = World::new();
     let tabs = on(&[(3, Some(OLD))]);
-    let lists = Checklists::open(&file(&dir), &tabs, Arc::clone(&world));
+    let lists = start(&dir, &tabs, Arc::clone(&world));
     for _ in 0..MOST_ITEMS - 1 {
         by_user(&lists, 3, &add("old")).unwrap();
     }
@@ -252,33 +252,143 @@ fn what_waits_stays_whole_when_the_chats_list_has_no_room() {
     assert_eq!(texts(&lists, 3), ["a", "b"]);
 }
 
-#[test]
-fn lists_from_1_3_0_go_to_each_tabs_chat_or_wait_with_the_tab() {
-    let dir = TestDir::new();
+/// 1.3.0's file: a list each for tabs 3 and 4, and one of tab 2 that was emptied.
+fn from_1_3_0(dir: &TestDir) {
     let item = |id: u32, text: &str| serde_json::json!({"id": id, "text": text, "done": id == 2});
     let old = serde_json::json!({"version": 1, "tabs": {
         "2": {"nextId": 40, "items": []},
         "3": {"nextId": 4, "items": [item(2, "in a chat"), item(3, "too")]},
         "4": {"nextId": 2, "items": [item(1, "in none")]},
     }});
-    fs::write(file(&dir), old.to_string()).unwrap();
+    fs::write(old_file(dir), old.to_string()).unwrap();
+}
+
+#[test]
+fn lists_from_1_3_0_go_to_each_tabs_chat_or_wait_with_the_tab() {
+    let dir = TestDir::new();
+    from_1_3_0(&dir);
 
     let lists = open(&dir, &on(&[(2, None), (3, Some(OLD)), (4, None)]));
 
-    assert!(lists.view().notice.is_none());
+    assert!(lists.view().notice.is_none() && !old_file(&dir).exists());
     let items = lists.view().lists[&3].items.clone();
     assert!(items[0].id == 2 && items[0].done && items[1].id == 3);
     assert_eq!(texts(&lists, 4), ["in none"]);
     by_user(&lists, 4, &add("next")).unwrap();
     assert_eq!(lists.view().lists[&4].items[1].id, 40, "above every nextId");
     drop(lists);
-    let text = fs::read_to_string(file(&dir)).unwrap();
-    let now: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(now["version"], 2);
-    assert_eq!(now["chats"][OLD]["items"].as_array().unwrap().len(), 2);
-    assert_eq!(now["waiting"]["4"].as_array().unwrap().len(), 2);
-    let moved = open(&dir, &on(&[(9, Some(OLD))]));
+    let moved = open(&dir, &on(&[(9, Some(OLD)), (4, None)]));
     assert_eq!(texts(&moved, 9), ["in a chat", "too"]);
+    assert_eq!(texts(&moved, 4), ["in none", "next"]);
+}
+
+#[test]
+fn an_import_cut_short_before_the_file_was_deleted_is_not_made_twice() {
+    let dir = TestDir::new();
+    from_1_3_0(&dir);
+    let tabs = on(&[(3, Some(OLD)), (4, None)]);
+    let copy = fs::read(old_file(&dir)).unwrap();
+    let lists = open(&dir, &tabs);
+    by_user(&lists, 3, &Change::Remove { id: 2 }).unwrap();
+    // As it is when the commit was made and the file not deleted yet.
+    let mark = "INSERT INTO meta (key, value) VALUES ('checklists_imported', 1)";
+    lists.saved.in_db(|db| db.execute(mark, [])).unwrap();
+    drop(lists);
+    fs::write(old_file(&dir), &copy).unwrap();
+
+    let lists = open(&dir, &tabs);
+    assert!(!old_file(&dir).exists());
+    assert_eq!(texts(&lists, 3), ["too"]);
+    assert_eq!(texts(&lists, 4), ["in none"]);
+    drop(lists);
+
+    // The mark went with the file, so another old file is not deleted for it.
+    fs::write(old_file(&dir), &copy).unwrap();
+    let lists = open(&dir, &tabs);
+    assert!(lists.view().notice.unwrap().contains("checklists.json.bad"));
+    assert_eq!(texts(&lists, 3), ["too"]);
+}
+
+#[test]
+fn an_import_that_fails_brings_nothing_over_and_keeps_the_file() {
+    let dir = TestDir::new();
+    from_1_3_0(&dir);
+    let tabs = on(&[(3, Some(OLD)), (4, None)]);
+    let copy = fs::read(old_file(&dir)).unwrap();
+    // Fails on the second list, after the first went in.
+    let trigger = "CREATE TRIGGER no BEFORE INSERT ON checklists WHEN NEW.tab = 4 BEGIN SELECT RAISE(ABORT, 'no'); END";
+    db(&dir).in_db(|db| db.execute_batch(trigger)).unwrap();
+
+    let lists = open(&dir, &tabs);
+
+    assert!(lists.view().off.is_some());
+    assert!(!on_disk(&dir, "in a chat"));
+    assert_eq!(fs::read(old_file(&dir)).unwrap(), copy);
+    allow(&lists);
+    drop(lists);
+    assert_eq!(texts(&open(&dir, &tabs), 3), ["in a chat", "too"]);
+}
+
+#[test]
+fn with_the_saved_tabs_gone_an_old_file_is_set_aside() {
+    let dir = TestDir::new();
+    from_1_3_0(&dir);
+    let copy = fs::read(old_file(&dir)).unwrap();
+
+    let lists = open(&dir, &Tabs::StartedOver);
+
+    assert!(lists.view().notice.unwrap().contains("saved tabs are gone"));
+    assert!(texts(&lists, 3).is_empty());
+    let kept = fs::read(dir.path().join("checklists.json.bad")).unwrap();
+    assert_eq!(kept, copy);
+}
+
+#[test]
+fn saving_the_tabs_leaves_every_list_in_place() {
+    let dir = TestDir::new();
+    let app = App::start(&dir);
+    app.tabs(&[3, 4]);
+    app.saved.set_session(3, Cli::Claude, OLD);
+    by_user(&app.lists, 3, &add("a chat's")).unwrap();
+    by_user(&app.lists, 4, &add("waits")).unwrap();
+
+    app.tabs(&[3, 4, 5]);
+    app.tabs(&[4, 3]);
+    drop(app);
+
+    let app = App::start(&dir);
+    assert_eq!(texts(&app.lists, 3), ["a chat's"]);
+    assert_eq!(texts(&app.lists, 4), ["waits"]);
+}
+
+#[test]
+fn lists_change_while_the_tabs_are_being_saved() {
+    let dir = TestDir::new();
+    let app = App::start(&dir);
+    app.tabs(&[3, 4]);
+    let (done, all) = std::sync::mpsc::channel();
+    for tab in [3, 4] {
+        let (lists, done) = (Arc::clone(&app.lists), done.clone());
+        thread::spawn(move || {
+            for n in 0..30 {
+                by_user(&lists, tab, &add(&n.to_string())).unwrap();
+            }
+            drop(lists);
+            let _ = done.send(());
+        });
+    }
+
+    for n in 0..30 {
+        let chat = if n % 2 == 0 { OLD } else { NEW };
+        app.saved.set_session(5, Cli::Claude, chat);
+        app.tabs(if n % 2 == 0 { &[3, 4, 5] } else { &[3, 4] });
+    }
+
+    for _ in 0..2 {
+        let wait = std::time::Duration::from_secs(20);
+        all.recv_timeout(wait).expect("the two wait for each other");
+    }
+    assert_eq!(texts(&app.lists, 3).len() + texts(&app.lists, 4).len(), 60);
 }
 
 #[test]
@@ -292,7 +402,7 @@ fn a_closed_chats_list_goes_after_30_days_and_an_open_ones_never() {
     world.closed.lock().unwrap().insert(3);
     let still_open = HashSet::from([4]);
     lists.keep(&still_open);
-    let has = |text: &str| fs::read_to_string(file(&dir)).unwrap().contains(text);
+    let has = |text: &str| on_disk(&dir, text);
     let next_day = || {
         *world.day.lock().unwrap() += 1;
         lists.keep(&still_open);
@@ -305,7 +415,7 @@ fn a_closed_chats_list_goes_after_30_days_and_an_open_ones_never() {
     next_day();
     next_day();
     assert!(!has("old one"), "day 31");
-    assert!(!fs::read_to_string(file(&dir)).unwrap().contains(OLD));
+    assert!(!has(OLD));
     for _ in 0..40 {
         next_day();
     }
@@ -321,10 +431,10 @@ fn opening_the_chat_again_starts_the_days_over_also_across_a_restart() {
     let look = |at: Day, chat: Option<&str>| {
         let world = World::new();
         *world.day.lock().unwrap() = day + at;
-        let lists = Checklists::open(&file(&dir), &on(&[(3, chat)]), world);
+        let lists = start(&dir, &on(&[(3, chat)]), world);
         lists.keep(&HashSet::from([3]));
     };
-    let has = || fs::read_to_string(file(&dir)).unwrap().contains("old one");
+    let has = || on_disk(&dir, "old one");
 
     for at in 0..=25 {
         look(at, None);
@@ -379,15 +489,13 @@ fn a_change_for_the_chat_the_page_showed_never_lands_in_another() {
     without_file(&world, NEW);
     let showed = lists.view().lists[&3].list;
     lists.runs(3, NEW);
-    let before = fs::read(file(&dir)).unwrap();
 
     for late in [add("late"), Change::Tick { id: 1, done: true }] {
         let refused = lists.by_user(3, showed, &late).unwrap_err();
         assert!(matches!(refused, ChecklistError::OtherChat));
     }
 
-    assert_eq!(fs::read(file(&dir)).unwrap(), before);
-    assert!(texts(&lists, 3).is_empty());
+    assert!(texts(&lists, 3).is_empty() && !on_disk(&dir, "late"));
     // A number the old chat still remembers names nothing here.
     by_user(&lists, 3, &add("new")).unwrap();
     let tick = Changes {
@@ -403,34 +511,13 @@ fn an_empty_list_leaves_the_file_and_its_numbers_never_come_back() {
     let (lists, _) = cleared(&dir);
     by_user(&lists, 3, &Change::Remove { id: 1 }).unwrap();
     by_user(&lists, 3, &Change::Remove { id: 2 }).unwrap();
-    assert!(!fs::read_to_string(file(&dir)).unwrap().contains(OLD));
+    assert!(!on_disk(&dir, OLD));
     drop(lists);
 
     let lists = open(&dir, &on(&[(3, Some(OLD))]));
     by_user(&lists, 3, &add("three")).unwrap();
 
     assert_eq!(lists.view().lists[&3].items[0].id, 3);
-}
-
-#[test]
-fn with_the_saved_tabs_gone_only_waiting_lists_are_set_aside() {
-    let dir = TestDir::new();
-    let (lists, _) = cleared(&dir);
-    by_user(&lists, 4, &add("waits")).unwrap();
-    drop(lists);
-
-    let over = open(&dir, &Tabs::StartedOver);
-
-    let notice = over.view().notice.unwrap();
-    assert!(notice.contains("saved tabs are gone") && notice.contains("checklists.json.bad"));
-    let aside = fs::read_to_string(dir.path().join("checklists.json.bad")).unwrap();
-    assert!(aside.contains("waits") && !aside.contains("old one"));
-    assert!(texts(&over, 4).is_empty(), "a new tab with the old number");
-    over.follow(4, Some(OLD));
-    assert_eq!(texts(&over, 4), ["old one", "old two"]);
-    drop(over);
-    let again = open(&dir, &Tabs::StartedOver);
-    assert!(again.view().notice.is_none());
 }
 
 #[test]
@@ -452,13 +539,11 @@ fn a_move_that_could_not_be_written_is_made_again_at_the_next_start() {
     let dir = TestDir::new();
     let (lists, _) = cleared(&dir);
     by_user(&lists, 4, &add("waits")).unwrap();
-    // A folder where the temporary file goes makes the write fail.
-    let temp = file(&dir).with_extension(format!("json.{}.tmp", std::process::id()));
-    fs::create_dir(&temp).unwrap();
+    refuse(&lists, "INSERT");
     lists.follow(4, Some(NEW));
     assert_eq!(texts(&lists, 4), ["waits"]);
+    allow(&lists);
     drop(lists);
-    fs::remove_dir(&temp).unwrap();
 
     let lists = open(&dir, &on(&[(3, Some(OLD)), (4, Some(NEW))]));
 

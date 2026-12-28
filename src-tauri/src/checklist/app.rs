@@ -11,8 +11,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::accounts::Accounts;
 use crate::blocking::blocking;
 use crate::checklist::days::Day;
+use crate::checklist::import::OLD_FILE;
 use crate::checklist::list::Change;
-use crate::checklist::{ChecklistError, Checklists, FILE_NAME, Host, ListNo, Shown, Tabs, View};
+use crate::checklist::{ChecklistError, Checklists, Host, ListNo, Shown, Tabs, View};
 use crate::saved::{Saved, TabId};
 use crate::sessions::{Cli, has_copy};
 
@@ -65,12 +66,12 @@ pub fn open(app: &AppHandle, config_dir: &Path, saved: &Saved, had_tabs: bool) -
         app: app.clone(),
         saved: saved.clone(),
     };
-    start(&config_dir.join(FILE_NAME), saved, had_tabs, host)
+    start(&config_dir.join(OLD_FILE), saved, had_tabs, host)
 }
 
 /// Opens the lists and keeps them on each tab's saved chat from here on.
 pub(super) fn start(
-    path: &Path,
+    old_file: &Path,
     saved: &Saved,
     had_tabs: bool,
     host: impl Host,
@@ -87,7 +88,7 @@ pub(super) fn start(
                 .collect(),
         ),
     };
-    let lists = Arc::new(Checklists::open(path, &tabs, host));
+    let lists = Arc::new(Checklists::open(saved, old_file, &tabs, host));
     // Weak, since the lists hold the saved tabs too and neither would ever close.
     let kept = Arc::downgrade(&lists);
     saved.when_on_disk(move |tabs| {

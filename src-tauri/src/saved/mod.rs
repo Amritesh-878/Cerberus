@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rusqlite::ErrorCode;
+use rusqlite::{Connection, ErrorCode};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::accounts::AccountId;
@@ -250,9 +250,9 @@ trait Store: Send + 'static {
     fn write(&mut self, snapshot: &Snapshot) -> Result<(), TreeError>;
 }
 
-impl Store for Db {
+impl Store for Arc<Mutex<Db>> {
     fn write(&mut self, snapshot: &Snapshot) -> Result<(), TreeError> {
-        Db::write(self, snapshot)
+        lock(self).write(snapshot)
     }
 }
 
@@ -275,6 +275,8 @@ struct Live {
     cases: Mutex<Cases>,
     on_disk: Arc<OnDisk>,
     on_chat: OnChat,
+    /// The one connection the file allows, shared with what else is kept in it.
+    db: Option<Arc<Mutex<Db>>>,
 }
 
 /// Told every tab the file holds, each time it is up to date.
@@ -331,7 +333,7 @@ impl Saved {
                 eprintln!("set aside an unreadable tabs file: {e}");
                 set_aside(path).map_err(TreeError::from).and_then(|kept| {
                     let notice = format!(
-                        "The saved tabs could not be read, so Cerberus started with none. The old file is kept as {kept}."
+                        "The saved tabs and checklists could not be read, so Cerberus started with none. The old file is kept as {kept}."
                     );
                     load().map(|(snapshot, db)| (snapshot, db, Some(notice)))
                 })
@@ -340,7 +342,12 @@ impl Saved {
         };
         Self(Arc::new(
             opened
-                .map(|(snapshot, db, notice)| Self::start(snapshot, db, notice, report))
+                .map(|(snapshot, db, notice)| {
+                    let db = Arc::new(Mutex::new(db));
+                    let mut live = Self::start(snapshot, Arc::clone(&db), notice, report);
+                    live.db = Some(db);
+                    live
+                })
                 .map_err(|e| e.to_string()),
         ))
     }
@@ -367,6 +374,7 @@ impl Saved {
             cases: Mutex::default(),
             on_disk,
             on_chat: OnChat::new(),
+            db: None,
         }
     }
 
@@ -382,6 +390,16 @@ impl Saved {
         if let Ok(live) = self.live() {
             let _ = live.on_disk.set(Box::new(hear));
         }
+    }
+
+    /// For what else is kept in the file; what `work` commits is on disk when this returns.
+    pub fn in_db<T>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, TreeError> {
+        let db = self.live()?.db.as_ref();
+        let db = db.ok_or_else(|| TreeError::Unavailable("no file".to_owned()))?;
+        Ok(work(lock(db).connection_mut())?)
     }
 
     /// For what goes with a chat. Set once, and called with no lock held.
@@ -719,7 +737,10 @@ impl Drop for Live {
             &mut *lock(&self.saver),
             mpsc::channel().0,
         ));
-        if let Some(thread) = lock(&self.thread).take() {
+        // The writer itself can hold the last handle while it tells what goes with a tab, and can't wait for itself.
+        if let Some(thread) = lock(&self.thread).take()
+            && thread.thread().id() != thread::current().id()
+        {
             let _ = thread.join();
         }
     }
@@ -749,8 +770,8 @@ pub fn read_unlocked(path: &Path) -> Result<SavedTree, TreeError> {
     }
 }
 
-/// The first of `.bad`, `.bad2`, ... after the file's name that is not there yet.
-pub fn free_name(path: &Path) -> io::Result<PathBuf> {
+/// Renames the file, and its journal, to the first free `.bad`, `.bad2`, ... name and returns that name.
+pub fn set_aside(path: &Path) -> io::Result<String> {
     let extension = path.extension().unwrap_or_default().to_string_lossy();
     let name = |n: u32| -> PathBuf {
         let suffix = if n == 1 {
@@ -760,15 +781,10 @@ pub fn free_name(path: &Path) -> io::Result<PathBuf> {
         };
         path.with_extension(format!("{extension}.{suffix}"))
     };
-    (1..1000)
+    let kept = (1..1000)
         .map(name)
         .find(|candidate| !candidate.exists())
-        .ok_or_else(|| io::Error::other("no free name to set the file aside"))
-}
-
-/// Renames the file, and its journal, to a free `.bad` name and returns that name.
-pub fn set_aside(path: &Path) -> io::Result<String> {
-    let kept = free_name(path)?;
+        .ok_or_else(|| io::Error::other("no free name to set the file aside"))?;
     fs::rename(path, &kept)?;
     let mut journal = path.as_os_str().to_owned();
     journal.push("-journal");

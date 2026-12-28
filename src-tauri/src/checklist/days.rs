@@ -1,19 +1,17 @@
 //! How many days a closed chat's list has been kept, counted so that a wrong clock can't end them all at once.
 
-use serde::{Deserialize, Serialize};
-
 /// Days since 1970.
 pub type Day = u32;
 
 // A clock that jumped looks the same as a long break, so a longer gap than this counts as no more than this.
 const MOST_AT_ONCE: u32 = 7;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Clock {
     /// The latest day ever seen.
-    high: Day,
+    pub high: Day,
     /// The day of the last look, which is before `high` after the clock went back.
-    last: Day,
+    pub last: Day,
 }
 
 impl Clock {

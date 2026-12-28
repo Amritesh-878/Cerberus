@@ -32,7 +32,7 @@ use crate::checklist::list::{Change, Raw};
 use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
 use crate::programs::ProgramChoice;
-use crate::saved::TabId;
+use crate::saved::{Saved, TabId};
 use crate::services::chat::{Action, Added, Did, Told, Wanted};
 use crate::services::folders::TabFolders;
 use crate::services::store::{Draft, ServiceId, StoreError};
@@ -81,10 +81,11 @@ struct Peeks {
 impl Default for Peeks {
     fn default() -> Self {
         let dir = TestDir::new();
-        let path = dir.path().join("checklists.json");
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let old = dir.path().join("checklists.json");
         let tabs = Tabs::Saved((1..=5).map(|tab| (tab, None)).collect());
         Self {
-            lists: Arc::new(Checklists::open(&path, &tabs, Lists::new())),
+            lists: Arc::new(Checklists::open(&saved, &old, &tabs, Lists::new())),
             services: Services::new(dir.path(), dir.path().join("home"), NoShell),
             saving: Arc::default(),
             dir: Arc::new(dir),

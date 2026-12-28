@@ -57,11 +57,13 @@ When you move a chat, Cerberus copies its file without reading what's in it. The
 A chat's [checklist](panel.md#keep-a-checklist) is text from a chat that Cerberus saves, and only what Claude or you put on the list. The only other text it saves from a chat is a [service](services.md#ask-claude) that Claude asked for and you approved: its name, command and folder, in `services.json`.
 
 - **What it stores:** each item's text, its number, its place in the list and whether it's ticked, with the chat's id. For a chat that no tab has open, it also stores how many days that has been, and the days it counts from. Before a chat's first message, the list is stored with the number of its tab instead.
-- **Where:** in `checklists.json`, as plain text on this computer. Don't put passwords or keys on a list.
+- **Where:** in `tree.db`, with your tabs, as plain text on this computer. When an item goes, its text is overwritten in the file. Don't put passwords or keys on a list.
 - **When it goes:** an item when you or Claude remove it, and the whole list once no tab has had its chat open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. A list whose chat had no message yet goes when you close the tab.
 - **Who sees it:** only that chat, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
 
-If `checklists.json` is damaged, Cerberus starts with empty lists and keeps the old file beside it as `checklists.json.bad`. If the file with your tabs is damaged or gone, the lists of your chats stay, and only those that waited with a tab move to `checklists.json.bad`. Cerberus never deletes that file. If it can't open one of the two at all, it leaves both alone and switches checklists off until the next start.
+If `tree.db` is damaged, Cerberus starts without tabs or lists and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists off until the next start.
+
+Cerberus 1.3.0 kept one list per tab in `checklists.json`. The first start of a newer version gives each list to the chat of its tab and deletes that file. If it can't read the file, or your tabs are gone, it keeps it as `checklists.json.bad`.
 
 ## The services
 
@@ -93,6 +95,6 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 | Mac | `~/Library/Application Support/com.cerberus.terminal` |
 | Linux | `~/.config/com.cerberus.terminal` and `~/.local/share/com.cerberus.terminal` |
 
-In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs), `checklists.json` (your chats' checklists), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
+In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs and your chats' checklists), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
 [Uninstalling Cerberus](install.md#uninstall) leaves these folders unless you delete them.
