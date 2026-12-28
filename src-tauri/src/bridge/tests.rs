@@ -60,13 +60,16 @@ impl Sink for NoShell {
     fn by_chat(&self, _service: ServiceId, _did: Did, _tab: TabId) {}
 }
 
+/// Told that a save began, and heard when it may go on.
+type HeldSave = (Sender<()>, Receiver<()>);
+
 /// Each tab's last reply as the live cards would hold it, each read as (read tab, reader), and the checklists.
 #[derive(Clone)]
 struct Peeks {
     lists: Arc<Checklists>,
     services: Services,
     /// Holds the next save of an approved service: says it began, then waits to be let go.
-    saving: Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>,
+    saving: Arc<Mutex<Option<HeldSave>>>,
     dir: Arc<TestDir>,
     replies: Arc<Mutex<HashMap<TabId, String>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
