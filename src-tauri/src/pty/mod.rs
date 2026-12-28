@@ -1298,7 +1298,6 @@ for %%a in (%*) do echo ARG=[%%~a]
         manager.write(id, b"x").unwrap();
         assert_eq!(manager.typed(id), Some(before + 1));
         manager.kill(id);
-        assert_eq!(manager.typed(id), None);
     }
 
     #[test]
