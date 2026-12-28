@@ -25,7 +25,7 @@ It's free and runs on Windows, with macOS and Linux previews.
   [right panel](docs/guide/panel.md) shows usage, written files, changes and pull requests.
 - **Services** keep [dev servers and tunnels](docs/guide/services.md) running without a tab. Ask Claude
   to start one and give you its link. You approve each new one first.
-- **A checklist for each chat.** You and Claude both
+- **A checklist for each Claude Code chat.** You and Claude both
   [add and tick items](docs/guide/panel.md#keep-a-checklist), sort them with labels, and find the list
   again wherever you resume the chat.
 - **Tabs come back** after a restart or a crash, and a key

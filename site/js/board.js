@@ -174,7 +174,7 @@
     LIT.Z = [
       `${mod}+Z`,
       "Bring back a closed tab",
-      "In its old place, and its chat goes on. Press again for the one before, up to ten.",
+      "In its old place, and a Claude Code chat goes on. Press again for the one before, up to ten.",
       "green",
     ];
   if (isMac) TALK.K = "Cmd+K clears the terminal and its scrollback.";
@@ -325,7 +325,8 @@
       !e.altKey &&
       keys.includes("Ctrl") === e.ctrlKey &&
       keys.includes("Cmd") === e.metaKey &&
-      keys.includes("Shift") === e.shiftKey
+      // On a Mac, T with Shift is the key that brings a tab back.
+      (keys.includes("Shift") === e.shiftKey || (isMac && cap.name === "T"))
     );
   }
 
