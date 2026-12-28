@@ -13,6 +13,23 @@ impl World {
         (ticket, helper)
     }
 
+    /// The same as a program of its own, already asking for a service.
+    fn killable(&self) -> (Ticket, std::process::Child) {
+        let ticket = self.bridge.register(5, Path::new("acc-b"), false).unwrap();
+        let mut helper = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "bridge::tests::bridge_test_helper"])
+            .env(AS_HELPER, "1")
+            .envs(ticket.env.iter().map(|(name, value)| (*name, value)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "add_service", "arguments": site()}});
+        writeln!(helper.stdin.as_mut().unwrap(), "{request}").unwrap();
+        (ticket, helper)
+    }
+
     fn asked(&self) -> Vec<AskedView> {
         self.bridge.snapshot().services
     }
@@ -213,18 +230,7 @@ fn a_closed_tab_and_a_closing_app_end_the_request() {
 #[test]
 fn a_killed_helper_takes_its_request_with_it_with_messages_off() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register(5, Path::new("acc-b"), false).unwrap();
-    let mut helper = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "bridge::tests::bridge_test_helper"])
-        .env(AS_HELPER, "1")
-        .envs(ticket.env.iter().map(|(name, value)| (*name, value)))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": "add_service", "arguments": site()}});
-    writeln!(helper.stdin.as_mut().unwrap(), "{request}").unwrap();
+    let (_ticket, mut helper) = world.killable();
     world.one_asked();
 
     helper.kill().unwrap();
@@ -271,4 +277,120 @@ fn a_program_with_the_token_reaches_only_that_tabs_services() {
     let view = world.peeks.services.view();
     assert_eq!(view.services[0].phase, Phase::Stopped);
     assert_eq!(view.services[0].problem, None, "never tried");
+}
+
+/// Runs `meanwhile` while the approval of the one request is being saved, and gives the approval's result.
+fn approve_with(
+    world: &World,
+    draft: Draft,
+    meanwhile: impl FnOnce(&AskedView),
+) -> Result<(), BridgeError> {
+    let asked = world.one_asked();
+    let (entered_tx, entered) = mpsc::channel();
+    let (release, held) = mpsc::channel();
+    *lock(&world.peeks.saving) = Some((entered_tx, held));
+    let bridge = world.bridge.clone();
+    thread::scope(|scope| {
+        let verdict = Verdict::Approve { draft };
+        let deciding = scope.spawn(|| bridge.decide_service(asked.id, verdict));
+        entered.recv_timeout(WAIT).unwrap();
+        meanwhile(&asked);
+        release.send(()).unwrap();
+        deciding.join().unwrap()
+    })
+}
+
+fn good() -> Draft {
+    Draft {
+        name: "site".to_owned(),
+        command: COMMAND.to_owned(),
+        folder: None,
+        shell: None,
+        start_with_app: false,
+        restart: false,
+    }
+}
+
+/// One the core refuses to save.
+fn bad() -> Draft {
+    Draft {
+        command: " ".to_owned(),
+        ..good()
+    }
+}
+
+#[test]
+fn a_request_stays_in_the_popup_marked_busy_while_it_is_saved() {
+    let world = World::new("2.1.317");
+    let (_ticket, mut helper) = world.quiet_tab();
+    helper.call("add_service", &site());
+
+    let refused = approve_with(&world, bad(), |asked| {
+        let busy = AskedView {
+            busy: true,
+            ..asked.clone()
+        };
+        assert_eq!(world.asked(), std::slice::from_ref(&busy));
+        assert!(matches!(
+            world.bridge.decide_service(asked.id, Verdict::Reject),
+            Err(BridgeError::Gone)
+        ));
+    });
+
+    assert!(matches!(refused, Err(BridgeError::NotAdded(_))));
+    assert!(!world.one_asked().busy);
+    assert!(!helper.answered_within(Duration::from_millis(100)));
+}
+
+#[test]
+fn a_caller_that_leaves_while_a_failing_save_runs_takes_its_request_along() {
+    for by_cancel in [true, false] {
+        let world = World::new("2.1.317");
+        let (ticket, mut helper) = world.quiet_tab();
+        let call = helper.call("add_service", &site());
+
+        let refused = approve_with(&world, bad(), |_| {
+            if by_cancel {
+                helper.cancel(call);
+                world.until(|state| state.asks.left());
+            } else {
+                world.bridge.closed(&ticket.token);
+            }
+        });
+
+        assert!(refused.is_err());
+        assert!(world.asked().is_empty());
+        assert_eq!(world.saved(), 0);
+    }
+}
+
+#[test]
+fn a_killed_helper_during_a_failing_save_leaves_nothing_behind() {
+    let world = World::new("2.1.317");
+    let (_ticket, mut helper) = world.killable();
+
+    let refused = approve_with(&world, bad(), |_| {
+        helper.kill().unwrap();
+        helper.wait().unwrap();
+        world.until(|state| state.asks.left());
+    });
+
+    assert!(refused.is_err());
+    assert!(world.asked().is_empty());
+}
+
+#[test]
+fn the_users_click_stands_when_the_caller_leaves_during_a_good_save() {
+    let world = World::new("2.1.317");
+    let (_ticket, mut helper) = world.quiet_tab();
+    let call = helper.call("add_service", &site());
+
+    approve_with(&world, good(), |_| {
+        helper.cancel(call);
+        world.until(|state| state.asks.left());
+    })
+    .unwrap();
+
+    assert_eq!(world.saved(), 1);
+    assert!(world.asked().is_empty());
 }

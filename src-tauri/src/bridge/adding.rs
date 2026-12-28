@@ -22,6 +22,10 @@ pub(super) struct Asked {
     call: String,
     draft: Draft,
     waiter: SyncSender<Answer>,
+    /// The user approved it and it is being saved.
+    busy: bool,
+    /// The chat left meanwhile, so it goes once the save is over, however that ends.
+    left: bool,
 }
 
 enum Answer {
@@ -43,6 +47,7 @@ pub struct AskedView {
     pub id: u64,
     pub tab: TabId,
     pub draft: Draft,
+    pub busy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -63,6 +68,7 @@ impl Asks {
                 id: a.id,
                 tab: a.tab,
                 draft: a.draft.clone(),
+                busy: a.busy,
             })
             .collect()
     }
@@ -83,11 +89,18 @@ impl Asks {
     }
 
     fn end(&mut self, is: impl Fn(&Asked) -> bool) -> bool {
-        let ended = self.take(is);
-        if let Some(asked) = &ended {
-            let _ = asked.waiter.try_send(Answer::Cancelled);
-        }
-        ended.is_some()
+        let Some(asked) = self.waiting.iter_mut().find(|a| is(a)) else {
+            return false;
+        };
+        let _ = asked.waiter.try_send(Answer::Cancelled);
+        asked.left = true;
+        self.waiting.retain(|a| a.busy || !a.left);
+        true
+    }
+
+    #[cfg(test)]
+    pub(super) fn left(&self) -> bool {
+        self.waiting.iter().any(|a| a.left)
     }
 
     pub(super) fn closing(&mut self) {
@@ -136,6 +149,8 @@ pub(super) fn ask(
             call,
             draft: draft.clone(),
             waiter,
+            busy: false,
+            left: false,
         });
         id
     };
@@ -177,43 +192,43 @@ impl Bridge {
     /// Acts on the user's choice. A service that can't be added stays in the popup, which says why.
     pub fn decide_service(&self, id: u64, verdict: Verdict) -> Result<(), BridgeError> {
         let core = self.0.as_ref().ok_or(BridgeError::Gone)?;
-        // Held until it is added, so a second click finds nothing to approve twice.
-        let asked = core.state().asks.take(|a| a.id == id);
-        let asked = asked.ok_or(BridgeError::Gone)?;
         let Verdict::Approve { draft } = verdict else {
+            let asked = core.state().asks.take(|a| a.id == id && !a.busy);
+            let asked = asked.ok_or(BridgeError::Gone)?;
             let _ = asked.waiter.try_send(Answer::Rejected);
             core.changed();
             return Ok(());
         };
-        match core.hooks.add_service(asked.tab, &asked.draft, &draft) {
-            Ok(added) => {
-                let _ = asked.waiter.try_send(Answer::Added(added));
-                core.changed();
-                Ok(())
+        // Marked before it is saved, so a second click approves nothing twice and the popup keeps it.
+        let (tab, shown) = {
+            let mut state = core.state();
+            let waiting = &mut state.asks.waiting;
+            let asked = waiting.iter_mut().find(|a| a.id == id && !a.busy);
+            let asked = asked.ok_or(BridgeError::Gone)?;
+            asked.busy = true;
+            (asked.tab, asked.draft.clone())
+        };
+        core.changed();
+        let done = core.hooks.add_service(tab, &shown, &draft);
+        let result = {
+            let mut state = core.state();
+            match done {
+                Ok(added) => {
+                    if let Some(asked) = state.asks.take(|a| a.id == id) {
+                        let _ = asked.waiter.try_send(Answer::Added(added));
+                    }
+                    Ok(())
+                }
+                Err(why) => {
+                    state.asks.waiting.retain(|a| a.id != id || !a.left);
+                    for asked in state.asks.waiting.iter_mut().filter(|a| a.id == id) {
+                        asked.busy = false;
+                    }
+                    Err(BridgeError::NotAdded(why))
+                }
             }
-            Err(why) => {
-                put_back(core, asked);
-                Err(BridgeError::NotAdded(why))
-            }
-        }
+        };
+        core.changed();
+        result
     }
-}
-
-/// Unless the chat gave up on it meanwhile.
-fn put_back(core: &Core, asked: Asked) {
-    let gone = {
-        let mut state = core.state();
-        let cancelled = state.early_cancels.remove(&(asked.tab, asked.call.clone()));
-        if cancelled || state.closing || !state.links.contains_key(&asked.token) {
-            Some(asked)
-        } else {
-            state.asks.waiting.insert(0, asked);
-            None
-        }
-    };
-    if let Some(asked) = gone {
-        let _ = asked.waiter.try_send(Answer::Cancelled);
-    }
-    // A snapshot may have gone out without it meanwhile.
-    core.changed();
 }

@@ -65,6 +65,8 @@ impl Sink for NoShell {
 struct Peeks {
     lists: Arc<Checklists>,
     services: Services,
+    /// Holds the next save of an approved service: says it began, then waits to be let go.
+    saving: Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>,
     dir: Arc<TestDir>,
     replies: Arc<Mutex<HashMap<TabId, String>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
@@ -80,6 +82,7 @@ impl Default for Peeks {
         Self {
             lists: Arc::new(Checklists::open(&path, &tabs, |_| true, |_, _| {})),
             services: Services::new(dir.path(), dir.path().join("home"), NoShell),
+            saving: Arc::default(),
             dir: Arc::new(dir),
             replies: Arc::default(),
             reads: Arc::default(),
@@ -156,6 +159,11 @@ impl Hooks for TestHooks {
         asked: &Draft,
         approved: &Draft,
     ) -> Result<Added, StoreError> {
+        let held = lock(&self.1.saving).take();
+        if let Some((entered, release)) = held {
+            entered.send(()).unwrap();
+            release.recv().unwrap();
+        }
         self.1.services.add_for_chat(tab, asked, approved)
     }
 

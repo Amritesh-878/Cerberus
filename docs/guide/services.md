@@ -29,7 +29,9 @@ A Claude Code chat can use the services of its own project. Try "start the dev s
 
 The popup names the tab that asks, and shows the whole command, the folder and the shell. You can change all of it, then **Approve** or **Reject** it. Nothing is saved or run before that, whatever mode Claude Code is in. The service starts when you approve it, and its row says for a while which chat started it.
 
-A chat sees the services that run in its tab's folder, in its project's folder, in a folder you added to the tab, or anywhere inside those. Of the others it only learns how many there are. From your home folder, or a folder above it, a chat sees only the services that run in exactly that folder.
+A chat sees the services that run in its tab's folder, in its project's folder, in a folder you added to the tab, or anywhere inside those. Of the others it only learns how many there are.
+
+Your home folder, the folders above it and a whole drive hold every project, so for one of those only the services that run in exactly that folder count. A tab in your home folder still sees the services in its project's folder and in the folders you added. A service in the home folder itself shows only to a tab opened there.
 
 Claude can't change, rename or remove a service, and it can't set **Start with Cerberus**.
 

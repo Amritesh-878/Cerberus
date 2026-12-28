@@ -24,6 +24,7 @@ const ask = (id: number, change: Partial<Draft> = {}): ServiceAsk => ({
   id,
   tab: 3,
   draft: { ...DRAFT, ...change },
+  busy: false,
 });
 
 const message: PendingMessage = { id: 1, from: 3, to: 6, text: "hi there" };
@@ -172,6 +173,37 @@ test("a service that can't be added stays, says why and keeps the edits", async 
     "another service is named site",
   );
   expect(box(root, "Name").value).toBe("site");
+});
+
+test("edits outlive another change of the bridge while the approval is saved", async () => {
+  let refuse: (why: string) => void = () => undefined;
+  const { root, verdicts, now } = await show(
+    waiting([ask(1)]),
+    () =>
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+  );
+  await armed();
+  type(box(root, "Name"), "site");
+  await settle();
+  click(root, "Approve edited");
+
+  await now(waiting([{ ...ask(1), busy: true }], [message]));
+  expect(box(root, "Name").value).toBe("site");
+  expect(button(root, "Reject").disabled).toBe(true);
+  refuse("services not saved: disk full");
+  await settle();
+  // Still being saved by the core's own word, so nothing can be pressed twice.
+  expect(button(root, "Approve edited").disabled).toBe(true);
+  await now(waiting([ask(1)], [message]));
+
+  expect(popup(root)?.querySelector(".error")?.textContent).toContain(
+    "disk full",
+  );
+  expect(box(root, "Name").value).toBe("site");
+  expect(button(root, "Approve edited").disabled).toBe(false);
+  expect(verdicts).toHaveLength(1);
 });
 
 test("a cancelled request goes, and the next one starts fresh", async () => {

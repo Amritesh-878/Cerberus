@@ -15,6 +15,8 @@ export const ARM_MS = 700;
 /** A service a chat asks to add, to change, approve or reject. It takes no focus, and nothing runs before the click. */
 export function ServiceApproval(props: {
   ask: ServiceAsk;
+  /** The core is saving it. */
+  saving: boolean;
   /** How many wait, this one among them. */
   waiting: number;
   name: TabName;
@@ -26,7 +28,8 @@ export function ServiceApproval(props: {
 }) {
   const asked = untrack(() => props.ask.draft);
   const [draft, setDraft] = createSignal<Draft>(asked);
-  const [busy, setBusy] = createSignal(false);
+  const [deciding, setDeciding] = createSignal(false);
+  const busy = () => deciding() || props.saving;
   const [armed, setArmed] = createSignal(false);
   const [error, setError] = createSignal<string>();
   onMount(() => {
@@ -42,12 +45,12 @@ export function ServiceApproval(props: {
   const incomplete = () =>
     draft().name.trim() === "" || draft().command.trim() === "";
   const choose = (verdict: Verdict) => {
-    setBusy(true);
+    setDeciding(true);
     setError(undefined);
     props
       .decide(verdict)
       .catch((failure: unknown) => setError(String(failure)))
-      .finally(() => setBusy(false));
+      .finally(() => setDeciding(false));
   };
 
   return (

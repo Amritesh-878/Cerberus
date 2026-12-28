@@ -381,6 +381,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
                 first && (
                   <ServiceApproval
                     ask={first}
+                    saving={app().messaging.services().at(0)?.busy ?? false}
                     waiting={app().messaging.services().length}
                     name={tabs().tabName(first.tab)}
                     shells={shells()}

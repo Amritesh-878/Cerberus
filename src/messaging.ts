@@ -39,6 +39,8 @@ export interface ServiceAsk {
   id: number;
   tab: number;
   draft: Draft;
+  /** Approved, and being saved. */
+  busy: boolean;
 }
 
 export type Verdict = { kind: "approve"; draft: Draft } | { kind: "reject" };
