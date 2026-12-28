@@ -14,6 +14,8 @@ mod findchat;
 mod handback;
 mod handover;
 mod hidden;
+#[cfg(all(test, windows))]
+mod installer;
 mod job;
 mod live;
 #[cfg(unix)]
