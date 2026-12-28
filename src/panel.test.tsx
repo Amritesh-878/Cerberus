@@ -625,12 +625,22 @@ test("a bridge report re-reads the shown tab's connectors, so cerberus comes and
   expect(card(root, "Connectors").textContent).not.toContain("cerberus");
 
   linked = true;
-  await emitEvent("bridge", { pending: [], notes: [] });
+  await emitEvent("bridge", {
+    pending: [],
+    notes: [],
+    senderGone: [],
+    services: [],
+  });
   await settle();
   expect(card(root, "Connectors").textContent).toContain("stdio · Cerberus");
 
   linked = false;
-  await emitEvent("bridge", { pending: [], notes: [] });
+  await emitEvent("bridge", {
+    pending: [],
+    notes: [],
+    senderGone: [],
+    services: [],
+  });
   await settle();
   expect(card(root, "Connectors").textContent).not.toContain("cerberus");
 });

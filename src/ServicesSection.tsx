@@ -107,6 +107,8 @@ function ServiceMenu(props: {
 
 function ServiceItem(props: {
   service: ServiceRow;
+  /** What a chat just did to it, and from which tab. */
+  byChat: string | undefined;
   onAct: (action: Action) => void;
   onOutput: () => void;
   onEdit: () => void;
@@ -203,6 +205,13 @@ function ServiceItem(props: {
           </span>
         )}
       </Show>
+      <Show when={props.byChat}>
+        {(words) => (
+          <span class="service-by cut" role="status" title={words()}>
+            {words()}
+          </span>
+        )}
+      </Show>
       <Show when={menu()}>
         {(at) => (
           <ServiceMenu
@@ -252,6 +261,7 @@ export function ServicesRailIcon(props: {
 /** The sidebar's Services: one row per service, folded to its title when asked. */
 export function ServicesSection(props: {
   view: ServicesView;
+  byChat: (id: number) => string | undefined;
   onFold: (folded: boolean) => void;
   onAdd: () => void;
   onAct: (id: number, action: Action) => void;
@@ -303,6 +313,7 @@ export function ServicesSection(props: {
             {(service) => (
               <ServiceItem
                 service={service}
+                byChat={props.byChat(service.id)}
                 onAct={(action) => {
                   props.onAct(service.id, action);
                 }}
