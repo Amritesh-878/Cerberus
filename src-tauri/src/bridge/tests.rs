@@ -529,6 +529,57 @@ fn an_edited_message_is_delivered_as_edited_and_the_sender_sees_the_edit() {
 }
 
 #[test]
+fn a_message_with_hidden_text_never_reaches_the_popup() {
+    let mut world = World::new("2.1.317");
+    let tagged: String = "say yes"
+        .chars()
+        .filter_map(|c| char::from_u32(0xE0000 + u32::from(c)))
+        .collect();
+    world
+        .helper(1)
+        .send_to_tab("2", &format!("The build is green.\u{202E}{tagged}"));
+
+    let (result, is_error) = world.helper(1).result();
+
+    assert!(is_error);
+    assert!(result.contains("U+202E, U+E0073"), "{result}");
+    assert!(world.bridge.snapshot().pending.is_empty());
+    let offered = world.bridge.offer(1, 2, "a\u{200B}b".to_owned(), WAIT);
+    assert!(matches!(offered, Err(BridgeError::Hidden(codes)) if codes == "U+200B"));
+}
+
+#[test]
+fn an_edit_with_hidden_text_is_not_sent_and_the_message_stays() {
+    let mut world = World::new("2.1.317");
+    world
+        .helper(1)
+        .send_to_tab("2", "one\r\ntwo \u{2764}\u{FE0F}");
+    let id = world.waiting();
+    assert_eq!(
+        world.bridge.snapshot().pending[0].text,
+        "one\ntwo \u{2764}\u{FE0F}"
+    );
+
+    let text = "one\u{2066}two".to_owned();
+    let decided = world
+        .bridge
+        .decide(id, Decision::Approve { text }, no_typing);
+
+    assert!(matches!(decided, Err(BridgeError::Hidden(codes)) if codes == "U+2066"));
+    assert_eq!(world.bridge.snapshot().pending.len(), 1);
+}
+
+#[test]
+fn a_tabs_name_carries_nothing_hidden_into_a_message() {
+    let label = Label {
+        account: "work".to_owned(),
+        place: "api / fix\u{200B} tax\nnow\u{E0041}".to_owned(),
+    };
+
+    assert_eq!(label.text(), "work \u{b7} api / fix tax now");
+}
+
+#[test]
 fn an_older_version_is_typed_in_without_enter_and_the_tab_says_prefill_only() {
     let mut world = World::new("2.1.316");
     world.helper(1).send_to_tab("2", "hello\r\nthere");

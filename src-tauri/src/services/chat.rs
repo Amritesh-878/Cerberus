@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::checklist::list::Raw;
+use crate::hidden::{self, Kind};
 use crate::saved::TabId;
 use crate::services::folders::{Reach, TabFolders, real};
 use crate::services::store::{Draft, MOST_NAME, ServiceId, StoreError};
@@ -232,10 +233,9 @@ impl Services {
             wanted.folder.as_deref(),
         ];
         for text in texts.into_iter().flatten() {
-            if let Some(c) = text.chars().find(|&c| unseen(c)) {
+            if let Some(codes) = hidden::codes(text, Kind::Line) {
                 return Err(format!(
-                    "it holds a character that can't be seen (U+{:04X}). The name, the command and the folder are one line each, of plain characters.",
-                    u32::from(c)
+                    "it holds characters that can't be seen ({codes}). The name, the command and the folder are one line each, of plain characters."
                 ));
             }
             if text.contains(&" ".repeat(MOST_SPACES)) {
@@ -396,32 +396,4 @@ fn no_such(id: ServiceId) -> Told {
 
 fn with_code(code: Option<u32>) -> String {
     code.map_or_else(String::new, |code| format!(" with exit code {code}"))
-}
-
-/// A character that shows nothing, passes for a plain space or turns the text around.
-fn unseen(c: char) -> bool {
-    c.is_control()
-        || (c.is_whitespace() && c != ' ')
-        || matches!(
-            c,
-            '\u{AD}'
-                | '\u{34F}'
-                | '\u{61C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180B}'..='\u{180F}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{2800}'
-                | '\u{3164}'
-                | '\u{FE00}'..='\u{FE0F}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF0}'..='\u{FFFB}'
-                | '\u{1D173}'..='\u{1D17A}'
-                | '\u{E0000}'..='\u{E0FFF}'
-        )
 }

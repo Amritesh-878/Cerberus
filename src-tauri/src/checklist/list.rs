@@ -5,6 +5,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hidden::one_line;
+
 pub type ItemId = u32;
 
 pub const MOST_ITEMS: usize = 100;
@@ -36,34 +38,9 @@ impl fmt::Debug for Text {
     }
 }
 
-/// Characters that show nothing or turn the text around, so what is on screen is what the chat reads.
-fn hides(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
-/// One line with nothing hidden in it.
-fn line(raw: &str) -> String {
-    let spaced: String = raw
-        .chars()
-        .filter(|&c| !hides(c))
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    spaced.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 impl Text {
     pub fn clean(raw: &str) -> Result<Self, ListError> {
-        let line = line(raw);
+        let line = one_line(raw);
         match line.chars().count() {
             0 => Err(ListError::Empty),
             n if n > MOST_TEXT => Err(ListError::Long(n)),
@@ -73,7 +50,7 @@ impl Text {
 
     /// The same for a label; no words mean no label.
     fn label(raw: &str) -> Result<Option<Self>, ListError> {
-        let line = line(raw);
+        let line = one_line(raw);
         match line.chars().count() {
             0 => Ok(None),
             n if n > MOST_LABEL => Err(ListError::LongLabel(n)),

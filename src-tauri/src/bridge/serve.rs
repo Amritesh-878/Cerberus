@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::bridge::adding;
+use crate::bridge::check;
 use crate::bridge::peek;
 use crate::bridge::queue::run_of;
 use crate::bridge::wire::{Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry};
@@ -302,6 +303,14 @@ fn send(core: &Core, from: TabId, token: &str, call: String, to: &str, message: 
             message.len()
         ));
     }
+    let message = match check::seen_whole(&message) {
+        Ok(message) => message,
+        Err(codes) => {
+            return refuse(format!(
+                "the message holds characters the user couldn't see ({codes}). Send it again without them."
+            ));
+        }
+    };
     let Ok(to) = to.trim().parse::<TabId>() else {
         return refuse(format!(
             "there is no tab \"{to}\". list_tabs shows the tabs you can reach."

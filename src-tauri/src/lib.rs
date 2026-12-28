@@ -13,6 +13,7 @@ mod commands;
 mod findchat;
 mod handback;
 mod handover;
+mod hidden;
 mod job;
 mod live;
 #[cfg(unix)]

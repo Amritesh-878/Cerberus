@@ -10,6 +10,8 @@ A popup then shows who wrote the message, who gets it and the whole text. You ca
 
 There's no way to approve everything in advance. Every message waits for you.
 
+What you read is all there is. A message with hidden characters, such as invisible letters or marks that turn text around, never gets to the popup: Cerberus refuses it and tells the chat which ones to leave out. Text you add in the popup is checked the same way.
+
 ## What happens after you approve
 
 The message arrives in the other chat as "Message from @work-planner", and the two tabs open side by side. The other chat reads it as a message from a chat, not as your words. If it writes back, its reply waits for your approval too.
