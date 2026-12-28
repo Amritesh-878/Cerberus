@@ -135,7 +135,7 @@ test("loading saves nothing; a change saves the tree without setup tabs", async 
 test("a tabs file that was set aside is explained on the home page", async () => {
   const restore = restoring();
   const notice =
-    "The saved tabs could not be read, so Cerberus started with none. The old file is kept as tree.db.bad.";
+    "The saved tabs and checklists could not be read, so Cerberus started with none. The old file is kept as tree.db.bad.";
   const root = await renderApp(() => SAVED, {
     ...restore.core,
     tree_load: () => ({

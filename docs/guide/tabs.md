@@ -30,13 +30,21 @@ Ctrl+Shift+E (Cmd+Shift+E) folds the sidebar down to one icon per project. A dot
 
 ## Drop files into a chat
 
-Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter.
+Drop files or folders onto a tab to type their paths at the cursor. Claude Code turns the path of an image into an attachment. Nothing is sent until you press Enter. While the chat is asking you something, a drop types nothing and the tab says to answer first.
 
 ## Close a tab
 
 Closing a tab ends its program and whatever that program started. If a chat is still working or a command is running, Cerberus tells you what would end and asks first.
 
-It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, `sleep` in Git Bash, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
+It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
+
+### Bring a closed tab back
+
+Closed the wrong one? Press Ctrl+Shift+Z (Cmd+Shift+T on a Mac). The tab returns to its place with its name, account, folders and variables. A Claude Code or Antigravity chat resumes. If the chat had already ended, you get its shell again, and **Resume chat** in the tab's menu brings the chat back. A Codex tab starts a new chat, and a shell tab a new shell. Press again for the tab you closed before that, up to 10.
+
+If the chat is open in another tab by now, Cerberus takes you there. Tabs that were under a closed tab stay where they moved to.
+
+Cerberus remembers closed tabs only while it runs, and forgets the ones of a project you remove. After a restart, [search](search.md) for a Claude Code or Antigravity chat instead.
 
 ## Come back after a restart
 
@@ -46,7 +54,7 @@ Nothing starts by itself. When you open a tab, its chat resumes in the same fold
 
 ## When a chat ends
 
-If you type `/exit`, the tab turns into a shell in the same folder. Right-click it and choose **Resume chat** to go back.
+If you type `/exit`, the tab turns into a shell in the same folder. Right-click it and choose **Resume chat** to go back. That ends the shell, so Cerberus asks first if something still runs in it.
 
 ## Use `claude` in a shell tab
 

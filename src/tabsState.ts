@@ -21,6 +21,7 @@ import type { AppSetup } from "./appSetup";
 import type { TabName } from "./Approvals";
 import { type Board, cleared, markOf, opened, startedTabs } from "./board";
 import type { ChatInputs } from "./chatInput";
+import { closedFrom, createClosedTabs } from "./closedTabs";
 import { createHandChats } from "./handChat";
 import { createNotifier, createWindowFocus } from "./notify";
 import type { Anchor, Side } from "./place";
@@ -127,33 +128,35 @@ export function createTabs(
       });
     });
   });
+  const closedTabs = createClosedTabs();
+  // The tree as it is saved: a shell is as it was before the chat typed in it, which may be from before a rename.
+  const kept = (now: Tree): Tree => {
+    const current = untrack(profiles);
+    const next = hands.toSave(now);
+    return current ? withAccountNames(next, current.accounts) : next;
+  };
   // One call at a time, so an older tree can never reach the core after a newer one.
   let saving: Promise<void> = Promise.resolve();
-  createEffect(
-    on(
+  // Rejects when the last save failed, for what may only go on with the core knowing the tree.
+  let lastSave: Promise<void> = saving;
+  // The closed tabs the core was last told can still come back.
+  let coreKeeps: readonly TabId[] = [];
+  const save = (current: Tree) => {
+    if (!untrack(restored) || untrack(treeError) !== undefined) return;
+    const next = toSaved(current);
+    const closed = closedTabs.ids();
+    coreKeeps = closed;
+    lastSave = saving.then(() => saveTree(next, closed));
+    saving = lastSave.then(
       () => {
-        const kept = hands.toSave(tree());
-        // A shell is saved as it was before the chat typed in it, which may be from before a rename.
-        const current = untrack(profiles);
-        return current ? withAccountNames(kept, current.accounts) : kept;
+        setCallError(undefined);
       },
-      (current) => {
-        if (!restored() || treeError() !== undefined) return;
-        const next = toSaved(current);
-        saving = saving
-          .then(() => saveTree(next))
-          .then(
-            () => {
-              setCallError(undefined);
-            },
-            (error: unknown) => {
-              setCallError(String(error));
-            },
-          );
+      (error: unknown) => {
+        setCallError(String(error));
       },
-      { defer: true },
-    ),
-  );
+    );
+  };
+  createEffect(on(() => kept(tree()), save, { defer: true }));
 
   createEffect(
     on(
@@ -240,7 +243,20 @@ export function createTabs(
   const [resumeFailed, setResumeFailed] = createSignal<
     ReadonlyMap<TabId, string>
   >(new Map());
+  // Tabs whose chat and variables are still on their way from the closed ones, so nothing may start them yet.
+  const [comingBack, setComingBack] = createSignal<ReadonlySet<TabId>>(
+    new Set(),
+  );
+  const setComing = (id: TabId, on: boolean) => {
+    setComingBack((all) => {
+      const next = new Set(all);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const setRun = (id: TabId, run: number) => {
+    if (untrack(comingBack).has(id)) return;
     // A new run is a new chat, which has drawn nothing yet.
     inputs.lastState.delete(id);
     if (lost().has(id))
@@ -387,6 +403,8 @@ export function createTabs(
   // The tab's chat ended by itself, so it now runs the shell until Resume chat.
   const chatEnded = (id: TabId) => {
     notify(id, { state: "ended" });
+    // Its last word may have been a question, which would hold back what is dropped on the shell.
+    inputs.lastState.delete(id);
     markEnded(id, true);
     setBoard((b) => cleared(b, id));
   };
@@ -446,8 +464,10 @@ export function createTabs(
     hands.forget(id);
     for (const forget of closeHooks) forget(id);
     inputs.lastState.delete(id);
+    setComing(id, false);
   };
-  const close = (id: TabId) => {
+  /** Drops the tab without a way back, as for one that never got to open. */
+  const discard = (id: TabId) => {
     const closing = tabById(id);
     if (!closing) return;
     const fromSetup = closing.projectId === null;
@@ -461,7 +481,13 @@ export function createTabs(
     statuses.refresh(accountsOf([closing]));
     setup.recheckPrograms();
   };
+  /** The user's own close, which the reopen key can undo. */
+  const close = (id: TabId) => {
+    closedTabs.add(closedFrom(kept(tree()), id));
+    discard(id);
+  };
   const forgetProject = (id: ProjectId) => {
+    closedTabs.forgetProject(id);
     const gone = tree().tabs.filter((t) => t.projectId === id);
     const next = removeProject(tree(), id);
     const current = active();
@@ -490,8 +516,27 @@ export function createTabs(
     treeError,
     treeNotice,
     saveError: () => callError() ?? writeError(),
-    /** Settles once every tree change queued so far is saved. */
-    saved: () => saving,
+    /** Settles once every tree change queued so far is saved, and rejects when the core didn't take the last; a failed save is tried again first. */
+    saved: () => {
+      if (untrack(callError) !== undefined) save(untrack(() => kept(tree())));
+      return lastSave;
+    },
+    /** Tells the core at once when a closed tab can't come back any more, as nothing in the tree changed. */
+    tellClosed: () => {
+      const now = closedTabs.ids();
+      if (coreKeeps.some((id) => !now.includes(id)))
+        save(untrack(() => kept(tree())));
+    },
+    /** Holds a new tab stopped until what its closed one had is in it. */
+    holdBack: (id: TabId) => {
+      setRun(id, 0);
+      setComing(id, true);
+    },
+    letStart: (id: TabId) => {
+      setComing(id, false);
+      setRun(id, 1);
+    },
+    comingBack,
     tabIds,
     tabById,
     titleOf: (id: TabId) => {
@@ -569,6 +614,8 @@ export function createTabs(
       closeHooks.push(forget);
     },
     close,
+    discard,
+    closedTabs,
     forgetProject,
   };
 }

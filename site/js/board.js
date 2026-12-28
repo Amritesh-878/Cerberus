@@ -174,8 +174,9 @@
     (k) => `Not lit. ${k} is happy that way.`,
     (k) => `${k} is free, if you'd like to move a shortcut there.`,
   ];
-  // On a phone only the lit keys and a few of the talkers fit.
-  const SMALL = ["F5", "0", "Caps", "S"];
+
+  // What fits on the key when the whole keyboard is as wide as a phone.
+  const SHORT = { Backspace: "Bksp", Option: "Opt", Space: "" };
 
   const caps = [];
   let shrugs = 0;
@@ -235,12 +236,16 @@
         "button",
         {
           type: "button",
-          class: `cap${lit ? " lit" : ""}${lit || SMALL.includes(name) ? "" : " wide-only"}`,
+          class: `cap${lit ? " lit" : ""}${name.length > 1 ? " word" : ""}`,
           c: lit ? COLOURS[lit[3]] : undefined,
           "aria-label": lit ? `${lit[0]}: ${lit[1]}` : name,
           tabindex: "-1",
         },
-        h("span", null, name === "Space" ? "" : name),
+        h(
+          "span",
+          { "data-short": SHORT[name] ?? name },
+          name === "Space" ? "" : name,
+        ),
       );
       el.style.setProperty("--w", width);
       const cap = { name, el, lit: Boolean(lit) };

@@ -364,6 +364,7 @@ const IDLE_WORK: TabWork = {
   unchecked: false,
   unseen: false,
   marks: [],
+  line: null,
 };
 
 test("a server the core sees asks before the chat moves, with live cards off too", async () => {
@@ -633,6 +634,7 @@ test("Tab stays inside the close question with Edit environment open below it", 
       unchecked: false,
       unseen: false,
       marks: [],
+      line: null,
     },
   ];
   await emitEvent("window-close", { check: 1, work });

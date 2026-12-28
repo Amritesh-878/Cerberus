@@ -92,6 +92,20 @@ const demo = (() => {
     ],
   ];
 
+  /** Each chat's checklist as it is first seen: a text, and whether it is ticked. */
+  const LISTS = {
+    planner: [
+      ["Write the tax line up as TASK-012", true],
+      ["Try a cart with no tax", false],
+      ["Ask who rounds the old invoices", false],
+    ],
+    coder: [["Run the tests once more after the review", false]],
+    api: [
+      ["Find out why sign-ins fail", true],
+      ["Set the test server's clock", false],
+    ],
+  };
+
   const fresh = () => ({
     tabs: [
       {
@@ -135,7 +149,11 @@ const demo = (() => {
   let pop = null;
   let drawnPop = null;
   let opener = {};
-  let view = "chat";
+  // A phone sees the whole window until something is tapped.
+  let view = "all";
+  /** The feature last pointed at or run, whose part of the window a phone shows. */
+  let look = "";
+  let leaving = false;
   let dead = "";
   // True while the page lies in pieces: what they fly back to must not change meanwhile.
   let broken = false;
@@ -153,6 +171,8 @@ const demo = (() => {
 
   const tab = (id) => s.tabs.find((t) => t.id === id);
   const active = () => tab(s.active);
+  const listOf = (t) => (t.list ??= structuredClone(LISTS[t.id] ?? []));
+  const ticked = (list) => list.filter(([, done]) => done).length;
   const top = (t) => (t?.parent ? tab(t.parent) : t);
 
   /* ---------- kept for this browser tab, so a reload brings the tabs back ---------- */
@@ -613,6 +633,15 @@ const demo = (() => {
     dead = "Cerberus closed unexpectedly.";
   }
 
+  function addCheck(t, field) {
+    const text = field.value.trim();
+    if (!text) return;
+    listOf(t).push([text, false]);
+    focus = "check-add";
+    draw();
+    root.querySelector(".checks ul").scrollTop = 1e4;
+  }
+
   /* ---------- drawing ---------- */
 
   const glyph = (account) => {
@@ -873,6 +902,26 @@ const demo = (() => {
           h("em", null, "Branch"),
           h("span", null, t.branch ?? "main"),
         ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "row",
+            "data-key": "checklist",
+            onclick: () => {
+              pop = { kind: "checklist", tab: t.id };
+              draw();
+            },
+          },
+          h("em", null, "Checklist"),
+          h(
+            "span",
+            null,
+            listOf(t).length
+              ? `${ticked(listOf(t))} of ${listOf(t).length}`
+              : "Empty",
+          ),
+        ),
         p.id === "planner"
           ? button("Start a task…", () => begin("task"), "mini", "task")
           : null,
@@ -1023,6 +1072,62 @@ const demo = (() => {
         ),
       );
     }
+    if (pop.kind === "checklist") {
+      const t = tab(pop.tab);
+      const list = listOf(t);
+      const field = h("input", {
+        type: "text",
+        placeholder: "Add an item",
+        "aria-label": "Add an item",
+        autocomplete: "off",
+        maxlength: 80,
+        "data-key": "check-add",
+        onkeydown: (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          addCheck(t, field);
+        },
+      });
+      return box(
+        "Checklist",
+        "checks",
+        h("h3", null, "Checklist"),
+        list.length
+          ? h(
+              "ul",
+              { "data-scroll": "checks" },
+              list.map((item, i) =>
+                h(
+                  "li",
+                  null,
+                  h(
+                    "label",
+                    { class: item[1] ? "done" : undefined },
+                    h("input", {
+                      type: "checkbox",
+                      checked: item[1],
+                      "data-key": `check-${i}`,
+                      onchange: () => {
+                        item[1] = !item[1];
+                        draw();
+                      },
+                    }),
+                    h("span", null, item[0]),
+                  ),
+                ),
+              ),
+            )
+          : h("p", null, "Nothing here yet."),
+        h(
+          "div",
+          { class: "add" },
+          field,
+          button("Add", () => addCheck(t, field), "mini"),
+        ),
+        h("p", null, "In the app, Claude can see and change this list too."),
+        h("div", { class: "btns" }, button("Close", close)),
+      );
+    }
     const hits = h("div", { class: "hits", role: "status" });
     const fill = () => {
       const words = pop.words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1090,6 +1195,132 @@ const demo = (() => {
     }
   }
 
+  /* ---------- a phone sees the whole window small, and close up where something is tapped ---------- */
+
+  const parts = h("div", {
+    class: "views",
+    role: "group",
+    "aria-label": "Part of the window",
+  });
+  const win = h("div", { class: "win" });
+  const cam = h("div", { class: "cam" }, win);
+  root.append(parts, cam);
+  const SIDES = { left: 208, right: 236 };
+  const SPOTS = {
+    limit: '[data-spot="limit"]',
+    task: '[data-key="task"]',
+    services: '[data-spot="services"]',
+  };
+  let scale = 1;
+
+  /** An element's place in the window, whatever the window's scale is at the moment. */
+  function placeOf(el) {
+    let x = 0;
+    let y = 0;
+    for (let at = el; at && at !== win; at = at.offsetParent) {
+      x += at.offsetLeft;
+      y += at.offsetTop - (at === el ? el.parentElement.scrollTop : 0);
+    }
+    return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+  }
+
+  /** Moves the window under the camera: all of it, or one part at its real size. */
+  function frame(cut) {
+    const small = root.clientWidth <= 700;
+    root.classList.toggle("small", small);
+    scale = 1;
+    if (!small) return win.removeAttribute("style");
+    const width = cam.clientWidth;
+    const height = cam.clientHeight;
+    const whole = SIDES.left + width + SIDES.right;
+    const tall = Math.max(height, (height * whole) / width);
+    win.style.width = `${whole}px`;
+    win.style.height = `${tall}px`;
+    cam.style.setProperty("--cam", `${height}px`);
+    const box = win.querySelector(".pop");
+    const spot = SPOTS[look] && win.querySelector(SPOTS[look]);
+    let to = { x: 0, y: 0 };
+    if (box) {
+      const at = placeOf(box);
+      to = { x: at.x + at.w / 2 - width / 2, y: at.y + at.h / 2 - height / 2 };
+    } else if (view === "all") scale = width / whole;
+    else if (view === "chat") {
+      const at = placeOf(
+        win.querySelector(".pane.shown") ?? win.querySelector(".main"),
+      );
+      to = { x: at.x + at.w / 2 - width / 2, y: tall };
+    } else {
+      const side = win.querySelector(view === "panel" ? ".panel" : ".sidebar");
+      const at = spot && side.contains(spot) ? placeOf(spot) : null;
+      to = {
+        x: view === "panel" ? whole : 0,
+        y: at ? at.y + at.h / 2 - height / 2 : 0,
+      };
+    }
+    const keep = (at, most) => Math.round(Math.max(0, Math.min(most, at)));
+    const x = scale < 1 ? 0 : keep(to.x, whole - width);
+    const y = scale < 1 ? 0 : keep(to.y, tall - height);
+    win.style.transition = cut ? "none" : "";
+    win.style.transform = `translate(${-x}px, ${-y}px) scale(${scale})`;
+  }
+  new ResizeObserver(() => frame(true)).observe(cam);
+
+  // From far away a tap goes closer, since nobody can hit a button that small.
+  cam.addEventListener(
+    "click",
+    (e) => {
+      if (scale === 1 || !e.detail) return;
+      e.preventDefault();
+      e.stopPropagation();
+      look = "";
+      view = e.target.closest(".sidebar")
+        ? "tabs"
+        : e.target.closest(".panel")
+          ? "panel"
+          : "chat";
+      draw();
+    },
+    true,
+  );
+  // The focus must never be somewhere the camera isn't.
+  let tabbed = false;
+  addEventListener("keydown", (e) => (tabbed = e.key === "Tab"), true);
+  cam.addEventListener("focusin", (e) => {
+    if (!tabbed || !root.classList.contains("small") || pop) return;
+    const part = e.target.closest(".sidebar")
+      ? "tabs"
+      : e.target.closest(".panel")
+        ? "panel"
+        : "chat";
+    if (part === view) return;
+    view = part;
+    look = "";
+    drawParts();
+    frame();
+  });
+
+  function drawParts() {
+    parts.replaceChildren(
+      ...[
+        ["all", "All of it"],
+        ["tabs", "Tabs"],
+        ["chat", "Chat"],
+        ["panel", "Panel"],
+      ].map(([id, label]) =>
+        h(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": String(view === id),
+            "data-key": `view-${id}`,
+            onclick: () => ((view = id), (look = ""), draw()),
+          },
+          label,
+        ),
+      ),
+    );
+  }
+
   /** Draws everything again, keeping the focus, the caret, the scroll and the moving bars. */
   function draw() {
     if (broken) return;
@@ -1111,47 +1342,29 @@ const demo = (() => {
     );
     focus = "";
 
-    root.replaceChildren(
-      h(
-        "div",
-        { class: "views", role: "group", "aria-label": "Part of the window" },
-        [
-          ["tabs", "Tabs"],
-          ["chat", "Chat"],
-          ["panel", "Usage"],
-        ].map(([id, label]) =>
-          h(
-            "button",
-            {
-              type: "button",
-              "aria-pressed": String(view === id),
-              "data-key": `view-${id}`,
-              onclick: () => ((view = id), draw()),
-            },
-            label,
-          ),
-        ),
-      ),
-      h(
-        "div",
-        {
-          class: `body${s.split?.includes(s.active) ? " no-panel" : ""}`,
-          "data-view": view,
-        },
-        sidebar(),
-        main(),
-        panel(),
-      ),
+    drawParts();
+    win.replaceChildren(
       ...[
+        h(
+          "div",
+          { class: `body${s.split?.includes(s.active) ? " no-panel" : ""}` },
+          sidebar(),
+          main(),
+          panel(),
+        ),
         popup(),
-        dead ? h("div", { class: "dead", role: "status" }, dead) : null,
       ].filter(Boolean),
     );
+    root.querySelector(".dead")?.remove();
+    if (dead) root.append(h("div", { class: "dead", role: "status" }, dead));
 
     for (const log of root.querySelectorAll(".log"))
       log.scrollTop = log.scrollHeight;
-    for (const [name, at] of scrolls)
-      root.querySelector(`[data-scroll="${name}"]`).scrollTop = at;
+    for (const [name, at] of scrolls) {
+      const el = root.querySelector(`[data-scroll="${name}"]`);
+      if (el) el.scrollTop = at;
+    }
+    frame();
     [...root.querySelectorAll(".track i")].forEach((el, i) => {
       const now = el.style.width;
       if (widths[i] === undefined || widths[i] === now) return;
@@ -1186,8 +1399,20 @@ const demo = (() => {
     crash,
   };
   function begin(name, words, how) {
-    if (dead) return false;
+    if (dead || leaving) return false;
+    // The page breaks into pieces of the size they are on screen, so the camera goes close first.
+    if (name === "crash" && scale < 1) {
+      view = "tabs";
+      leaving = true;
+      draw();
+      later(520, () => {
+        leaving = false;
+        begin(name, words, how);
+      });
+      return true;
+    }
     done.add(name);
+    look = name;
     delete root.dataset.spot;
     emit("feature", name);
     ACTIONS[name](words, how);
@@ -1201,6 +1426,7 @@ const demo = (() => {
     s.split = null;
     waiting = false;
     if (name === "crash") rubble.warmUp();
+    look = name;
     root.dataset.spot = name;
     view = { limit: "panel", task: "panel", message: "chat" }[name] ?? "tabs";
     if (["limit", "message", "task"].includes(name)) planner();
@@ -1215,7 +1441,7 @@ const demo = (() => {
 
   /** The command to suggest now: the next step of what is on screen, else the next feature. */
   function next(wanted) {
-    if (dead) return "";
+    if (dead || leaving) return "";
     if (wanted) return FIRST[wanted];
     if (waiting || s.tabs.some((t) => t.state === "busy")) return "";
     if (pop?.kind === "limit") return `move it to ${pop.free[0]}`;

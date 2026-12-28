@@ -1,3 +1,4 @@
+import type { FoundChat } from "./chatSearch";
 import { fuzzyWords, letterRanges, type Mark, wordsOf } from "./fuzzy";
 import { folderName, type TabId } from "./tree";
 
@@ -17,6 +18,8 @@ export interface TabEntry {
 export interface TabHit {
   tab: TabEntry;
   marks: Mark[];
+  /** The found chat it is listed for, when its own name didn't match. */
+  chat?: FoundChat;
 }
 
 /** Tabs where each word's letters appear in order in the title, project, folder name or account, best first; no words lists them all. */

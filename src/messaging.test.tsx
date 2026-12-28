@@ -78,6 +78,7 @@ test("an approved message shows both chats side by side on the target", async ()
     pending: [{ id: 1, from: 3, to: 6, text: "what is 2+2?" }],
     notes: [],
     senderGone: [],
+    services: [],
   });
   const root = await renderApp(() => SAVED, app.core);
   await open(root, "coder");
@@ -140,12 +141,18 @@ async function arrive(id: number, from: number, to: number): Promise<void> {
     pending: [{ id, from, to, text: "hi" }],
     notes: [],
     senderGone: [],
+    services: [],
   });
   await settle();
 }
 
 async function gone(): Promise<void> {
-  await emitEvent("bridge", { pending: [], notes: [], senderGone: [] });
+  await emitEvent("bridge", {
+    pending: [],
+    notes: [],
+    senderGone: [],
+    services: [],
+  });
   await settle();
 }
 
@@ -155,7 +162,12 @@ test("every delivered message opens or keeps its split, nothing else changes it,
   const root = await renderApp(() => SAVED, {
     ...pty.core,
     tree_load: () => ({ tree: TWO_PROJECTS, notice: null }),
-    bridge_snapshot: () => ({ pending: [], notes: [], senderGone: [] }),
+    bridge_snapshot: () => ({
+      pending: [],
+      notes: [],
+      senderGone: [],
+      services: [],
+    }),
     bridge_decide: () => replies.shift(),
     bridge_type_in: () => null,
     bridge_discard: () => null,
@@ -233,6 +245,7 @@ test("closing the other half ends the split", async () => {
     pending: [{ id: 1, from: 3, to: 6, text: "hi" }],
     notes: [],
     senderGone: [],
+    services: [],
   });
   const root = await renderApp(() => SAVED, app.core);
   await open(root, "coder");
@@ -252,6 +265,7 @@ test("a tab's note says when messages are prefill only or off", async () => {
     pending: [],
     notes: [{ tab: 6, note: "prefillOnly", why: "version" }],
     senderGone: [],
+    services: [],
   });
   const root = await renderApp(() => SAVED, app.core);
 
@@ -269,6 +283,7 @@ test("a tab's note says when messages are prefill only or off", async () => {
     pending: [],
     notes: [{ tab: 3, note: "off" }],
     senderGone: [],
+    services: [],
   });
   await settle();
   expect(root.querySelector(".messages-note")?.textContent).toBe(
@@ -279,7 +294,7 @@ test("a tab's note says when messages are prefill only or off", async () => {
 test("a tab whose reply another chat read says so for a few seconds", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    const app = core({ pending: [], notes: [], senderGone: [] });
+    const app = core({ pending: [], notes: [], senderGone: [], services: [] });
     const root = await renderApp(() => SAVED, app.core);
     await open(root, "coder");
 
@@ -302,7 +317,7 @@ test("a tab whose reply another chat read says so for a few seconds", async () =
 test("a second read of the same tab outlives the first one's timer", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    const app = core({ pending: [], notes: [], senderGone: [] });
+    const app = core({ pending: [], notes: [], senderGone: [], services: [] });
     const root = await renderApp(() => SAVED, app.core);
     await open(root, "coder");
     const line = () => root.querySelector(".messages-note")?.textContent;
@@ -324,7 +339,7 @@ test("a second read of the same tab outlives the first one's timer", async () =>
 });
 
 test("a new waiting message from the core shows in the popup", async () => {
-  const app = core({ pending: [], notes: [], senderGone: [] });
+  const app = core({ pending: [], notes: [], senderGone: [], services: [] });
   const root = await renderApp(() => SAVED, app.core);
   expect(root.querySelector(".approval")).toBeNull();
 
@@ -335,6 +350,7 @@ test("a new waiting message from the core shows in the popup", async () => {
     ],
     notes: [],
     senderGone: [],
+    services: [],
   });
   await settle();
 
@@ -349,11 +365,17 @@ test("the popup says so when the chat that sent its message is gone", async () =
     pending: [{ id: 1, from: 3, to: 6, text: "hi" }],
     notes: [],
     senderGone: [],
+    services: [],
   });
   const root = await renderApp(() => SAVED, app.core);
   expect(root.querySelector(".approval-text")).not.toBeNull();
 
-  await emitEvent("bridge", { pending: [], notes: [], senderGone: [1] });
+  await emitEvent("bridge", {
+    pending: [],
+    notes: [],
+    senderGone: [1],
+    services: [],
+  });
   await settle();
 
   expect(root.querySelector(".approval")?.textContent).toContain(

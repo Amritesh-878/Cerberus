@@ -439,6 +439,15 @@
   background: var(--control);
 }
 
+/* The browser adds 4px of its own, so its words start where a text field's do. */
+select.input {
+  padding-left: var(--space-1);
+}
+
+select.input.on-page {
+  padding-left: var(--space-2);
+}
+
 textarea.input {
   height: auto;
   padding: var(--space-1-half) var(--space-2);

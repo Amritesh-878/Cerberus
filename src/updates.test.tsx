@@ -216,6 +216,7 @@ test("the two steps have their own names, and the second takes the keyboard and 
           unchecked: false,
           unseen: false,
           marks: ["task a", "task b"],
+          line: null,
         },
       ],
     }),

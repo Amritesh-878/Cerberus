@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
+import { createBriefly } from "./briefly";
+
 export type ServiceId = number;
 
 export type Phase =
@@ -130,6 +132,22 @@ export function devServerDraft(draft: Draft): Draft {
   };
 }
 
+/** How long a row says that a chat started or stopped it. */
+export const BY_SHOWN_MS = 30_000;
+
+interface ByChat {
+  service: ServiceId;
+  did: "started" | "stopped" | "restarted";
+  /** The chat's tab, as "account · project / tab". */
+  by: string;
+}
+
+const DID = {
+  started: "Started",
+  stopped: "Stopped",
+  restarted: "Restarted",
+} as const;
+
 /** The core's latest list, kept current from its `services` events. */
 export function createServicesFeed() {
   const [view, setStore] = createStore<ServicesView>({
@@ -154,12 +172,18 @@ export function createServicesFeed() {
       console.error("could not read the services:", error);
     },
   );
-  onCleanup(() => {
-    void changes.then((stop) => {
-      stop();
-    });
+  const byChat = createBriefly(BY_SHOWN_MS);
+  const acts = listen<ByChat>("service-by", ({ payload }) => {
+    byChat.say(payload.service, `${DID[payload.did]} by ${payload.by}`);
   });
-  return { view: () => view, set: setView };
+  onCleanup(() => {
+    for (const listening of [changes, acts]) {
+      void listening.then((stop) => {
+        stop();
+      });
+    }
+  });
+  return { view: () => view, set: setView, byChat: byChat.said };
 }
 
 export function addService(draft: Draft): Promise<ServicesView> {
