@@ -92,6 +92,20 @@ const demo = (() => {
     ],
   ];
 
+  /** Each chat's checklist as it is first seen: a text, and whether it is ticked. */
+  const LISTS = {
+    planner: [
+      ["Write the tax line up as TASK-012", true],
+      ["Try a cart with no tax", false],
+      ["Ask who rounds the old invoices", false],
+    ],
+    coder: [["Run the tests once more after the review", false]],
+    api: [
+      ["Find out why sign-ins fail", true],
+      ["Set the test server's clock", false],
+    ],
+  };
+
   const fresh = () => ({
     tabs: [
       {
@@ -135,12 +149,11 @@ const demo = (() => {
   let pop = null;
   let drawnPop = null;
   let opener = {};
+  // A phone sees the whole window until something is tapped.
   let view = "all";
   /** The feature last pointed at or run, whose part of the window a phone shows. */
   let look = "";
   let leaving = false;
-  /** Whether the visitor has picked a part of the window. */
-  let moved = false;
   let dead = "";
   // True while the page lies in pieces: what they fly back to must not change meanwhile.
   let broken = false;
@@ -158,6 +171,8 @@ const demo = (() => {
 
   const tab = (id) => s.tabs.find((t) => t.id === id);
   const active = () => tab(s.active);
+  const listOf = (t) => (t.list ??= structuredClone(LISTS[t.id] ?? []));
+  const ticked = (list) => list.filter(([, done]) => done).length;
   const top = (t) => (t?.parent ? tab(t.parent) : t);
 
   /* ---------- kept for this browser tab, so a reload brings the tabs back ---------- */
@@ -618,6 +633,15 @@ const demo = (() => {
     dead = "Cerberus closed unexpectedly.";
   }
 
+  function addCheck(t, field) {
+    const text = field.value.trim();
+    if (!text) return;
+    listOf(t).push([text, false]);
+    focus = "check-add";
+    draw();
+    root.querySelector(".checks ul").scrollTop = 1e4;
+  }
+
   /* ---------- drawing ---------- */
 
   const glyph = (account) => {
@@ -878,6 +902,26 @@ const demo = (() => {
           h("em", null, "Branch"),
           h("span", null, t.branch ?? "main"),
         ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "row",
+            "data-key": "checklist",
+            onclick: () => {
+              pop = { kind: "checklist", tab: t.id };
+              draw();
+            },
+          },
+          h("em", null, "Checklist"),
+          h(
+            "span",
+            null,
+            listOf(t).length
+              ? `${ticked(listOf(t))} of ${listOf(t).length}`
+              : "Empty",
+          ),
+        ),
         p.id === "planner"
           ? button("Start a task…", () => begin("task"), "mini", "task")
           : null,
@@ -1028,6 +1072,62 @@ const demo = (() => {
         ),
       );
     }
+    if (pop.kind === "checklist") {
+      const t = tab(pop.tab);
+      const list = listOf(t);
+      const field = h("input", {
+        type: "text",
+        placeholder: "Add an item",
+        "aria-label": "Add an item",
+        autocomplete: "off",
+        maxlength: 80,
+        "data-key": "check-add",
+        onkeydown: (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          addCheck(t, field);
+        },
+      });
+      return box(
+        "Checklist",
+        "checks",
+        h("h3", null, "Checklist"),
+        list.length
+          ? h(
+              "ul",
+              { "data-scroll": "checks" },
+              list.map((item, i) =>
+                h(
+                  "li",
+                  null,
+                  h(
+                    "label",
+                    { class: item[1] ? "done" : undefined },
+                    h("input", {
+                      type: "checkbox",
+                      checked: item[1],
+                      "data-key": `check-${i}`,
+                      onchange: () => {
+                        item[1] = !item[1];
+                        draw();
+                      },
+                    }),
+                    h("span", null, item[0]),
+                  ),
+                ),
+              ),
+            )
+          : h("p", null, "Nothing here yet."),
+        h(
+          "div",
+          { class: "add" },
+          field,
+          button("Add", () => addCheck(t, field), "mini"),
+        ),
+        h("p", null, "In the app, Claude can see and change this list too."),
+        h("div", { class: "btns" }, button("Close", close)),
+      );
+    }
     const hits = h("div", { class: "hits", role: "status" });
     const fill = () => {
       const words = pop.words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1095,7 +1195,7 @@ const demo = (() => {
     }
   }
 
-  /* ---------- a phone sees the whole window small, and close up where something happens ---------- */
+  /* ---------- a phone sees the whole window small, and close up where something is tapped ---------- */
 
   const parts = h("div", {
     class: "views",
@@ -1164,24 +1264,6 @@ const demo = (() => {
     win.style.transform = `translate(${-x}px, ${-y}px) scale(${scale})`;
   }
   new ResizeObserver(() => frame(true)).observe(cam);
-  // The whole window is only the opening picture: its words are too small to read, so the camera soon goes close.
-  const opening = new IntersectionObserver(
-    (entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      opening.disconnect();
-      if (still.matches) return closer();
-      setTimeout(closer, 1500);
-    },
-    { threshold: 0.7 },
-  );
-  opening.observe(cam);
-  /** Unless the visitor was quicker. */
-  function closer() {
-    if (scale === 1 || moved) return;
-    view = "chat";
-    drawParts();
-    frame();
-  }
 
   // From far away a tap goes closer, since nobody can hit a button that small.
   cam.addEventListener(
@@ -1231,7 +1313,7 @@ const demo = (() => {
             type: "button",
             "aria-pressed": String(view === id),
             "data-key": `view-${id}`,
-            onclick: () => ((view = id), (look = ""), (moved = true), draw()),
+            onclick: () => ((view = id), (look = ""), draw()),
           },
           label,
         ),
@@ -1278,8 +1360,10 @@ const demo = (() => {
 
     for (const log of root.querySelectorAll(".log"))
       log.scrollTop = log.scrollHeight;
-    for (const [name, at] of scrolls)
-      root.querySelector(`[data-scroll="${name}"]`).scrollTop = at;
+    for (const [name, at] of scrolls) {
+      const el = root.querySelector(`[data-scroll="${name}"]`);
+      if (el) el.scrollTop = at;
+    }
     frame();
     [...root.querySelectorAll(".track i")].forEach((el, i) => {
       const now = el.style.width;
