@@ -6,6 +6,8 @@ use std::io::{self, Read as _, Seek, SeekFrom};
 use memchr::memmem;
 use serde::Deserialize;
 
+use crate::sessions::is_project_of;
+
 /// A line longer than this is a paste or an image, not a message worth searching, so it is skipped.
 pub const MOST_LINE: usize = 4 * 1024 * 1024;
 const MOST_TITLE: usize = 100;
@@ -213,6 +215,21 @@ pub fn meta_of(file: &mut (impl io::Read + Seek), len: u64) -> io::Result<Meta> 
     Ok(meta)
 }
 
+/// The newest folder the chat worked in whose chats are kept in `project`, since a moved chat still begins with its old one.
+pub fn folder_in(
+    file: &mut (impl io::Read + Seek),
+    len: u64,
+    project: &str,
+) -> io::Result<Option<String>> {
+    from_an_end(file, len, End::Finish, |bytes, _| {
+        bytes
+            .rsplit(|&b| b == b'\n')
+            .filter(|line| memmem::find(line, b"\"cwd\"").is_some())
+            .filter_map(|line| record(line)?.cwd)
+            .find(|cwd| is_project_of(project, cwd))
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum End {
     Start,
@@ -399,7 +416,13 @@ fn record(line: &[u8]) -> Option<RecordIn> {
 }
 
 /// Reads a whole transcript, asking `cancelled` between lines so a new keystroke stops it soon.
-pub fn read(bytes: &[u8], query: &Query, cancelled: &dyn Fn() -> bool) -> Option<Read> {
+/// `folder` is the one the list shows; without it the chat's first one counts.
+pub fn read(
+    bytes: &[u8],
+    folder: Option<&str>,
+    query: &Query,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Read> {
     let mut meta = Meta::default();
     let mut first_user: Option<String> = None;
     let mut found = vec![Hit::Missing; query.words.len()];
@@ -443,6 +466,9 @@ pub fn read(bytes: &[u8], query: &Query, cancelled: &dyn Fn() -> bool) -> Option
     }
     if meta.title.is_none() {
         meta.title = first_user;
+    }
+    if let Some(folder) = folder {
+        meta.folder = Some(folder.to_owned());
     }
     for field in [meta.title.clone(), meta.folder.clone()]
         .into_iter()
@@ -609,7 +635,7 @@ pub(crate) mod tests {
     }
 
     fn read_fake(query: &str) -> Read {
-        read(FAKE_CHAT.as_bytes(), &Query::new(query), &never).unwrap()
+        read(FAKE_CHAT.as_bytes(), None, &Query::new(query), &never).unwrap()
     }
 
     #[test]
@@ -633,7 +659,7 @@ pub(crate) mod tests {
             r#"{"type":"summary","summary":"Login redirect fix","leafUuid":"x"}"#
         );
 
-        let found = read(with_summary.as_bytes(), &Query::new(""), &never).unwrap();
+        let found = read(with_summary.as_bytes(), None, &Query::new(""), &never).unwrap();
 
         assert_eq!(found.meta.title.as_deref(), Some("Login redirect fix"));
     }
@@ -747,7 +773,7 @@ pub(crate) mod tests {
             "a ".repeat(60),
             " b".repeat(60)
         );
-        let cut = read(long.as_bytes(), &Query::new("needle"), &never)
+        let cut = read(long.as_bytes(), None, &Query::new("needle"), &never)
             .unwrap()
             .snippet
             .unwrap();
@@ -767,7 +793,7 @@ pub(crate) mod tests {
             )
         );
 
-        let found = read(huge.as_bytes(), &Query::new("dashboard"), &never).unwrap();
+        let found = read(huge.as_bytes(), None, &Query::new("dashboard"), &never).unwrap();
 
         assert!(found.matched);
         assert_eq!(
@@ -861,7 +887,9 @@ pub(crate) mod tests {
         assert_eq!(quick.last, epoch_ms("2026-11-02T09:30:00.000Z"));
         assert_eq!(
             quick,
-            read(chat.as_bytes(), &Query::new(""), &never).unwrap().meta
+            read(chat.as_bytes(), None, &Query::new(""), &never)
+                .unwrap()
+                .meta
         );
     }
 
@@ -964,7 +992,7 @@ pub(crate) mod tests {
             let chat = format!(r#"{{"type":"user","message":{{"content":"{text}"}}}}"#);
             for typo in &typos {
                 let query = Query::new(typo);
-                let found = read(chat.as_bytes(), &query, &never).unwrap();
+                let found = read(chat.as_bytes(), None, &query, &never).unwrap();
                 assert!(found.matched, "{typo} in {text}");
                 assert!(holds_any(chat.as_bytes(), &query), "{typo} in {text}");
             }
@@ -974,7 +1002,7 @@ pub(crate) mod tests {
     #[test]
     fn a_cancel_stops_the_read() {
         assert_eq!(
-            read(FAKE_CHAT.as_bytes(), &Query::new("login"), &|| true),
+            read(FAKE_CHAT.as_bytes(), None, &Query::new("login"), &|| true),
             None
         );
     }

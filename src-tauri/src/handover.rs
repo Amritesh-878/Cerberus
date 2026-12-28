@@ -8,7 +8,9 @@ use serde::{Serialize, Serializer};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
 use crate::saved::{Saved, TabId};
-use crate::sessions::carry::{CarryError, bring_newest, copy_chat, copy_newest, copy_to_folder};
+use crate::sessions::carry::{
+    CarryError, bring_newest, copy_chat, copy_newest, copy_to_folder, settle_newest,
+};
 use crate::sessions::procs::Probes;
 use crate::sessions::{Cli, newest_chat};
 
@@ -336,6 +338,12 @@ pub fn take_chat(
     let _taking = TAKING.lock().unwrap_or_else(PoisonError::into_inner);
     copy_newest(&source, &to, &cwd, id, &running.probes.running_by)?;
     Ok(())
+}
+
+/// Readies the newest copy of a found chat for a tab that resumes it in `cwd` on the account at `home`.
+pub fn ready_found(home: &Path, cwd: &str, id: &str) -> Result<(), CarryError> {
+    let _taking = TAKING.lock().unwrap_or_else(PoisonError::into_inner);
+    settle_newest(home, cwd, id, &Probes::SYSTEM.running_by)
 }
 
 /// Readies a stopped tab to resume its chat as a Claude tab once its shell, and the `claude` started in it, have ended.

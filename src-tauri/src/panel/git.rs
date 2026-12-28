@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use crate::live::files::is_private;
@@ -44,6 +45,57 @@ pub struct Branch {
     pub gone: bool,
 }
 
+/// What a worktree's folder holds that no commit does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Loose {
+    /// Uncommitted or untracked files.
+    pub dirty: bool,
+    /// Files and folders git ignores, but for those a build or an install makes again.
+    pub ignored: Vec<String>,
+}
+
+/// How `git worktree remove` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Done,
+    /// Git answered that it did not, or not all of it.
+    Refused,
+    /// Git was stopped or gave no answer, so it may have been half way.
+    Unfinished,
+}
+
+/// Folders that a build, an install or a test run makes again.
+const MADE_AGAIN: [&str; 9] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".venv",
+    "__pycache__",
+    ".next",
+    "coverage",
+    ".turbo",
+];
+
+/// Whether an ignored path, as git lists it with `/` after a folder, is or lies in a folder that can be made again.
+fn made_again(path: &str) -> bool {
+    let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
+    folders.split('/').any(|name| MADE_AGAIN.contains(&name))
+}
+
+/// Reads `git status --porcelain -z --ignored`.
+fn loose(out: &str) -> Loose {
+    let mut found = Loose::default();
+    for entry in out.split('\0').filter(|entry| !entry.is_empty()) {
+        match entry.strip_prefix("!! ") {
+            Some(path) if made_again(path) => {}
+            Some(path) => found.ignored.push(path.to_owned()),
+            None => found.dirty = true,
+        }
+    }
+    found
+}
+
 pub struct Git {
     program: PathBuf,
 }
@@ -55,10 +107,16 @@ impl Git {
 
     /// Runs in `folder` with no shell and no prompt; `None` for any failure, which callers read as "not known".
     fn output(&self, folder: &Path, args: &[&str]) -> Option<String> {
-        self.output_within(folder, args, TIMEOUT)
+        let ran = run(self.command(folder, args), TIMEOUT).ok()?;
+        // Only line ends go, since a record can end in a tab-separated empty field.
+        ran.success.then(|| {
+            String::from_utf8_lossy(&ran.stdout)
+                .trim_end_matches(['\r', '\n'])
+                .to_owned()
+        })
     }
 
-    fn output_within(&self, folder: &Path, args: &[&str], timeout: Duration) -> Option<String> {
+    fn command(&self, folder: &Path, args: &[&str]) -> Command {
         let mut command = crate::user_env::command(&self.program);
         command
             .args(args)
@@ -66,13 +124,7 @@ impl Git {
             // Read-only callers must not take the index lock a commit in a terminal is waiting for.
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0");
-        let ran = run(command, timeout).ok()?;
-        // Only line ends go, since a record can end in a tab-separated empty field.
-        ran.success.then(|| {
-            String::from_utf8_lossy(&ran.stdout)
-                .trim_end_matches(['\r', '\n'])
-                .to_owned()
-        })
+        command
     }
 
     /// The file's committed version, raw; `None` outside a repo, for an untracked file, over `most` bytes, or on any failure.
@@ -100,13 +152,7 @@ impl Git {
     }
 
     fn in_folder(&self, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
-        let mut command = crate::user_env::command(&self.program);
-        command
-            .args(args)
-            .current_dir(folder)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0");
-        let ran = run(command, TIMEOUT).ok()?;
+        let ran = run(self.command(folder, args), TIMEOUT).ok()?;
         ran.success.then_some(ran.stdout)
     }
 
@@ -248,13 +294,19 @@ impl Git {
         self.output(folder, &["worktree", "list", "--porcelain", "-z"])
     }
 
-    /// Whether the worktree has uncommitted or untracked files; `None` when git cannot tell.
-    pub fn dirty(&self, worktree: &Path) -> Option<bool> {
+    /// What removing the worktree would delete that no commit has; `None` when git cannot tell.
+    pub fn loose(&self, worktree: &Path) -> Option<Loose> {
         self.output(
             worktree,
-            &["status", "--porcelain", "--untracked-files=normal"],
+            &[
+                "status",
+                "--porcelain",
+                "-z",
+                "--untracked-files=normal",
+                "--ignored=matching",
+            ],
         )
-        .map(|out| !out.is_empty())
+        .map(|out| loose(&out))
     }
 
     /// Each local branch's tip and whether the remote branch it tracked is gone.
@@ -292,11 +344,33 @@ impl Git {
             .is_some()
     }
 
+    /// Whether a branch, here or fetched, or a tag leads to `commit`; `None` when git cannot tell.
+    pub fn is_named(&self, folder: &Path, commit: &str) -> Option<bool> {
+        self.output(
+            folder,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(refname)",
+                "--contains",
+                commit,
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+            ],
+        )
+        .map(|out| !out.is_empty())
+    }
+
     /// `git worktree remove` without `--force`, so git itself also refuses a dirty or locked one.
-    pub fn remove_worktree(&self, from: &Path, worktree: &Path) -> bool {
+    pub fn remove_worktree(&self, from: &Path, worktree: &Path) -> Removal {
         let path = worktree.to_string_lossy();
-        self.output_within(from, &["worktree", "remove", "--", &path], REMOVE_TIMEOUT)
-            .is_some()
+        let command = self.command(from, &["worktree", "remove", "--", &path]);
+        match run(command, REMOVE_TIMEOUT) {
+            Ok(ran) if ran.success => Removal::Done,
+            Ok(_) => Removal::Refused,
+            Err(_) => Removal::Unfinished,
+        }
     }
 
     /// Deletes a local branch only while it still points at `tip`, then its tracking settings.
@@ -379,7 +453,6 @@ fn text_lines(path: &Path) -> u64 {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::fs;
-    use std::process::Command;
 
     use super::*;
     use crate::accounts::testdir::TestDir;
@@ -560,6 +633,24 @@ pub(crate) mod tests {
 
         assert_eq!(git().repo(dir.path()), None);
         assert!(git().head(dir.path()).is_none());
+    }
+
+    #[test]
+    fn ignored_files_are_told_from_changes_and_from_what_can_be_made_again() {
+        let out = "!! .env.local\0!! data/\0!! dist/a/\0!! node_modules/\0!! pkg/node_modules/\0\
+                   !! logs/build\0!! my target/x\0!! app/target/debug/x\0";
+
+        let found = loose(out);
+
+        assert!(!found.dirty);
+        assert_eq!(
+            found.ignored,
+            [".env.local", "data/", "logs/build", "my target/x"],
+            "a file only named like such a folder counts too"
+        );
+        assert!(loose("R  new.txt\0old.txt\0").dirty);
+        assert!(loose("?? new.txt\0!! .env\0").dirty);
+        assert_eq!(loose(""), Loose::default());
     }
 
     #[test]

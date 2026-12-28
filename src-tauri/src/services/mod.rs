@@ -2,6 +2,12 @@
 
 pub mod app;
 mod backoff;
+pub mod chat;
+#[cfg(test)]
+mod chat_tests;
+pub mod folders;
+mod lines;
+mod mask;
 mod output;
 mod run;
 pub mod store;
@@ -11,7 +17,7 @@ mod tree;
 mod url;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,9 +25,11 @@ use serde::Serialize;
 
 use crate::programs::ProgramChoice;
 use crate::pty::{PtyManager, SessionId};
+use crate::saved::TabId;
 use crate::services::backoff::Backoff;
+use crate::services::chat::{Did, START_WAIT};
 use crate::services::output::Output;
-use crate::services::store::{Draft, Saved, ServiceId, Store, StoreError};
+use crate::services::store::{Command, Draft, Saved, ServiceId, Store, StoreError};
 use crate::services::tree::Tree;
 use crate::services::url::{Finder, Rule};
 
@@ -30,6 +38,8 @@ pub trait Sink: Send + Sync + 'static {
     fn changed(&self, view: View);
     /// The shell to run in: the service's own pick if installed, else the Shell setting's.
     fn shell(&self, wanted: Option<&str>) -> Option<ProgramChoice>;
+    /// A tab's chat started or stopped it, so its row can say so.
+    fn by_chat(&self, service: ServiceId, did: Did, tab: TabId);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -87,6 +97,10 @@ struct Run {
     finder: Finder,
     backoff: Backoff,
     started: Instant,
+    /// The last run that ended by itself, by its generation, and its exit code.
+    exit: Option<(u64, Option<u32>)>,
+    /// Every command the kept output may echo, since an edit leaves the older lines there.
+    commands: Vec<Command>,
 }
 
 impl Run {
@@ -102,8 +116,76 @@ impl Run {
             finder: Finder::new(Rule::Local),
             backoff: Backoff::default(),
             started: Instant::now(),
+            exit: None,
+            commands: Vec::new(),
         }
     }
+}
+
+/// What a run held: its session and its programs, for `end`.
+type Cut = (Option<SessionId>, Option<Tree>);
+
+impl Run {
+    /// Marks it stopped, so a late exit, timer or line of it does nothing.
+    fn cut(&mut self) -> Cut {
+        self.generation += 1;
+        self.phase = Phase::Stopped;
+        self.url = None;
+        (self.session.take(), self.tree.take())
+    }
+
+    /// Drops what it printed, which belongs to the folder it ran in.
+    fn forget(&mut self) {
+        self.output = Output::default();
+        self.commands.clear();
+        self.problem = None;
+        self.exit = None;
+    }
+
+    /// `text` as a chat may read it.
+    fn hidden(&self, text: &str) -> String {
+        mask::hide_line(text, self.commands.iter().map(Command::text))
+    }
+}
+
+/// Who wants a run to begin, which decides whether one already there counts.
+#[derive(Debug, Clone, Copy)]
+enum Cause<'a> {
+    /// The user or a chat; one already on is left as it is.
+    Asked,
+    /// A chat, for the service as it runs in the folder that was checked; `again` restarts one already on.
+    Chat {
+        folder: Option<&'a Path>,
+        again: bool,
+    },
+    /// The wait after the run of this generation ended.
+    Again(u64),
+}
+
+/// What came of a start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Settled {
+    Address(String),
+    /// Running, with no address printed in time.
+    Quiet,
+    /// It ended by itself; `again` is whether it is being started once more.
+    Exited {
+        code: Option<u32>,
+        again: bool,
+    },
+    Failed(String),
+    /// Someone stopped or removed it meanwhile.
+    Stopped,
+    /// It runs in another folder now, which may not be the chat's to see.
+    Moved,
+    Closing,
+}
+
+/// A run to follow with `settle`, and whether this start began it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Begun {
+    pub generation: u64,
+    pub new: bool,
 }
 
 #[derive(Default)]
@@ -118,6 +200,13 @@ struct State {
     landing: usize,
 }
 
+impl State {
+    fn is_in(&self, id: ServiceId, folder: Option<&Path>) -> bool {
+        let service = self.saved.services.iter().find(|s| s.id == id);
+        service.is_some_and(|s| s.folder.as_deref() == folder)
+    }
+}
+
 // A spawn answers in milliseconds; past this the quit goes on without it.
 const LANDING_WAIT: Duration = Duration::from_secs(5);
 
@@ -128,6 +217,9 @@ struct Inner {
     sink: Box<dyn Sink>,
     state: Mutex<State>,
     landed: Condvar,
+    /// Woken by every change, for a start that waits to see what comes of it.
+    moved: Condvar,
+    start_wait: Duration,
 }
 
 #[derive(Clone)]
@@ -153,6 +245,8 @@ impl Services {
                     ..State::default()
                 }),
                 landed: Condvar::new(),
+                moved: Condvar::new(),
+                start_wait: START_WAIT,
             }),
         }
     }
@@ -177,25 +271,40 @@ impl Services {
         self.inner.view()
     }
 
+    /// Each saved service's name and folder, running or not; `None` when the saved list did not read whole.
+    pub fn folders(&self) -> Option<Vec<(String, PathBuf)>> {
+        self.inner.store.read_all().then(|| {
+            let home = &self.inner.home;
+            let state = self.inner.state();
+            let services = state.saved.services.iter();
+            services
+                .map(|s| (s.name.clone(), s.folder.as_ref().unwrap_or(home).clone()))
+                .collect()
+        })
+    }
+
     pub fn add(&self, draft: &Draft) -> Result<View, StoreError> {
-        {
-            let mut state = self.inner.state();
-            let service = state.saved.checked(draft, None)?;
-            let id = service.id;
-            let mut saved = state.saved.clone();
-            saved.services.push(service);
-            saved.next_id = id + 1;
-            // Saved first, so a failed write leaves nothing in memory that a restart would drop.
-            self.inner.store.save(&saved)?;
-            state.saved = saved;
-            state.runs.insert(id, Run::new());
-        }
+        self.add_one(draft)?;
         Ok(self.inner.changed())
+    }
+
+    fn add_one(&self, draft: &Draft) -> Result<ServiceId, StoreError> {
+        let mut state = self.inner.state();
+        let service = state.saved.checked(draft, None)?;
+        let id = service.id;
+        let mut saved = state.saved.clone();
+        saved.services.push(service);
+        saved.next_id = id + 1;
+        // Saved first, so a failed write leaves nothing in memory that a restart would drop.
+        self.inner.store.save(&saved)?;
+        state.saved = saved;
+        state.runs.insert(id, Run::new());
+        Ok(id)
     }
 
     /// A running service restarts with its new settings.
     pub fn update(&self, id: ServiceId, draft: &Draft) -> Result<View, StoreError> {
-        let was_on = {
+        let (was_on, cut) = {
             let mut state = self.inner.state();
             let service = state.saved.checked(draft, Some(id))?;
             let at = state
@@ -205,12 +314,24 @@ impl Services {
                 .position(|s| s.id == id)
                 .ok_or(StoreError::Gone)?;
             let mut saved = state.saved.clone();
+            let moved = saved.services[at].folder != service.folder;
             saved.services[at] = service;
             // A failed write keeps the old command, so no restart runs one that isn't saved.
             self.inner.store.save(&saved)?;
             state.saved = saved;
-            state.runs.get(&id).is_some_and(|r| r.phase.is_on())
+            let run = state.runs.get_mut(&id).ok_or(StoreError::Gone)?;
+            let was_on = run.phase.is_on();
+            // Cut under the same lock, so nothing the old folder's run still prints is kept for the new one's chats.
+            let cut = moved.then(|| {
+                let cut = run.cut();
+                run.forget();
+                cut
+            });
+            (was_on, cut)
         };
+        if let Some(cut) = cut {
+            self.inner.end(cut);
+        }
         if was_on {
             self.restart(id)?;
         }
@@ -240,16 +361,75 @@ impl Services {
     }
 
     pub fn start(&self, id: ServiceId) -> Result<View, StoreError> {
-        {
-            let mut state = self.inner.state();
-            let run = state.runs.get_mut(&id).ok_or(StoreError::Gone)?;
-            if matches!(run.phase, Phase::Starting | Phase::Running) {
-                return Ok(self.inner.view_of(&state));
+        self.begin(id, Cause::Asked)?;
+        Ok(self.inner.view())
+    }
+
+    /// Starts it unless it is on already.
+    fn begin(&self, id: ServiceId, cause: Cause) -> Result<Begun, StoreError> {
+        let new = Inner::launch(&self.inner, id, cause);
+        let begun = {
+            let state = self.inner.state();
+            let run = state.runs.get(&id).ok_or(StoreError::Gone)?;
+            Begun {
+                generation: new.unwrap_or(run.generation),
+                new: new.is_some(),
             }
-            run.backoff.reset();
+        };
+        if new.is_some() {
+            self.inner.changed();
         }
-        Inner::launch(&self.inner, id);
-        Ok(self.inner.changed())
+        Ok(begun)
+    }
+
+    /// Waits for an address or an end, until `wait` after the run began, while it stays in `folder`.
+    fn settle(
+        &self,
+        id: ServiceId,
+        folder: Option<&Path>,
+        begun: Begun,
+        wait: Duration,
+    ) -> Settled {
+        let mut generation = begun.generation;
+        let mut state = self.inner.state();
+        loop {
+            if state.closing {
+                return Settled::Closing;
+            }
+            let Some(run) = state.runs.get(&id) else {
+                return Settled::Stopped;
+            };
+            if !state.is_in(id, folder) {
+                return Settled::Moved;
+            }
+            if let Some((ended, code)) = run.exit
+                && ended >= generation
+            {
+                let again = run.phase.is_on();
+                return Settled::Exited { code, again };
+            }
+            if let Some(problem) = &run.problem {
+                return Settled::Failed(run.hidden(problem));
+            }
+            if let Some(url) = &run.url {
+                return Settled::Address(run.hidden(url));
+            }
+            if !run.phase.is_on() {
+                return Settled::Stopped;
+            }
+            // Someone restarted it, so the newer run is the one to follow.
+            generation = generation.max(run.generation);
+            let left = wait.saturating_sub(run.started.elapsed());
+            if left.is_zero() {
+                return Settled::Quiet;
+            }
+            state = self
+                .inner
+                .moved
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
     }
 
     pub fn stop(&self, id: ServiceId) -> Result<View, StoreError> {
@@ -321,6 +501,7 @@ impl Services {
                 .unwrap_or_else(PoisonError::into_inner);
             state.runs.keys().copied().collect()
         };
+        self.inner.moved.notify_all();
         for id in ids {
             self.inner.stop(id);
         }

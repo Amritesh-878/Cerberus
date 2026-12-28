@@ -1,18 +1,25 @@
 //! The app's side of messages between accounts: naming tabs, telling the webview, and its commands.
 
 use std::io;
+use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::accounts::{Accounts, AccountsError, Profiles};
 use crate::blocking::blocking;
+use crate::bridge::adding::Verdict;
 use crate::bridge::{Bridge, BridgeError, Decided, Decision, Hooks, Label, Snapshot};
 use crate::checklist::Checklists;
 use crate::checklist::chat::Changes;
 use crate::live::Live;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
+use crate::services::Services;
+use crate::services::chat::{Action, Added, Told, Wanted};
+use crate::services::store::{Draft, ServiceId, StoreError};
 use crate::work::Doings;
+
+const NO_TAB: &str = "This tab isn't saved, so it has no services.";
 
 pub struct AppHooks(pub AppHandle);
 
@@ -52,11 +59,57 @@ impl Hooks for AppHooks {
     }
 
     fn read_checklist(&self, tab: TabId) -> (String, bool) {
-        self.0.state::<Checklists>().read_by_chat(tab)
+        self.0.state::<Arc<Checklists>>().read_by_chat(tab)
     }
 
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
-        self.0.state::<Checklists>().changed_by_chat(tab, changes)
+        self.0
+            .state::<Arc<Checklists>>()
+            .changed_by_chat(tab, changes)
+    }
+
+    fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {
+        match self.0.state::<Saved>().folders(tab) {
+            Some(folders) => self
+                .0
+                .state::<Services>()
+                .read_by_chat(&folders, service, lines),
+            None => (NO_TAB.to_owned(), true),
+        }
+    }
+
+    fn control_service(&self, tab: TabId, service: ServiceId, action: Action) -> Told {
+        match self.0.state::<Saved>().folders(tab) {
+            Some(folders) => {
+                self.0
+                    .state::<Services>()
+                    .control_by_chat((tab, &folders), service, action)
+            }
+            None => (NO_TAB.to_owned(), true),
+        }
+    }
+
+    fn service_wanted(&self, tab: TabId, wanted: &Wanted) -> Result<Draft, String> {
+        let folders = self.0.state::<Saved>().folders(tab).ok_or(NO_TAB)?;
+        self.0.state::<Services>().proposed(&folders, wanted)
+    }
+
+    fn add_service(
+        &self,
+        tab: TabId,
+        asked: &Draft,
+        approved: &Draft,
+    ) -> Result<Added, StoreError> {
+        self.0
+            .state::<Services>()
+            .add_for_chat(tab, asked, approved)
+    }
+
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told {
+        let folders = self.0.state::<Saved>().folders(tab).unwrap_or_default();
+        self.0
+            .state::<Services>()
+            .added_for_chat(&folders, asked, added)
     }
 }
 
@@ -87,6 +140,16 @@ pub async fn bridge_decide(
         })
     })
     .await
+}
+
+/// Approve, change or reject a service a chat asks for; an approval saves it and starts it.
+#[tauri::command]
+pub async fn bridge_decide_service(
+    app: AppHandle,
+    id: u64,
+    verdict: Verdict,
+) -> Result<(), BridgeError> {
+    blocking(move || app.state::<Bridge>().decide_service(id, verdict)).await
 }
 
 /// Types an approved message that reached an inbox but never showed into the target's input.

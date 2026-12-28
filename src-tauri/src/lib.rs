@@ -27,6 +27,7 @@ mod quit;
 mod reach;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod relaunch;
+mod reopen;
 mod run;
 mod saved;
 mod services;
@@ -204,6 +205,8 @@ pub fn run() {
             commands::pty_kill,
             commands::resume_chat,
             commands::tab_new_chat,
+            reopen::closed_tab_open_in,
+            reopen::tab_bring_back,
             commands::tab_chat_size,
             commands::reopen_as_claude,
             commands::tab_env,
@@ -286,12 +289,14 @@ pub fn run() {
             cards::set_warn_at,
             messages::bridge_snapshot,
             messages::bridge_decide,
+            messages::bridge_decide_service,
             messages::bridge_discard,
             messages::bridge_type_in,
             open::launch::open_take,
             findchat::app::chat_find,
             findchat::app::chat_find_close,
             findchat::app::chat_resume,
+            findchat::app::chat_tab,
             services::app::services_view,
             services::app::service_add,
             services::app::service_update,

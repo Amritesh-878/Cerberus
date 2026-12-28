@@ -119,6 +119,16 @@ fn ask(args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
 
 /// Asks the `agy` already found, for a caller that has checked what it can do.
 pub fn ask_this(agy: &Path, args: &[&str], folder: Option<&Path>) -> Result<Vec<u8>, AgyError> {
+    ask_while(agy, args, folder, || true)
+}
+
+/// The same, ending `agy` as soon as its answer is no longer wanted.
+pub fn ask_while(
+    agy: &Path,
+    args: &[&str],
+    folder: Option<&Path>,
+    wanted: impl Fn() -> bool,
+) -> Result<Vec<u8>, AgyError> {
     let mut command = crate::user_env::command(agy);
     command.args(args);
     if let Some(folder) = folder {
@@ -128,7 +138,7 @@ pub fn ask_this(agy: &Path, args: &[&str], folder: Option<&Path>) -> Result<Vec<
         }
         command.current_dir(folder);
     }
-    let ran = crate::run::run(command, TIMEOUT).map_err(|_| AgyError::Failed)?;
+    let ran = crate::run::run_while(command, TIMEOUT, wanted).map_err(|_| AgyError::Failed)?;
     ran.success.then_some(ran.stdout).ok_or(AgyError::Failed)
 }
 

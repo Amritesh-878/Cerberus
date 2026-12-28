@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::panel::gh::{Pr, PrState};
 use crate::panel::git::Git;
-use crate::panel::worktrees::{self, TabFolders, Wanted, Worktree};
+use crate::panel::worktrees::{self, Held, Refusal, Wanted, Worktree};
 
 /// How often the projects that asked are swept, besides at start.
 pub const EVERY: Duration = Duration::from_secs(60 * 60);
@@ -30,6 +30,8 @@ impl CleanLog {
         // A panic elsewhere leaves the map whole, so poisoning is no reason to lose lines.
         let mut all = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = all.entry(repo.to_owned()).or_default();
+        // One that can't go is tried every hour, and says so once.
+        kept.retain(|line| !lines.contains(line));
         kept.extend(lines);
         let over = kept.len().saturating_sub(MOST_LINES);
         kept.drain(..over);
@@ -44,7 +46,8 @@ impl CleanLog {
 /// Worktrees stale because their PR merged at the commit their branch is still on, with that PR's number and commit.
 pub fn merged_ones(rows: &[Worktree], prs: &[Pr]) -> Vec<(PathBuf, u64, String)> {
     rows.iter()
-        .filter(|w| w.stale && !w.main)
+        // Nobody is asked here, so files that git ignores and can't be made again keep it.
+        .filter(|w| w.stale && !w.main && w.ignored.is_none())
         .filter_map(|w| {
             let mark = w.pr.filter(|pr| pr.state == PrState::Merged)?;
             // A commit after the merge is work the PR doesn't hold, so its worktree stays.
@@ -61,7 +64,7 @@ pub fn sweep_all(
     git: &Git,
     folders: &[PathBuf],
     prs_of: impl Fn(&Path) -> Vec<Pr>,
-    tabs: &dyn Fn() -> Option<Vec<TabFolders>>,
+    tabs: &dyn Fn() -> Option<Vec<Held>>,
 ) {
     let _turn = log.turn.lock().unwrap_or_else(PoisonError::into_inner);
     let mut swept: Vec<String> = Vec::new();
@@ -80,12 +83,12 @@ pub fn sweep_all(
     }
 }
 
-/// Removes the folder's repo's merged worktrees; the repo's main folder and a line per removal, or `None` when git can't list them or the tabs can't be read.
+/// Removes the folder's repo's merged worktrees; the repo's main folder and a line for each that went or was tried, or `None` when git can't list them or the tabs can't be read.
 pub fn sweep(
     git: &Git,
     folder: &Path,
     prs: &[Pr],
-    tabs: &dyn Fn() -> Option<Vec<TabFolders>>,
+    tabs: &dyn Fn() -> Option<Vec<Held>>,
 ) -> Option<(String, Vec<String>)> {
     let rows = worktrees::list(git, folder, prs, &tabs()?)?;
     let repo = rows.first()?.path.clone();
@@ -98,19 +101,30 @@ pub fn sweep(
         .map(|(path, _, tip)| Wanted {
             path: path.clone(),
             tip: Some(tip.clone()),
+            ignored: None,
         })
         .collect();
     // `remove` reads the tabs and lists again before each one, and keeps any now in use, changed or moved on.
     let removed = worktrees::remove(git, folder, &asked, prs, tabs)?;
     let lines = removed
         .iter()
-        .filter(|r| r.refusal.is_none())
         .filter_map(|r| {
             let number = wanted
                 .iter()
                 .find(|(path, _, _)| Path::new(&r.path) == path.as_path())
                 .map(|(_, n, _)| *n)?;
-            Some(format!("Removed {}, merged in #{number}", r.name))
+            let name = &r.name;
+            let why = match r.refusal {
+                None => return Some(format!("Removed {name}, merged in #{number}")),
+                Some(Refusal::Emptied) => "its files were deleted, but the folder is still in use",
+                Some(Refusal::Partly) => {
+                    "git stopped half way, so some of its files may be deleted"
+                }
+                Some(Refusal::Failed) => "git could not remove it",
+                // Kept as it was, since it came into use or got new work a moment ago.
+                Some(_) => return None,
+            };
+            Some(format!("{name}, merged in #{number}: {why}"))
         })
         .collect();
     Some((repo, lines))
@@ -124,6 +138,7 @@ mod tests {
     use super::*;
     use crate::accounts::testdir::TestDir;
     use crate::panel::git::tests::{git, sh};
+    use crate::panel::worktrees::Holder;
 
     fn pr(number: u64, state: &str, branch: &str, oid: &str) -> Pr {
         Pr {
@@ -154,7 +169,7 @@ mod tests {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 
-    fn no_tabs() -> Option<Vec<TabFolders>> {
+    fn no_tabs() -> Option<Vec<Held>> {
         Some(Vec::new())
     }
 
@@ -189,8 +204,8 @@ mod tests {
             pr(14, "CLOSED", "closed", ""),
             pr(15, "OPEN", "open", ""),
         ];
-        let tabs = [TabFolders {
-            tab: 4,
+        let tabs = [Held {
+            by: Holder::Tab(4),
             folders: vec![at("in_tab")],
         }];
 
@@ -238,6 +253,99 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_worktree_with_an_ignored_file_stays_and_one_with_only_built_folders_goes() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["env", "built"]);
+        let (env, built) = (dir.path().join("env"), dir.path().join("built"));
+        fs::write(
+            repo.join(".git").join("info").join("exclude"),
+            ".env.local\nnode_modules/\ntarget/\n",
+        )
+        .unwrap();
+        fs::write(env.join(".env.local"), "KEY=fake").unwrap();
+        for folder in ["node_modules", "target"] {
+            fs::create_dir(built.join(folder)).unwrap();
+            fs::write(built.join(folder).join("made"), "x").unwrap();
+        }
+        let prs = [
+            pr(1, "MERGED", "env", &tip(&env)),
+            pr(2, "MERGED", "built", &tip(&built)),
+        ];
+
+        let (_, lines) = sweep(&git(), &repo, &prs, &no_tabs).unwrap();
+
+        assert_eq!(lines, ["Removed built, merged in #2"]);
+        assert_eq!(
+            fs::read_to_string(env.join(".env.local")).unwrap(),
+            "KEY=fake"
+        );
+    }
+
+    #[test]
+    fn an_ignored_file_made_between_the_listings_keeps_its_worktree() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["merged"]);
+        let at = dir.path().join("merged");
+        fs::write(repo.join(".git").join("info").join("exclude"), "*.db\n").unwrap();
+        let reads = std::cell::Cell::new(0);
+        let tabs = || {
+            reads.set(reads.get() + 1);
+            if reads.get() == 2 {
+                fs::write(at.join("app.db"), "x").unwrap();
+            }
+            Some(Vec::new())
+        };
+
+        let prs = [pr(1, "MERGED", "merged", &tip(&at))];
+        let (_, lines) = sweep(&git(), &repo, &prs, &tabs).unwrap();
+
+        assert!(lines.is_empty());
+        assert!(at.join("app.db").is_file());
+    }
+
+    #[test]
+    fn a_service_in_a_merged_worktree_keeps_it() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["merged"]);
+        let at = dir.path().join("merged");
+        let held = [Held {
+            by: Holder::Service("web".to_owned()),
+            folders: vec![at.clone()],
+        }];
+
+        let prs = [pr(1, "MERGED", "merged", &tip(&at))];
+        let (_, lines) = sweep(&git(), &repo, &prs, &|| Some(held.to_vec())).unwrap();
+
+        assert!(lines.is_empty());
+        assert!(at.join("merged.txt").is_file());
+    }
+
+    // Only Windows keeps a folder that a program has as its working folder.
+    #[cfg(windows)]
+    #[test]
+    fn a_merged_worktree_that_a_program_runs_in_is_told_as_half_removed() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["merged"]);
+        let at = dir.path().join("merged");
+        let mut program = Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .current_dir(&at)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+
+        let prs = [pr(1, "MERGED", "merged", &tip(&at))];
+        let swept = sweep(&git(), &repo, &prs, &no_tabs);
+        program.kill().unwrap();
+        program.wait().unwrap();
+
+        assert_eq!(
+            swept.unwrap().1,
+            ["merged, merged in #1: its files were deleted, but the folder is still in use"]
+        );
+    }
+
+    #[test]
     fn a_tab_opened_while_git_lists_keeps_its_worktree() {
         let dir = TestDir::new();
         let repo = repo_with(&dir, &["merged"]);
@@ -249,8 +357,8 @@ mod tests {
             Some(if reads.get() == 1 {
                 Vec::new()
             } else {
-                vec![TabFolders {
-                    tab: 9,
+                vec![Held {
+                    by: Holder::Tab(9),
                     folders: vec![at.clone()],
                 }]
             })
@@ -313,8 +421,8 @@ mod tests {
             Some(if reads.get() < 3 {
                 Vec::new()
             } else {
-                vec![TabFolders {
-                    tab: 9,
+                vec![Held {
+                    by: Holder::Tab(9),
                     folders: vec![one.clone(), two.clone()],
                 }]
             })
@@ -462,5 +570,8 @@ mod tests {
         assert_eq!(kept.len(), MOST_LINES);
         assert_eq!(kept[0], "line 5");
         assert!(log.lines("b").is_empty());
+        log.add("a", vec!["line 7".to_owned()]);
+        assert_eq!(log.lines("a").len(), MOST_LINES, "said once");
+        assert_eq!(log.lines("a").last().unwrap(), "line 7");
     }
 }

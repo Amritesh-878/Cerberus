@@ -13,7 +13,7 @@ mod worktrees;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use tauri::{AppHandle, Manager};
 
 use crate::accounts::{AccountId, Accounts, AccountsError};
@@ -22,6 +22,7 @@ use crate::bridge::Bridge;
 use crate::live::Live;
 use crate::programs::Finder;
 use crate::saved::{ProjectId, Saved, SavedTab, TabId};
+use crate::services::Services;
 
 pub use crate::panel::cleanup::CleanLog;
 pub use crate::panel::gh::PrCache;
@@ -32,7 +33,7 @@ use crate::panel::mcp::Connectors;
 use crate::panel::remote::Pulls;
 use crate::panel::skills::Skill;
 pub use crate::panel::worktrees::Roots;
-use crate::panel::worktrees::{Removed, TabFolders, Wanted, Worktree};
+use crate::panel::worktrees::{Held, Holder, Removed, Wanted, Worktree};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PanelError {
@@ -54,7 +55,7 @@ pub enum PanelError {
     Open(#[from] std::io::Error),
     #[error("that folder is not one of this tab's")]
     NotTabs,
-    #[error("the saved tabs could not be read, so nothing was removed")]
+    #[error("the saved tabs or services could not be read, so nothing was removed")]
     NoTabs,
     #[error("git could not list the worktrees")]
     NoWorktrees,
@@ -205,21 +206,30 @@ fn is_tabs(
     own || written().iter().any(|r| r == folder)
 }
 
-/// Every saved tab's folders, for which worktrees are in use.
-fn tab_folders(app: &AppHandle) -> Result<Vec<TabFolders>, PanelError> {
-    let loaded = app
+/// Every folder that a saved tab, service or project uses, for which worktrees are in use.
+fn held_folders(app: &AppHandle) -> Result<Vec<Held>, PanelError> {
+    let tree = app
         .state::<Saved>()
         .load()
-        .map_err(|_| PanelError::NoTabs)?;
-    Ok(loaded
-        .tree
-        .tabs
-        .iter()
-        .map(|t| TabFolders {
-            tab: t.id,
-            folders: t.cwd.iter().chain(&t.dirs).map(PathBuf::from).collect(),
-        })
-        .collect())
+        .map_err(|_| PanelError::NoTabs)?
+        .tree;
+    let services = app
+        .state::<Services>()
+        .folders()
+        .ok_or(PanelError::NoTabs)?;
+    let tabs = tree.tabs.iter().map(|t| Held {
+        by: Holder::Tab(t.id),
+        folders: t.cwd.iter().chain(&t.dirs).map(PathBuf::from).collect(),
+    });
+    let services = services.into_iter().map(|(name, folder)| Held {
+        by: Holder::Service(name),
+        folders: vec![folder],
+    });
+    let projects = tree.projects.iter().map(|p| Held {
+        by: Holder::Project(p.name.clone()),
+        folders: vec![PathBuf::from(&p.folder)],
+    });
+    Ok(tabs.chain(services).chain(projects).collect())
 }
 
 /// The folder's repo and branch, and the GitHub repo its PRs are on; `None` when its push remote is missing or not GitHub.
@@ -260,9 +270,9 @@ pub async fn panel_worktrees(
     blocking(move || {
         let git = git().ok_or(PanelError::NoWorktrees)?;
         let folder = tabs_folder(&app, &git, tab, &folder)?;
-        let tabs = tab_folders(&app).unwrap_or_default();
+        let held = held_folders(&app).unwrap_or_default();
         let prs = prs_of(&app, &git, &folder);
-        let rows = worktrees::list(&git, &folder, &prs, &tabs).ok_or(PanelError::NoWorktrees)?;
+        let rows = worktrees::list(&git, &folder, &prs, &held).ok_or(PanelError::NoWorktrees)?;
         let repo = rows.first().map(|w| w.path.clone()).unwrap_or_default();
         let project_repo = project_of_tab(&app, tab)
             .and_then(|folder| worktrees::main_of(&git, &folder))
@@ -304,8 +314,8 @@ fn sweep_projects(app: &AppHandle, only: Option<ProjectId>) {
         .collect();
     let log = app.state::<CleanLog>();
     // Read at each step; without the saved tabs nothing can be shown to be out of use, so nothing goes.
-    let tabs = || tab_folders(app).ok();
-    cleanup::sweep_all(&log, &git, &folders, |f| prs_of(app, &git, f), &tabs);
+    let held = || held_folders(app).ok();
+    cleanup::sweep_all(&log, &git, &folders, |f| prs_of(app, &git, f), &held);
 }
 
 /// Sweeps the projects that asked now and then hourly, on a thread of its own.
@@ -327,27 +337,38 @@ pub async fn panel_clean_merged(app: AppHandle, project: ProjectId) {
     blocking(move || sweep_projects(&app, Some(project))).await;
 }
 
+/// A worktree the user confirmed, and which ignored files the question named for it.
+#[derive(Debug, Deserialize)]
+pub struct Agreed {
+    path: PathBuf,
+    ignored: Option<String>,
+}
+
 /// Runs `git worktree remove` (never forced) for each listed worktree the user confirmed, checked again first.
 #[tauri::command]
 pub async fn panel_remove_worktrees(
     app: AppHandle,
     tab: TabId,
     folder: PathBuf,
-    paths: Vec<PathBuf>,
+    agreed: Vec<Agreed>,
 ) -> Result<Vec<Removed>, PanelError> {
     blocking(move || {
         let git = git().ok_or(PanelError::NoWorktrees)?;
         let folder = tabs_folder(&app, &git, tab, &folder)?;
         // Without the saved tabs nothing can be shown to be out of use, so nothing goes.
-        tab_folders(&app)?;
+        held_folders(&app)?;
         let prs = prs_of(&app, &git, &folder);
-        let wanted: Vec<Wanted> = paths
+        let wanted: Vec<Wanted> = agreed
             .into_iter()
-            .map(|path| Wanted { path, tip: None })
+            .map(|Agreed { path, ignored }| Wanted {
+                path,
+                tip: None,
+                ignored,
+            })
             .collect();
         // Read again before each removal, so a tab opened meanwhile keeps its worktree.
-        let tabs = || tab_folders(&app).ok();
-        worktrees::remove(&git, &folder, &wanted, &prs, &tabs).ok_or(PanelError::NoWorktrees)
+        let held = || held_folders(&app).ok();
+        worktrees::remove(&git, &folder, &wanted, &prs, &held).ok_or(PanelError::NoWorktrees)
     })
     .await
 }
