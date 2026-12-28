@@ -174,8 +174,6 @@
     (k) => `Not lit. ${k} is happy that way.`,
     (k) => `${k} is free, if you'd like to move a shortcut there.`,
   ];
-  // On a phone only the lit keys and a few of the talkers fit.
-  const SMALL = ["F5", "0", "Caps", "S"];
 
   const caps = [];
   let shrugs = 0;
@@ -209,6 +207,20 @@
     if (name === ",") extra.append(swatches());
     if (lit) for (const c of caps) c.el.tabIndex = c === cap ? 0 : -1;
     if (move) el.focus({ preventScroll: true });
+    bring(el);
+  }
+
+  /** On a phone the keyboard is wider than the screen, so it slides until the key and the ones beside it show. */
+  function bring(el) {
+    const room = board.clientWidth;
+    if (board.scrollWidth <= room) return;
+    const at = el.offsetLeft - board.scrollLeft;
+    const beside = 52;
+    if (at >= beside && at + el.offsetWidth <= room - beside) return;
+    board.scrollTo({
+      left: el.offsetLeft + el.offsetWidth / 2 - room / 2,
+      behavior: still.matches ? "auto" : "smooth",
+    });
   }
 
   const swatches = () =>
@@ -235,7 +247,7 @@
         "button",
         {
           type: "button",
-          class: `cap${lit ? " lit" : ""}${lit || SMALL.includes(name) ? "" : " wide-only"}`,
+          class: `cap${lit ? " lit" : ""}`,
           c: lit ? COLOURS[lit[3]] : undefined,
           "aria-label": lit ? `${lit[0]}: ${lit[1]}` : name,
           tabindex: "-1",

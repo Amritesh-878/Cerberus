@@ -179,7 +179,7 @@ const pieces = (() => {
       view = within(el.parentElement);
       if (
         el.closest(".app") &&
-        /auto|hidden|scroll/.test(getComputedStyle(el).overflowY)
+        /auto|clip|hidden|scroll/.test(getComputedStyle(el).overflowY)
       )
         view = cut(view, el.getBoundingClientRect());
       known.set(el, view);
