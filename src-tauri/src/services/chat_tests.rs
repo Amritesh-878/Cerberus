@@ -837,3 +837,58 @@ fn an_address_across_the_consoles_edge_is_told_whole() {
     );
     desk.services.stop_all();
 }
+
+/// The words for a service that isn't this tab's: neither its number nor its name.
+#[test]
+fn an_approved_service_outside_the_tabs_folders_is_told_without_its_name() {
+    let desk = desk(LONG);
+    let asked = desk.wanted("site", STAYS_UP, None).unwrap();
+    let approved = Draft {
+        name: "private name".to_owned(),
+        folder: Some(desk.at("api")),
+        ..asked.clone()
+    };
+    let added = desk.services.add_for_chat(TAB, &asked, &approved).unwrap();
+
+    for cancelled in [false, true] {
+        let (said, error) =
+            desk.services
+                .added_for_chat(&desk.tab("web"), &asked, &added, cancelled);
+        assert!(!error && said.contains("The user approved it"), "{said}");
+        assert!(said.contains("outside this tab's"), "{said}");
+        for hidden in ["private", "read_services", &format!("service {}", added.id)] {
+            assert!(!said.contains(hidden), "{said}");
+        }
+    }
+    desk.services.stop_all();
+}
+
+#[test]
+fn a_cancelled_call_names_read_services_only_when_that_shows_the_service() {
+    let desk = desk(LONG);
+    let link = desk.at("web/link");
+    fs::create_dir_all(desk.at("web/inner")).unwrap();
+    lead(&link, &desk.at("web/inner"));
+    let asked = desk.wanted("site", STAYS_UP, Some("app")).unwrap();
+    let approved = Draft {
+        folder: Some(link.clone()),
+        ..asked.clone()
+    };
+    let added = desk.services.add_for_chat(TAB, &asked, &approved).unwrap();
+    let tell = || {
+        desk.services
+            .added_for_chat(&desk.tab("web"), &asked, &added, true)
+            .0
+    };
+    let shows = || desk.read("web", added.id).contains("\"site\"");
+
+    assert!(
+        shows() && tell().contains("read_services shows it"),
+        "{}",
+        tell()
+    );
+    // It still runs where the link led then, though that leads elsewhere in the same project now.
+    lead(&link, &desk.at("web/app"));
+    assert!(!shows() && !tell().contains("read_services"), "{}", tell());
+    desk.services.stop_all();
+}
