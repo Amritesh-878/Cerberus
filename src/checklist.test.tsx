@@ -123,12 +123,20 @@ function checklistCore(
   };
 }
 
+function edited(i: CheckItem, text = i.text, label = i.label): CheckItem {
+  const { id, done } = i;
+  return { id, text, done, ...(label ? { label } : {}) };
+}
+
 function applied(items: CheckItem[], change: CheckChange): CheckItem[] {
   switch (change.kind) {
     case "add":
       return [
         ...items,
-        item(Math.max(0, ...items.map((i) => i.id)) + 1, change.text),
+        {
+          ...item(Math.max(0, ...items.map((i) => i.id)) + 1, change.text),
+          ...(change.label ? { label: change.label } : {}),
+        },
       ];
     case "tick":
       return items.map((i) =>
@@ -136,7 +144,7 @@ function applied(items: CheckItem[], change: CheckChange): CheckItem[] {
       );
     case "edit":
       return items.map((i) =>
-        i.id === change.id ? { ...i, text: change.text } : i,
+        i.id === change.id ? edited(i, change.text, change.label) : i,
       );
     case "remove":
       return items.filter((i) => i.id !== change.id);
@@ -156,6 +164,41 @@ function checkRow(root: HTMLElement): HTMLButtonElement | undefined {
   return [...root.querySelectorAll<HTMLButtonElement>("button.card-row")].find(
     (b) => b.querySelector(".row-main")?.textContent === "Checklist",
   );
+}
+
+/** The words on the filters, each pressed one in brackets. */
+const filters = (root: HTMLElement) =>
+  [...popup(root).querySelectorAll(".check-filters button")].map((chip) =>
+    chip.getAttribute("aria-pressed") === "true"
+      ? `[${chip.textContent}]`
+      : chip.textContent,
+  );
+
+/** Presses the filter with this name, whatever its count. */
+async function pick(root: HTMLElement, name: string): Promise<void> {
+  const chips = popup(root).querySelectorAll<HTMLButtonElement>(
+    ".check-filters button",
+  );
+  const chip = [...chips].find((c) =>
+    new RegExp(`^${name} \\d+$`).test(c.textContent),
+  );
+  if (!chip) throw new Error(`no ${name} filter`);
+  chip.focus();
+  chip.click();
+  await settle();
+}
+
+const box = (root: HTMLElement, id: number) =>
+  popup(root).querySelector<HTMLInputElement>(
+    `[data-item='${String(id)}'] input`,
+  );
+
+async function addItem(root: HTMLElement, text: string): Promise<void> {
+  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  if (!add) throw new Error("no field");
+  await type(add, text);
+  add.form?.requestSubmit();
+  await settle();
 }
 
 const rowSays = (root: HTMLElement) =>
@@ -257,7 +300,7 @@ test("the user adds, ticks, removes and clears, one small change at a time", asy
   await settle();
   click(popup(root), "Remove three");
   await settle();
-  click(popup(root), "Clear ticked");
+  click(popup(root), "Clear 2 ticked");
   await settle();
 
   expect(core.changes).toEqual([
@@ -571,4 +614,289 @@ test("an edit of the old chat's item that fails late says nothing on the new cha
   expect(popup(root).querySelector("[role=alert]")?.textContent).toContain(
     "could not be saved",
   );
+});
+
+/** Two open and two ticked, with two labels among them. */
+const MIXED: CheckItem[] = [
+  { ...item(1, "one"), label: "bug" },
+  item(2, "two", true),
+  { ...item(3, "three"), label: "to test" },
+  { ...item(4, "four", true), label: "bug" },
+];
+
+test("All, To do and Done show their items, and the row still counts the whole list", async () => {
+  const root = await openList(
+    checklistCore([item(1, "a"), item(2, "b", true)]),
+  );
+  expect(filters(root)).toEqual(["[All 2]", "To do 1", "Done 1"]);
+
+  await pick(root, "To do");
+  expect(filters(root)).toEqual(["All 2", "[To do 1]", "Done 1"]);
+  expect(texts(root)).toEqual(["a"]);
+  await pick(root, "Done");
+  expect(texts(root)).toEqual(["b"]);
+
+  expect(rowSays(root)).toBe("1 of 2");
+  expect(popup(root).textContent).toContain("1 of 2 ticked");
+  const group = popup(root).querySelector("[role=group]");
+  expect(group?.getAttribute("aria-label")).toBe("Show");
+});
+
+test("the choice stays for every list while Cerberus runs, and an empty list shows none", async () => {
+  const core = checklistCore([item(1, "a"), item(2, "b", true)]);
+  const root = await openList(core);
+  await pick(root, "Done");
+  press("Escape");
+  await settle();
+
+  await open(root, "coder");
+  checkRow(root)?.click();
+  await settle();
+  expect(popup(root).querySelector(".check-filters")).toBeNull();
+  await core.byClaude([item(7, "open"), item(8, "ticked", true)], 4);
+
+  expect(filters(root)).toEqual(["All 2", "To do 1", "[Done 1]"]);
+  expect(texts(root)).toEqual(["ticked"]);
+});
+
+test("with nothing to show it says so with the other count", async () => {
+  const core = checklistCore([item(1, "a", true), item(2, "b", true)]);
+  const root = await openList(core);
+  await pick(root, "To do");
+  const said = () => popup(root).querySelector(".note")?.textContent;
+  expect(said()).toBe("Nothing left to do. 2 done.");
+
+  await core.byClaude([{ ...item(1, "a"), label: "bug" }, item(2, "b")]);
+  await pick(root, "Done");
+  expect(said()).toBe("Nothing done yet. 2 to do.");
+  await pick(root, "bug");
+  expect(said()).toBe("Nothing done in “bug” yet. 1 to do.");
+});
+
+test("an item ticked under To do goes at once, and the focus to the next one", async () => {
+  const core = checklistCore([item(1, "a"), item(2, "b"), item(3, "c")]);
+  const root = await openList(core);
+  await pick(root, "To do");
+
+  box(root, 2)?.focus();
+  box(root, 2)?.click();
+  await settle();
+  expect(texts(root)).toEqual(["a", "c"]);
+  expect(document.activeElement).toBe(box(root, 3));
+
+  box(root, 3)?.click();
+  await settle();
+  expect(document.activeElement).toBe(box(root, 1));
+  box(root, 1)?.click();
+  await settle();
+  expect(document.activeElement).toBe(
+    popup(root).querySelector(".check-add input"),
+  );
+});
+
+test("an item being edited stays while Claude ticks it, until the edit ends", async () => {
+  const core = checklistCore([item(1, "a"), item(2, "b"), item(3, "c")]);
+  const root = await openList(core);
+  await pick(root, "To do");
+  click(popup(root), "Edit b");
+  await settle();
+  const typing = editor(root);
+  await type(typing, "b!");
+
+  await core.byClaude([item(1, "a"), item(2, "b", true), item(3, "c")]);
+  expect(editor(root)).toBe(typing);
+  expect(document.activeElement).toBe(typing);
+
+  await key(typing, "Enter");
+  expect(core.changes.at(-1)?.change).toEqual({
+    kind: "edit",
+    id: 2,
+    text: "b!",
+  });
+  expect(texts(root)).toEqual(["a", "c"]);
+  expect(document.activeElement).toBe(button(popup(root), "Edit c"));
+});
+
+test("an item added under Done is seen under To do", async () => {
+  const core = checklistCore([item(1, "a", true)]);
+  const root = await openList(core);
+  await pick(root, "Done");
+  core.refuse("not saved");
+  await addItem(root, "new");
+  expect(filters(root)).toContain("[Done 1]");
+
+  core.refuse(undefined);
+  await addItem(root, "new");
+  expect(filters(root)).toEqual(["All 2", "[To do 1]", "Done 1"]);
+  expect(texts(root)).toEqual(["new"]);
+
+  await pick(root, "All");
+  await addItem(root, "more");
+  expect(filters(root)).toContain("[All 3]");
+});
+
+test("a move while filtered keeps the hidden items in their order", async () => {
+  const hidden = (id: number) => item(id, `hidden ${String(id)}`, true);
+  const core = checklistCore([
+    hidden(1),
+    item(2, "a"),
+    hidden(3),
+    item(4, "b"),
+    hidden(5),
+    item(6, "c"),
+    hidden(7),
+  ]);
+  const root = await openList(core);
+  await pick(root, "To do");
+  const grip = (name: string) => button(popup(root), `Move ${name}`);
+  const alt = { altKey: true };
+
+  await key(grip("c"), "ArrowUp", alt);
+  expect(texts(root)).toEqual(["a", "c", "b"]);
+  await key(grip("a"), "ArrowDown", alt);
+  expect(texts(root)).toEqual(["c", "a", "b"]);
+  // To the end of what is shown, which is not the end of the list.
+  await key(grip("a"), "ArrowDown", alt);
+  expect(texts(root)).toEqual(["c", "b", "a"]);
+  await key(grip("a"), "ArrowDown", alt);
+
+  expect(core.changes.map((c) => c.change)).toEqual([
+    { kind: "move", id: 6, before: 4 },
+    { kind: "move", id: 2, before: 4 },
+    { kind: "move", id: 2, before: 5 },
+  ]);
+  await pick(root, "All");
+  expect(texts(root).filter((t) => t.startsWith("hidden"))).toEqual([
+    "hidden 1",
+    "hidden 3",
+    "hidden 5",
+    "hidden 7",
+  ]);
+});
+
+test("clearing says how many and takes the ticked ones that are out of view too", async () => {
+  const core = checklistCore(MIXED);
+  const root = await openList(core);
+  await pick(root, "To do");
+
+  click(popup(root), "Clear 2 ticked");
+  await settle();
+
+  expect(core.changes.at(-1)?.change).toEqual({ kind: "clear", ids: [2, 4] });
+});
+
+test("labels in use are filters of their own, one at a time and together with the others", async () => {
+  const core = checklistCore(MIXED);
+  const root = await openList(core);
+  expect(texts(root)).toEqual(["one bug", "two", "three to test", "four bug"]);
+  expect(filters(root)).toEqual([
+    "[All 4]",
+    "To do 2",
+    "Done 2",
+    "bug 2",
+    "to test 1",
+  ]);
+
+  await pick(root, "bug");
+  expect(texts(root)).toEqual(["one bug", "four bug"]);
+  await pick(root, "To do");
+  expect(texts(root)).toEqual(["one bug"]);
+  // Each number is what a press would show.
+  expect(filters(root)).toEqual([
+    "All 2",
+    "[To do 1]",
+    "Done 1",
+    "[bug 1]",
+    "to test 1",
+  ]);
+  await pick(root, "to test");
+  expect(texts(root)).toEqual(["three to test"]);
+  await pick(root, "to test");
+  expect(texts(root)).toEqual(["one bug", "three to test"]);
+});
+
+test("a chosen label goes to what is added, and is dropped with its last item", async () => {
+  const core = checklistCore(MIXED);
+  const root = await openList(core);
+  await pick(root, "to test");
+  await addItem(root, "new");
+  expect(core.changes.at(-1)?.change).toEqual({
+    kind: "add",
+    text: "new",
+    label: "to test",
+  });
+
+  const without = MIXED.filter((i) => i.label !== "to test");
+  await core.byClaude(without);
+  expect(filters(root)).toEqual(["[All 3]", "To do 1", "Done 2", "bug 2"]);
+  // The label coming back chooses nothing.
+  await core.byClaude(MIXED);
+  expect(texts(root)).toHaveLength(4);
+
+  await pick(root, "bug");
+  await core.otherChat([
+    { ...item(9, "the new chat's"), label: "bug" },
+    item(10, "x"),
+  ]);
+  expect(texts(root)).toHaveLength(2);
+});
+
+test("a label is given, changed and taken off where the item is edited", async () => {
+  const core = checklistCore(MIXED);
+  const root = await openList(core);
+  const edit = async (name: string, label: string, text?: string) => {
+    click(popup(root), `Edit ${name}`);
+    await settle();
+    const input = popup(root).querySelector<HTMLInputElement>(
+      "input[aria-label=Label]",
+    );
+    if (!input) throw new Error("no label field");
+    await type(input, label);
+    if (text !== undefined) await type(editor(root), text);
+    await key(input, "Enter");
+    return core.changes.at(-1)?.change;
+  };
+
+  expect(await edit("two", "question")).toEqual({
+    kind: "edit",
+    id: 2,
+    label: "question",
+  });
+  expect(await edit("one", "", "uno")).toEqual({
+    kind: "edit",
+    id: 1,
+    text: "uno",
+    label: "",
+  });
+  expect(texts(root)).toEqual([
+    "uno",
+    "two question",
+    "three to test",
+    "four bug",
+  ]);
+  expect(core.changes).toHaveLength(2);
+});
+
+test("with only the label edited, words Claude wrote meanwhile stay", async () => {
+  const core = checklistCore([item(1, "a")]);
+  const root = await openList(core);
+  click(popup(root), "Edit a");
+  await settle();
+  const input = popup(root).querySelector<HTMLInputElement>(
+    "input[aria-label=Label]",
+  );
+  if (!input) throw new Error("no label field");
+  await type(input, "bug");
+  await core.byClaude([item(1, "Claude's words")]);
+  press("Escape");
+  await settle();
+  // A touched label is typed text too, so closing asks first.
+  click(popup(root), "Keep editing");
+  await settle();
+
+  await key(input, "Enter");
+
+  expect(core.changes.map((c) => c.change)).toEqual([
+    { kind: "edit", id: 1, label: "bug" },
+  ]);
 });
