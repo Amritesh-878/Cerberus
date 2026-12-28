@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::bridge::adding;
 use crate::bridge::check;
+use crate::bridge::inbox;
 use crate::bridge::peek;
 use crate::bridge::queue::run_of;
 use crate::bridge::wire::{Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry};
@@ -171,6 +172,8 @@ fn listening(
     (messaging, pipe): (bool, Option<String>),
     run: &str,
 ) -> io::Result<()> {
+    // Checked before it is kept, so words in its place never go along with a message.
+    let pipe = pipe.filter(|pipe| inbox::is_address(pipe));
     let peer = link::Peer::of(&stream);
     let listen = Arc::new(Mutex::new(stream));
     // Held until Ready is written, so no order reaches the helper ahead of it.

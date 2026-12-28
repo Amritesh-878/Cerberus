@@ -576,7 +576,7 @@ fn write_inbox(env: &Env, from_pipe: Option<&str>, from_name: &str, body: &str) 
         session_id,
     };
     let posted = inbox::msg_id()
-        .and_then(|id| inbox::frame(&letter, token, &id).map_err(io::Error::from))
+        .and_then(|id| inbox::frame(&letter, token, &id))
         .and_then(|bytes| inbox::post(socket, &bytes));
     match posted {
         Ok(()) => Written::Yes,
