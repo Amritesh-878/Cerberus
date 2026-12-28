@@ -1,24 +1,25 @@
-//! The checklist each tab keeps: changed by the user and by the tab's chat, saved in `checklists.json`.
+//! The checklist each Claude chat keeps: changed by the user and by the chat, saved in `checklists.json`.
 
 pub mod app;
 pub mod chat;
+mod days;
+mod file;
 pub mod list;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 
 use crate::checklist::chat::Changes;
+use crate::checklist::days::Day;
+use crate::checklist::file::{Book, Key};
 use crate::checklist::list::{Change, Item, List, ListError};
-use crate::live::settings::replace;
-use crate::saved::{TabId, set_aside};
+use crate::saved::TabId;
 
 pub const FILE_NAME: &str = "checklists.json";
-const VERSION: u64 = 1;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ChecklistError {
@@ -28,6 +29,8 @@ pub enum ChecklistError {
     Off(String),
     #[error("This tab isn't saved, so it has no checklist.")]
     NoTab,
+    #[error("This tab moved on to another chat, so nothing was changed.")]
+    OtherChat,
     #[error("The checklist could not be saved: {0}.")]
     Io(ErrorKind),
 }
@@ -43,7 +46,7 @@ impl ChecklistError {
     fn for_chat(&self) -> String {
         match self {
             Self::List(e) => chat::refusal(e),
-            Self::Off(_) | Self::NoTab => {
+            Self::Off(_) | Self::NoTab | Self::OtherChat => {
                 format!("{self} Nothing was changed. Tell the user, and carry on without it.")
             }
             Self::Io(_) => {
@@ -53,159 +56,191 @@ impl ChecklistError {
     }
 }
 
-/// Which tabs a list can belong to, as the saved tabs were read at start.
+/// The saved tabs as they were read at start, each with the Claude chat saved for it.
 pub enum Tabs {
-    Saved(HashSet<TabId>),
-    /// There was no tabs file to read, so ids start over and an old list could land on a new tab.
+    Saved(BTreeMap<TabId, Option<String>>),
+    /// There was no tabs file to read, so ids start over and a list that waits with a tab could land on a new one.
     StartedOver,
     /// Nothing is saved this run, so no id can be trusted.
     Unavailable,
 }
 
-type Lists = BTreeMap<TabId, List>;
+/// Names the list a tab shows, for the page to say which one a change was meant for.
+pub type ListNo = u32;
 
-#[derive(Serialize)]
-struct Written<'a> {
-    version: u64,
-    tabs: &'a Lists,
-}
-
-#[derive(Deserialize)]
-struct Read {
-    tabs: Lists,
-}
-
-#[derive(Deserialize)]
-struct Version {
-    version: u64,
-}
-
-struct State {
-    /// Or why there are none this run.
-    lists: Result<Lists, String>,
-    /// What each tab's chat was last shown, in memory only.
-    seen: HashMap<TabId, Vec<Item>>,
-    /// A closed tab's list is still in the file, because it could not be written.
-    owed: bool,
+/// What a tab shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Shown {
+    /// Another number once the tab shows another chat's list.
+    pub list: ListNo,
+    pub items: Vec<Item>,
 }
 
 /// What the page shows at its start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct View {
-    pub lists: BTreeMap<TabId, Vec<Item>>,
+    pub lists: BTreeMap<TabId, Shown>,
     /// An old file was set aside.
     pub notice: Option<String>,
     /// Why checklists are off this run.
     pub off: Option<String>,
 }
 
-type Sink = Box<dyn Fn(TabId, &[Item]) + Send + Sync>;
-type Known = Box<dyn Fn(TabId) -> bool + Send + Sync>;
+/// What the lists need to know from the rest of the app; asked under their lock, so no answer is old by the time it is used.
+pub trait Host: Send + Sync + 'static {
+    /// Whether the tab is saved now, so no late change brings a closed tab's list back.
+    fn known(&self, tab: TabId) -> bool;
+    /// Every Claude chat a saved tab would resume.
+    fn saved_chats(&self) -> HashSet<String>;
+    /// Whether the chat can be resumed on any account; yes when that can't be told.
+    fn has_file(&self, chat: &str) -> bool;
+    fn today(&self) -> Day;
+    fn changed(&self, tab: TabId, shown: &Shown);
+}
+
+/// The chat a tab is on, once that chat can be resumed.
+#[derive(Clone, Default)]
+struct At {
+    chat: Option<String>,
+    list: ListNo,
+}
+
+struct State {
+    /// Or why there are none this run.
+    book: Result<Book, String>,
+    at: HashMap<TabId, At>,
+    /// The highest number any tab's list was given.
+    last_list: ListNo,
+    /// What each chat was last shown, in memory only.
+    seen: HashMap<Key, Vec<Item>>,
+    /// The file is behind, because it could not be written.
+    owed: bool,
+}
+
+impl State {
+    fn key(&self, tab: TabId) -> Key {
+        Key::of(tab, self.at.get(&tab).and_then(|at| at.chat.as_deref()))
+    }
+
+    fn shown(&self, tab: TabId) -> Shown {
+        let items = |book: &Book| book.items(&self.key(tab)).to_vec();
+        Shown {
+            list: self.at.get(&tab).map_or(0, |at| at.list),
+            items: self.book.as_ref().map(items).unwrap_or_default(),
+        }
+    }
+
+    /// Every tab that shows this list; two tabs can be on one chat.
+    fn tabs_on(&self, key: &Key) -> Vec<TabId> {
+        match key {
+            Key::Tab(tab) => vec![*tab],
+            Key::Chat(chat) => self
+                .at
+                .iter()
+                .filter(|(_, at)| at.chat.as_ref() == Some(chat))
+                .map(|(tab, _)| *tab)
+                .collect(),
+        }
+    }
+
+    /// Whether the list went from `from` to `to` as it was.
+    fn hand_over(&mut self, from: &Key, to: &Key) -> bool {
+        let Ok(book) = &mut self.book else {
+            return false;
+        };
+        let moves = book.has(from);
+        let whole = book.hand_over(from, to);
+        // Still there only when the other list had no room for it.
+        if book.has(from) {
+            return whole;
+        }
+        self.owed |= moves;
+        if let Some(seen) = self.seen.remove(from)
+            && whole
+        {
+            self.seen.insert(to.clone(), seen);
+        }
+        whole
+    }
+
+    /// Puts the tab on `chat`, with what waited for it; the tabs that show something else now.
+    fn follow(&mut self, host: &dyn Host, tab: TabId, chat: Option<&str>) -> Vec<TabId> {
+        let chat = chat.map(str::to_ascii_lowercase);
+        let old = self.at.get(&tab).and_then(|at| at.chat.clone());
+        let (waiting, next) = (Key::Tab(tab), Key::of(tab, chat.as_deref()));
+        let before = self.shown(tab);
+        let there = self.book.as_ref().map_or(0, |book| book.items(&next).len());
+        let mut goes_on = true;
+        if let Some(old) = old.filter(|old| Some(old) != chat.as_ref()) {
+            let left = Key::Chat(old.clone());
+            let has_list = self.book.as_ref().is_ok_and(|book| book.has(&left));
+            // Nobody can open a chat with no file again, so its list stays with the tab.
+            goes_on = has_list
+                && self.tabs_on(&left) == [tab]
+                && !host.has_file(&old)
+                && self.hand_over(&left, &waiting);
+        }
+        if chat.is_some() {
+            let whole = self.hand_over(&waiting, &next);
+            goes_on &= whole || self.key(tab) == next;
+        }
+        let at = self.at.entry(tab).or_default();
+        at.chat = chat;
+        if !goes_on {
+            self.last_list += 1;
+            at.list = self.last_list;
+        }
+        let now = self
+            .book
+            .as_ref()
+            .map_or(there, |book| book.items(&next).len());
+        let mut tabs = if now == there {
+            Vec::new()
+        } else {
+            self.tabs_on(&next)
+        };
+        tabs.retain(|other| *other != tab);
+        if self.shown(tab) != before {
+            tabs.push(tab);
+        }
+        tabs
+    }
+}
 
 pub struct Checklists {
     path: PathBuf,
     notice: Option<String>,
     state: Mutex<State>,
-    /// Whether a tab is saved now; asked under the lock, so no late change brings a closed tab's list back.
-    known: Known,
-    changed: Sink,
-}
-
-enum Found {
-    Lists(Lists),
-    Broken,
-    Newer,
-}
-
-/// Says only what is wrong, since a reader's own error would quote the file.
-fn parse(bytes: &[u8]) -> Found {
-    match serde_json::from_slice::<Version>(bytes) {
-        Ok(Version { version }) if version > VERSION => Found::Newer,
-        Ok(Version { version: VERSION }) => match serde_json::from_slice::<Read>(bytes) {
-            Ok(read) if read.tabs.values().all(List::is_whole) => Found::Lists(read.tabs),
-            _ => Found::Broken,
-        },
-        _ => Found::Broken,
-    }
-}
-
-fn load(path: &Path, tabs: &Tabs) -> (Result<Lists, String>, Option<String>) {
-    let off = |why: &str| (Err(why.to_owned()), None);
-    if matches!(tabs, Tabs::Unavailable) {
-        return off("Checklists are off, because the saved tabs could not be opened.");
-    }
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == ErrorKind::NotFound => return (Ok(Lists::new()), None),
-        Err(e) => {
-            eprintln!("checklists: could not read the file: {}", e.kind());
-            return off("Checklists are off, because their file could not be read.");
-        }
-    };
-    let why = match (parse(&bytes), tabs) {
-        (Found::Newer, _) => {
-            return off("A newer Cerberus saved the checklists. Update Cerberus to use them.");
-        }
-        (Found::Lists(lists), Tabs::Saved(_)) => return (Ok(lists), None),
-        (Found::Lists(_), _) => "Your saved tabs are gone, so the checklists start empty.",
-        (Found::Broken, _) => "The saved checklists could not be read, so they start empty.",
-    };
-    match set_aside(path) {
-        Ok(kept) => {
-            let notice = format!("{why} The old file is kept as {kept}.");
-            (Ok(Lists::new()), Some(notice))
-        }
-        Err(e) => {
-            eprintln!("checklists: could not set the file aside: {}", e.kind());
-            off("Checklists are off, because their file could not be read or moved.")
-        }
-    }
-}
-
-// A crash mid-write leaves only the temporary file broken.
-fn write(path: &Path, tabs: &Lists) -> io::Result<()> {
-    let bytes = serde_json::to_vec(&Written {
-        version: VERSION,
-        tabs,
-    })?;
-    let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let mut file = File::create(&temp)?;
-    let placed = file
-        .write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| {
-            drop(file);
-            replace(&temp, path)
-        });
-    if placed.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    placed
+    host: Box<dyn Host>,
 }
 
 impl Checklists {
     /// Never fails: a file that can't be used leaves checklists off or empty, and `View` says why.
-    pub fn open(
-        path: &Path,
-        tabs: &Tabs,
-        known: impl Fn(TabId) -> bool + Send + Sync + 'static,
-        changed: impl Fn(TabId, &[Item]) + Send + Sync + 'static,
-    ) -> Self {
-        let (lists, notice) = load(path, tabs);
+    pub fn open(path: &Path, tabs: &Tabs, host: impl Host) -> Self {
+        let (book, notice) = file::load(path, tabs);
+        let mut state = State {
+            book,
+            at: HashMap::new(),
+            last_list: 0,
+            seen: HashMap::new(),
+            owed: false,
+        };
+        if let Tabs::Saved(tabs) = tabs {
+            for (tab, chat) in tabs {
+                state.follow(&host, *tab, chat.as_deref());
+            }
+        }
         let checklists = Self {
             path: path.to_owned(),
             notice,
-            state: Mutex::new(State {
-                lists,
-                seen: HashMap::new(),
-                owed: false,
-            }),
-            known: Box::new(known),
-            changed: Box::new(changed),
+            state: Mutex::new(state),
+            host: Box::new(host),
         };
-        if let Tabs::Saved(ids) = tabs {
-            checklists.keep(ids);
-        }
+        let ids = match tabs {
+            Tabs::Saved(tabs) => tabs.keys().copied().collect(),
+            Tabs::StartedOver | Tabs::Unavailable => HashSet::new(),
+        };
+        checklists.keep(&ids);
         checklists
     }
 
@@ -216,38 +251,88 @@ impl Checklists {
 
     pub fn view(&self) -> View {
         let state = self.state();
-        let items = |lists: &Lists| {
-            let items = lists.iter().map(|(tab, list)| (*tab, list.items.clone()));
-            items.collect()
-        };
+        let waiting = state.book.iter().flat_map(Book::waiting);
+        let tabs: BTreeSet<TabId> = state.at.keys().copied().chain(waiting).collect();
         View {
-            lists: state.lists.as_ref().map(items).unwrap_or_default(),
+            lists: tabs
+                .into_iter()
+                .map(|tab| (tab, state.shown(tab)))
+                .collect(),
             notice: self.notice.clone(),
-            off: state.lists.as_ref().err().cloned(),
+            off: state.book.as_ref().err().cloned(),
         }
     }
 
-    /// Drops the lists of tabs that are gone from the tabs file, which holds `on_disk`, and from the window.
-    pub fn keep(&self, on_disk: &HashSet<TabId>) {
-        let mut state = self.state();
-        let State { lists, seen, owed } = &mut *state;
-        let Ok(lists) = lists else { return };
-        let stays = |tab: &TabId| on_disk.contains(tab) || (self.known)(*tab);
-        seen.retain(|tab, _| stays(tab));
-        let before = lists.len();
-        lists.retain(|tab, _| stays(tab));
-        if lists.len() == before && !*owed {
+    /// Counts the days of closed chats, and writes the file if it is behind.
+    fn settle(&self, state: &mut State) {
+        let State {
+            book,
+            at,
+            seen,
+            owed,
+            ..
+        } = state;
+        let Ok(book) = book else { return };
+        let mut open: HashSet<String> = at.values().filter_map(|at| at.chat.clone()).collect();
+        // A tab that ran `/clear` would still resume the chat it left, until the new one has a message.
+        open.extend(
+            self.host
+                .saved_chats()
+                .iter()
+                .map(|chat| chat.to_ascii_lowercase()),
+        );
+        *owed |= book.count(&open, self.host.today());
+        seen.retain(|key, _| match key {
+            Key::Chat(chat) => open.contains(chat) || book.has(key),
+            Key::Tab(_) => true,
+        });
+        if !*owed {
             return;
         }
-        let written = write(&self.path, lists);
+        let written = book.write(&self.path);
         *owed = written.is_err();
         if let Err(e) = written {
-            // Tried again at the next save of the tabs, and at the next start.
-            eprintln!(
-                "checklists: a closed tab's list is still saved: {}",
-                e.kind()
-            );
+            // Tried again at the next save of the tabs, and worked out again at the next start.
+            eprintln!("checklists: the file is behind: {}", e.kind());
         }
+    }
+
+    /// Drops what waited with tabs that are gone from the tabs file, which holds `on_disk`, and from the window.
+    pub fn keep(&self, on_disk: &HashSet<TabId>) {
+        let mut state = self.state();
+        let stays = |tab: TabId| on_disk.contains(&tab) || self.host.known(tab);
+        state.at.retain(|tab, _| stays(*tab));
+        state.seen.retain(|key, _| match key {
+            Key::Tab(tab) => stays(*tab),
+            Key::Chat(_) => true,
+        });
+        let dropped = state
+            .book
+            .as_mut()
+            .is_ok_and(|book| book.keep_waiting(stays));
+        state.owed |= dropped;
+        self.settle(&mut state);
+    }
+
+    /// The tab is on `chat` now, one that can be resumed; `None` while it has no such chat.
+    pub fn follow(&self, tab: TabId, chat: Option<&str>) {
+        let mut state = self.state();
+        // A chat's first message can be seen just after its tab closed, and the list then still goes to the chat.
+        let waits = |book: &Book| book.has(&Key::Tab(tab));
+        if !self.host.known(tab) && !state.book.as_ref().is_ok_and(waits) {
+            return;
+        }
+        let tabs = state.follow(&*self.host, tab, chat);
+        self.settle(&mut state);
+        for tab in tabs {
+            self.host.changed(tab, &state.shown(tab));
+        }
+    }
+
+    /// The tab's program runs `chat`, which has no file before its first message.
+    pub fn runs(&self, tab: TabId, chat: &str) {
+        let resumable = self.host.has_file(chat);
+        self.follow(tab, resumable.then_some(chat));
     }
 
     /// One change at a time: worked out on a copy, saved, then shown, so a failure leaves everything as it was.
@@ -257,30 +342,39 @@ impl Checklists {
         tab: TabId,
         edit: impl FnOnce(&mut List) -> Result<(), ListError>,
     ) -> Result<Vec<Item>, ChecklistError> {
-        let lists = match &mut state.lists {
-            Ok(lists) => lists,
+        let key = state.key(tab);
+        let book = match &mut state.book {
+            Ok(book) => book,
             Err(why) => return Err(ChecklistError::Off(why.clone())),
         };
-        if !(self.known)(tab) {
+        if !self.host.known(tab) {
             return Err(ChecklistError::NoTab);
         }
-        let mut next = lists.get(&tab).cloned().unwrap_or_default();
+        let mut next = book.list(&key);
         edit(&mut next)?;
         let items = next.items.clone();
-        if lists.get(&tab).map_or(&List::default(), |now| now) != &next {
-            let mut all = lists.clone();
-            all.insert(tab, next);
-            write(&self.path, &all).map_err(|e| ChecklistError::Io(e.kind()))?;
-            *lists = all;
+        if book.items(&key) != items {
+            let mut all = book.clone();
+            all.put(key.clone(), next);
+            all.write(&self.path)
+                .map_err(|e| ChecklistError::Io(e.kind()))?;
+            *book = all;
             state.owed = false;
             // Under the lock, so the page hears changes in the order they were made.
-            (self.changed)(tab, &items);
+            for tab in state.tabs_on(&key) {
+                self.host.changed(tab, &state.shown(tab));
+            }
         }
         Ok(items)
     }
 
-    pub fn by_user(&self, tab: TabId, change: &Change) -> Result<(), ChecklistError> {
-        self.change(&mut self.state(), tab, |list| list.apply(change))
+    /// `list` is the one the page showed when the user made the change.
+    pub fn by_user(&self, tab: TabId, list: ListNo, change: &Change) -> Result<(), ChecklistError> {
+        let mut state = self.state();
+        if state.book.is_ok() && state.shown(tab).list != list {
+            return Err(ChecklistError::OtherChat);
+        }
+        self.change(&mut state, tab, |list| list.apply(change))
             .map(|_| ())
     }
 
@@ -299,10 +393,7 @@ impl Checklists {
 
     fn for_chat(&self, tab: TabId, changes: Option<&Changes>) -> (String, bool) {
         let mut state = self.state();
-        let before = match &state.lists {
-            Ok(lists) => lists.get(&tab).map_or_else(Vec::new, |l| l.items.clone()),
-            Err(_) => Vec::new(),
-        };
+        let before = state.shown(tab).items;
         let done = self.change(&mut state, tab, |list| {
             changes.map_or(Ok(()), |changes| changes.apply(list))
         });
@@ -311,9 +402,10 @@ impl Checklists {
             Err(e) => return (e.for_chat(), true),
         };
         let mut text = chat::shown(&items);
+        let key = state.key(tab);
         if let Some(news) = state
             .seen
-            .insert(tab, items)
+            .insert(key, items)
             .and_then(|seen| chat::news(&seen, &before))
         {
             text = format!("{news}\n{text}");
@@ -326,4 +418,4 @@ impl Checklists {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

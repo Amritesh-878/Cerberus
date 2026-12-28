@@ -175,9 +175,11 @@ function ItemEditor(props: {
   );
 }
 
-/** A tab's checklist, where the user changes it while Claude may be doing the same. */
+/** The checklist of a tab's chat, where the user changes it while Claude may be doing the same. */
 export function ChecklistDialog(props: {
   tab: TabId;
+  /** Which list the tab shows; another number means another chat's. */
+  list: number;
   items: readonly CheckItem[];
   /** An old file was set aside. */
   notice: string | null;
@@ -199,7 +201,7 @@ export function ChecklistDialog(props: {
   let addField: HTMLInputElement | undefined;
 
   const change = (what: CheckChange): Promise<boolean> =>
-    changeChecklist(props.tab, what).then(
+    changeChecklist(props.tab, props.list, what).then(
       () => {
         setError(undefined);
         return true;
@@ -262,6 +264,24 @@ export function ChecklistDialog(props: {
       () => rows().map((item) => item.id),
       () => {
         queueMicrotask(refocus);
+      },
+      { defer: true },
+    ),
+  );
+
+  // The tab's chat changed under the popup: an edit or a drag was about the old chat's item, a new item's text is anyone's.
+  createEffect(
+    on(
+      () => props.list,
+      () => {
+        setEditing(undefined);
+        setDrag(undefined);
+        setError(undefined);
+        if (adding().trim() === "") setDiscarding(false);
+        last = undefined;
+        queueMicrotask(() => {
+          if (document.activeElement === document.body) addField?.focus();
+        });
       },
       { defer: true },
     ),

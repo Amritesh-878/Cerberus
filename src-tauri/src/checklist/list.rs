@@ -1,4 +1,4 @@
-//! One tab's checklist and the changes made to it, each by the user or by the tab's chat.
+//! One chat's checklist and the changes made to it, each by the user or by the chat.
 
 use std::collections::HashSet;
 use std::fmt;

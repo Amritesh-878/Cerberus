@@ -15,7 +15,7 @@ Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The
 
 ## Keep a checklist
 
-Each Claude Code tab has a checklist for what you want to keep in sight, like open questions and things to test. Click **Checklist** on **Environment** to open it. The row shows how many items are ticked.
+Each Claude Code chat has a checklist for what you want to keep in sight, like open questions and things to test. Click **Checklist** on **Environment** to open it. The row shows how many items are ticked.
 
 Ask Claude to put something on the list, or add it yourself. You can both add, tick, edit and remove items. Claude changes the list without asking you first, and you see each change at once. To be asked, or to block it, add `mcp__cerberus__update_checklist` to `ask` or `deny` in Claude Code's own permission settings.
 
@@ -23,7 +23,11 @@ Drag an item by its dots to move it. You can also Tab to the item and press Alt+
 
 Cerberus types nothing into the chat when you change the list. Claude sees your changes the next time it reads the list, so tell it to look if they matter now.
 
-The list belongs to the tab. It stays when you type `/clear`, restart Cerberus or move the chat to another account, and it's deleted when you close the tab. It holds up to 100 items of 200 characters each.
+The list belongs to the chat. It stays when you restart Cerberus, compact the chat, move it to another account or close its tab, and it's there again in whichever tab you resume the chat. `/clear` and any other new chat start with an empty list, and `/resume` brings the old chat's list back.
+
+What you add before a chat has its first message waits with the tab. If the tab goes on to another chat instead, those items go to the end of that chat's list. If they don't fit there, they wait for the tab's next chat.
+
+A list holds up to 100 items of 200 characters each. Once no tab has the chat open, Cerberus keeps its list for at least 30 days. It can be longer if you don't use Cerberus for a while.
 
 ## Read what a chat wrote
 

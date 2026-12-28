@@ -62,13 +62,19 @@ function checklistCore(
   view: { notice?: string; off?: string } = {},
 ) {
   let items = structuredClone(first);
+  let list = 1;
   const changes: { tab: unknown; change: CheckChange }[] = [];
+  const refused: CheckChange[] = [];
   let refuse: string | undefined;
   let held: Promise<void> | undefined;
   const tell = async (next: CheckItem[], id = 3) => {
     if (id === 3) items = next;
     // The page keeps what it is sent, so each event is its own copy, as from the real core.
-    await emitEvent("checklist", { tab: id, items: structuredClone(next) });
+    await emitEvent("checklist", {
+      tab: id,
+      list: id === 3 ? list : 1,
+      items: structuredClone(next),
+    });
   };
   const byClaude = async (next: CheckItem[], id = 3) => {
     await tell(next, id);
@@ -76,7 +82,14 @@ function checklistCore(
   };
   return {
     changes,
+    refused,
     byClaude,
+    /** The tab moves on to another chat, as after `/clear` or `/resume`; `heard: false` is before the page knows. */
+    otherChat: async (next: CheckItem[], heard = true) => {
+      list += 1;
+      items = next;
+      if (heard) await byClaude(next);
+    },
     refuse: (why: string | undefined) => {
       refuse = why;
     },
@@ -91,12 +104,16 @@ function checklistCore(
       panel_skills: () => [],
       panel_connectors: () => ({ servers: [], unreadable: [] }),
       checklists_view: () => ({
-        lists: { 3: structuredClone(first) },
+        lists: { 3: { list: 1, items: structuredClone(first) } },
         notice: view.notice ?? null,
         off: view.off ?? null,
       }),
       checklist_change: async (args: unknown) => {
         const change = field(args, "change") as CheckChange;
+        if (field(args, "list") !== list) {
+          refused.push(change);
+          throw new Error("This tab moved on to another chat.");
+        }
         changes.push({ tab: field(args, "tab"), change });
         await held;
         if (refuse !== undefined) throw new Error(refuse);
@@ -470,4 +487,51 @@ test("a file set aside is told in the popup", async () => {
   const root = await openList(checklistCore([], { notice }));
 
   expect(popup(root).textContent).toContain(notice);
+});
+
+test("the row and the open popup change to the tab's new chat, without a half-typed edit", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  if (!add) throw new Error("no field");
+  await type(add, "for whichever chat");
+  click(popup(root), "Edit one");
+  await settle();
+  await type(editor(root), "the old chat's words");
+
+  await core.otherChat([item(1, "the new chat's")]);
+
+  expect(rowSays(root)).toBe("0 of 1");
+  expect(texts(root)).toEqual(["the new chat's"]);
+  expect(popup(root).querySelector("textarea")).toBeNull();
+  expect(add.value).toBe("for whichever chat");
+  expect(popup(root).contains(document.activeElement)).toBe(true);
+
+  click(popup(root), "Edit the new chat's");
+  await settle();
+  expect(editor(root).value).toBe("the new chat's");
+  await type(editor(root), "mine");
+  await key(editor(root), "Enter");
+  expect(core.changes.map((c) => c.change)).toEqual([
+    { kind: "edit", id: 1, text: "mine" },
+  ]);
+});
+
+test("a change sent as the chat changes is refused, says so and keeps the text", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  if (!add) throw new Error("no field");
+  await type(add, "late");
+  await core.otherChat([], false);
+
+  add.form?.requestSubmit();
+  await settle();
+
+  expect(core.refused).toEqual([{ kind: "add", text: "late" }]);
+  expect(core.changes).toEqual([]);
+  expect(add.value).toBe("late");
+  expect(popup(root).querySelector("[role=alert]")?.textContent).toContain(
+    "another chat",
+  );
 });

@@ -7,6 +7,7 @@ mod watch;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -216,6 +217,25 @@ pub fn copies(config_dir: &Path, session_id: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether the account has a copy of the chat in any project; an error when its folder is there and can't be read.
+pub fn has_copy(config_dir: &Path, session_id: &str) -> io::Result<bool> {
+    if !is_session_id(session_id) {
+        return Ok(false);
+    }
+    let file = format!("{session_id}.jsonl");
+    let entries = match fs::read_dir(config_dir.join("projects")) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        if entry?.path().join(&file).try_exists()? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The chat's transcript in the one project of the account that holds its id, for a move that only needs the file.
 pub fn find_chat(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
     let mut found = copies(config_dir, session_id).into_iter();
@@ -414,6 +434,24 @@ mod tests {
             Status::Unknown
         );
         assert_eq!(status(br#"{"status":"shell"}"#), Status::Shell);
+    }
+
+    #[test]
+    fn a_chats_copy_is_found_in_any_project_and_a_folder_that_cannot_be_read_is_no_answer() {
+        let dir = TestDir::new();
+        assert!(!has_copy(dir.path(), SESSION).unwrap(), "no projects yet");
+        let project = dir.path().join("projects").join("C--work-other");
+        fs::create_dir_all(&project).unwrap();
+        assert!(!has_copy(dir.path(), SESSION).unwrap());
+
+        fs::write(project.join(format!("{SESSION}.jsonl")), "").unwrap();
+        assert!(has_copy(dir.path(), SESSION).unwrap());
+        assert!(!has_copy(dir.path(), r"..\C--work-other\x").unwrap());
+
+        let file = dir.path().join("account");
+        fs::create_dir(&file).unwrap();
+        fs::write(file.join("projects"), "not a folder").unwrap();
+        assert!(has_copy(&file, SESSION).is_err());
     }
 
     #[test]

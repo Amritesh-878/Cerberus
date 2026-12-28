@@ -17,7 +17,7 @@ pub const MOST_LINE: u64 = 1024 * 1024;
 
 pub const BRIDGE_VAR: &str = "CERBERUS_BRIDGE";
 pub const TOKEN_VAR: &str = "CERBERUS_BRIDGE_TOKEN";
-/// Set only with messages on; the token alone reaches just the tab's checklist and services.
+/// Set only with messages on; the token alone reaches just its chat's checklist and services.
 pub const MESSAGES_VAR: &str = "CERBERUS_MESSAGES";
 pub const SOCKET_VAR: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 pub const CHILD_TOKEN_VAR: &str = "CLAUDE_CODE_MESSAGING_TOKEN";
@@ -69,7 +69,7 @@ pub enum AskKind {
     Read {
         to: String,
     },
-    /// The tab's own checklist; which tab is known by the token alone.
+    /// The checklist of the chat in the tab; which tab is known by the token alone.
     ReadChecklist,
     UpdateChecklist {
         changes: Changes,

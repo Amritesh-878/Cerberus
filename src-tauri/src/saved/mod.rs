@@ -274,10 +274,14 @@ struct Live {
     quitting: AtomicBool,
     cases: Mutex<Cases>,
     on_disk: Arc<OnDisk>,
+    on_chat: OnChat,
 }
 
 /// Told every tab the file holds, each time it is up to date.
 type OnDisk = OnceLock<Box<dyn Fn(&HashSet<TabId>) + Send + Sync>>;
+
+/// Told the chat a tab would resume, each time it is set or dropped.
+type OnChat = OnceLock<Box<dyn Fn(TabId, Option<&ChatId>) + Send + Sync>>;
 
 /// Each folder's spelling on disk, looked up once per folder text while a tab or project still uses it.
 #[derive(Default)]
@@ -362,6 +366,7 @@ impl Saved {
             quitting: AtomicBool::new(false),
             cases: Mutex::default(),
             on_disk,
+            on_chat: OnChat::new(),
         }
     }
 
@@ -376,6 +381,13 @@ impl Saved {
     pub fn when_on_disk(&self, hear: impl Fn(&HashSet<TabId>) + Send + Sync + 'static) {
         if let Ok(live) = self.live() {
             let _ = live.on_disk.set(Box::new(hear));
+        }
+    }
+
+    /// For what goes with a chat. Set once, and called with no lock held.
+    pub fn when_chat_saved(&self, hear: impl Fn(TabId, Option<&ChatId>) + Send + Sync + 'static) {
+        if let Ok(live) = self.live() {
+            let _ = live.on_chat.set(Box::new(hear));
         }
     }
 
@@ -418,14 +430,14 @@ impl Saved {
         if !is_session_id(session) {
             return;
         }
+        let chat = ChatId::new(cli, session);
         let changed = {
             let mut snapshot = lock(&live.snapshot);
             snapshot.tree.tabs.iter().any(|t| t.id == tab)
-                && snapshot
-                    .sessions
-                    .insert(tab, ChatId::new(cli, session))
-                    .is_none_or(|before| before != ChatId::new(cli, session))
+                && snapshot.sessions.insert(tab, chat.clone()).as_ref() != Some(&chat)
         };
+        // Told when nothing changed too: a tab can come back to its saved chat from one that had no message.
+        live.tell_chat(tab, Some(&chat));
         if changed {
             live.changed();
         }
@@ -447,10 +459,11 @@ impl Saved {
                 let before = saved.cwd.replace(cwd.clone());
                 snapshot.moved.insert(tab, (before, Some(cwd)));
             }
-            snapshot.sessions.insert(tab, chat);
+            snapshot.sessions.insert(tab, chat.clone());
             snapshot.ended.remove(&tab);
             snapshot.follow_chats();
         }
+        live.tell_chat(tab, Some(&chat));
         live.changed();
     }
 
@@ -462,6 +475,7 @@ impl Saved {
             let dropped = snapshot.sessions.remove(&tab).is_some();
             snapshot.ended.remove(&tab) || dropped
         };
+        live.tell_chat(tab, None);
         if changed {
             live.changed();
         }
@@ -480,6 +494,7 @@ impl Saved {
             on_it
         };
         if dropped {
+            live.tell_chat(tab, None);
             live.changed();
         }
     }
@@ -689,6 +704,12 @@ impl Live {
         // Fails only once the saver thread is gone, and then nothing is left to tell.
         let _ = lock(&self.saver).send(Message::Changed);
     }
+
+    fn tell_chat(&self, tab: TabId, chat: Option<&ChatId>) {
+        if let Some(hear) = self.on_chat.get() {
+            hear(tab, chat);
+        }
+    }
 }
 
 // Ends the writer and waits for it, so the file and its lock are free once this is dropped.
@@ -728,8 +749,8 @@ pub fn read_unlocked(path: &Path) -> Result<SavedTree, TreeError> {
     }
 }
 
-/// Renames the file, and its journal, to the first free `.bad`, `.bad2`, ... name and returns that name.
-pub fn set_aside(path: &Path) -> io::Result<String> {
+/// The first of `.bad`, `.bad2`, ... after the file's name that is not there yet.
+pub fn free_name(path: &Path) -> io::Result<PathBuf> {
     let extension = path.extension().unwrap_or_default().to_string_lossy();
     let name = |n: u32| -> PathBuf {
         let suffix = if n == 1 {
@@ -739,10 +760,15 @@ pub fn set_aside(path: &Path) -> io::Result<String> {
         };
         path.with_extension(format!("{extension}.{suffix}"))
     };
-    let kept = (1..1000)
+    (1..1000)
         .map(name)
         .find(|candidate| !candidate.exists())
-        .ok_or_else(|| io::Error::other("no free name to set the file aside"))?;
+        .ok_or_else(|| io::Error::other("no free name to set the file aside"))
+}
+
+/// Renames the file, and its journal, to a free `.bad` name and returns that name.
+pub fn set_aside(path: &Path) -> io::Result<String> {
+    let kept = free_name(path)?;
     fs::rename(path, &kept)?;
     let mut journal = path.as_os_str().to_owned();
     journal.push("-journal");
