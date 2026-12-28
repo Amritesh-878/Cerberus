@@ -486,3 +486,29 @@ fn a_quit_waits_for_a_service_that_ignores_term_and_ends_it_for_good() {
         assert!(started.elapsed() < Duration::from_secs(8));
     }
 }
+
+#[test]
+fn a_quit_waits_for_a_stop_that_has_not_ended_its_programs_yet() {
+    let dir = TestDir::new();
+    let (services, _) = services(&dir);
+    services.add(&draft(STAYS_UP, false)).unwrap();
+    services.start(0).unwrap();
+    wait_for("the child", || !children(&services, 0).is_empty());
+    let child = children(&services, 0)[0];
+    let inner = Arc::clone(&services.inner);
+    // A stop holds the programs from here until it ends them.
+    let cut = inner.state().cut(0).unwrap();
+    let stopping = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        inner.end(cut);
+    });
+
+    services.stop_all();
+
+    let since = Instant::now();
+    while !gone(child) && since.elapsed() < Duration::from_millis(300) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(gone(child));
+    stopping.join().unwrap();
+}

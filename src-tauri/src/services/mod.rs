@@ -200,9 +200,18 @@ struct State {
     closing: bool,
     /// Starts past `begin` whose spawn has not been answered yet.
     landing: usize,
+    /// Runs whose programs `Inner::end` was given, or is about to be, and has not told to end yet.
+    ending: usize,
 }
 
 impl State {
+    /// Marks a service's run stopped and takes what it held, for `Inner::end`.
+    fn cut(&mut self, id: ServiceId) -> Option<Cut> {
+        let cut = self.runs.get_mut(&id)?.cut();
+        self.ending += usize::from(cut.1.is_some());
+        Some(cut)
+    }
+
     /// Whether it is still saved in the place it was seen in, and what ran there did too.
     fn is_in(&self, id: ServiceId, place: &Place) -> bool {
         let service = self.saved.services.iter().find(|s| s.id == id);
@@ -326,14 +335,12 @@ impl Services {
             // A failed write keeps the old command, so no restart runs one that isn't saved.
             self.inner.store.save(&saved)?;
             state.saved = saved;
-            let run = state.runs.get_mut(&id).ok_or(StoreError::Gone)?;
-            let was_on = run.phase.is_on();
+            let was_on = state.runs.get(&id).ok_or(StoreError::Gone)?.phase.is_on();
             // Cut under the same lock, so nothing the old folder's run still prints is kept for the new one's chats.
-            let cut = moved.then(|| {
-                let cut = run.cut();
+            let cut = moved.then(|| state.cut(id)).flatten();
+            if let Some(run) = state.runs.get_mut(&id).filter(|_| moved) {
                 run.forget();
-                cut
-            });
+            }
             (was_on, cut)
         };
         if let Some(cut) = cut {
@@ -495,10 +502,11 @@ impl Services {
             let mut state = self.inner.state();
             state.closing = true;
             // A start already past `begin` lands first, so its run holds its session and tree when it is stopped.
+            // A stop that has taken a tree ends it first, so the wait below is for that one too.
             let (mut state, _) = self
                 .inner
                 .landed
-                .wait_timeout_while(state, LANDING_WAIT, |s| s.landing > 0)
+                .wait_timeout_while(state, LANDING_WAIT, |s| s.landing > 0 || s.ending > 0)
                 .unwrap_or_else(PoisonError::into_inner);
             state.runs.values_mut().filter_map(|r| r.cut().1).collect()
         };

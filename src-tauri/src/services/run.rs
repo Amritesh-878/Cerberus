@@ -11,7 +11,7 @@ use crate::services::folders::{Place, real};
 use crate::services::store::{Service, ServiceId};
 use crate::services::tree::{Tree, shell_args};
 use crate::services::url::{Finder, Rule};
-use crate::services::{Cause, Cut, Inner, Phase, Run, ServiceView, State, View, Watcher};
+use crate::services::{Cause, Cut, Inner, Phase, ServiceView, State, View, Watcher};
 
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_ANSWER: &[u8] = b"\x1b[1;1R";
@@ -74,7 +74,7 @@ impl Inner {
     }
 
     pub(super) fn stop(&self, id: ServiceId) {
-        let cut = self.state().runs.get_mut(&id).map(Run::cut);
+        let cut = self.state().cut(id);
         if let Some(cut) = cut {
             self.end(cut);
         }
@@ -87,8 +87,7 @@ impl Inner {
             if !state.is_in(id, place) {
                 return None;
             }
-            let run = state.runs.get_mut(&id)?;
-            (run.phase.is_on(), run.cut())
+            (state.runs.get(&id)?.phase.is_on(), state.cut(id)?)
         };
         self.end(cut);
         Some(was_on)
@@ -98,6 +97,8 @@ impl Inner {
     pub(super) fn end(&self, (session, tree): Cut) {
         if let Some(tree) = tree {
             self.endings.end(tree);
+            self.state().ending -= 1;
+            self.landed.notify_all();
         }
         if let Some(session) = session {
             self.pty.kill(session);
@@ -222,6 +223,7 @@ impl Inner {
             send(STARTED);
         }
         state.landing += 1;
+        state.ending += usize::from(cut.1.is_some());
         Some((service, generation, cut))
     }
 
