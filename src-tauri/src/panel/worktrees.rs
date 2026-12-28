@@ -84,7 +84,9 @@ pub enum Refusal {
     Locked,
     /// Uncommitted or untracked files, which removing it would lose.
     Dirty,
-    /// Git could not say whether it is clean.
+    /// It is on commits that no branch or tag leads to, which removing it would lose.
+    Unnamed,
+    /// Git could not say whether it is clean, or whether a branch has its commits.
     Unread,
     /// A tab's folder, or a folder added to one, is inside it.
     InUse,
@@ -312,17 +314,41 @@ fn pr_for<'a>(prs: &'a [Pr], branch: &str) -> Option<&'a Pr> {
         .or_else(|| mine().max_by_key(|pr| pr.number))
 }
 
-fn refusal(main: bool, locked: bool, dirty: Option<bool>, users: &Users) -> Option<Refusal> {
+fn refusal(main: bool, locked: bool, held: &Contents, users: &Users) -> Option<Refusal> {
     if main {
         Some(Refusal::Main)
     } else if locked {
         Some(Refusal::Locked)
     } else {
-        match dirty {
-            Some(true) => Some(Refusal::Dirty),
-            None => Some(Refusal::Unread),
-            Some(false) => users.refusal(),
+        match (held.loose.as_ref().map(|l| l.dirty), held.named) {
+            (Some(true), _) => Some(Refusal::Dirty),
+            (_, Some(false)) => Some(Refusal::Unnamed),
+            (None, _) | (_, None) => Some(Refusal::Unread),
+            (Some(false), Some(true)) => users.refusal(),
         }
+    }
+}
+
+/// What a worktree holds that removing it could lose; `None` where git could not tell.
+struct Contents {
+    loose: Option<Loose>,
+    /// Its branch, or another one or a tag, leads to its commit.
+    named: Option<bool>,
+}
+
+impl Contents {
+    fn of(git: &Git, repo: &Path, main: bool, w: &Listed) -> Self {
+        // A bare repo has no files, and a gone folder has none left to lose.
+        let loose = if w.bare || w.prunable || !w.path.is_dir() {
+            Some(Loose::default())
+        } else {
+            git.loose(&w.path)
+        };
+        let named = match &w.head {
+            Some(head) if !main && !w.bare && w.branch.is_none() => git.is_named(repo, head),
+            _ => Some(true),
+        };
+        Self { loose, named }
     }
 }
 
@@ -335,12 +361,11 @@ fn is_stale(pr: Option<PrState>, gone: bool, missing: bool, refused: bool) -> bo
 fn row(
     main: bool,
     listed: &Listed,
-    loose: Option<&Loose>,
+    contents: &Contents,
     branches: &[Branch],
     prs: &[Pr],
     held: &[Held],
 ) -> Worktree {
-    let dirty = loose.map(|l| l.dirty);
     let missing = !listed.bare && (listed.prunable || !listed.path.is_dir());
     let pr = listed.branch.as_deref().and_then(|b| pr_for(prs, b));
     let mark = pr.and_then(|pr| {
@@ -354,7 +379,7 @@ fn row(
         .as_deref()
         .is_some_and(|b| branches.iter().any(|known| known.name == b && known.gone));
     let users = Users::of(held, &real(&listed.path));
-    let refused = refusal(main, listed.locked, dirty, &users);
+    let refused = refusal(main, listed.locked, contents, &users);
     let path = native(&listed.path);
     Worktree {
         name: name_of(&path),
@@ -366,7 +391,7 @@ fn row(
             .filter(|_| listed.branch.is_none())
             .map(|h| h.chars().take(7).collect()),
         main,
-        dirty: dirty == Some(true),
+        dirty: contents.loose.as_ref().is_some_and(|l| l.dirty),
         missing,
         locked: listed.locked,
         pr: mark,
@@ -374,11 +399,13 @@ fn row(
         stale: is_stale(mark.map(|m| m.state), gone, missing, refused.is_some()),
         users,
         refusal: refused,
-        ignored: loose
+        ignored: contents
+            .loose
+            .as_ref()
             .filter(|_| !main)
             .and_then(|l| Ignored::of(&l.ignored)),
         head: listed.head.clone(),
-        loose: loose.cloned(),
+        loose: contents.loose.clone(),
     }
 }
 
@@ -411,30 +438,26 @@ fn rows_where(
         .collect();
     let held = held.as_slice();
     let branches = git.branches(folder);
-    let mut loose = Vec::with_capacity(listed.len());
+    let mut contents = Vec::with_capacity(listed.len());
     for chunk in listed.chunks(AT_ONCE) {
         std::thread::scope(|scope| {
             let asks: Vec<_> = chunk
                 .iter()
-                .map(|(_, w)| {
-                    scope.spawn(move || {
-                        // A bare repo has no files, and a gone folder has none left to lose.
-                        if w.bare || w.prunable || !w.path.is_dir() {
-                            Some(Loose::default())
-                        } else {
-                            git.loose(&w.path)
-                        }
-                    })
-                })
+                .map(|(main, w)| scope.spawn(move || Contents::of(git, folder, *main, w)))
                 .collect();
-            loose.extend(asks.into_iter().map(|ask| ask.join().unwrap_or(None)));
+            contents.extend(asks.into_iter().map(|ask| {
+                ask.join().unwrap_or(Contents {
+                    loose: None,
+                    named: None,
+                })
+            }));
         });
     }
     Some(
         listed
             .iter()
-            .zip(loose)
-            .map(|((main, w), loose)| row(*main, w, loose.as_ref(), &branches, prs, held))
+            .zip(&contents)
+            .map(|((main, w), contents)| row(*main, w, contents, &branches, prs, held))
             .collect(),
     )
 }
@@ -1028,6 +1051,41 @@ mod tests {
             "git was stopped, so nobody knows what it had deleted"
         );
         assert_eq!(left("gone", Removal::Unfinished), None);
+    }
+
+    #[test]
+    fn a_worktree_on_commits_no_branch_has_stays_until_something_names_them() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["loose", "reached", "lost"]);
+        let at = |name: &str| dir.path().join(name);
+        for name in ["loose", "reached", "lost"] {
+            sh(&at(name), &["checkout", "-q", "--detach"]);
+        }
+        commit(&at("loose"), "only-here.txt");
+        commit(&at("lost"), "only-there.txt");
+        fs::remove_dir_all(at("lost")).unwrap();
+        let wanted = [at("loose"), at("reached"), at("lost")];
+
+        let removed = remove_now(&repo, &wanted, &[], &[]);
+
+        let refusals: Vec<Option<Refusal>> = removed.iter().map(|r| r.refusal).collect();
+        assert_eq!(
+            refusals,
+            [Some(Refusal::Unnamed), None, Some(Refusal::Unnamed)],
+            "one whose folder is gone still leads to its commits"
+        );
+        assert!(at("loose").join("only-here.txt").is_file());
+        sh(&at("loose"), &["tag", "keep"]);
+        assert_eq!(remove_now(&repo, &wanted[..1], &[], &[])[0].refusal, None);
+    }
+
+    #[test]
+    fn a_commit_git_does_not_know_is_no_answer() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &[]);
+
+        assert_eq!(git().is_named(&repo, &"1".repeat(40)), None);
+        assert_eq!(git().is_named(&repo, &tip(&repo, "HEAD")), Some(true));
     }
 
     #[test]

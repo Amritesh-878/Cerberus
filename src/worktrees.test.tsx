@@ -509,6 +509,7 @@ test("refusals and results read plainly", () => {
   expect(refusalText("inUse", users)).toBe("a tab runs in it (coder, planner)");
   expect(refusalText("service", users)).toBe("a service uses it (dev server)");
   expect(refusalText("project", users)).toBe("a project uses it (alpha-wt)");
+  expect(refusalText("unnamed")).toBe("it has commits that no branch has");
   expect(refusalText("locked")).toBe("git has it locked");
   expect(refusalText("moved")).toBe(
     "its branch has a commit after its merged PR",

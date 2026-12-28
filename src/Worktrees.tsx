@@ -53,6 +53,8 @@ export function refusalText(refusal: Refusal, users?: UserNames): string {
       return "git has it locked";
     case "dirty":
       return "it has uncommitted changes";
+    case "unnamed":
+      return "it has commits that no branch has";
     case "unread":
       return "git could not tell whether it is clean";
     case "inUse":

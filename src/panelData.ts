@@ -61,6 +61,7 @@ export type Refusal =
   | "main"
   | "locked"
   | "dirty"
+  | "unnamed"
   | "unread"
   | "inUse"
   | "service"

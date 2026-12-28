@@ -344,6 +344,24 @@ impl Git {
             .is_some()
     }
 
+    /// Whether a branch, here or fetched, or a tag leads to `commit`; `None` when git cannot tell.
+    pub fn is_named(&self, folder: &Path, commit: &str) -> Option<bool> {
+        self.output(
+            folder,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(refname)",
+                "--contains",
+                commit,
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+            ],
+        )
+        .map(|out| !out.is_empty())
+    }
+
     /// `git worktree remove` without `--force`, so git itself also refuses a dirty or locked one.
     pub fn remove_worktree(&self, from: &Path, worktree: &Path) -> Removal {
         let path = worktree.to_string_lossy();
