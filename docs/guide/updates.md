@@ -26,4 +26,4 @@ The Windows, Mac and AppImage versions update themselves.
 
 ## Going back to an older version
 
-Versions 1.1.5 and older can't read the tabs that a newer one saved. They leave the file alone, so your tabs are back once you update again.
+Versions 1.3.0 and older can't read the tabs that a newer one saved. They leave the file alone, so your tabs are back once you update again.

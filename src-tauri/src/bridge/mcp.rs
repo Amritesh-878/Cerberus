@@ -32,7 +32,7 @@ const READ_SERVICES: &str = "read_services";
 const CONTROL_SERVICE: &str = "control_service";
 const ADD_SERVICE: &str = "add_service";
 
-const CHECKLIST: &str = "Cerberus runs this chat in a tab, and the tab has a checklist that the user can open beside the chat and edit too. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
+const CHECKLIST: &str = "Cerberus runs this chat in a tab, and this chat has a checklist that the user can open beside it and edit too. It stays with this chat, also after a restart or in another tab. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
 
 const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
 
@@ -66,13 +66,13 @@ fn checklist_tools() -> Vec<Value> {
     vec![
         json!({
             "name": READ_CHECKLIST,
-            "description": "Read this tab's checklist: each item's number, tick and text, and what the user changed since you last looked. The user keeps the list open beside the chat and edits it too.",
+            "description": "Read this chat's checklist: each item's number, tick and text, and what the user changed since you last looked. The user keeps the list open beside the chat and edits it too.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         }),
         json!({
             "name": UPDATE_CHECKLIST,
-            "description": "Change this tab's checklist: what the user wants to keep in sight across the chat, such as open questions, things to test and follow-ups. Not for the steps of your current work; your own to-do list has those. One call can do several changes, and either all of them happen or none. Returns the list as it is after.",
+            "description": "Change this chat's checklist: what the user wants to keep in sight across the chat, such as open questions, things to test and follow-ups. Not for the steps of your current work; your own to-do list has those. One call can do several changes, and either all of them happen or none. Returns the list as it is after.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

@@ -101,7 +101,7 @@ pub trait Hooks: Send + Sync + 'static {
     fn asks(&self, tab: TabId) -> bool;
     /// Another tab's chat read this tab's reply, so the tab can say so.
     fn read_by(&self, tab: TabId, reader: TabId);
-    /// The tab's checklist for its own chat, and whether the answer reads as an error.
+    /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error.
     fn read_checklist(&self, tab: TabId) -> (String, bool);
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
     /// The services of the tab's own folders, or the last lines of one.

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rusqlite::ErrorCode;
+use rusqlite::{Connection, ErrorCode};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::accounts::AccountId;
@@ -250,9 +250,9 @@ trait Store: Send + 'static {
     fn write(&mut self, snapshot: &Snapshot) -> Result<(), TreeError>;
 }
 
-impl Store for Db {
+impl Store for Arc<Mutex<Db>> {
     fn write(&mut self, snapshot: &Snapshot) -> Result<(), TreeError> {
-        Db::write(self, snapshot)
+        lock(self).write(snapshot)
     }
 }
 
@@ -274,10 +274,18 @@ struct Live {
     quitting: AtomicBool,
     cases: Mutex<Cases>,
     on_disk: Arc<OnDisk>,
+    on_chat: OnChat,
+    /// Held while a chat is told, so the last one told is the one saved.
+    telling: Mutex<()>,
+    /// The one connection the file allows, shared with what else is kept in it.
+    db: Option<Arc<Mutex<Db>>>,
 }
 
 /// Told every tab the file holds, each time it is up to date.
 type OnDisk = OnceLock<Box<dyn Fn(&HashSet<TabId>) + Send + Sync>>;
+
+/// Told the chat a tab would resume, each time it is set or dropped.
+type OnChat = OnceLock<Box<dyn Fn(TabId, Option<&ChatId>) + Send + Sync>>;
 
 /// Each folder's spelling on disk, looked up once per folder text while a tab or project still uses it.
 #[derive(Default)]
@@ -327,7 +335,7 @@ impl Saved {
                 eprintln!("set aside an unreadable tabs file: {e}");
                 set_aside(path).map_err(TreeError::from).and_then(|kept| {
                     let notice = format!(
-                        "The saved tabs could not be read, so Cerberus started with none. The old file is kept as {kept}."
+                        "The saved tabs and checklists could not be read, so Cerberus started with none. The old file is kept as {kept}."
                     );
                     load().map(|(snapshot, db)| (snapshot, db, Some(notice)))
                 })
@@ -336,7 +344,12 @@ impl Saved {
         };
         Self(Arc::new(
             opened
-                .map(|(snapshot, db, notice)| Self::start(snapshot, db, notice, report))
+                .map(|(snapshot, db, notice)| {
+                    let db = Arc::new(Mutex::new(db));
+                    let mut live = Self::start(snapshot, Arc::clone(&db), notice, report);
+                    live.db = Some(db);
+                    live
+                })
                 .map_err(|e| e.to_string()),
         ))
     }
@@ -362,6 +375,9 @@ impl Saved {
             quitting: AtomicBool::new(false),
             cases: Mutex::default(),
             on_disk,
+            on_chat: OnChat::new(),
+            telling: Mutex::default(),
+            db: None,
         }
     }
 
@@ -376,6 +392,23 @@ impl Saved {
     pub fn when_on_disk(&self, hear: impl Fn(&HashSet<TabId>) + Send + Sync + 'static) {
         if let Ok(live) = self.live() {
             let _ = live.on_disk.set(Box::new(hear));
+        }
+    }
+
+    /// For what else is kept in the file; what `work` commits is on disk when this returns.
+    pub fn in_db<T>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, TreeError> {
+        let db = self.live()?.db.as_ref();
+        let db = db.ok_or_else(|| TreeError::Unavailable("no file".to_owned()))?;
+        Ok(work(lock(db).connection_mut())?)
+    }
+
+    /// For what goes with a chat. Set once, and called with no lock held.
+    pub fn when_chat_saved(&self, hear: impl Fn(TabId, Option<&ChatId>) + Send + Sync + 'static) {
+        if let Ok(live) = self.live() {
+            let _ = live.on_chat.set(Box::new(hear));
         }
     }
 
@@ -418,14 +451,14 @@ impl Saved {
         if !is_session_id(session) {
             return;
         }
+        let chat = ChatId::new(cli, session);
         let changed = {
             let mut snapshot = lock(&live.snapshot);
             snapshot.tree.tabs.iter().any(|t| t.id == tab)
-                && snapshot
-                    .sessions
-                    .insert(tab, ChatId::new(cli, session))
-                    .is_none_or(|before| before != ChatId::new(cli, session))
+                && snapshot.sessions.insert(tab, chat.clone()).as_ref() != Some(&chat)
         };
+        // Told when nothing changed too: a tab can come back to its saved chat from one that had no message.
+        live.tell_chat(tab, Some(&chat));
         if changed {
             live.changed();
         }
@@ -447,10 +480,11 @@ impl Saved {
                 let before = saved.cwd.replace(cwd.clone());
                 snapshot.moved.insert(tab, (before, Some(cwd)));
             }
-            snapshot.sessions.insert(tab, chat);
+            snapshot.sessions.insert(tab, chat.clone());
             snapshot.ended.remove(&tab);
             snapshot.follow_chats();
         }
+        live.tell_chat(tab, Some(&chat));
         live.changed();
     }
 
@@ -462,6 +496,7 @@ impl Saved {
             let dropped = snapshot.sessions.remove(&tab).is_some();
             snapshot.ended.remove(&tab) || dropped
         };
+        live.tell_chat(tab, None);
         if changed {
             live.changed();
         }
@@ -480,6 +515,7 @@ impl Saved {
             on_it
         };
         if dropped {
+            live.tell_chat(tab, None);
             live.changed();
         }
     }
@@ -689,6 +725,23 @@ impl Live {
         // Fails only once the saver thread is gone, and then nothing is left to tell.
         let _ = lock(&self.saver).send(Message::Changed);
     }
+
+    /// `chat` counts only for a tab that is gone; for another, what is saved by now is told.
+    fn tell_chat(&self, tab: TabId, chat: Option<&ChatId>) {
+        let Some(hear) = self.on_chat.get() else {
+            return;
+        };
+        let _telling = lock(&self.telling);
+        let now = {
+            let snapshot = lock(&self.snapshot);
+            if snapshot.tree.tabs.iter().any(|t| t.id == tab) {
+                snapshot.sessions.get(&tab).cloned()
+            } else {
+                chat.cloned()
+            }
+        };
+        hear(tab, now.as_ref());
+    }
 }
 
 // Ends the writer and waits for it, so the file and its lock are free once this is dropped.
@@ -698,7 +751,10 @@ impl Drop for Live {
             &mut *lock(&self.saver),
             mpsc::channel().0,
         ));
-        if let Some(thread) = lock(&self.thread).take() {
+        // The writer itself can hold the last handle while it tells what goes with a tab, and can't wait for itself.
+        if let Some(thread) = lock(&self.thread).take()
+            && thread.thread().id() != thread::current().id()
+        {
             let _ = thread.join();
         }
     }
@@ -1490,6 +1546,46 @@ pub(crate) mod tests {
         assert_eq!(folders.own, cwd);
         assert_eq!(folders.others, [folder, PathBuf::from("/added")]);
         assert!(live.folders(9999).is_none());
+    }
+
+    #[test]
+    fn the_last_chat_told_is_the_one_saved_however_late_the_others_are() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        saved.save(two_projects()).unwrap();
+        let (told, hears) = mpsc::channel();
+        let (go, waits) = mpsc::channel::<()>();
+        let first = Mutex::new(Some(waits));
+        saved.when_chat_saved(move |_, chat| {
+            told.send(chat.map(|c| c.id.clone())).unwrap();
+            // The first one told is slow, as with a disk to look at.
+            if let Some(waits) = lock(&first).take() {
+                waits.recv().unwrap();
+            }
+        });
+        let until = |id: Option<&str>| {
+            let end = Instant::now() + Duration::from_secs(10);
+            while saved.session_of(5, Cli::Claude).as_deref() != id {
+                assert!(Instant::now() < end, "the chat was never saved");
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+
+        thread::scope(|s| {
+            s.spawn(|| saved.set_session(5, Cli::Claude, SESSION));
+            assert_eq!(hears.recv().unwrap().as_deref(), Some(SESSION));
+            s.spawn(|| saved.forget_chat(5, &ChatId::new(Cli::Claude, SESSION)));
+            until(None);
+            s.spawn(|| saved.set_session(5, Cli::Claude, "newer-chat"));
+            until(Some("newer-chat"));
+            go.send(()).unwrap();
+        });
+
+        let later: Vec<_> = hears.try_iter().collect();
+        assert_eq!(
+            later,
+            [Some("newer-chat".to_owned()), Some("newer-chat".to_owned())]
+        );
     }
 
     #[test]

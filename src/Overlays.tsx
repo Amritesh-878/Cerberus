@@ -234,6 +234,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
         {(id) => (
           <ChecklistDialog
             tab={id}
+            list={app().checklists.list(id)}
             items={app().checklists.items(id)}
             notice={app().checklists.notice()}
             off={app().checklists.off()}

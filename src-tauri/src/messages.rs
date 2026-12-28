@@ -1,6 +1,7 @@
 //! The app's side of messages between accounts: naming tabs, telling the webview, and its commands.
 
 use std::io;
+use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -58,11 +59,13 @@ impl Hooks for AppHooks {
     }
 
     fn read_checklist(&self, tab: TabId) -> (String, bool) {
-        self.0.state::<Checklists>().read_by_chat(tab)
+        self.0.state::<Arc<Checklists>>().read_by_chat(tab)
     }
 
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
-        self.0.state::<Checklists>().changed_by_chat(tab, changes)
+        self.0
+            .state::<Arc<Checklists>>()
+            .changed_by_chat(tab, changes)
     }
 
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {

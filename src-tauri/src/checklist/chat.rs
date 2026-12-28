@@ -1,4 +1,4 @@
-//! The checklist as a tab's chat reads and changes it: numbers and text in, plain sentences out.
+//! The checklist as a chat reads and changes it: numbers and text in, plain sentences out.
 
 use serde::{Deserialize, Serialize};
 
@@ -116,7 +116,7 @@ pub fn news(seen: &[Item], now: &[Item]) -> Option<String> {
     .collect();
     (!parts.is_empty()).then(|| {
         format!(
-            "Since this tab's chat last looked, the user {}.",
+            "Since this chat last looked, the user {}.",
             parts.join("; ")
         )
     })
@@ -171,7 +171,7 @@ mod tests {
 
         assert_eq!(
             news(&seen, &now.items).unwrap(),
-            "Since this tab's chat last looked, the user added 5; ticked 1; reworded 2; removed 3; changed the order."
+            "Since this chat last looked, the user added 5; ticked 1; reworded 2; removed 3; changed the order."
         );
     }
 

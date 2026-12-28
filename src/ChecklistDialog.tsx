@@ -175,9 +175,11 @@ function ItemEditor(props: {
   );
 }
 
-/** A tab's checklist, where the user changes it while Claude may be doing the same. */
+/** The checklist of a tab's chat, where the user changes it while Claude may be doing the same. */
 export function ChecklistDialog(props: {
   tab: TabId;
+  /** Which list the tab shows; another number means another chat's. */
+  list: number;
   items: readonly CheckItem[];
   /** An old file was set aside. */
   notice: string | null;
@@ -198,17 +200,23 @@ export function ChecklistDialog(props: {
   let list: HTMLUListElement | undefined;
   let addField: HTMLInputElement | undefined;
 
-  const change = (what: CheckChange): Promise<boolean> =>
-    changeChecklist(props.tab, what).then(
+  const change = (what: CheckChange, fromAdding = false): Promise<boolean> => {
+    const about = props.list;
+    // An answer about the old chat's list says nothing about the one shown now, except that a new item's text is still here.
+    const tell = (failure?: string) => {
+      if (fromAdding || untrack(() => props.list) === about) setError(failure);
+    };
+    return changeChecklist(props.tab, about, what).then(
       () => {
-        setError(undefined);
+        tell();
         return true;
       },
       (failure: unknown) => {
-        setError(String(failure));
+        tell(String(failure));
         return false;
       },
     );
+  };
 
   const has = (id: number) => props.items.some((item) => item.id === id);
   // Keeps the edited item's row where it was if Claude removes it, so the field and what is typed in it stay.
@@ -267,11 +275,29 @@ export function ChecklistDialog(props: {
     ),
   );
 
+  // The tab's chat changed under the popup: an edit or a drag was about the old chat's item, a new item's text is anyone's.
+  createEffect(
+    on(
+      () => props.list,
+      () => {
+        setEditing(undefined);
+        setDrag(undefined);
+        setError(undefined);
+        if (adding().trim() === "") setDiscarding(false);
+        last = undefined;
+        queueMicrotask(() => {
+          if (document.activeElement === document.body) addField?.focus();
+        });
+      },
+      { defer: true },
+    ),
+  );
+
   const add = () => {
     if (saving || adding().trim() === "") return;
     saving = true;
     const text = adding();
-    void change({ kind: "add", text }).then((saved) => {
+    void change({ kind: "add", text }, true).then((saved) => {
       saving = false;
       // Only what was sent goes, never what was typed since.
       if (saved && adding() === text) setAdding("");

@@ -16,6 +16,7 @@ use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Server;
+use crate::checklist::Checklists;
 use crate::cli_link::{self, LinkError, Linked};
 use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
@@ -158,6 +159,13 @@ pub async fn pty_spawn(
             && manager.runner_of(chat, tab).is_some()
         {
             return Err(PtyError::ChatOpen.into());
+        }
+        if let (Some(_), Some(tab)) = (&claude_home, tab) {
+            // A chat whose file is gone can't be resumed, so the tab is on none until its new one has a message.
+            let chat = saved
+                .session_of(tab, Cli::Claude)
+                .filter(|_| resume != Resume::Missing);
+            app.state::<Arc<Checklists>>().follow(tab, chat.as_deref());
         }
         if resume == Resume::Ended {
             let shell = pick_shell(
@@ -408,6 +416,9 @@ pub async fn pty_spawn(
             let running_app = app.clone();
             let on_running = move |chat: &str| {
                 running_app.state::<PtyManager>().runs(id, Some(chat));
+                if let Some(tab) = tab {
+                    running_app.state::<Arc<Checklists>>().runs(tab, chat);
+                }
             };
             let saved = Saved::clone(&saved);
             let session_ran = Arc::clone(&ran);
@@ -643,14 +654,17 @@ impl Report for TabReport {
 
     fn running(&mut self, id: Option<&str>) {
         let manager = self.app.state::<PtyManager>();
+        let (saved, lists) = (
+            self.app.state::<Saved>(),
+            self.app.state::<Arc<Checklists>>(),
+        );
         manager.runs(self.id, id);
         if let Some(id) = id {
-            let_go(
-                &manager,
-                &self.app.state::<Saved>(),
-                self.tab,
-                &ChatId::new(Cli::Claude, id),
-            );
+            let_go(&manager, &saved, self.tab, &ChatId::new(Cli::Claude, id));
+            lists.runs(self.tab, id);
+        } else {
+            let chat = saved.session_of(self.tab, Cli::Claude);
+            lists.follow(self.tab, chat.as_deref());
         }
     }
 

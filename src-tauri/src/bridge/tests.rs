@@ -29,9 +29,10 @@ use crate::bridge::{
 };
 use crate::checklist::chat::Changes;
 use crate::checklist::list::{Change, Raw};
+use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
 use crate::programs::ProgramChoice;
-use crate::saved::TabId;
+use crate::saved::{Saved, TabId};
 use crate::services::chat::{Action, Added, Did, Told, Wanted};
 use crate::services::folders::TabFolders;
 use crate::services::store::{Draft, ServiceId, StoreError};
@@ -80,10 +81,11 @@ struct Peeks {
 impl Default for Peeks {
     fn default() -> Self {
         let dir = TestDir::new();
-        let path = dir.path().join("checklists.json");
-        let tabs = Tabs::Saved((1..=5).collect());
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let old = dir.path().join("checklists.json");
+        let tabs = Tabs::Saved((1..=5).map(|tab| (tab, None)).collect());
         Self {
-            lists: Arc::new(Checklists::open(&path, &tabs, |_| true, |_, _| {})),
+            lists: Arc::new(Checklists::open(&saved, &old, &tabs, Lists::new())),
             services: Services::new(dir.path(), dir.path().join("home"), NoShell),
             saving: Arc::default(),
             dir: Arc::new(dir),
@@ -1654,22 +1656,27 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
     let theirs = Change::Add {
         text: Raw("FAKE-SECRET of tab 2".to_owned()),
     };
-    world.peeks.lists.by_user(2, &theirs).unwrap();
+    world.peeks.lists.by_user(2, 0, &theirs).unwrap();
 
     world
         .helper(1)
         .call("update_checklist", &json!({"add": ["mine"]}));
     let (mine, error) = world.helper(1).result();
     assert!(!error);
-    assert!(mine.ends_with("1 [ ] mine"), "{mine}");
-    // Item 1 is in both lists, and the call names a tab as another chat might try to.
+    // Numbered past the other tab's item, so neither chat can name the other's.
+    assert!(mine.ends_with("2 [ ] mine"), "{mine}");
+    // The call names a tab as another chat might try to.
     world
         .helper(1)
-        .call("update_checklist", &json!({"tab": 2, "remove": [1]}));
+        .call("update_checklist", &json!({"tab": 2, "remove": [2]}));
     assert!(world.helper(1).result().1);
     world
         .helper(1)
         .call("update_checklist", &json!({"remove": [1]}));
+    assert!(world.helper(1).result().1);
+    world
+        .helper(1)
+        .call("update_checklist", &json!({"remove": [2]}));
     assert!(!world.helper(1).result().1);
     world.helper(1).call("read_checklist", &json!({"tab": "2"}));
     assert_eq!(world.helper(1).result().0, "The checklist is empty.");

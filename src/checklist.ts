@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onMount, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
 import type { TabId } from "./tree";
@@ -23,20 +23,28 @@ export type CheckChange =
   /** The items seen ticked. */
   | { kind: "clear"; ids: number[] };
 
+/** The list a tab shows. */
+interface ShownList {
+  /** Another number once the tab shows another chat's list. */
+  list: number;
+  items: CheckItem[];
+}
+
 interface ChecklistsView {
-  lists: Record<TabId, CheckItem[]>;
+  lists: Record<TabId, ShownList>;
   /** An old file was set aside. */
   notice: string | null;
   /** Why checklists are off this run. */
   off: string | null;
 }
 
-/** The core answers once the change is saved; the list itself comes with its event. */
+/** The core answers once the change is saved, and refuses one for a `list` the tab no longer shows; the list itself comes with its event. */
 export function changeChecklist(
   tab: TabId,
+  list: number,
   change: CheckChange,
 ): Promise<void> {
-  return invoke("checklist_change", { tab, change });
+  return invoke("checklist_change", { tab, list, change });
 }
 
 /** What the panel's row says at its end: "3 of 7". */
@@ -59,25 +67,27 @@ export function checkNudge(
   return items[at + 2]?.id ?? null;
 }
 
-/** Every tab's checklist, kept current from the core's `checklist` event. */
+/** The checklist of each tab's chat, kept current from the core's `checklist` event. */
 export function createChecklists() {
   const [view, setView] = createStore<ChecklistsView>({
     lists: {},
     notice: null,
     off: null,
   });
-  // By id, so a row and what is typed in it stay when another item changes.
-  const put = (tab: TabId, items: CheckItem[]) => {
-    setView("lists", tab, reconcile(items, { key: "id" }));
+  const put = (tab: TabId, { list, items }: ShownList) => {
+    if (untrack(() => view.lists[tab]?.list) === list)
+      // By id, so a row and what is typed in it stay when another item changes.
+      setView("lists", tab, "items", reconcile(items, { key: "id" }));
+    else setView("lists", tab, { list, items });
   };
   onMount(() => {
     // An event that lands first is newer than the view asked for, so it wins.
     const heard = new Set<TabId>();
-    const listening = listen<{ tab: TabId; items: CheckItem[] }>(
+    const listening = listen<ShownList & { tab: TabId }>(
       "checklist",
       ({ payload }) => {
         heard.add(payload.tab);
-        put(payload.tab, payload.items);
+        put(payload.tab, payload);
       },
     );
     void listening.then(() =>
@@ -85,8 +95,8 @@ export function createChecklists() {
         (first) => {
           if (!first) return;
           setView({ notice: first.notice, off: first.off });
-          for (const [key, items] of Object.entries(first.lists)) {
-            if (!heard.has(Number(key))) put(Number(key), items);
+          for (const [key, shown] of Object.entries(first.lists)) {
+            if (!heard.has(Number(key))) put(Number(key), shown);
           }
         },
         (error: unknown) => {
@@ -101,7 +111,9 @@ export function createChecklists() {
     });
   });
   return {
-    items: (tab: TabId): readonly CheckItem[] => view.lists[tab] ?? [],
+    items: (tab: TabId): readonly CheckItem[] => view.lists[tab]?.items ?? [],
+    /** Which list that is, for a change to name; 0 is a new tab's first. */
+    list: (tab: TabId): number => view.lists[tab]?.list ?? 0,
     notice: () => view.notice,
     off: () => view.off,
   };
