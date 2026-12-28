@@ -273,6 +273,32 @@ fn items_added_after_clear_join_the_old_chat_when_a_restart_resumes_it() {
 }
 
 #[test]
+fn labels_are_there_after_a_restart_and_join_the_old_chats_spelling() {
+    let dir = TestDir::new();
+    let (lists, world) = cleared(&dir);
+    let labelled = |label: &str| Change::Add {
+        text: Raw("x".to_owned()),
+        label: Some(Raw(label.to_owned())),
+    };
+    by_user(&lists, 3, &labelled("Bug")).unwrap();
+    without_file(&world, NEW);
+    lists.runs(3, NEW);
+    by_user(&lists, 3, &labelled("bug")).unwrap();
+    by_user(&lists, 3, &labelled("question")).unwrap();
+    drop(lists);
+
+    let lists = open(&dir, &on(&[(3, Some(OLD))]));
+
+    let items = lists.view().lists[&3].items.clone();
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_ref()).collect();
+    let labels: Vec<_> = labels.iter().map(|l| l.map(|l| l.as_str())).collect();
+    assert_eq!(
+        labels,
+        [None, None, Some("Bug"), Some("Bug"), Some("question")]
+    );
+}
+
+#[test]
 fn what_waits_stays_whole_when_the_chats_list_has_no_room() {
     let dir = TestDir::new();
     let world = World::new();

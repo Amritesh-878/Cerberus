@@ -2403,6 +2403,30 @@ button.card-row:focus-visible,
   margin-top: var(--space-1-half);
 }
 
+/* Wraps when the labels are many, and never scrolls. */
+.check-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  /* The first word starts at the title's edge. */
+  margin: 0 0 var(--space-1) calc(-1 * var(--space-1-half));
+}
+
+.check-filters > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-half);
+}
+
+/* Lighter than a quiet chip in a card, as these are there to be pressed. */
+.check-filters .chip:not([aria-pressed="true"], :hover) {
+  color: var(--dim);
+}
+
+.check-filters span {
+  color: var(--faint);
+}
+
 /* A tab's checklist: only the list scrolls, so the field to add one stays in view. */
 .check-list {
   max-height: min(52vh, 440px);
@@ -2467,6 +2491,25 @@ button.card-row:focus-visible,
   bottom: 0;
 }
 
+/* Inside the item's words, so a long item carries it on its last line. */
+.check-tag {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  font-size: var(--text-tiny);
+  line-height: 16px;
+  color: var(--dim);
+  white-space: nowrap;
+  background: var(--selected);
+  border-radius: var(--radius-small);
+}
+
+.check-edit-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1-half);
+  align-items: center;
+}
+
 /* The dots start at the title's edge. */
 .check-grip {
   margin-left: -8px;
@@ -2496,7 +2539,7 @@ button.card-row:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.check-item.done .check-text {
+.check-item.done .check-words {
   color: var(--dim);
   text-decoration: line-through;
 }

@@ -1655,6 +1655,7 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
     let mut world = World::new("2.1.317");
     let theirs = Change::Add {
         text: Raw("FAKE-SECRET of tab 2".to_owned()),
+        label: None,
     };
     world.peeks.lists.by_user(2, 0, &theirs).unwrap();
 

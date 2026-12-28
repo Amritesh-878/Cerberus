@@ -42,9 +42,9 @@ impl Serialize for ChecklistError {
 
 impl ChecklistError {
     /// The same for the chat, with what to do instead.
-    fn for_chat(&self) -> String {
+    fn for_chat(&self, now: &List) -> String {
         match self {
-            Self::List(e) => chat::refusal(e),
+            Self::List(e) => chat::refusal(e, now),
             Self::Off(_) | Self::NoTab | Self::OtherChat => {
                 format!("{self} Nothing was changed. Tell the user, and carry on without it.")
             }
@@ -439,7 +439,13 @@ impl Checklists {
         });
         let items = match done {
             Ok(items) => items,
-            Err(e) => return (e.for_chat(), true),
+            Err(e) => {
+                let now = List {
+                    next_id: 0,
+                    items: before,
+                };
+                return (e.for_chat(&now), true);
+            }
         };
         let mut text = chat::shown(&items);
         let key = state.key(tab);

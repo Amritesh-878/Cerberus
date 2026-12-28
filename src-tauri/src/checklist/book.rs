@@ -95,6 +95,10 @@ impl Book {
             self.lists.insert(to.clone(), moving);
             return true;
         };
+        let known = List {
+            next_id: self.next_id,
+            items: there.items.clone(),
+        };
         if there.items.len() + moving.items.len() > MOST_ITEMS {
             // Both stay whole, and these wait for a chat with room.
             self.lists.insert(from.clone(), moving);
@@ -103,7 +107,8 @@ impl Book {
         for item in moving.items {
             let id = self.next_id;
             self.next_id += 1;
-            there.items.push(Item { id, ..item });
+            let label = item.label.map(|label| known.spelled(label));
+            there.items.push(Item { id, label, ..item });
         }
         false
     }

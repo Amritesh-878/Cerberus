@@ -19,7 +19,11 @@ Each Claude Code chat has a checklist for what you want to keep in sight, like o
 
 Ask Claude to put something on the list, or add it yourself. You can both add, tick, edit and remove items. Claude changes the list without asking you first, and you see each change at once. To be asked, or to block it, add `mcp__cerberus__update_checklist` to `ask` or `deny` in Claude Code's own permission settings.
 
-Drag an item by its dots to move it. You can also Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes the ticked ones.
+Drag an item by its dots to move it. You can also Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes every ticked item, also those a filter hides.
+
+**All**, **To do** and **Done** choose which items you see. The choice counts for every list and goes back to **All** when Cerberus restarts. The row on **Environment** always counts the whole list.
+
+An item can have a label, like "bug" or "question". Claude can give it one, or click the pencil and type it yourself. Clear the field to take it off. The labels in use show up as filters too: click one to see only its items, and again to see the rest. What you add while a label is chosen gets that label.
 
 Cerberus types nothing into the chat when you change the list. Claude sees your changes the next time it reads the list, so tell it to look if they matter now.
 
@@ -27,7 +31,7 @@ The list belongs to the chat. It stays when you restart Cerberus, compact the ch
 
 What you add before a chat has its first message waits with the tab. If the tab goes on to another chat instead, those items go to the end of that chat's list. If they don't fit there, they wait for the tab's next chat. The same happens to the list of a chat that can't be resumed any more, because its own file is gone.
 
-A list holds up to 100 items of 200 characters each. Once no tab has the chat open, Cerberus keeps its list for at least 30 days. It can be longer if you don't use Cerberus for a while.
+A list holds up to 100 items of 200 characters each, with up to 8 different labels of 20 characters. Once no tab has the chat open, Cerberus keeps its list for at least 30 days. It can be longer if you don't use Cerberus for a while.
 
 ## Read what a chat wrote
 

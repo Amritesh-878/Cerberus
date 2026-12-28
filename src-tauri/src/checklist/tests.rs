@@ -121,12 +121,13 @@ fn by_user(lists: &Checklists, tab: TabId, change: &Change) -> Result<(), Checkl
 fn add(text: &str) -> Change {
     Change::Add {
         text: Raw(text.to_owned()),
+        label: None,
     }
 }
 
 fn adds(text: &str) -> Changes {
     Changes {
-        add: vec![Raw(text.to_owned())],
+        add: vec![chat::Add::Text(Raw(text.to_owned()))],
         ..Changes::default()
     }
 }
@@ -356,8 +357,12 @@ fn a_removed_or_changed_item_is_nowhere_in_the_file() {
     }
     assert!(on_disk(&dir, "FAKE-SECRET-000"));
 
-    let text = Raw("harmless".to_owned());
-    by_user(&lists, 4, &Change::Edit { id: 1, text }).unwrap();
+    let harmless = Change::Edit {
+        id: 1,
+        text: Some(Raw("harmless".to_owned())),
+        label: None,
+    };
+    by_user(&lists, 4, &harmless).unwrap();
     assert!(!on_disk(&dir, "FAKE-SECRET-000") && on_disk(&dir, "FAKE-SECRET-059"));
     for id in 2..=60 {
         by_user(&lists, 3 + TabId::from(id % 2 == 1), &Change::Remove { id }).unwrap();
