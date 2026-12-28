@@ -89,6 +89,8 @@ function worktree(path: string, overrides: Partial<Worktree> = {}): Worktree {
     pr: null,
     gone: false,
     tabs: [],
+    services: [],
+    projects: [],
     stale: false,
     refusal: null,
     ignored: null,
@@ -175,6 +177,9 @@ function worktreeCore(
           refusal: null,
           branch: path === MERGED ? "feat/merged" : "feat/closed",
           branchDeleted: path === MERGED,
+          tabs: [],
+          services: [],
+          projects: [],
         })),
       ),
       ...record("panel_open_vscode", () => null),
@@ -496,14 +501,21 @@ test("a repo that isn't the project's shows no automatic removal switch", async 
 });
 
 test("refusals and results read plainly", () => {
-  expect(refusalText("inUse", ["coder", "planner"])).toBe(
-    "a tab runs in it (coder, planner)",
-  );
+  const users = {
+    tabs: ["coder", "planner"],
+    services: ["dev server"],
+    projects: ["alpha-wt"],
+  };
+  expect(refusalText("inUse", users)).toBe("a tab runs in it (coder, planner)");
+  expect(refusalText("service", users)).toBe("a service uses it (dev server)");
+  expect(refusalText("project", users)).toBe("a project uses it (alpha-wt)");
   expect(refusalText("locked")).toBe("git has it locked");
   expect(refusalText("moved")).toBe(
     "its branch has a commit after its merged PR",
   );
-  expect(refusalText("noTabs")).toBe("the saved tabs could not be read");
+  expect(refusalText("noTabs")).toBe(
+    "the saved tabs or services could not be read",
+  );
   expect(
     worktreeDetail(
       worktree(MERGED, {
@@ -515,15 +527,28 @@ test("refusals and results read plainly", () => {
       [],
     ),
   ).toBe("detached at abc1234 · no PR · remote branch gone · folder gone");
-  expect(
-    removedText({
-      path: DIRTY,
-      name: "alpha-dirty",
-      refusal: "dirty",
-      branch: "feat/dirty",
-      branchDeleted: false,
-    }),
-  ).toBe("alpha-dirty: kept, it has uncommitted changes");
+  const kept: Removed = {
+    path: DIRTY,
+    name: "alpha-dirty",
+    refusal: "dirty",
+    branch: "feat/dirty",
+    branchDeleted: false,
+    tabs: [],
+    services: [],
+    projects: [],
+  };
+  expect(removedText(kept)).toBe(
+    "alpha-dirty: kept, it has uncommitted changes",
+  );
+  expect(removedText({ ...kept, refusal: "service" }, users)).toBe(
+    "alpha-dirty: kept, a service uses it (dev server)",
+  );
+  expect(removedText({ ...kept, refusal: "emptied" })).toBe(
+    "alpha-dirty: its files were deleted, but the folder is still in use",
+  );
+  expect(removedText({ ...kept, refusal: "partly" })).toBe(
+    "alpha-dirty: git stopped half way, so some of its files may be deleted",
+  );
 });
 
 test("a written worktree of the same GitHub repo does not list that repo's PRs again", async () => {

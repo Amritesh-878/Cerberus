@@ -7,6 +7,7 @@ import {
   type Removed,
   removeWorktrees,
   type Worktree,
+  type WorktreeUsers,
   type WorktreeView,
 } from "./panelData";
 import { type RowAction, RowActions } from "./RowActions";
@@ -34,11 +35,17 @@ const PR_TEXT: Record<NonNullable<Worktree["pr"]>["state"], string> = {
   closed: "closed",
 };
 
-/** Why a worktree stays, in words; `tabs` names the tabs running in it. */
-export function refusalText(
-  refusal: Refusal,
-  tabs: readonly string[] = [],
-): string {
+/** Names for what uses a worktree. */
+export interface UserNames {
+  tabs: readonly string[];
+  services: readonly string[];
+  projects: readonly string[];
+}
+
+/** Why a worktree stays, in words; `users` names what is in it. */
+export function refusalText(refusal: Refusal, users?: UserNames): string {
+  const named = (names: readonly string[] = []) =>
+    names.length > 0 ? ` (${names.join(", ")})` : "";
   switch (refusal) {
     case "main":
       return "it is the repo's main folder";
@@ -49,19 +56,25 @@ export function refusalText(
     case "unread":
       return "git could not tell whether it is clean";
     case "inUse":
-      return tabs.length > 0
-        ? `a tab runs in it (${tabs.join(", ")})`
-        : "a tab runs in it";
+      return `a tab runs in it${named(users?.tabs)}`;
+    case "service":
+      return `a service uses it${named(users?.services)}`;
+    case "project":
+      return `a project uses it${named(users?.projects)}`;
     case "unknown":
       return "it is not a worktree of this repo";
     case "failed":
       return "git could not remove it";
+    case "emptied":
+      return "its files were deleted, but the folder is still in use";
+    case "partly":
+      return "git stopped half way, so some of its files may be deleted";
     case "moved":
       return "its branch has a commit after its merged PR";
     case "ignored":
       return "it has other ignored files now, so look at the question again";
     case "noTabs":
-      return "the saved tabs could not be read";
+      return "the saved tabs or services could not be read";
   }
 }
 
@@ -81,6 +94,9 @@ export function worktreeDetail(
     worktree.ignored ? "has ignored files" : null,
     worktree.locked ? "locked" : null,
     tabs.length > 0 ? `in ${tabs.join(", ")}` : null,
+    worktree.services.length > 0
+      ? `used by ${worktree.services.join(", ")}`
+      : null,
   ];
   return parts.filter((part) => part !== null).join(" · ");
 }
@@ -97,9 +113,11 @@ export function ignoredText({
     : last;
 }
 
-export function removedText(removed: Removed): string {
+export function removedText(removed: Removed, users?: UserNames): string {
   if (removed.refusal !== null) {
-    return `${removed.name}: kept, ${refusalText(removed.refusal)}`;
+    const why = refusalText(removed.refusal, users);
+    const lost = removed.refusal === "emptied" || removed.refusal === "partly";
+    return `${removed.name}: ${lost ? "" : "kept, "}${why}`;
   }
   if (removed.branch === null) return `${removed.name}: removed`;
   return removed.branchDeleted
@@ -132,8 +150,11 @@ export function WorktreeList(props: {
       (failed: unknown) => setError(String(failed)),
     );
   onMount(() => void load());
-  const names = (worktree: Worktree) =>
-    worktree.tabs.map((id) => props.tabTitle(id) ?? `tab ${String(id)}`);
+  const names = (used: WorktreeUsers): UserNames => ({
+    tabs: used.tabs.map((id) => props.tabTitle(id) ?? `tab ${String(id)}`),
+    services: used.services,
+    projects: used.projects,
+  });
   const stale = () => (rows() ?? []).filter((w) => w.stale);
   // Keyed by path, so a reload keeps each row and an open menu in place.
   const paths = () => (rows() ?? []).map((w) => w.path);
@@ -332,7 +353,7 @@ export function WorktreeList(props: {
       <Show when={results()}>
         {(done) => (
           <For each={done()}>
-            {(removed) => <Note>{removedText(removed)}</Note>}
+            {(removed) => <Note>{removedText(removed, names(removed))}</Note>}
           </For>
         )}
       </Show>
@@ -358,7 +379,7 @@ export function WorktreeList(props: {
                     </Show>
                   </span>
                   <span class="row-detail">
-                    {worktreeDetail(worktree(), names(worktree()))}
+                    {worktreeDetail(worktree(), names(worktree()).tabs)}
                   </span>
                 </span>
                 <IconButton

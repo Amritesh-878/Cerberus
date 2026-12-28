@@ -376,3 +376,30 @@ fn a_change_that_cannot_be_saved_changes_nothing() {
     services.stop(0).unwrap();
     wait_for("the child to end", || gone(child));
 }
+
+#[test]
+fn every_saved_services_folder_is_known_unless_the_list_did_not_read_whole() {
+    let dir = TestDir::new();
+    let home = dir.path().join("home");
+    let list = |text: &str| {
+        std::fs::write(dir.path().join("services.json"), text).unwrap();
+        Services::new(dir.path(), home.clone(), TestSink::default()).folders()
+    };
+    let web = serde_json::to_string(&dir.path().join("web")).unwrap();
+    let good = format!(
+        r#"{{"id":1,"name":"web","command":"x","folder":{web}}},{{"id":2,"name":"tool","command":"x"}}"#
+    );
+
+    let whole = list(&format!(r#"{{"services":[{good}]}}"#));
+    let part = list(&format!(r#"{{"services":[{good},{{"name":"no id"}}]}}"#));
+
+    assert_eq!(
+        whole.unwrap(),
+        [
+            ("web".to_owned(), dir.path().join("web")),
+            ("tool".to_owned(), home.clone())
+        ]
+    );
+    assert_eq!(part, None);
+    assert_eq!(list("not json"), None);
+}

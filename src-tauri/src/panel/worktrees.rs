@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::panel::gh::{Pr, PrState};
-use crate::panel::git::{Branch, Git, Loose};
+use crate::panel::git::{Branch, Git, Loose, Removal};
 use crate::saved::TabId;
 
 /// A written file's folder is asked of git again after this, in case it became or stopped being a repo.
@@ -88,15 +88,23 @@ pub enum Refusal {
     Unread,
     /// A tab's folder, or a folder added to one, is inside it.
     InUse,
+    /// A saved service's folder is inside it.
+    Service,
+    /// A project's folder is inside it.
+    Project,
     /// Not one of this repo's worktrees.
     Unknown,
-    /// Git refused or failed to remove it.
+    /// Git refused or failed to remove it, and all of it is still there.
     Failed,
+    /// Its files are deleted, but its folder could not be.
+    Emptied,
+    /// Some of its files may be deleted, and git can't finish.
+    Partly,
     /// Its branch has a commit after the one its PR merged.
     Moved,
     /// It has ignored files that nobody was asked about.
     Ignored,
-    /// The saved tabs could not be read, so it can't be shown to be out of use.
+    /// The saved tabs or services could not be read, so it can't be shown to be out of use.
     NoTabs,
 }
 
@@ -150,14 +158,16 @@ pub struct Worktree {
     pub pr: Option<PrMark>,
     /// Its branch tracked a remote branch that is gone.
     pub gone: bool,
-    /// Tabs whose folder or added folder is inside it.
-    pub tabs: Vec<TabId>,
+    #[serde(flatten)]
+    pub users: Users,
     pub stale: bool,
     pub refusal: Option<Refusal>,
     /// The git-ignored files a removal deletes; never a refusal by itself, since the user can agree.
     pub ignored: Option<Ignored>,
     #[serde(skip)]
     head: Option<String>,
+    #[serde(skip)]
+    loose: Option<Loose>,
 }
 
 impl Worktree {
@@ -167,11 +177,54 @@ impl Worktree {
     }
 }
 
-/// A tab's folder and the folders added to it, from the saved tabs.
+/// What keeps a folder in use, whether it runs now or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holder {
+    Tab(TabId),
+    Service(String),
+    Project(String),
+}
+
+/// The folders something uses: a tab's own and those added to it, a service's or a project's.
 #[derive(Debug, Clone)]
-pub struct TabFolders {
-    pub tab: TabId,
+pub struct Held {
+    pub by: Holder,
     pub folders: Vec<PathBuf>,
+}
+
+/// What is inside one worktree.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Users {
+    pub tabs: Vec<TabId>,
+    /// By name, running or not.
+    pub services: Vec<String>,
+    pub projects: Vec<String>,
+}
+
+impl Users {
+    fn of(held: &[Held], worktree: &Path) -> Self {
+        let mut users = Self::default();
+        let here = |h: &&Held| h.folders.iter().any(|f| inside(f, worktree));
+        for held in held.iter().filter(here) {
+            match &held.by {
+                Holder::Tab(tab) => users.tabs.push(*tab),
+                Holder::Service(name) => users.services.push(name.clone()),
+                Holder::Project(name) => users.projects.push(name.clone()),
+            }
+        }
+        users
+    }
+
+    fn refusal(&self) -> Option<Refusal> {
+        if !self.tabs.is_empty() {
+            Some(Refusal::InUse)
+        } else if !self.services.is_empty() {
+            Some(Refusal::Service)
+        } else {
+            (!self.projects.is_empty()).then_some(Refusal::Project)
+        }
+    }
 }
 
 /// What came of removing one worktree.
@@ -182,6 +235,9 @@ pub struct Removed {
     pub name: String,
     /// Why it is still there; `None` once removed.
     pub refusal: Option<Refusal>,
+    /// What uses it, for a refusal that names it.
+    #[serde(flatten)]
+    pub users: Users,
     pub branch: Option<String>,
     /// Deleted only when merged, and never on the remote.
     pub branch_deleted: bool,
@@ -256,7 +312,7 @@ fn pr_for<'a>(prs: &'a [Pr], branch: &str) -> Option<&'a Pr> {
         .or_else(|| mine().max_by_key(|pr| pr.number))
 }
 
-fn refusal(main: bool, locked: bool, dirty: Option<bool>, tabs: &[TabId]) -> Option<Refusal> {
+fn refusal(main: bool, locked: bool, dirty: Option<bool>, users: &Users) -> Option<Refusal> {
     if main {
         Some(Refusal::Main)
     } else if locked {
@@ -265,8 +321,7 @@ fn refusal(main: bool, locked: bool, dirty: Option<bool>, tabs: &[TabId]) -> Opt
         match dirty {
             Some(true) => Some(Refusal::Dirty),
             None => Some(Refusal::Unread),
-            Some(false) if !tabs.is_empty() => Some(Refusal::InUse),
-            Some(false) => None,
+            Some(false) => users.refusal(),
         }
     }
 }
@@ -283,7 +338,7 @@ fn row(
     loose: Option<&Loose>,
     branches: &[Branch],
     prs: &[Pr],
-    tabs: &[TabFolders],
+    held: &[Held],
 ) -> Worktree {
     let dirty = loose.map(|l| l.dirty);
     let missing = !listed.bare && (listed.prunable || !listed.path.is_dir());
@@ -298,12 +353,8 @@ fn row(
         .branch
         .as_deref()
         .is_some_and(|b| branches.iter().any(|known| known.name == b && known.gone));
-    let in_tabs: Vec<TabId> = tabs
-        .iter()
-        .filter(|t| t.folders.iter().any(|f| inside(f, &real(&listed.path))))
-        .map(|t| t.tab)
-        .collect();
-    let refused = refusal(main, listed.locked, dirty, &in_tabs);
+    let users = Users::of(held, &real(&listed.path));
+    let refused = refusal(main, listed.locked, dirty, &users);
     let path = native(&listed.path);
     Worktree {
         name: name_of(&path),
@@ -321,18 +372,19 @@ fn row(
         pr: mark,
         gone,
         stale: is_stale(mark.map(|m| m.state), gone, missing, refused.is_some()),
-        tabs: in_tabs,
+        users,
         refusal: refused,
         ignored: loose
             .filter(|_| !main)
             .and_then(|l| Ignored::of(&l.ignored)),
         head: listed.head.clone(),
+        loose: loose.cloned(),
     }
 }
 
 /// Every worktree of the folder's repo, the main one first, with what decides whether it can go.
-pub fn list(git: &Git, folder: &Path, prs: &[Pr], tabs: &[TabFolders]) -> Option<Vec<Worktree>> {
-    rows_where(git, folder, prs, tabs, |_| true)
+pub fn list(git: &Git, folder: &Path, prs: &[Pr], held: &[Held]) -> Option<Vec<Worktree>> {
+    rows_where(git, folder, prs, held, |_| true)
 }
 
 /// The worktrees `wanted` picks by folder, read as `list` reads them; git checks the files of those alone.
@@ -340,7 +392,7 @@ fn rows_where(
     git: &Git,
     folder: &Path,
     prs: &[Pr],
-    tabs: &[TabFolders],
+    held: &[Held],
     wanted: impl Fn(&Path) -> bool,
 ) -> Option<Vec<Worktree>> {
     let listed: Vec<(bool, Listed)> = parse(&git.worktrees(folder)?)
@@ -350,14 +402,14 @@ fn rows_where(
         .filter(|(_, w)| wanted(&native(&w.path)))
         .collect();
     // Resolved once here, so each worktree compares against them without asking the disk again.
-    let tabs: Vec<TabFolders> = tabs
+    let held: Vec<Held> = held
         .iter()
-        .map(|t| TabFolders {
-            tab: t.tab,
-            folders: t.folders.iter().map(|f| real(f)).collect(),
+        .map(|h| Held {
+            by: h.by.clone(),
+            folders: h.folders.iter().map(|f| real(f)).collect(),
         })
         .collect();
-    let tabs = tabs.as_slice();
+    let held = held.as_slice();
     let branches = git.branches(folder);
     let mut loose = Vec::with_capacity(listed.len());
     for chunk in listed.chunks(AT_ONCE) {
@@ -382,7 +434,7 @@ fn rows_where(
         listed
             .iter()
             .zip(loose)
-            .map(|((main, w), loose)| row(*main, w, loose.as_ref(), &branches, prs, tabs))
+            .map(|((main, w), loose)| row(*main, w, loose.as_ref(), &branches, prs, held))
             .collect(),
     )
 }
@@ -416,7 +468,7 @@ pub fn remove(
     folder: &Path,
     wanted: &[Wanted],
     prs: &[Pr],
-    tabs: &dyn Fn() -> Option<Vec<TabFolders>>,
+    held: &dyn Fn() -> Option<Vec<Held>>,
 ) -> Option<Vec<Removed>> {
     // Git runs from the main worktree, never from inside the one it removes.
     let from = PathBuf::from(main_of(git, folder)?);
@@ -427,17 +479,18 @@ pub fn remove(
             path: want.path.to_string_lossy().into_owned(),
             name: name_of(&want.path),
             refusal: Some(refusal),
+            users: Users::default(),
             branch: None,
             branch_deleted: false,
         };
         // Read again for each one, so a tab opened or a commit made since the last removal counts.
-        let Some(tabs_now) = tabs() else {
+        let Some(held_now) = held() else {
             done.push(refused(Refusal::NoTabs));
             continue;
         };
         let want_real = real(&want.path);
         // Only this worktree's files are checked, not every worktree's once per removal.
-        let Some(rows) = rows_where(git, folder, prs, &tabs_now, |path| {
+        let Some(rows) = rows_where(git, folder, prs, &held_now, |path| {
             same(&real(path), &want_real)
         }) else {
             done.push(refused(Refusal::Unread));
@@ -462,11 +515,15 @@ pub fn remove(
                 .refusal
                 .or(moved.then_some(Refusal::Moved))
                 .or(unasked.then_some(Refusal::Ignored)),
+            users: row.users.clone(),
             branch: row.branch.clone(),
             branch_deleted: false,
         };
-        if result.refusal.is_none() && !git.remove_worktree(&from, Path::new(&row.path)) {
-            result.refusal = Some(Refusal::Failed);
+        if result.refusal.is_none() {
+            let ended = git.remove_worktree(&from, Path::new(&row.path));
+            if ended != Removal::Done {
+                result.refusal = what_is_left(git, &from, row, ended);
+            }
         }
         if result.refusal.is_none()
             && let (Some(branch), Some(tip)) = (row.branch.as_deref(), row.head.as_deref())
@@ -480,6 +537,46 @@ pub fn remove(
         done.push(result);
     }
     Some(done)
+}
+
+/// What a removal that failed left, as git and the disk say now; `None` when the worktree is gone after all.
+fn what_is_left(git: &Git, from: &Path, row: &Worktree, ended: Removal) -> Option<Refusal> {
+    let path = Path::new(&row.path);
+    let listed = git.worktrees(from).map(|out| {
+        let wanted = real(path);
+        parse(&out)
+            .iter()
+            .any(|w| !w.prunable && same(&real(&w.path), &wanted))
+    });
+    if matches!(path.try_exists(), Ok(false)) {
+        return (listed != Some(false)).then_some(Refusal::Partly);
+    }
+    if !holds_a_file(path) {
+        return Some(Refusal::Emptied);
+    }
+    // Git checks before it deletes anything, so one that answered and left all as it was only refused.
+    let whole = ended == Removal::Refused
+        && listed == Some(true)
+        && row.loose.is_some()
+        && git.loose(path) == row.loose;
+    Some(if whole {
+        Refusal::Failed
+    } else {
+        Refusal::Partly
+    })
+}
+
+/// Whether anything but folders is in `folder`; what can't be read counts as a file.
+fn holds_a_file(folder: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return true;
+    };
+    entries.into_iter().any(|entry| {
+        entry.map_or(true, |entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => holds_a_file(&entry.path()),
+            _ => true,
+        })
+    })
 }
 
 // A branch another worktree still has checked out is never deleted; an unreadable list counts as checked out.
@@ -614,7 +711,7 @@ mod tests {
     }
 
     /// Removes as the manual Remove does: no expected tip, the tabs as given.
-    fn remove_now(repo: &Path, paths: &[PathBuf], prs: &[Pr], tabs: &[TabFolders]) -> Vec<Removed> {
+    fn remove_now(repo: &Path, paths: &[PathBuf], prs: &[Pr], tabs: &[Held]) -> Vec<Removed> {
         let wanted: Vec<Wanted> = paths
             .iter()
             .map(|path| Wanted {
@@ -727,8 +824,8 @@ mod tests {
             pr(5, "MERGED", "dirty", ""),
             pr(6, "MERGED", "used", ""),
         ];
-        let tabs = [TabFolders {
-            tab: 9,
+        let tabs = [Held {
+            by: Holder::Tab(9),
             folders: vec![
                 dir.path().join("elsewhere"),
                 dir.path().join("used").join("src"),
@@ -759,7 +856,7 @@ mod tests {
         let used = find(&rows, "used");
         assert!(!used.stale);
         assert_eq!(
-            (used.refusal, used.tabs.as_slice()),
+            (used.refusal, used.users.tabs.as_slice()),
             (Some(Refusal::InUse), &[9][..])
         );
         let fresh = find(&rows, "fresh");
@@ -796,8 +893,8 @@ mod tests {
                 dir.path().join("locked").to_str().unwrap(),
             ],
         );
-        let tabs = [TabFolders {
-            tab: 4,
+        let tabs = [Held {
+            by: Holder::Tab(4),
             folders: vec![dir.path().join("used")],
         }];
         let wanted = [
@@ -825,6 +922,112 @@ mod tests {
             assert!(kept.is_dir(), "{} was removed", kept.display());
         }
         assert_eq!(list(&git(), &repo, &[], &tabs).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_service_or_a_project_in_a_worktree_keeps_it_and_is_named() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["served", "opened", "free"]);
+        let at = |name: &str| dir.path().join(name);
+        fs::create_dir(at("served").join("web")).unwrap();
+        let held = [
+            Held {
+                by: Holder::Service("dev server".to_owned()),
+                folders: vec![at("served").join("web")],
+            },
+            Held {
+                by: Holder::Project("opened".to_owned()),
+                folders: vec![at("opened")],
+            },
+            Held {
+                by: Holder::Project("repo".to_owned()),
+                folders: vec![repo.clone()],
+            },
+        ];
+
+        let removed = remove_now(&repo, &[at("served"), at("opened"), at("free")], &[], &held);
+
+        assert_eq!(removed[0].refusal, Some(Refusal::Service));
+        assert_eq!(removed[0].users.services, ["dev server"]);
+        assert_eq!(removed[1].refusal, Some(Refusal::Project));
+        assert_eq!(removed[1].users.projects, ["opened"]);
+        assert_eq!(
+            removed[2].refusal, None,
+            "the main folder's project is not in it"
+        );
+        assert!(at("served").join("served.txt").is_file());
+        assert!(at("opened").join("opened.txt").is_file());
+    }
+
+    /// A program with `folder` as its working folder, ended on drop.
+    #[cfg(windows)]
+    struct Program(std::process::Child);
+
+    #[cfg(windows)]
+    impl Program {
+        fn in_folder(folder: &Path) -> Self {
+            let child = std::process::Command::new("ping")
+                .args(["-n", "60", "127.0.0.1"])
+                .current_dir(folder)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            Self(child)
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Program {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    // Only Windows keeps a folder that a program has as its working folder.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_a_program_runs_in_is_told_as_emptied() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["top", "below"]);
+        let (top, below) = (dir.path().join("top"), dir.path().join("below"));
+        // Git stops at the first folder it can't delete, with `z.txt` still to come.
+        fs::create_dir(below.join("web")).unwrap();
+        commit(&below, "z.txt");
+        let _programs = [
+            Program::in_folder(&top),
+            Program::in_folder(&below.join("web")),
+        ];
+
+        let removed = remove_now(&repo, &[top.clone(), below.clone()], &[], &[]);
+
+        assert_eq!(removed[0].refusal, Some(Refusal::Emptied));
+        assert!(!top.join("top.txt").exists() && top.is_dir());
+        assert!(!removed[0].branch_deleted);
+        assert_eq!(removed[1].refusal, Some(Refusal::Partly));
+        assert!(!below.join("below.txt").exists() && below.join("z.txt").is_file());
+    }
+
+    #[test]
+    fn what_a_failed_removal_left_is_read_from_git_and_the_disk() {
+        let dir = TestDir::new();
+        let repo = repo_with(&dir, &["whole", "cut", "hidden", "stopped", "gone"]);
+        let at = |name: &str| dir.path().join(name);
+        let rows = list(&git(), &repo, &[], &[]).unwrap();
+        fs::remove_file(at("cut").join("cut.txt")).unwrap();
+        fs::remove_file(at("hidden").join(".git")).unwrap();
+        sh(&repo, &["worktree", "remove", at("gone").to_str().unwrap()]);
+        let left = |name, ended| what_is_left(&git(), &repo, find(&rows, name), ended);
+
+        assert_eq!(left("whole", Removal::Refused), Some(Refusal::Failed));
+        assert_eq!(left("cut", Removal::Refused), Some(Refusal::Partly));
+        assert_eq!(left("hidden", Removal::Refused), Some(Refusal::Partly));
+        assert_eq!(
+            left("stopped", Removal::Unfinished),
+            Some(Refusal::Partly),
+            "git was stopped, so nobody knows what it had deleted"
+        );
+        assert_eq!(left("gone", Removal::Unfinished), None);
     }
 
     #[test]
@@ -971,15 +1174,15 @@ mod tests {
         link(&dir.path().join("linked"), &alias);
         link(&dir.path().join("spare"), &spare);
         // A folder not made yet, behind the link, still counts.
-        let tabs = [TabFolders {
-            tab: 7,
+        let tabs = [Held {
+            by: Holder::Tab(7),
             folders: vec![alias.join("src").join("later")],
         }];
 
         let rows = list(&git(), &repo, &[], &tabs).unwrap();
         let removed = remove_now(&repo, &[alias, spare], &[], &tabs);
 
-        assert_eq!(find(&rows, "linked").tabs, [7]);
+        assert_eq!(find(&rows, "linked").users.tabs, [7]);
         let refusals: Vec<Option<Refusal>> = removed.iter().map(|r| r.refusal).collect();
         assert_eq!(refusals, [Some(Refusal::InUse), None]);
         assert!(dir.path().join("linked").is_dir());

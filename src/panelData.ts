@@ -63,13 +63,26 @@ export type Refusal =
   | "dirty"
   | "unread"
   | "inUse"
+  | "service"
+  | "project"
   | "unknown"
   | "failed"
+  | "emptied"
+  | "partly"
   | "moved"
   | "ignored"
   | "noTabs";
 
-export interface Worktree {
+/** What uses a worktree: its folder, or one below it. */
+export interface WorktreeUsers {
+  /** Tabs whose folder or added folder is inside it. */
+  tabs: number[];
+  /** Saved services there by name, running or not. */
+  services: string[];
+  projects: string[];
+}
+
+export interface Worktree extends WorktreeUsers {
   path: string;
   name: string;
   /** `null` when detached, and `commit` names it. */
@@ -83,8 +96,6 @@ export interface Worktree {
   pr: { number: number; state: PrRow["state"] } | null;
   /** Its branch tracked a remote branch that is gone. */
   gone: boolean;
-  /** Tabs whose folder or added folder is inside it. */
-  tabs: number[];
   stale: boolean;
   refusal: Refusal | null;
   /** Files git ignores that a removal deletes and no build makes again. */
@@ -97,7 +108,7 @@ export interface Worktree {
   } | null;
 }
 
-export interface Removed {
+export interface Removed extends WorktreeUsers {
   path: string;
   name: string;
   /** Why it is still there; `null` once removed. */
@@ -142,7 +153,7 @@ export function panelWritten(tab: number): Promise<Written[]> {
 /** A repo's Worktrees list as the core drew it. */
 export interface WorktreeView {
   rows: Worktree[];
-  /** "Removed <name>, merged in #<n>", one per automatic removal, oldest first. */
+  /** What automatic removals did or could not finish, a line each, oldest first. */
   cleaned: string[];
   /** The repo is the tab's project's, which its automatic removal setting covers. */
   projectRepo: boolean;

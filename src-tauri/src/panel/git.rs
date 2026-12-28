@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use crate::live::files::is_private;
@@ -53,6 +54,16 @@ pub struct Loose {
     pub ignored: Vec<String>,
 }
 
+/// How `git worktree remove` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Done,
+    /// Git answered that it did not, or not all of it.
+    Refused,
+    /// Git was stopped or gave no answer, so it may have been half way.
+    Unfinished,
+}
+
 /// Folders that a build, an install or a test run makes again.
 const MADE_AGAIN: [&str; 9] = [
     "node_modules",
@@ -96,10 +107,16 @@ impl Git {
 
     /// Runs in `folder` with no shell and no prompt; `None` for any failure, which callers read as "not known".
     fn output(&self, folder: &Path, args: &[&str]) -> Option<String> {
-        self.output_within(folder, args, TIMEOUT)
+        let ran = run(self.command(folder, args), TIMEOUT).ok()?;
+        // Only line ends go, since a record can end in a tab-separated empty field.
+        ran.success.then(|| {
+            String::from_utf8_lossy(&ran.stdout)
+                .trim_end_matches(['\r', '\n'])
+                .to_owned()
+        })
     }
 
-    fn output_within(&self, folder: &Path, args: &[&str], timeout: Duration) -> Option<String> {
+    fn command(&self, folder: &Path, args: &[&str]) -> Command {
         let mut command = crate::user_env::command(&self.program);
         command
             .args(args)
@@ -107,13 +124,7 @@ impl Git {
             // Read-only callers must not take the index lock a commit in a terminal is waiting for.
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0");
-        let ran = run(command, timeout).ok()?;
-        // Only line ends go, since a record can end in a tab-separated empty field.
-        ran.success.then(|| {
-            String::from_utf8_lossy(&ran.stdout)
-                .trim_end_matches(['\r', '\n'])
-                .to_owned()
-        })
+        command
     }
 
     /// The file's committed version, raw; `None` outside a repo, for an untracked file, over `most` bytes, or on any failure.
@@ -141,13 +152,7 @@ impl Git {
     }
 
     fn in_folder(&self, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
-        let mut command = crate::user_env::command(&self.program);
-        command
-            .args(args)
-            .current_dir(folder)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0");
-        let ran = run(command, TIMEOUT).ok()?;
+        let ran = run(self.command(folder, args), TIMEOUT).ok()?;
         ran.success.then_some(ran.stdout)
     }
 
@@ -340,10 +345,14 @@ impl Git {
     }
 
     /// `git worktree remove` without `--force`, so git itself also refuses a dirty or locked one.
-    pub fn remove_worktree(&self, from: &Path, worktree: &Path) -> bool {
+    pub fn remove_worktree(&self, from: &Path, worktree: &Path) -> Removal {
         let path = worktree.to_string_lossy();
-        self.output_within(from, &["worktree", "remove", "--", &path], REMOVE_TIMEOUT)
-            .is_some()
+        let command = self.command(from, &["worktree", "remove", "--", &path]);
+        match run(command, REMOVE_TIMEOUT) {
+            Ok(ran) if ran.success => Removal::Done,
+            Ok(_) => Removal::Refused,
+            Err(_) => Removal::Unfinished,
+        }
     }
 
     /// Deletes a local branch only while it still points at `tip`, then its tracking settings.
@@ -426,7 +435,6 @@ fn text_lines(path: &Path) -> u64 {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::fs;
-    use std::process::Command;
 
     use super::*;
     use crate::accounts::testdir::TestDir;
