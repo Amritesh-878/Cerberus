@@ -8,7 +8,8 @@ use std::time::Duration;
 use super::*;
 use crate::accounts::testdir::TestDir;
 use crate::findchat::read::tests::FAKE_CHAT;
-use crate::sessions::slug;
+use crate::handover::ready_found;
+use crate::sessions::{slug, transcript};
 
 const ONE: &str = "11111111-1111-4111-8111-111111111111";
 const TWO: &str = "22222222-2222-4222-8222-222222222222";
@@ -37,6 +38,13 @@ fn put(home: &Path, cwd: &str, id: &str, body: &str) {
     fs::write(dir.join(format!("{id}.jsonl")), body).unwrap();
 }
 
+fn places(sources: Vec<Source>) -> Places {
+    Places {
+        sources,
+        folders: Vec::new(),
+    }
+}
+
 /// Runs one search to its end and returns its chats in the order they came.
 fn search(
     finder: &ChatFinder,
@@ -46,7 +54,7 @@ fn search(
 ) -> Vec<Found> {
     let (tx, rx) = mpsc::channel();
     let number = finder.search(
-        sources,
+        places(sources),
         query,
         move || open.clone(),
         move |batch| {
@@ -407,7 +415,7 @@ fn a_new_search_stops_the_last_and_close_forgets_what_was_read() {
     let fx = corpus();
     let finder = ChatFinder::default();
     let (tx, rx) = mpsc::channel();
-    let first = finder.search(vec![fx.work.clone()], "", HashMap::new, move |b| {
+    let first = finder.search(places(vec![fx.work.clone()]), "", HashMap::new, move |b| {
         let _ = tx.send(b);
     });
 
@@ -495,10 +503,10 @@ fn a_lone_early_match_shows_while_the_rest_are_still_read() {
     let (tx, rx) = mpsc::channel();
 
     finder.search(
-        vec![Source {
+        places(vec![Source {
             account: None,
             config_dir: home,
-        }],
+        }]),
         "quokka",
         HashMap::new,
         move |b| {
@@ -530,7 +538,14 @@ fn a_chat_that_grew_after_it_was_listed_is_read_to_its_new_end() {
     };
 
     let found = finder
-        .check(0, &file, stamp, &Query::new(""), Pass::Main, &|| false)
+        .check(
+            (0, &|| false),
+            &file,
+            stamp,
+            &[],
+            &Query::new(""),
+            Pass::Main,
+        )
         .unwrap();
 
     assert!(found.meta.title.is_some());
@@ -553,10 +568,24 @@ fn a_stopped_search_adds_nothing_to_the_cache() {
     };
     finder.current.store(5, Ordering::Release);
 
-    let stale = finder.check(4, &file, stamp, &Query::new(""), Pass::Main, &|| false);
+    let stale = finder.check(
+        (4, &|| false),
+        &file,
+        stamp,
+        &[],
+        &Query::new(""),
+        Pass::Main,
+    );
     assert!(stale.is_some(), "it still answers its own caller");
     assert!(finder.cache().is_empty());
-    finder.check(5, &file, stamp, &Query::new(""), Pass::Main, &|| false);
+    finder.check(
+        (5, &|| false),
+        &file,
+        stamp,
+        &[],
+        &Query::new(""),
+        Pass::Main,
+    );
     assert_eq!(finder.cache().len(), 1);
 }
 
@@ -588,7 +617,7 @@ fn both(
 ) -> Vec<Batch> {
     let (tx, rx) = mpsc::channel();
     let also = tx.clone();
-    let number = finder.search(sources, query, HashMap::new, move |b| {
+    let number = finder.search(places(sources), query, HashMap::new, move |b| {
         let _ = tx.send(b);
     });
     let open: HashMap<String, TabId> = open
@@ -685,7 +714,7 @@ fn a_slow_agy_is_asked_once_an_opening_and_never_holds_claudes_results() {
         agy::tests::listed(agy::tests::TABLE)
     });
     let (tx, rx) = mpsc::channel();
-    let first = finder.search(vec![fx.work.clone()], "", HashMap::new, |_| {});
+    let first = finder.search(places(vec![fx.work.clone()]), "", HashMap::new, |_| {});
     let old = tx.clone();
     finder.titles(first, "", HashMap::new, move |b| {
         let _ = old.send(b);
@@ -856,4 +885,82 @@ fn a_chat_is_found_by_its_file_name_on_the_account_with_its_newest_copy() {
         })
     );
     assert_eq!(holder(&sources, THREE, &open), None);
+}
+
+/// A chat begun in alpha whose tab was moved to beta, with the older copy left in alpha.
+fn moved_chat(home: &Path, alpha: &str, beta: &str, after: &str) {
+    let before = chat("Begun here", alpha, "2026-11-01T10:00:00.000Z", "giraffe");
+    put(home, alpha, ONE, &before);
+    std::thread::sleep(Duration::from_millis(20));
+    put(home, beta, ONE, &format!("{before}\n{after}"));
+}
+
+#[test]
+fn a_chat_moved_to_another_folder_is_one_row_that_opens_its_newest_copy() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acct");
+    let folder = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let (alpha, beta) = (folder("alpha"), folder("beta"));
+    let after = chat("More", &beta, "2026-11-02T10:00:00.000Z", "zebra");
+    moved_chat(&home, &alpha, &beta, &after);
+    let source = Source {
+        account: Some(1),
+        config_dir: home.clone(),
+    };
+
+    // "beta zebra" also needs the folder's own name, which only the newer records hold.
+    for query in ["", "zebra", "giraffe", "beta zebra", ONE] {
+        let found = search(
+            &ChatFinder::default(),
+            vec![source.clone()],
+            query,
+            HashMap::new(),
+        );
+
+        assert_eq!(found.len(), 1, "{query:?}: {found:?}");
+        assert_eq!(found[0].folder.as_deref(), Some(beta.as_str()), "{query:?}");
+        ready_found(&home, &beta, ONE).unwrap();
+        let opens = transcript(&home, &beta, ONE).unwrap();
+        assert!(fs::read_to_string(opens).unwrap().contains("zebra"));
+    }
+}
+
+#[test]
+fn a_moved_chat_not_written_in_since_is_in_the_folder_a_tab_or_project_has() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acct");
+    let folder = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let (alpha, beta) = (folder("alpha"), folder("beta"));
+    let body = chat("Begun here", &alpha, "2026-11-01T10:00:00.000Z", "giraffe");
+    put(&home, &beta, ONE, &body);
+    let file = home
+        .join("projects")
+        .join(slug(&beta))
+        .join(format!("{ONE}.jsonl"));
+
+    let known = meta_at(&file, &[folder("gamma"), beta.clone()]).unwrap();
+    let unknown = meta_at(&file, &[]).unwrap();
+
+    assert_eq!(known.folder, Some(beta));
+    assert_eq!(unknown.folder.as_ref(), Some(&alpha));
+    // Nothing names beta, so the chat opens where it began, with the copy brought there.
+    ready_found(&home, &alpha, ONE).unwrap();
+    let opens = transcript(&home, &alpha, ONE).unwrap();
+    assert_eq!(fs::read_to_string(opens).unwrap(), body);
+}
+
+#[test]
+fn an_older_copy_in_the_folder_a_chat_opens_in_gives_way_to_the_newest() {
+    let dir = TestDir::new();
+    let home = dir.path().join("acct");
+    let (alpha, beta) = (r"C:\code\alpha", r"C:\code\beta");
+    moved_chat(&home, alpha, beta, "zebra");
+
+    ready_found(&home, alpha, ONE).unwrap();
+
+    let opens = transcript(&home, alpha, ONE).unwrap();
+    assert!(fs::read_to_string(&opens).unwrap().contains("zebra"));
+    let kept = opens.with_file_name(format!("{ONE}.jsonl.cerberus-old"));
+    assert!(kept.is_file(), "the older copy is kept beside it");
+    assert!(ready_found(&home, alpha, TWO).is_err(), "no such chat");
 }

@@ -110,6 +110,27 @@ pub fn bring_newest(
     Ok(())
 }
 
+/// Makes the account's newest copy of a chat the one `--resume` finds in `cwd`; nothing is copied when it is already.
+pub fn settle_newest(
+    config: &Path,
+    cwd: &str,
+    id: &str,
+    running_by: &dyn Fn(u32, Option<u64>) -> bool,
+) -> Result<(), CarryError> {
+    let newest = newest_chat(config, id).ok_or(CarryError::Missing)?;
+    let written = |file: &Path| fs::metadata(file).and_then(|m| m.modified());
+    if let Some(here) = transcript(config, cwd, id)
+        && written(&here)? >= written(&newest)?
+    {
+        return Ok(());
+    }
+    let ops = Ops {
+        copy: &mut |source, target| fs::copy(source, target).map(|_| ()),
+        rename: &mut |source, target| fs::rename(source, target),
+    };
+    copy_source(&newest, config, Some(cwd), id, running_by, ops)
+}
+
 /// `to_cwd` names another folder's project; `None` keeps the chat's own project.
 fn copy_chat_with(
     from: &Path,

@@ -675,6 +675,18 @@ impl Saved {
         })
     }
 
+    /// Every tab's folder and every project's, tabs first.
+    pub fn all_folders(&self) -> Vec<String> {
+        let Ok(live) = self.live() else {
+            return Vec::new();
+        };
+        let snapshot = lock(&live.snapshot);
+        let tree = &snapshot.tree;
+        let tabs = tree.tabs.iter().filter_map(|t| t.cwd.clone());
+        tabs.chain(tree.projects.iter().map(|p| p.folder.clone()))
+            .collect()
+    }
+
     /// The saved tabs on an account, as "project / tab", so removing it can name them.
     pub fn tabs_on(&self, account: AccountId) -> Vec<String> {
         let Ok(live) = self.live() else {

@@ -18,9 +18,9 @@ use serde::Serialize;
 
 use crate::accounts::AccountId;
 use crate::findchat::agy::{Listed, Listing};
-use crate::findchat::read::{Meta, Query, field, holds_all, holds_any, meta_of, read};
+use crate::findchat::read::{Meta, Query, field, folder_in, holds_all, holds_any, meta_of, read};
 use crate::saved::TabId;
-use crate::sessions::Cli;
+use crate::sessions::{Cli, is_project_of};
 
 /// Results go out in batches this big, or sooner when this long has passed.
 const BATCH: usize = 25;
@@ -31,6 +31,14 @@ const BATCH_WAIT: Duration = Duration::from_millis(80);
 pub struct Source {
     pub account: Option<AccountId>,
     pub config_dir: PathBuf,
+}
+
+/// Where to look for chats: each account's folder, and the folders tabs and projects use now.
+#[derive(Debug, Clone, Default)]
+pub struct Places {
+    pub sources: Vec<Source>,
+    /// Name the folder of a chat that was moved into one and not written in since.
+    pub folders: Vec<String>,
 }
 
 /// One chat in the list. Its text is the transcript's own and goes nowhere but the dialog.
@@ -229,7 +237,7 @@ impl ChatFinder {
     /// Starts a search on its own thread and returns its number, and any earlier search stops.
     pub fn search(
         &self,
-        sources: Vec<Source>,
+        places: Places,
         text: &str,
         open: impl Fn() -> HashMap<String, TabId> + Send + Sync + 'static,
         send: impl Fn(Batch) + Send + Sync + 'static,
@@ -244,7 +252,7 @@ impl ChatFinder {
         let started = thread::Builder::new().spawn(move || {
             finder.run(
                 search,
-                &sources,
+                &places,
                 (&query, wanted.as_deref()),
                 &open,
                 &*sender,
@@ -353,13 +361,13 @@ impl ChatFinder {
     fn run(
         &self,
         search: u64,
-        sources: &[Source],
+        places: &Places,
         (query, wanted): (&Query, Option<&str>),
         open: &dyn Fn() -> HashMap<String, TabId>,
         send: &dyn Fn(Batch),
     ) {
         let cancelled = || self.current.load(Ordering::Acquire) != search;
-        let mut files = list(sources);
+        let mut files = newest_copies(list(&places.sources));
         if let Some(wanted) = wanted {
             files.retain(|(path, _, _)| {
                 path.file_stem()
@@ -395,7 +403,14 @@ impl ChatFinder {
                     emit(std::mem::take(&mut batch));
                     sent = Instant::now();
                 }
-                let Some(hit) = self.check(search, path, *stamp, query, pass, &cancelled) else {
+                let Some(hit) = self.check(
+                    (search, &cancelled),
+                    path,
+                    *stamp,
+                    &places.folders,
+                    query,
+                    pass,
+                ) else {
                     continue;
                 };
                 let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -443,12 +458,12 @@ impl ChatFinder {
     /// Where and how well the chat matches in this pass; a file that can't be read is skipped.
     fn check(
         &self,
-        search: u64,
+        (search, cancelled): (u64, &dyn Fn() -> bool),
         path: &Path,
         stamp: Stamp,
+        folders: &[String],
         query: &Query,
         pass: Pass,
-        cancelled: &dyn Fn() -> bool,
     ) -> Option<Matched> {
         let known = self
             .cache()
@@ -470,7 +485,7 @@ impl ChatFinder {
             Some(meta) => meta,
             None => {
                 // Only the ends of the file, so listing a chat never reads all of it.
-                let quick = meta_at(path).ok()?;
+                let quick = meta_at(path, folders).ok()?;
                 let mut cache = self.cache();
                 // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
                 if self.current.load(Ordering::Acquire) == search {
@@ -506,7 +521,7 @@ impl ChatFinder {
         if !could {
             return None;
         }
-        let found = read(&bytes, query, cancelled)?;
+        let found = read(&bytes, meta.folder.as_deref(), query, cancelled)?;
         let words = usize::try_from(found.rank.words).unwrap_or(usize::MAX);
         let all = query.words().len();
         match pass {
@@ -612,14 +627,53 @@ pub fn session_id_in(text: &str) -> Option<String> {
 }
 
 /// The list fields of a chat, as long as the file is now: it may have grown since it was listed.
-fn meta_at(path: &Path) -> std::io::Result<Meta> {
+fn meta_at(path: &Path, folders: &[String]) -> std::io::Result<Meta> {
     let mut file = fs::File::open(path)?;
     let len = file.metadata()?.len();
-    meta_of(&mut file, len)
+    let mut meta = meta_of(&mut file, len)?;
+    let Some(project) = path.parent().and_then(Path::file_name) else {
+        return Ok(meta);
+    };
+    let project = project.to_string_lossy();
+    let here = |folder: &String| is_project_of(&project, folder);
+    // A chat moved to another folder begins with records of the old one, where an older copy may still be.
+    if !meta.folder.as_ref().is_some_and(here) {
+        let moved_to = folder_in(&mut file, len, &project)?
+            .or_else(|| folders.iter().find(|f| here(f)).cloned());
+        meta.folder = moved_to.or(meta.folder);
+    }
+    Ok(meta)
+}
+
+type Transcript = (PathBuf, Option<AccountId>, Stamp);
+
+/// Each account's newest copy of each chat, since a move to another folder leaves the older one behind.
+fn newest_copies(files: Vec<Transcript>) -> Vec<Transcript> {
+    let mut newest: HashMap<(Option<AccountId>, String), Transcript> = HashMap::new();
+    for file in files {
+        let Some(id) = file.0.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let key = (file.1, id.to_ascii_lowercase());
+        if newest.get(&key).is_none_or(|was| is_newer(&file, was)) {
+            newest.insert(key, file);
+        }
+    }
+    newest.into_values().collect()
+}
+
+// A copy keeps its source's time on Windows, so until it is written in, only when it was made tells the two apart.
+fn is_newer(a: &Transcript, b: &Transcript) -> bool {
+    let made = |f: &Transcript| fs::metadata(&f.0).and_then(|m| m.created()).ok();
+    a.2.modified
+        .cmp(&b.2.modified)
+        .then_with(|| made(a).cmp(&made(b)))
+        .then_with(|| a.0.cmp(&b.0))
+        .is_gt()
 }
 
 /// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp.
-fn list(sources: &[Source]) -> Vec<(PathBuf, Option<AccountId>, Stamp)> {
+fn list(sources: &[Source]) -> Vec<Transcript> {
     let mut files = Vec::new();
     for source in sources {
         let Ok(folders) = fs::read_dir(source.config_dir.join("projects")) else {

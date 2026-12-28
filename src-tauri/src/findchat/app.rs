@@ -7,10 +7,12 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::accounts::{Accounts, AccountsError};
 use crate::blocking::blocking;
-use crate::findchat::{Batch, ChatFinder, Held, Source, holder};
+use crate::findchat::{Batch, ChatFinder, Held, Places, Source, holder};
+use crate::handover::ready_found;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
-use crate::sessions::{ChatId, Cli, is_session_id, transcript};
+use crate::sessions::carry::CarryError;
+use crate::sessions::{ChatId, Cli, is_session_id};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FindError {
@@ -19,8 +21,10 @@ pub enum FindError {
     #[error("that tab is not saved yet")]
     NoTab,
     // Names neither the chat nor its folder, so no transcript detail reaches an error.
-    #[error("that chat is not in this tab's folder on its account")]
+    #[error("that chat is not on its account any more")]
     NotThere,
+    #[error(transparent)]
+    Carry(CarryError),
     #[error("that chat is already open in another tab")]
     OpenElsewhere,
     #[error("that is not a chat's id")]
@@ -99,12 +103,15 @@ pub async fn chat_find(
     blocking(move || {
         let finder = app.state::<ChatFinder>();
         let accounts = app.state::<Accounts>();
-        let sources = sources(&accounts)?;
+        let places = Places {
+            sources: sources(&accounts)?,
+            folders: app.state::<Saved>().all_folders(),
+        };
         let titles = results.clone();
         let (claudes, agys) = (app.clone(), app.clone());
         // Each send fails only once the dialog is gone, and its close stops the search.
         let search = finder.search(
-            sources,
+            places,
             &query,
             move || open_chats(&claudes, Cli::Claude),
             move |batch| {
@@ -153,7 +160,7 @@ fn may_resume(id: &str, tab: TabId, open: &HashMap<String, TabId>) -> Result<(),
     }
 }
 
-/// Gives a new, not yet started tab a found chat to resume, once its transcript is where the tab will look.
+/// Gives a new, not yet started tab a found chat to resume, once its newest copy is where the tab will look.
 #[tauri::command]
 pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<(), FindError> {
     blocking(move || {
@@ -170,7 +177,10 @@ pub async fn chat_resume(app: AppHandle, tab: TabId, session: String) -> Result<
         let cwd = saved_tab
             .cwd
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
-        transcript(&home, &cwd, &session).ok_or(FindError::NotThere)?;
+        ready_found(&home, &cwd, &session).map_err(|e| match e {
+            CarryError::Missing => FindError::NotThere,
+            other => FindError::Carry(other),
+        })?;
         saved.give_found(tab, Cli::Claude, &session);
         Ok(())
     })
