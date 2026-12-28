@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 import type { Tabs } from "./tabsState";
 import type { ProjectId, TabId } from "./tree";
@@ -206,6 +206,12 @@ export function createClosing(tabs: Tabs) {
     (what.kind === "resume" && !tabs.endedHere(what.id)) ||
     (what.kind === "project" &&
       !tabs.tree().projects.some((p) => p.id === what.id));
+
+  // Dropped, not only hidden: what it says was true of that moment, and it must not come back later.
+  createEffect(() => {
+    const now = question();
+    if (now && gone(now)) setQuestion(undefined);
+  });
 
   return {
     /** The question on screen; one about a tab or project that has gone since asks nothing. */

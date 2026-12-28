@@ -93,6 +93,14 @@ async function app(
       });
       await settle();
     },
+    /** That chat ends again without a message, so the tab is on its ended chat as before. */
+    endsByHand: async () => {
+      emit(pty.spawned, pty.spawned.length - 1, {
+        chat: "ended",
+        saved: false,
+      });
+      await settle();
+    },
     /** The window's own check, which the core starts and answers later. */
     windowCheck: () => {
       const check = ++started;
@@ -469,4 +477,25 @@ test("Resume chat does nothing once a chat was started by hand while it looked",
     expect(resumed, `asked: ${String(asks)}`).toEqual([]);
     await cleanup();
   }
+});
+
+test("a Resume chat question that no longer holds never comes back", async () => {
+  const { root, resumed, startsByHand, endsByHand } = await app(
+    () => [{ ...IDLE, tab: 3, command: true }],
+    [3],
+  );
+  await open(root, "planner");
+  await pickResume(root);
+  expect(question()).not.toBeNull();
+
+  await startsByHand();
+  expect(question()).toBeNull();
+  await endsByHand();
+  expect(question()).toBeNull();
+
+  await pickResume(root);
+  expect(question()?.textContent).toContain("A command is still running.");
+  click(root, "End and resume");
+  await settle();
+  expect(resumed).toEqual([3]);
 });
