@@ -768,6 +768,11 @@ impl Saved {
                 return Err(NotBack::NoTab);
             }
             let had = snapshot.closed.remove(&closed).unwrap_or_default();
+            let mut found = lock(&live.found);
+            if let Some(chat) = found.remove(&closed) {
+                found.insert(tab, chat);
+            }
+            drop(found);
             if again {
                 snapshot.closed.insert(tab, had);
                 return Ok(false);
@@ -1550,6 +1555,28 @@ pub(crate) mod tests {
             Some(SESSION),
             "a later start that fails keeps the tab's own chat"
         );
+    }
+
+    #[test]
+    fn a_found_chat_that_never_started_comes_back_with_its_closed_tab() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let mut without = two_projects();
+        without.tabs.retain(|t| t.id != 7);
+        saved.save(two_projects()).unwrap();
+        saved.give_found(7, Cli::Claude, SESSION);
+        saved.found_tried(7, false);
+        saved.save_keeping(without, &[7]).unwrap();
+        assert!(
+            saved.open_sessions(Cli::Claude).is_empty(),
+            "free meanwhile"
+        );
+
+        saved.bring_back(7, 3).unwrap();
+
+        let found = ChatId::new(Cli::Claude, SESSION);
+        assert_eq!(saved.found_for(3), Some(found), "for its next start");
+        assert_eq!(saved.found_for(7), None);
     }
 
     #[test]
