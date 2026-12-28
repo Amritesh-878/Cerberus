@@ -1,5 +1,6 @@
-//! Messages between Claude tabs on different accounts, each one held until the user approves it.
+//! What a tab's chat asks Cerberus for: messages to other accounts and new services, each held until the user approves it.
 
+pub mod adding;
 mod check;
 mod deliver;
 pub mod inbox;
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::bridge::adding::{AskedView, Asks};
 use crate::bridge::check::Sighting;
 use crate::bridge::deliver::{Landed, land, prefill_into};
 use crate::bridge::queue::{Pending, PendingView, Queue};
@@ -32,6 +34,8 @@ use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
 use crate::checklist::chat::Changes;
 use crate::pty::SessionId;
 use crate::saved::TabId;
+use crate::services::chat::{Action, Added, Told, Wanted};
+use crate::services::store::{Draft, ServiceId, StoreError};
 
 /// How many dropped messages the popup can still tell apart from decided ones.
 const MOST_SENDER_GONE: usize = 32;
@@ -62,6 +66,8 @@ pub enum BridgeError {
     NotLinked,
     #[error("the planner is on the same account")]
     SameAccount,
+    #[error("{0}")]
+    NotAdded(StoreError),
 }
 
 impl Serialize for BridgeError {
@@ -98,6 +104,17 @@ pub trait Hooks: Send + Sync + 'static {
     /// The tab's checklist for its own chat, and whether the answer reads as an error.
     fn read_checklist(&self, tab: TabId) -> (String, bool);
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
+    /// The services of the tab's own folders, or the last lines of one.
+    fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told;
+    /// Answers once a start came to something, or some seconds have passed.
+    fn control_service(&self, tab: TabId, service: ServiceId, action: Action) -> Told;
+    /// Checks a service a chat asks for and fills in the popup; nothing is saved or run.
+    fn service_wanted(&self, tab: TabId, wanted: &Wanted) -> Result<Draft, String>;
+    /// Only on the user's click: saves the service and starts it.
+    fn add_service(&self, tab: TabId, asked: &Draft, approved: &Draft)
+    -> Result<Added, StoreError>;
+    /// What the chat hears of an added service, once its start came to something.
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -135,6 +152,8 @@ pub struct Snapshot {
     pub notes: Vec<TabNote>,
     /// Recent messages dropped because the chat that sent them is gone, so the popup can say so.
     pub sender_gone: Vec<u64>,
+    /// Services that chats ask to add, waiting for the user.
+    pub services: Vec<AskedView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -202,7 +221,7 @@ struct TabLink {
     ended: VecDeque<String>,
     /// A shell tab's link, held for a `claude` that may never be typed, so no hello is no fault.
     waits: bool,
-    /// Without messages the tab has only its checklist: it can neither send nor be seen by others.
+    /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
     messages: bool,
 }
 
@@ -265,6 +284,9 @@ struct State {
     sender_gone: VecDeque<u64>,
     /// Numbers the messages Cerberus itself queued, which no helper call names.
     next_offer: u64,
+    asks: Asks,
+    /// Set as the app quits, so no request is taken that nobody could answer.
+    closing: bool,
 }
 
 impl State {
@@ -302,6 +324,7 @@ impl State {
             pending: self.queue.views(),
             notes,
             sender_gone: self.sender_gone.iter().copied().collect(),
+            services: self.asks.views(),
         }
     }
 
@@ -448,6 +471,7 @@ impl Bridge {
                 return;
             };
             state.early_cancels.retain(|(tab, _)| *tab != link.tab);
+            state.asks.closed(token);
             state.unseen.retain(|_, (to, _)| *to != link.tab);
             let (sent, received): (Vec<_>, Vec<_>) = state
                 .queue
@@ -472,6 +496,8 @@ impl Bridge {
         let Some(core) = &self.0 else { return };
         let waiters: Vec<_> = {
             let mut state = core.state();
+            state.closing = true;
+            state.asks.closing();
             let tabs: Vec<TabId> = state.links.values().map(|l| l.tab).collect();
             tabs.into_iter()
                 .flat_map(|tab| state.queue.drop_tab(tab))

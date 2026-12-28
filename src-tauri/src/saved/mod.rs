@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::accounts::AccountId;
 use crate::saved::db::Db;
 pub use crate::saved::env::{EnvEdit, EnvError, EnvVar};
+use crate::services::folders::TabFolders;
 use crate::sessions::{ChatId, Cli, is_session_id};
 
 pub type TabId = u32;
@@ -544,6 +545,24 @@ impl Saved {
         let live = self.live().ok()?;
         let snapshot = lock(&live.snapshot);
         snapshot.tree.tabs.iter().find(|t| t.id == tab).cloned()
+    }
+
+    /// Where a tab's chat works: its folder, its project's and the ones added to it.
+    pub fn folders(&self, tab: TabId) -> Option<TabFolders> {
+        let live = self.live().ok()?;
+        let snapshot = lock(&live.snapshot);
+        let tree = &snapshot.tree;
+        let tab = tree.tabs.iter().find(|t| t.id == tab)?;
+        let project = tree.projects.iter().find(|p| p.id == tab.project_id);
+        Some(TabFolders {
+            own: tab.cwd.as_ref().map(PathBuf::from),
+            others: project
+                .map(|p| &p.folder)
+                .into_iter()
+                .chain(&tab.dirs)
+                .map(PathBuf::from)
+                .collect(),
+        })
     }
 
     /// The saved tabs on an account, as "project / tab", so removing it can name them.
@@ -1452,6 +1471,25 @@ pub(crate) mod tests {
             saved.save(tree.clone()).unwrap();
         }
         println!("save with 20 tabs: {:?} each", started.elapsed() / 100);
+    }
+
+    #[test]
+    fn a_tabs_folders_are_its_own_its_projects_and_the_added_ones() {
+        let (dir, saved) = (TestDir::new(), two_projects());
+        let live = Saved::open(&dir.path().join(FILE_NAME), |_| {});
+        let mut tree = saved;
+        tree.tabs[0].dirs = vec!["/added".to_owned()];
+        let (id, project) = (tree.tabs[0].id, tree.tabs[0].project_id);
+        let cwd = tree.tabs[0].cwd.clone().map(PathBuf::from);
+        let folder = tree.projects.iter().find(|p| p.id == project).unwrap();
+        let folder = PathBuf::from(&folder.folder);
+        live.save(tree).unwrap();
+
+        let folders = live.folders(id).unwrap();
+
+        assert_eq!(folders.own, cwd);
+        assert_eq!(folders.others, [folder, PathBuf::from("/added")]);
+        assert!(live.folders(9999).is_none());
     }
 
     #[test]

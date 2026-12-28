@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::accounts::testdir::TestDir;
+use crate::bridge::adding::{AskedView, Verdict};
 use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
@@ -23,13 +24,20 @@ use crate::bridge::wire::{
     Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR,
 };
 use crate::bridge::{
-    Bridge, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote, Ticket, Why,
-    link, lock,
+    Bridge, BridgeError, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote,
+    Ticket, Why, link, lock,
 };
 use crate::checklist::chat::Changes;
 use crate::checklist::list::{Change, Raw};
 use crate::checklist::{Checklists, Tabs};
+use crate::programs::ProgramChoice;
 use crate::saved::TabId;
+use crate::services::chat::{Action, Added, Did, Told, Wanted};
+use crate::services::folders::TabFolders;
+use crate::services::store::{Draft, ServiceId, StoreError};
+use crate::services::{Services, Sink, View};
+
+mod services;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -39,11 +47,25 @@ type Typed = Arc<Mutex<Vec<(u32, Vec<u8>)>>>;
 #[cfg(windows)]
 const ARRIVAL: &[u8] = b"\x1b[1m\xe2\x80\xba Message\x1b[1Cfrom @a-p-t1: hi";
 
+/// The services, each tab's folder being `p<tab>`, with a shell that is never there so nothing runs.
+struct NoShell;
+
+impl Sink for NoShell {
+    fn changed(&self, _view: View) {}
+
+    fn shell(&self, _wanted: Option<&str>) -> Option<ProgramChoice> {
+        None
+    }
+
+    fn by_chat(&self, _service: ServiceId, _did: Did, _tab: TabId) {}
+}
+
 /// Each tab's last reply as the live cards would hold it, each read as (read tab, reader), and the checklists.
 #[derive(Clone)]
 struct Peeks {
     lists: Arc<Checklists>,
-    _dir: Arc<TestDir>,
+    services: Services,
+    dir: Arc<TestDir>,
     replies: Arc<Mutex<HashMap<TabId, String>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
     /// Tabs whose chat waits for an answer.
@@ -57,10 +79,22 @@ impl Default for Peeks {
         let tabs = Tabs::Saved((1..=5).collect());
         Self {
             lists: Arc::new(Checklists::open(&path, &tabs, |_| true, |_, _| {})),
-            _dir: Arc::new(dir),
+            services: Services::new(dir.path(), dir.path().join("home"), NoShell),
+            dir: Arc::new(dir),
             replies: Arc::default(),
             reads: Arc::default(),
             asking: Arc::default(),
+        }
+    }
+}
+
+impl Peeks {
+    fn folders(&self, tab: TabId) -> TabFolders {
+        let own = self.dir.path().join("home").join(format!("p{tab}"));
+        fs::create_dir_all(&own).unwrap();
+        TabFolders {
+            own: Some(own),
+            others: Vec::new(),
         }
     }
 }
@@ -98,6 +132,37 @@ impl Hooks for TestHooks {
 
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
         self.1.lists.changed_by_chat(tab, changes)
+    }
+
+    fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {
+        self.1
+            .services
+            .read_by_chat(&self.1.folders(tab), service, lines)
+    }
+
+    fn control_service(&self, tab: TabId, service: ServiceId, action: Action) -> Told {
+        self.1
+            .services
+            .control_by_chat((tab, &self.1.folders(tab)), service, action)
+    }
+
+    fn service_wanted(&self, tab: TabId, wanted: &Wanted) -> Result<Draft, String> {
+        self.1.services.proposed(&self.1.folders(tab), wanted)
+    }
+
+    fn add_service(
+        &self,
+        tab: TabId,
+        asked: &Draft,
+        approved: &Draft,
+    ) -> Result<Added, StoreError> {
+        self.1.services.add_for_chat(tab, asked, approved)
+    }
+
+    fn service_added(&self, tab: TabId, asked: &Draft, added: &Added) -> Told {
+        self.1
+            .services
+            .added_for_chat(&self.1.folders(tab), asked, added)
     }
 }
 
@@ -1517,6 +1582,26 @@ impl Hooks for HeldHooks {
     fn update_checklist(&self, _tab: TabId, _changes: &Changes) -> (String, bool) {
         (String::new(), false)
     }
+
+    fn read_services(&self, _: TabId, _: Option<ServiceId>, _: Option<u32>) -> Told {
+        (String::new(), false)
+    }
+
+    fn control_service(&self, _: TabId, _: ServiceId, _: Action) -> Told {
+        (String::new(), false)
+    }
+
+    fn service_wanted(&self, _: TabId, _: &Wanted) -> Result<Draft, String> {
+        Err(String::new())
+    }
+
+    fn add_service(&self, _: TabId, _: &Draft, _: &Draft) -> Result<Added, StoreError> {
+        Err(StoreError::Gone)
+    }
+
+    fn service_added(&self, _: TabId, _: &Draft, _: &Added) -> Told {
+        (String::new(), false)
+    }
 }
 
 #[test]
@@ -1584,7 +1669,7 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
 }
 
 #[test]
-fn with_messages_off_a_tab_has_its_checklist_and_nothing_else() {
+fn with_messages_off_no_message_ask_is_answered() {
     let mut world = World::new("2.1.317");
     let ticket = world.bridge.register(5, Path::new("acc-b"), false).unwrap();
     assert!(!ticket.env.iter().any(|(name, _)| *name == MESSAGES_VAR));
