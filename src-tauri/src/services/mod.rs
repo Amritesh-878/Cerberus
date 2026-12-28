@@ -2,6 +2,12 @@
 
 pub mod app;
 mod backoff;
+pub mod chat;
+#[cfg(test)]
+mod chat_tests;
+pub mod folders;
+mod lines;
+mod mask;
 mod output;
 mod run;
 pub mod store;
@@ -19,9 +25,11 @@ use serde::Serialize;
 
 use crate::programs::ProgramChoice;
 use crate::pty::{PtyManager, SessionId};
+use crate::saved::TabId;
 use crate::services::backoff::Backoff;
+use crate::services::chat::{Did, START_WAIT};
 use crate::services::output::Output;
-use crate::services::store::{Draft, Saved, ServiceId, Store, StoreError};
+use crate::services::store::{Command, Draft, Saved, ServiceId, Store, StoreError};
 use crate::services::tree::Tree;
 use crate::services::url::{Finder, Rule};
 
@@ -30,6 +38,8 @@ pub trait Sink: Send + Sync + 'static {
     fn changed(&self, view: View);
     /// The shell to run in: the service's own pick if installed, else the Shell setting's.
     fn shell(&self, wanted: Option<&str>) -> Option<ProgramChoice>;
+    /// A tab's chat started or stopped it, so its row can say so.
+    fn by_chat(&self, service: ServiceId, did: Did, tab: TabId);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -87,6 +97,10 @@ struct Run {
     finder: Finder,
     backoff: Backoff,
     started: Instant,
+    /// The last run that ended by itself, by its generation, and its exit code.
+    exit: Option<(u64, Option<u32>)>,
+    /// Every command the kept output may echo, since an edit leaves the older lines there.
+    commands: Vec<Command>,
 }
 
 impl Run {
@@ -102,8 +116,43 @@ impl Run {
             finder: Finder::new(Rule::Local),
             backoff: Backoff::default(),
             started: Instant::now(),
+            exit: None,
+            commands: Vec::new(),
         }
     }
+}
+
+/// Who wants a run to begin, which decides whether one already there counts.
+#[derive(Debug, Clone, Copy)]
+enum Cause {
+    /// The user or a chat; one already on is left as it is.
+    Asked,
+    /// The wait after the run of this generation ended.
+    Again(u64),
+}
+
+/// What came of a start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Settled {
+    Address(String),
+    /// Running, with no address printed in time.
+    Quiet,
+    /// It ended by itself; `again` is whether it is being started once more.
+    Exited {
+        code: Option<u32>,
+        again: bool,
+    },
+    Failed(String),
+    /// Someone stopped or removed it meanwhile.
+    Stopped,
+    Closing,
+}
+
+/// A run to follow with `settle`, and whether this start began it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Begun {
+    pub generation: u64,
+    pub new: bool,
 }
 
 #[derive(Default)]
@@ -128,6 +177,9 @@ struct Inner {
     sink: Box<dyn Sink>,
     state: Mutex<State>,
     landed: Condvar,
+    /// Woken by every change, for a start that waits to see what comes of it.
+    moved: Condvar,
+    start_wait: Duration,
 }
 
 #[derive(Clone)]
@@ -153,6 +205,8 @@ impl Services {
                     ..State::default()
                 }),
                 landed: Condvar::new(),
+                moved: Condvar::new(),
+                start_wait: START_WAIT,
             }),
         }
     }
@@ -178,19 +232,22 @@ impl Services {
     }
 
     pub fn add(&self, draft: &Draft) -> Result<View, StoreError> {
-        {
-            let mut state = self.inner.state();
-            let service = state.saved.checked(draft, None)?;
-            let id = service.id;
-            let mut saved = state.saved.clone();
-            saved.services.push(service);
-            saved.next_id = id + 1;
-            // Saved first, so a failed write leaves nothing in memory that a restart would drop.
-            self.inner.store.save(&saved)?;
-            state.saved = saved;
-            state.runs.insert(id, Run::new());
-        }
+        self.add_one(draft)?;
         Ok(self.inner.changed())
+    }
+
+    fn add_one(&self, draft: &Draft) -> Result<ServiceId, StoreError> {
+        let mut state = self.inner.state();
+        let service = state.saved.checked(draft, None)?;
+        let id = service.id;
+        let mut saved = state.saved.clone();
+        saved.services.push(service);
+        saved.next_id = id + 1;
+        // Saved first, so a failed write leaves nothing in memory that a restart would drop.
+        self.inner.store.save(&saved)?;
+        state.saved = saved;
+        state.runs.insert(id, Run::new());
+        Ok(id)
     }
 
     /// A running service restarts with its new settings.
@@ -240,16 +297,66 @@ impl Services {
     }
 
     pub fn start(&self, id: ServiceId) -> Result<View, StoreError> {
-        {
-            let mut state = self.inner.state();
-            let run = state.runs.get_mut(&id).ok_or(StoreError::Gone)?;
-            if matches!(run.phase, Phase::Starting | Phase::Running) {
-                return Ok(self.inner.view_of(&state));
+        self.begin(id)?;
+        Ok(self.inner.view())
+    }
+
+    /// Starts it unless it is on already.
+    fn begin(&self, id: ServiceId) -> Result<Begun, StoreError> {
+        let new = Inner::launch(&self.inner, id, Cause::Asked);
+        let begun = {
+            let state = self.inner.state();
+            let run = state.runs.get(&id).ok_or(StoreError::Gone)?;
+            Begun {
+                generation: new.unwrap_or(run.generation),
+                new: new.is_some(),
             }
-            run.backoff.reset();
+        };
+        if new.is_some() {
+            self.inner.changed();
         }
-        Inner::launch(&self.inner, id);
-        Ok(self.inner.changed())
+        Ok(begun)
+    }
+
+    /// Waits for an address or an end, until `wait` after the run began.
+    fn settle(&self, id: ServiceId, begun: Begun, wait: Duration) -> Settled {
+        let mut generation = begun.generation;
+        let mut state = self.inner.state();
+        loop {
+            if state.closing {
+                return Settled::Closing;
+            }
+            let Some(run) = state.runs.get(&id) else {
+                return Settled::Stopped;
+            };
+            if let Some((ended, code)) = run.exit
+                && ended >= generation
+            {
+                let again = run.phase.is_on();
+                return Settled::Exited { code, again };
+            }
+            if let Some(problem) = &run.problem {
+                return Settled::Failed(problem.clone());
+            }
+            if let Some(url) = &run.url {
+                return Settled::Address(url.clone());
+            }
+            if !run.phase.is_on() {
+                return Settled::Stopped;
+            }
+            // Someone restarted it, so the newer run is the one to follow.
+            generation = generation.max(run.generation);
+            let left = wait.saturating_sub(run.started.elapsed());
+            if left.is_zero() {
+                return Settled::Quiet;
+            }
+            state = self
+                .inner
+                .moved
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
     }
 
     pub fn stop(&self, id: ServiceId) -> Result<View, StoreError> {
@@ -321,6 +428,7 @@ impl Services {
                 .unwrap_or_else(PoisonError::into_inner);
             state.runs.keys().copied().collect()
         };
+        self.inner.moved.notify_all();
         for id in ids {
             self.inner.stop(id);
         }

@@ -1,0 +1,388 @@
+//! Hides a service's command where its own output repeats it, since a command can hold a token.
+
+use std::collections::HashSet;
+
+/// Shown in place of what was hidden.
+pub const HIDDEN: &str = "[hidden]";
+/// This many characters shared with the command, over more than one of its words, are an echo of it.
+const ECHO: usize = 12;
+/// A word this long that mixes letters and digits is taken for a token.
+const TOKEN: usize = 20;
+/// A named secret shorter than this could be an ordinary word of the log.
+const SECRET: usize = 6;
+
+const SECRET_NAMES: [&str; 8] = [
+    "token",
+    "secret",
+    "key",
+    "pass",
+    "pwd",
+    "auth",
+    "credential",
+    "bearer",
+];
+
+/// The output's characters without spaces and line breaks, since a wrapped line moves those.
+struct Flat {
+    chars: Vec<char>,
+    /// Each one's line and place in it.
+    at: Vec<(usize, usize)>,
+}
+
+impl Flat {
+    fn of(lines: &[Vec<char>]) -> Self {
+        let (mut chars, mut at) = (Vec::new(), Vec::new());
+        for (row, line) in lines.iter().enumerate() {
+            for (column, &c) in line.iter().enumerate() {
+                if !c.is_whitespace() {
+                    chars.push(c);
+                    at.push((row, column));
+                }
+            }
+        }
+        Self { chars, at }
+    }
+
+    /// Whether the characters at `i - 1` and `i` stand side by side in the output.
+    fn touching(&self, i: usize) -> bool {
+        i > 0
+            && i < self.at.len()
+            && self.at[i - 1].0 == self.at[i].0
+            && self.at[i - 1].1 + 1 == self.at[i].1
+    }
+
+    /// Whether a word goes on across the edge between `i - 1` and `i`.
+    fn joined(&self, i: usize) -> bool {
+        self.touching(i) && self.chars[i - 1].is_alphanumeric() && self.chars[i].is_alphanumeric()
+    }
+
+    /// Takes in the rest of a word that an echo starts or ends inside.
+    fn whole_words(&self, hidden: &mut [bool]) {
+        for i in 1..hidden.len() {
+            hidden[i] |= hidden[i - 1] && self.touching(i);
+        }
+        for i in (1..hidden.len()).rev() {
+            hidden[i - 1] |= hidden[i] && self.touching(i);
+        }
+    }
+
+    /// Marks each place `needle` stands as words of its own.
+    fn mark_words(&self, needle: &[char], hidden: &mut [bool]) {
+        if needle.is_empty() {
+            return;
+        }
+        for (i, window) in self.chars.windows(needle.len()).enumerate() {
+            if window == needle && !self.joined(i) && !self.joined(i + needle.len()) {
+                hidden[i..i + needle.len()].fill(true);
+            }
+        }
+    }
+
+    /// Marks what is shared with the command over more than one of its words.
+    fn mark_echoes(&self, command: &str, hidden: &mut [bool]) {
+        let mut chars = Vec::new();
+        let mut starts = Vec::new();
+        for word in command.split_whitespace() {
+            starts.push(chars.len());
+            chars.extend(word.chars());
+        }
+        if starts.len() < 2 {
+            return;
+        }
+        if chars.len() < ECHO {
+            self.mark_words(&chars, hidden);
+            return;
+        }
+        let echoes: HashSet<&[char]> = chars
+            .windows(ECHO)
+            .enumerate()
+            .filter(|(i, _)| starts.iter().any(|&s| s > *i && s < i + ECHO))
+            .map(|(_, window)| window)
+            .collect();
+        for (i, window) in self.chars.windows(ECHO).enumerate() {
+            if echoes.contains(window) {
+                hidden[i..i + ECHO].fill(true);
+            }
+        }
+        self.whole_words(hidden);
+    }
+}
+
+/// `lines` with every echo of the commands, and every token in them, replaced; addresses stay.
+pub fn hide<'a>(lines: &[String], commands: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let lines: Vec<Vec<char>> = lines.iter().map(|l| l.chars().collect()).collect();
+    let flat = Flat::of(&lines);
+    let mut echoed = vec![false; flat.chars.len()];
+    let mut secret = echoed.clone();
+    for command in commands {
+        flat.mark_echoes(command, &mut echoed);
+        for word in secrets(command) {
+            flat.mark_words(&word.chars().collect::<Vec<_>>(), &mut secret);
+        }
+    }
+    let kept: Vec<Vec<bool>> = lines.iter().map(|l| addresses(l)).collect();
+    let mut hidden: Vec<Vec<bool>> = lines.iter().map(|l| vec![false; l.len()]).collect();
+    for (i, &(row, column)) in flat.at.iter().enumerate() {
+        hidden[row][column] = secret[i] || (echoed[i] && !kept[row][column]);
+    }
+    lines
+        .iter()
+        .zip(hidden)
+        .map(|(line, hidden)| replaced(line, &hidden))
+        .collect()
+}
+
+fn replaced(line: &[char], hidden: &[bool]) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < line.len() {
+        if !hidden[i] {
+            out.push(line[i]);
+            i += 1;
+            continue;
+        }
+        out.push_str(HIDDEN);
+        // On to the last hidden one, over the spaces between them.
+        while i < line.len() && (hidden[i] || line[i].is_whitespace()) {
+            i += 1;
+        }
+        while line[i - 1].is_whitespace() {
+            i -= 1;
+        }
+    }
+    out
+}
+
+/// Where a line names an address: `http://host:port`, or `host:port` alone. A path after it isn't kept.
+fn addresses(line: &[char]) -> Vec<bool> {
+    let mut kept = vec![false; line.len()];
+    let mut start = 0;
+    while start < line.len() {
+        if line[start].is_whitespace() {
+            start += 1;
+            continue;
+        }
+        let len = line[start..]
+            .iter()
+            .position(|c| c.is_whitespace())
+            .unwrap_or(line.len() - start);
+        let word: String = line[start..start + len].iter().collect();
+        if let Some((from, to)) = address_in(&word) {
+            let before = word[..from].chars().count();
+            let within = word[from..to].chars().count();
+            kept[start + before..start + before + within].fill(true);
+        }
+        start += len;
+    }
+    kept
+}
+
+/// The bytes of `word` that are an address, without a sign-in, which stays a secret.
+fn address_in(word: &str) -> Option<(usize, usize)> {
+    let scheme = ["http://", "https://"]
+        .iter()
+        .find_map(|s| word.find(s).map(|at| (at, at + s.len())));
+    let (from, host) = scheme.unwrap_or_else(|| {
+        let quotes = word.len() - word.trim_start_matches(['"', '\'', '(', '[']).len();
+        (quotes, quotes)
+    });
+    let end = word[host..]
+        .find(['/', '?', '#', '"', '\'', ',', ')', ']', '<', '>', '|', ';'])
+        .map_or(word.len(), |at| host + at);
+    let authority = word[host..end].trim_end_matches('.');
+    let (name, port) = match authority.rsplit_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (authority, None),
+    };
+    let port_reads =
+        port.is_none_or(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()));
+    let host_reads = !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    (host_reads && port_reads && (scheme.is_some() || port.is_some()))
+        .then_some((from, host + authority.len()))
+}
+
+/// The words of a command that are likely tokens or passwords.
+fn secrets(command: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    // The last word named a secret, so this one is its value: `--token abc`.
+    let mut named = false;
+    for word in command.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`')) {
+        if word.is_empty() {
+            continue;
+        }
+        let mut names_next = false;
+        for piece in word
+            .split(['=', '?', '&', ';', ','])
+            .filter(|piece| !piece.is_empty())
+        {
+            if (named || names_next) && piece.chars().count() >= SECRET {
+                found.push(piece.to_owned());
+            }
+            names_next = is_secret_name(piece);
+        }
+        // `Authorization:` and `Bearer` name what follows, as a flag does.
+        named = names_next;
+        found.extend(tokens(word));
+    }
+    found
+}
+
+fn is_secret_name(word: &str) -> bool {
+    let word = word.trim_end_matches(':').to_ascii_lowercase();
+    // A path or an address may hold `key` anywhere, and it names nothing.
+    let plain = word.chars().count() <= 40 && !word.contains(['/', '\\', '@']);
+    plain && SECRET_NAMES.iter().any(|name| word.contains(name))
+}
+
+/// The parts of one word that look random, and a sign-in inside an address.
+fn tokens(word: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    if let Some((_, rest)) = word.split_once("://")
+        && let Some((sign_in, _)) = rest.split('/').next().and_then(|a| a.rsplit_once('@'))
+    {
+        found.push(sign_in.to_owned());
+        found.extend(sign_in.split_once(':').map(|(_, pass)| pass.to_owned()));
+    }
+    let random = |part: &str| {
+        part.chars().count() >= TOKEN
+            && part.chars().any(|c| c.is_ascii_digit())
+            && part.chars().any(char::is_alphabetic)
+    };
+    let value = word.split_once('=').map_or(
+        word,
+        |(name, value)| {
+            if value.is_empty() { name } else { value }
+        },
+    );
+    let file = value.rsplit(['/', '\\']).next().is_some_and(|last| {
+        last.rsplit_once('.').is_some_and(|(_, ext)| {
+            (1..=5).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphabetic())
+        })
+    });
+    let path = file
+        || value.contains("://")
+        || value.contains('\\')
+        || value.starts_with(['/', '.', '~', '@', '-']);
+    if !path && random(value) {
+        found.push(value.to_owned());
+    }
+    found.extend(
+        word.split(['/', '\\', ':', '@', '?', '&', '=', ',', ';', '.'])
+            .filter(|part| random(part))
+            .map(str::to_owned),
+    );
+    found.retain(|part| !part.is_empty());
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TUNNEL: &str = "cloudflared tunnel --url http://localhost:5173";
+    const NAMED: &str = "nosuch-tunnel run --token FAKE-SECRET-token-0000";
+
+    fn hidden(output: &str, command: &str) -> String {
+        let lines: Vec<String> = output.lines().map(str::to_owned).collect();
+        hide(&lines, [command]).join("\n")
+    }
+
+    #[test]
+    fn a_shells_error_that_prints_the_command_loses_it() {
+        let powershell = "nosuch-tunnel : The term 'nosuch-tunnel' is not recognized\nAt line:1 char:1\n+ nosuch-tunnel run --token FAKE-SECRET-token-0000\n+ ~~~~~~~~~~~~~";
+
+        let shown = hidden(powershell, NAMED);
+
+        assert_eq!(
+            shown,
+            "nosuch-tunnel : The term 'nosuch-tunnel' is not recognized\nAt line:1 char:1\n+ [hidden]\n+ ~~~~~~~~~~~~~"
+        );
+    }
+
+    #[test]
+    fn an_echo_wrapped_or_cut_by_the_shell_is_still_hidden() {
+        let wrapped = hidden(
+            "+ nosuch-tunnel run --token FAKE-SEC\nRET-token-0000",
+            NAMED,
+        );
+        let cut = hidden("+ ... tunnel run --token FAKE-SECRET-t ...", NAMED);
+
+        assert_eq!(wrapped, "+ [hidden]\n[hidden]");
+        assert!(!cut.contains("FAKE") && !cut.contains("run"), "{cut}");
+    }
+
+    #[test]
+    fn a_token_is_hidden_wherever_it_stands() {
+        for (output, command) in [
+            ("bad token FAKE-SECRET-token-0000!", NAMED),
+            ("sign-in hunter22 refused", "app --password hunter22"),
+            ("sign-in hunter22 refused", "app --password=hunter22"),
+            ("sign-in hunter22 refused", "$env:DB_PASS='hunter22'; app"),
+            (
+                "got Bearer abc123xyz",
+                "curl -H 'Authorization: Bearer abc123xyz' x",
+            ),
+            (
+                "dial user:hunter22@db",
+                "app postgres://user:hunter22@db:5432/x",
+            ),
+            (
+                "GET /hook?key=abc123xyz",
+                "app http://h.example/hook?key=abc123xyz",
+            ),
+        ] {
+            let shown = hidden(output, command);
+            assert!(shown.contains(HIDDEN), "{command}: {shown}");
+            for secret in ["FAKE", "hunter22", "abc123xyz"] {
+                assert!(!shown.contains(secret), "{command}: {shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_address_is_never_hidden_even_inside_an_echo() {
+        let log = "INF origin url http://localhost:5173 is up\nINF https://fake-words-here.trycloudflare.com";
+        assert_eq!(
+            hidden(log, TUNNEL),
+            log.replace("url http", "[hidden] http")
+        );
+
+        let echo = hidden("> cloudflared tunnel --url http://localhost:5173", TUNNEL);
+        assert_eq!(echo, "> [hidden] http://localhost:5173");
+
+        let serve = "python manage.py runserver 0.0.0.0:8000";
+        let shown = hidden("Starting runserver 0.0.0.0:8000 now", serve);
+        assert!(shown.contains("0.0.0.0:8000 now"), "{shown}");
+    }
+
+    #[test]
+    fn ordinary_words_of_the_command_stay_in_the_log() {
+        let log = "> cerberus@1.0.0 dev\n> vite\n\n  VITE ready, run `npm run build` for a dev build\n  12 packages run by npm";
+
+        assert_eq!(hidden(log, "npm run dev"), log);
+        assert_eq!(
+            hidden("> npm run dev\nready", "npm run dev"),
+            "> [hidden]\nready"
+        );
+        assert_eq!(
+            hidden("pnpm run develop", "npm run dev"),
+            "pnpm run develop"
+        );
+        assert_eq!(hidden("vite v8 ready", "vite"), "vite v8 ready");
+        assert_eq!(
+            hidden("auth basic on, key rotated", "app --auth basic"),
+            "auth basic on, key rotated"
+        );
+    }
+
+    #[test]
+    fn a_path_in_a_stack_trace_stays() {
+        let command = r"node C:\work\project2\server-main-entry.js";
+        let log = r"    at C:\work\project2\server-main-entry.js:10:3";
+
+        assert_eq!(hidden(log, command), log);
+    }
+}

@@ -9,7 +9,7 @@ use crate::services::backoff::Next;
 use crate::services::store::{Service, ServiceId};
 use crate::services::tree::{Tree, shell_args};
 use crate::services::url::{Finder, Rule};
-use crate::services::{Inner, Phase, ServiceView, State, View, Watcher};
+use crate::services::{Cause, Inner, Phase, ServiceView, State, View, Watcher};
 
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_ANSWER: &[u8] = b"\x1b[1;1R";
@@ -66,6 +66,7 @@ impl Inner {
 
     pub(super) fn changed(&self) -> View {
         let view = self.view();
+        self.moved.notify_all();
         self.sink.changed(view.clone());
         view
     }
@@ -89,16 +90,15 @@ impl Inner {
         }
     }
 
-    pub(super) fn launch(inner: &Arc<Inner>, id: ServiceId) {
-        let Some((service, generation)) = inner.begin(id) else {
-            return;
-        };
+    /// The new run's generation, or `None` when nothing was begun.
+    pub(super) fn launch(inner: &Arc<Inner>, id: ServiceId, cause: Cause) -> Option<u64> {
+        let (service, generation) = inner.begin(id, cause)?;
         let _landing = Landing(inner);
         let request = match inner.request(&service) {
             Ok(request) => request,
             Err(problem) => {
                 inner.failed(id, generation, problem);
-                return;
+                return Some(generation);
             }
         };
         // Output credit goes back at once: nothing waits on a webview to draw it.
@@ -122,9 +122,9 @@ impl Inner {
                     }
                 }
             },
-            move |_exit| {
+            move |exit| {
                 if let Some(inner) = ended.upgrade() {
-                    Inner::exited(&inner, id, generation);
+                    Inner::exited(&inner, id, generation, exit.code);
                 }
             },
             // A service's output is only logged, so one that goes quiet is left to its own exit.
@@ -137,16 +137,26 @@ impl Inner {
             }
             Err(e) => inner.failed(id, generation, e.to_string()),
         }
+        Some(generation)
     }
 
-    /// Marks a new run; `None` when the service is gone.
-    pub(super) fn begin(&self, id: ServiceId) -> Option<(Service, u64)> {
+    /// Marks a new run; `None` when the service is gone or already on. One lock for the look and the mark, so two starts at once are one.
+    pub(super) fn begin(&self, id: ServiceId, cause: Cause) -> Option<(Service, u64)> {
         let mut state = self.state();
         if state.closing {
             return None;
         }
         let service = state.saved.services.iter().find(|s| s.id == id)?.clone();
         let run = state.runs.get_mut(&id)?;
+        match cause {
+            Cause::Asked if matches!(run.phase, Phase::Starting | Phase::Running) => return None,
+            Cause::Asked => run.backoff.reset(),
+            Cause::Again(ended) => {
+                if run.generation != ended || run.phase != Phase::Restarting {
+                    return None;
+                }
+            }
+        }
         run.generation += 1;
         run.phase = Phase::Starting;
         run.url = None;
@@ -154,6 +164,9 @@ impl Inner {
         run.started = Instant::now();
         run.finder = Finder::new(Rule::for_command(service.command.text()));
         run.output.push(STARTED);
+        if !run.commands.contains(&service.command) {
+            run.commands.push(service.command.clone());
+        }
         let generation = run.generation;
         let watched: Vec<&Watcher> = state
             .watchers
@@ -260,7 +273,7 @@ impl Inner {
         }
     }
 
-    pub(super) fn exited(inner: &Arc<Inner>, id: ServiceId, generation: u64) {
+    pub(super) fn exited(inner: &Arc<Inner>, id: ServiceId, generation: u64, code: Option<u32>) {
         let next = {
             let mut state = inner.state();
             let restart = state
@@ -278,6 +291,7 @@ impl Inner {
                 return;
             };
             run.session = None;
+            run.exit = Some((generation, code));
             // Ends whatever the exited shell left behind.
             run.tree = None;
             run.url = None;
@@ -311,13 +325,7 @@ impl Inner {
             let Some(inner) = weak.upgrade() else {
                 return;
             };
-            let due = inner
-                .state()
-                .runs
-                .get(&id)
-                .is_some_and(|r| r.generation == generation && r.phase == Phase::Restarting);
-            if due {
-                Inner::launch(&inner, id);
+            if Inner::launch(&inner, id, Cause::Again(generation)).is_some() {
                 inner.changed();
             }
         });

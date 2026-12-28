@@ -1,0 +1,385 @@
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::accounts::testdir::TestDir;
+use crate::checklist::list::Raw;
+use crate::services::chat::{Action, Did, Wanted};
+use crate::services::folders::TabFolders;
+use crate::services::store::Draft;
+use crate::services::tests::{By, STAYS_UP, TestSink, draft, wait_for};
+use crate::services::{Phase, Services};
+
+const TAB: u32 = 7;
+/// Answers by itself, so no real server or tunnel runs.
+#[cfg(windows)]
+const SERVES: &str = "Write-Output 'ready on http://localhost:4321'; Start-Sleep 60";
+#[cfg(unix)]
+const SERVES: &str = "echo 'ready on http://localhost:4321'; sleep 60";
+/// Not a program, so the shell's own error comes back.
+const BROKEN: &str = "nosuch-program run --token FAKE-SECRET-token-0000";
+
+struct Desk {
+    services: Services,
+    by: By,
+    dir: TestDir,
+}
+
+/// A home with two projects, `web` and `api`, and a start that waits `wait` for its address.
+fn desk(wait: Duration) -> Desk {
+    let dir = TestDir::new();
+    for folder in ["home/web/app", "home/api"] {
+        fs::create_dir_all(dir.path().join(folder)).unwrap();
+    }
+    let sink = TestSink::default();
+    let by = Arc::clone(&sink.by);
+    let mut services = Services::new(dir.path(), dir.path().join("home"), sink);
+    Arc::get_mut(&mut services.inner).unwrap().start_wait = wait;
+    Desk { services, by, dir }
+}
+
+impl Desk {
+    fn at(&self, folder: &str) -> PathBuf {
+        self.dir.path().join("home").join(folder)
+    }
+
+    fn tab(&self, folder: &str) -> TabFolders {
+        TabFolders {
+            own: Some(self.at(folder)),
+            others: Vec::new(),
+        }
+    }
+
+    fn add(&self, name: &str, folder: Option<&str>, command: &str) -> u32 {
+        let draft = Draft {
+            name: name.to_owned(),
+            folder: folder.map(|f| self.at(f)),
+            ..draft(command, false)
+        };
+        self.services
+            .add(&draft)
+            .unwrap()
+            .services
+            .last()
+            .unwrap()
+            .id
+    }
+
+    fn control(&self, folder: &str, id: u32, action: Action) -> (String, bool) {
+        self.services
+            .control_by_chat((TAB, &self.tab(folder)), id, action)
+    }
+
+    fn wanted(&self, name: &str, command: &str, folder: Option<&str>) -> Result<Draft, String> {
+        let wanted = Wanted {
+            name: name.to_owned(),
+            command: Raw(command.to_owned()),
+            folder: folder.map(str::to_owned),
+        };
+        self.services.proposed(&self.tab("web"), &wanted)
+    }
+}
+
+const LONG: Duration = Duration::from_secs(40);
+const SHORT: Duration = Duration::from_millis(300);
+
+#[test]
+fn a_chat_reads_its_projects_services_and_only_counts_the_others() {
+    let desk = desk(SHORT);
+    let web = desk.add("site", Some("web/app"), "x --token FAKE-SECRET-token-0000");
+    desk.add("private-api", Some("api"), "y");
+    desk.add("private-home", None, "z");
+
+    let (said, error) = desk.services.read_by_chat(&desk.tab("web"), None, None);
+
+    assert!(!error);
+    assert!(
+        said.starts_with(&format!("{web} \"site\": stopped\n")),
+        "{said}"
+    );
+    assert!(
+        said.contains("2 other services belong to other projects."),
+        "{said}"
+    );
+    assert!(said.contains("A new service's command runs in"), "{said}");
+    for hidden in ["private", "FAKE", "api"] {
+        assert!(!said.contains(hidden), "{said}");
+    }
+}
+
+#[test]
+fn a_guessed_number_answers_as_one_that_does_not_exist_and_does_nothing() {
+    let desk = desk(SHORT);
+    let other = desk.add("private-api", Some("api"), SERVES);
+    let none = other + 50;
+    let tab = desk.tab("web");
+    let as_none = |said: String| said.replace(&other.to_string(), &none.to_string());
+
+    let (read, error) = desk.services.read_by_chat(&tab, Some(other), None);
+    assert!(error);
+    assert_eq!(
+        as_none(read),
+        desk.services.read_by_chat(&tab, Some(none), None).0
+    );
+    for action in [Action::Start, Action::Stop, Action::Restart] {
+        let (said, error) = desk.control("web", other, action);
+        assert!(error);
+        assert_eq!(as_none(said), desk.control("web", none, action).0);
+    }
+
+    assert_eq!(desk.services.view().services[0].phase, Phase::Stopped);
+    assert!(desk.by.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_start_answers_with_the_address_as_soon_as_it_shows() {
+    let desk = desk(LONG);
+    let id = desk.add("site", Some("web"), SERVES);
+
+    let (said, error) = desk.control("web", id, Action::Start);
+    let (again, _) = desk.control("web", id, Action::Start);
+    let (stopped, _) = desk.control("web", id, Action::Stop);
+    let (twice, _) = desk.control("web", id, Action::Stop);
+
+    assert_eq!(
+        (said.as_str(), error),
+        ("\"site\" is running at http://localhost:4321/.", false)
+    );
+    assert!(again.contains("It was already on"), "{again}");
+    assert_eq!(stopped, "Stopped \"site\".");
+    assert_eq!(twice, "\"site\" was not running.");
+    assert_eq!(
+        *desk.by.lock().unwrap(),
+        [(id, Did::Started, TAB), (id, Did::Stopped, TAB)],
+        "only what the chat really did"
+    );
+}
+
+#[test]
+fn a_service_with_no_address_says_so_after_the_wait() {
+    let desk = desk(Duration::from_secs(3));
+    let id = desk.add("worker", Some("web"), STAYS_UP);
+    let from = Instant::now();
+
+    let (said, error) = desk.control("web", id, Action::Start);
+
+    assert!(from.elapsed() >= Duration::from_secs(3));
+    assert!(
+        !error && said.contains("has printed no address so far"),
+        "{said}"
+    );
+    let quick = Instant::now();
+    desk.control("web", id, Action::Start);
+    assert!(
+        quick.elapsed() < Duration::from_secs(1),
+        "one past its wait answers at once"
+    );
+    desk.services.stop_all();
+}
+
+#[test]
+fn a_failed_start_gives_its_last_lines_and_never_the_command() {
+    let desk = desk(LONG);
+    let id = desk.add("broken", Some("web"), BROKEN);
+
+    let (said, error) = desk.control("web", id, Action::Start);
+    let (read, _) = desk
+        .services
+        .read_by_chat(&desk.tab("web"), Some(id), Some(200));
+
+    assert!(error);
+    for said in [said, read] {
+        assert!(said.contains("stopped by itself with exit code"), "{said}");
+        assert!(
+            said.contains("nosuch-program"),
+            "the shell's error shows: {said}"
+        );
+        for part in ["FAKE", "SECRET", "run --token"] {
+            assert!(!said.contains(part), "{said}");
+        }
+    }
+}
+
+#[test]
+fn an_older_commands_echo_stays_hidden_after_an_edit() {
+    let desk = desk(LONG);
+    let id = desk.add("broken", Some("web"), BROKEN);
+    desk.control("web", id, Action::Start);
+    let edited = Draft {
+        name: "broken".to_owned(),
+        folder: Some(desk.at("web")),
+        ..draft("exit 0", false)
+    };
+    desk.services.update(id, &edited).unwrap();
+
+    desk.control("web", id, Action::Start);
+    let (read, _) = desk
+        .services
+        .read_by_chat(&desk.tab("web"), Some(id), Some(200));
+
+    assert!(
+        read.contains("nosuch-program") && !read.contains("FAKE"),
+        "{read}"
+    );
+}
+
+#[test]
+fn a_stop_or_a_quit_ends_the_wait() {
+    for quit in [false, true] {
+        let desk = desk(LONG);
+        let id = desk.add("worker", Some("web"), STAYS_UP);
+        let services = desk.services.clone();
+        let ends = thread::spawn(move || {
+            wait_for("the start", || {
+                services.view().services[0].phase == Phase::Running
+            });
+            if quit {
+                services.stop_all();
+            } else {
+                services.stop(id).unwrap();
+            }
+        });
+
+        let (said, error) = desk.control("web", id, Action::Start);
+
+        ends.join().unwrap();
+        let expected = if quit {
+            "Cerberus is closing"
+        } else {
+            "was stopped before"
+        };
+        assert!(error && said.contains(expected), "{said}");
+    }
+}
+
+#[test]
+fn a_request_fills_the_popup_and_saves_and_runs_nothing() {
+    let desk = desk(SHORT);
+
+    let asked = desk.wanted(" site ", " npm run dev ", None).unwrap();
+    let inside = desk.wanted("site", "npm run dev", Some("app")).unwrap();
+
+    assert_eq!(
+        (asked.name.as_str(), asked.command.as_str()),
+        ("site", "npm run dev")
+    );
+    assert!(!asked.start_with_app && asked.restart && asked.shell.is_none());
+    assert!(asked.folder.unwrap().ends_with("web"));
+    assert!(inside.folder.unwrap().ends_with("app"));
+    assert!(desk.services.view().services.is_empty());
+    assert!(!desk.dir.path().join("services.json").exists());
+}
+
+#[test]
+fn a_folder_elsewhere_and_a_folder_that_is_not_there_get_one_answer() {
+    let desk = desk(SHORT);
+    let elsewhere = desk.at("api").to_string_lossy().into_owned();
+
+    let refused = desk.wanted("site", "x", Some(&elsewhere)).unwrap_err();
+
+    for folder in ["../api", "gone", "..", "/"] {
+        assert_eq!(desk.wanted("site", "x", Some(folder)).unwrap_err(), refused);
+    }
+    assert!(!refused.contains("api"), "{refused}");
+}
+
+#[test]
+fn a_request_with_a_hidden_character_is_refused_without_its_text() {
+    let desk = desk(SHORT);
+    let padded = format!("npm run dev{}& FAKE-SECRET", " ".repeat(400));
+    for command in [
+        "echo FAKE-SECRET\u{202e}ved nur mpn",
+        "echo FAKE-SECRET\u{200b}",
+        "echo FAKE-SECRET\nrm x",
+        "echo\tFAKE-SECRET",
+        "echo\u{a0}FAKE-SECRET",
+        "echo \u{1b}[8mFAKE-SECRET",
+        padded.as_str(),
+        "",
+    ] {
+        let refused = desk.wanted("site", command, None).unwrap_err();
+        assert!(!refused.contains("FAKE"), "{refused}");
+    }
+    assert!(desk.wanted("si\u{202e}te", "x", None).is_err());
+    assert!(
+        desk.wanted("s\u{ef}te \u{2192}", "echo 'gr\u{fc}n'", None)
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_name_in_use_is_refused_here_and_made_free_for_another_projects() {
+    let desk = desk(SHORT);
+    let mine = desk.add("site", Some("web"), "x");
+    desk.add("shared", Some("api"), "x");
+    desk.add("shared 2", Some("api"), "x");
+
+    let refused = desk.wanted("SITE", "x", None).unwrap_err();
+    let free = desk.wanted("shared", "x", None).unwrap();
+
+    assert!(
+        refused.contains(&format!("service {mine} already")),
+        "{refused}"
+    );
+    assert_eq!(free.name, "shared 3");
+}
+
+#[test]
+fn an_approved_service_starts_and_the_chat_hears_what_changed_but_not_the_command() {
+    let desk = desk(LONG);
+    let tab = desk.tab("web");
+    let asked = desk.wanted("site", "npm run dev", None).unwrap();
+    let approved = Draft {
+        name: "my site".to_owned(),
+        command: SERVES.to_owned(),
+        ..asked.clone()
+    };
+
+    let added = desk.services.add_for_chat(TAB, &asked, &approved).unwrap();
+    let (said, error) = desk.services.added_for_chat(&tab, &asked, &added);
+
+    assert_eq!(
+        said,
+        format!(
+            "The user approved it: service {}, \"my site\". The user picked that name. The user changed its command. \"my site\" is running at http://localhost:4321/.",
+            added.id
+        )
+    );
+    assert!(!error);
+    assert_eq!(*desk.by.lock().unwrap(), [(added.id, Did::Started, TAB)]);
+    desk.services.stop_all();
+}
+
+#[test]
+fn a_service_the_user_put_elsewhere_is_out_of_the_chats_sight() {
+    let desk = desk(LONG);
+    let asked = desk.wanted("site", SERVES, None).unwrap();
+    let approved = Draft {
+        folder: Some(desk.at("api")),
+        ..asked.clone()
+    };
+
+    let added = desk.services.add_for_chat(TAB, &asked, &approved).unwrap();
+    let (said, _) = desk
+        .services
+        .added_for_chat(&desk.tab("web"), &asked, &added);
+
+    assert!(said.contains("outside this tab's"), "{said}");
+    assert!(!said.contains("4321"), "{said}");
+    assert!(desk.control("web", added.id, Action::Stop).1);
+    desk.services.stop_all();
+}
+
+#[test]
+fn an_approval_that_cannot_be_saved_says_why_and_adds_nothing() {
+    let desk = desk(SHORT);
+    let asked = desk.wanted("site", "x", None).unwrap();
+    desk.add("site", Some("web"), "x");
+
+    let refused = desk.services.add_for_chat(TAB, &asked, &asked).unwrap_err();
+
+    assert_eq!(refused.to_string(), "another service is named site");
+    assert_eq!(desk.services.view().services.len(), 1);
+}
