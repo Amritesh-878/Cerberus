@@ -15,6 +15,8 @@ pub const MOST_TEXT: usize = 200;
 pub const MOST_LABELS: usize = 8;
 /// In characters, not bytes.
 pub const MOST_LABEL: usize = 20;
+/// Stands in a saved item of which nothing shows, so its tick and place stay the user's to remove.
+const NO_WORDS: &str = "(empty)";
 
 /// Text as the chat or the page sent it; it never prints in a debug line, a panic or an error.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,18 +146,36 @@ pub enum Change {
 }
 
 impl List {
-    /// Whether a list read from the file is one this app could have written.
-    pub fn is_whole(&self) -> bool {
+    /// A list as it was saved, with its texts as they are cleaned now, since an older version may have left in what is taken out today.
+    /// `None` only for one that no version could have written.
+    pub fn restored(self) -> Option<Self> {
         let mut ids = HashSet::new();
-        self.items.len() <= MOST_ITEMS
-            && self.items.iter().all(|item| {
-                item.id < self.next_id
-                    && ids.insert(item.id)
-                    && Text::clean(item.text.as_str()).as_ref() == Ok(&item.text)
-                    && item.label.as_ref().is_none_or(|label| {
-                        Text::label(label.as_str()).is_ok_and(|clean| clean.as_ref() == Some(label))
-                    })
-            })
+        let ids_fit = self
+            .items
+            .iter()
+            .all(|item| item.id < self.next_id && ids.insert(item.id));
+        if self.items.len() > MOST_ITEMS || !ids_fit {
+            return None;
+        }
+        let mut list = Self {
+            next_id: self.next_id,
+            items: Vec::with_capacity(self.items.len()),
+        };
+        for item in self.items {
+            let text = match Text::clean(item.text.as_str()) {
+                Err(ListError::Empty) => Text(NO_WORDS.to_owned()),
+                text => text.ok()?,
+            };
+            let label = item.label.map(|label| Text::label(label.as_str()));
+            // Two labels can be one now, and the list spells it as it was first.
+            let label = label.transpose().ok()?.flatten().map(|l| list.spelled(l));
+            list.items.push(Item {
+                text,
+                label,
+                ..item
+            });
+        }
+        Some(list)
     }
 
     /// The labels in use, each once, in the order of the items.

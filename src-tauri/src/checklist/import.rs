@@ -24,14 +24,14 @@ struct Old {
 /// Each tab's list waits with the tab, until the chat saved for the tab takes it.
 fn parse(bytes: &[u8]) -> Option<Book> {
     let old: Old = serde_json::from_slice(bytes).ok()?;
-    if old.version != VERSION || !old.tabs.values().all(List::is_whole) {
+    if old.version != VERSION {
         return None;
     }
     let mut book = Book::default();
     // Above every number a chat may still remember, also those of items that are gone.
     let next_id = old.tabs.values().map(|list| list.next_id).max();
     for (tab, list) in old.tabs {
-        book.put(Key::Tab(tab), list);
+        book.put(Key::Tab(tab), list.restored()?);
     }
     book.next_id = next_id.unwrap_or(1);
     Some(book)
