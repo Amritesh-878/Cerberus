@@ -1,12 +1,13 @@
 //! Starting, stopping and restarting a service's runs, and passing their output on.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::pty::{SessionId, SpawnRequest};
 use crate::services::backoff::Next;
+use crate::services::folders::{Place, real};
 use crate::services::store::{Service, ServiceId};
 use crate::services::tree::{Tree, shell_args};
 use crate::services::url::{Finder, Rule};
@@ -79,11 +80,11 @@ impl Inner {
         }
     }
 
-    /// Stops it only while it runs in `folder`; whether it was on, or `None` when it has moved or gone.
-    pub(super) fn stop_in(&self, id: ServiceId, folder: Option<&Path>) -> Option<bool> {
+    /// Stops it only while it runs in `place`; whether it was on, or `None` when it has moved or gone.
+    pub(super) fn stop_in(&self, id: ServiceId, place: &Place) -> Option<bool> {
         let (was_on, cut) = {
             let mut state = self.state();
-            if !state.is_in(id, folder) {
+            if !state.is_in(id, place) {
                 return None;
             }
             let run = state.runs.get_mut(&id)?;
@@ -103,9 +104,18 @@ impl Inner {
         }
     }
 
+    fn leads_to(&self, id: ServiceId) -> Option<PathBuf> {
+        let folder = {
+            let state = self.state();
+            let service = state.saved.services.iter().find(|s| s.id == id)?;
+            service.folder.clone()
+        };
+        real(folder.as_deref().unwrap_or(&self.home))
+    }
+
     /// The new run's generation, or `None` when nothing was begun.
     pub(super) fn launch(inner: &Arc<Inner>, id: ServiceId, cause: Cause) -> Option<u64> {
-        let (service, generation, cut) = inner.begin(id, cause)?;
+        let (service, generation, cut) = inner.begin(id, cause, inner.leads_to(id))?;
         let _landing = Landing(inner);
         inner.end(cut);
         let request = match inner.request(&service) {
@@ -155,7 +165,13 @@ impl Inner {
     }
 
     /// Marks a new run; `None` when the service is gone or already on. One lock for the look and the mark, so two starts at once are one.
-    pub(super) fn begin(&self, id: ServiceId, cause: Cause) -> Option<(Service, u64, Cut)> {
+    /// `leads_to` is where its folder leads now, looked up before with no lock held.
+    fn begin(
+        &self,
+        id: ServiceId,
+        cause: Cause,
+        leads_to: Option<PathBuf>,
+    ) -> Option<(Service, u64, Cut)> {
         let mut state = self.state();
         if state.closing {
             return None;
@@ -166,7 +182,11 @@ impl Inner {
         match cause {
             Cause::Asked if is_on => return None,
             Cause::Asked => run.backoff.reset(),
-            Cause::Chat { folder, .. } if service.folder.as_deref() != folder => return None,
+            Cause::Chat { place, .. }
+                if service.folder != place.saved || leads_to.as_ref() != Some(&place.real) =>
+            {
+                return None;
+            }
             Cause::Chat { again: false, .. } if is_on => return None,
             Cause::Chat { .. } => run.backoff.reset(),
             Cause::Again(ended) => {
@@ -176,6 +196,13 @@ impl Inner {
             }
         }
         let cut = run.cut();
+        if leads_to.is_some() && run.folder != leads_to {
+            // As after an edited folder: what it printed elsewhere is not for this one's chats.
+            if run.folder.is_some() {
+                run.forget();
+            }
+            run.folder = leads_to;
+        }
         run.phase = Phase::Starting;
         run.problem = None;
         run.started = Instant::now();

@@ -17,7 +17,7 @@ mod tree;
 mod url;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,7 @@ use crate::pty::{PtyManager, SessionId};
 use crate::saved::TabId;
 use crate::services::backoff::Backoff;
 use crate::services::chat::{Did, START_WAIT};
+use crate::services::folders::Place;
 use crate::services::output::Output;
 use crate::services::store::{Command, Draft, Saved, ServiceId, Store, StoreError};
 use crate::services::tree::{Endings, Tree};
@@ -93,6 +94,8 @@ struct Run {
     generation: u64,
     session: Option<SessionId>,
     tree: Option<Tree>,
+    /// Where its folder led when it began, for the run and all that is kept of it; the saved path can lead elsewhere since.
+    folder: Option<PathBuf>,
     output: Output,
     finder: Finder,
     backoff: Backoff,
@@ -112,6 +115,7 @@ impl Run {
             generation: 0,
             session: None,
             tree: None,
+            folder: None,
             output: Output::default(),
             finder: Finder::new(Rule::Local),
             backoff: Backoff::default(),
@@ -136,6 +140,7 @@ impl Run {
 
     /// Drops what it printed, which belongs to the folder it ran in.
     fn forget(&mut self) {
+        self.folder = None;
         self.output = Output::default();
         self.commands.clear();
         self.problem = None;
@@ -154,10 +159,7 @@ enum Cause<'a> {
     /// The user or a chat; one already on is left as it is.
     Asked,
     /// A chat, for the service as it runs in the folder that was checked; `again` restarts one already on.
-    Chat {
-        folder: Option<&'a Path>,
-        again: bool,
-    },
+    Chat { place: &'a Place, again: bool },
     /// The wait after the run of this generation ended.
     Again(u64),
 }
@@ -201,9 +203,12 @@ struct State {
 }
 
 impl State {
-    fn is_in(&self, id: ServiceId, folder: Option<&Path>) -> bool {
+    /// Whether it is still saved in the place it was seen in, and what ran there did too.
+    fn is_in(&self, id: ServiceId, place: &Place) -> bool {
         let service = self.saved.services.iter().find(|s| s.id == id);
-        service.is_some_and(|s| s.folder.as_deref() == folder)
+        let ran_there = |run: &Run| run.folder.as_ref().is_none_or(|f| *f == place.real);
+        service.is_some_and(|s| s.folder == place.saved)
+            && self.runs.get(&id).is_some_and(ran_there)
     }
 }
 
@@ -384,14 +389,8 @@ impl Services {
         Ok(begun)
     }
 
-    /// Waits for an address or an end, until `wait` after the run began, while it stays in `folder`.
-    fn settle(
-        &self,
-        id: ServiceId,
-        folder: Option<&Path>,
-        begun: Begun,
-        wait: Duration,
-    ) -> Settled {
+    /// Waits for an address or an end, until `wait` after the run began, while it stays in `place`.
+    fn settle(&self, id: ServiceId, place: &Place, begun: Begun, wait: Duration) -> Settled {
         let mut generation = begun.generation;
         let mut state = self.inner.state();
         loop {
@@ -401,7 +400,7 @@ impl Services {
             let Some(run) = state.runs.get(&id) else {
                 return Settled::Stopped;
             };
-            if !state.is_in(id, folder) {
+            if !state.is_in(id, place) {
                 return Settled::Moved;
             }
             if let Some((ended, code)) = run.exit

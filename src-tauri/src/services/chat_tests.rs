@@ -426,9 +426,12 @@ fn a_service_that_moved_since_it_was_seen_is_neither_started_nor_stopped() {
     let desk = desk(LONG);
     let id = desk.add("site", Some("web"), STAYS_UP);
     let seen = desk.services.view().services.remove(0);
+    let place = desk.services.place(seen.folder.as_deref()).unwrap();
     desk.edit(id, "api", STAYS_UP);
 
-    let (start, refused) = desk.services.control_seen(TAB, &seen, Action::Start);
+    let (start, refused) = desk
+        .services
+        .control_seen(TAB, (&seen, &place), Action::Start);
     assert!(
         refused && start.contains("changed that service's folder"),
         "{start}"
@@ -442,7 +445,7 @@ fn a_service_that_moved_since_it_was_seen_is_neither_started_nor_stopped() {
     let runs = desk.services.inner.state().runs[&id].generation;
     for action in [Action::Stop, Action::Restart] {
         assert_eq!(
-            desk.services.control_seen(TAB, &seen, action),
+            desk.services.control_seen(TAB, (&seen, &place), action),
             (start.clone(), true)
         );
     }
@@ -568,4 +571,56 @@ fn the_end_of_a_secret_whose_start_was_dropped_is_hidden() {
         assert!(said.contains("refused"), "{}", &said[..200]);
         assert!(!said.contains("1234"), "{}", &said[..200]);
     }
+}
+
+/// Makes `at` lead to `to`, in place of what it led to; a junction on Windows needs no rights a link would.
+fn lead(at: &std::path::Path, to: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        if at.exists() {
+            fs::remove_dir(at).unwrap();
+        }
+        let native = |p: &std::path::Path| p.to_string_lossy().replace('/', "\\");
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([native(at), native(to)])
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+    }
+    #[cfg(unix)]
+    {
+        let _ = fs::remove_file(at);
+        std::os::unix::fs::symlink(to, at).unwrap();
+    }
+}
+
+#[test]
+fn a_run_stays_with_the_folder_it_began_in_when_its_path_leads_elsewhere() {
+    let desk = desk(SHORT);
+    let link = desk.at("link");
+    lead(&link, &desk.at("web"));
+    let id = desk.add("site", Some("link"), STAYS_UP);
+    desk.control("web", id, Action::Start);
+    wait_for("the child", || desk.read("web", id).contains("child="));
+
+    lead(&link, &desk.at("api"));
+
+    for folder in ["web", "api"] {
+        let said = desk.read(folder, id);
+        assert!(said.starts_with("There is no service"), "{folder}: {said}");
+        assert!(desk.control(folder, id, Action::Stop).1, "{folder}");
+        assert!(desk.control(folder, id, Action::Restart).1, "{folder}");
+    }
+    assert_eq!(desk.services.view().services[0].phase, Phase::Running);
+
+    // The user's own restart begins it in the new folder, which then has it, without the old output.
+    let old = desk.services.inner.state().runs[&id].output.replay();
+    desk.services.restart(id).unwrap();
+    wait_for("the new child", || desk.read("api", id).contains("child="));
+    let new = desk.services.inner.state().runs[&id].output.replay();
+    assert!(!new.starts_with(&old));
+    assert!(desk.read("web", id).starts_with("There is no service"));
+    assert!(!desk.control("api", id, Action::Stop).1);
+    desk.services.stop_all();
 }
