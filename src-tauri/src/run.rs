@@ -87,7 +87,7 @@ fn read_from(
     let mut success = false;
     let result = finished(
         result,
-        || match exits_by(&mut child, deadline) {
+        || match exits_by(&mut child, deadline, &wanted) {
             Some(ok) => {
                 success = ok;
                 true
@@ -96,6 +96,10 @@ fn read_from(
         },
         timeout,
     );
+    let result = match result {
+        Err(RunError::TimedOut(_)) if !wanted() => Err(RunError::Unwanted),
+        other => other,
+    };
     if result.is_err() {
         kill_tree(&mut child);
     }
@@ -117,12 +121,12 @@ fn finished(
     }
 }
 
-// A program can close its output and still not exit, so the wait shares the read's deadline.
-fn exits_by(child: &mut Child, deadline: Instant) -> Option<bool> {
+// A program can close its output and still not exit, so the wait shares the read's deadline and its `wanted`.
+fn exits_by(child: &mut Child, deadline: Instant, wanted: impl Fn() -> bool) -> Option<bool> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Some(status.success()),
-            Ok(None) if Instant::now() < deadline => thread::sleep(EXIT_POLL),
+            Ok(None) if wanted() && Instant::now() < deadline => thread::sleep(EXIT_POLL),
             _ => return None,
         }
     }
@@ -206,7 +210,7 @@ mod tests {
         let mut quick = Command::new("cmd").args(["/c", "exit 0"]).spawn().unwrap();
         let started = Instant::now();
 
-        let hung_exited = exits_by(&mut hung, started + Duration::from_millis(300));
+        let hung_exited = exits_by(&mut hung, started + Duration::from_millis(300), || true);
         kill_tree(&mut hung);
         let _ = hung.wait();
 
@@ -217,7 +221,9 @@ mod tests {
             started.elapsed()
         );
         assert_eq!(
-            exits_by(&mut quick, Instant::now() + Duration::from_secs(10)),
+            exits_by(&mut quick, Instant::now() + Duration::from_secs(10), || {
+                true
+            }),
             Some(true)
         );
     }
@@ -252,6 +258,53 @@ mod tests {
         assert!(matches!(result, Err(RunError::Unwanted)));
         assert!(
             started.elapsed() < Duration::from_secs(15),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[cfg(windows)]
+    const CLOSES: &str = "CERBERUS_RUN_TEST_CLOSES";
+
+    /// Runs only as the program the test below starts: it closes its output, then hangs.
+    #[cfg(windows)]
+    #[test]
+    fn closed_output_test_child() {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+        if std::env::var_os(CLOSES).is_none() {
+            return;
+        }
+        // SAFETY: the only writer of this process's output, which nothing uses after.
+        unsafe { CloseHandle(GetStdHandle(STD_OUTPUT_HANDLE)) };
+        thread::sleep(Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_program_that_closed_its_output_is_ended_too_once_unwanted() {
+        #[cfg(windows)]
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        command
+            .args([
+                "--exact",
+                "run::tests::closed_output_test_child",
+                "--nocapture",
+            ])
+            .env(CLOSES, "1");
+        #[cfg(unix)]
+        let mut command = Command::new("/bin/sh");
+        #[cfg(unix)]
+        command.args(["-c", "exec >&-; exec sleep 30"]);
+        let started = Instant::now();
+
+        let result = run_while(command, Duration::from_secs(12), || {
+            started.elapsed() < Duration::from_secs(2)
+        });
+
+        assert!(matches!(result, Err(RunError::Unwanted)), "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
             "{:?}",
             started.elapsed()
         );
@@ -312,7 +365,7 @@ mod tests {
         let mut quick = Command::new("/usr/bin/true").spawn().unwrap();
         let started = Instant::now();
 
-        let hung_exited = exits_by(&mut hung, started + Duration::from_millis(300));
+        let hung_exited = exits_by(&mut hung, started + Duration::from_millis(300), || true);
         kill_tree(&mut hung);
         let _ = hung.wait();
 
@@ -323,7 +376,9 @@ mod tests {
             started.elapsed()
         );
         assert_eq!(
-            exits_by(&mut quick, Instant::now() + Duration::from_secs(10)),
+            exits_by(&mut quick, Instant::now() + Duration::from_secs(10), || {
+                true
+            }),
             Some(true)
         );
     }
