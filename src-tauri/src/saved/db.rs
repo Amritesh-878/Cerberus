@@ -29,7 +29,7 @@ fn unlocked_uri(path: &Path) -> String {
 }
 
 // Forward only: a merged step is never edited, and each one runs once, in order.
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     "
     CREATE TABLE projects (
         id INTEGER PRIMARY KEY,
@@ -66,6 +66,16 @@ const MIGRATIONS: [&str; 6] = [
     "ALTER TABLE tabs ADD COLUMN handoff TEXT NOT NULL DEFAULT 'null';",
     // The CLI a tab's chat id belongs to; every id saved before is Claude Code's.
     "ALTER TABLE tabs ADD COLUMN session_cli TEXT NOT NULL DEFAULT 'claude';",
+    // A checklist per chat, or per tab while its chat has no message; it refers to no row, since every save writes the tabs anew.
+    "
+    CREATE TABLE checklists (
+        chat TEXT UNIQUE,
+        tab INTEGER UNIQUE,
+        closed INTEGER,
+        items TEXT NOT NULL,
+        CHECK ((chat IS NULL) <> (tab IS NULL))
+    );
+",
 ];
 
 /// A JSON column; a broken one makes the file corrupt, so it is set aside rather than half read.
@@ -96,6 +106,9 @@ impl Db {
                 Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => TreeError::InUse,
                 _ => TreeError::Db(e),
             })?;
+        // What the user removes is overwritten, and not left in a journal that stays beside the open file.
+        connection.pragma_update(None, "secure_delete", "ON")?;
+        connection.pragma_update(None, "journal_mode", "TRUNCATE")?;
         let mut db = Self(connection);
         db.migrate()?;
         Ok(db)
@@ -251,6 +264,7 @@ impl Db {
             ended,
             env,
             moved: HashMap::new(),
+            closed: HashMap::new(),
         })
     }
 
@@ -306,6 +320,10 @@ impl Db {
         Ok(())
     }
 
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.0
+    }
+
     #[cfg(test)]
     pub fn connection(&self) -> &Connection {
         &self.0
@@ -329,6 +347,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
         snapshot.tree.tabs.swap(0, 2);
 
@@ -346,6 +365,7 @@ mod tests {
             ended: HashSet::from([3]),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -399,6 +419,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -443,6 +464,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
 
         db.write(&snapshot).unwrap();
@@ -495,6 +517,25 @@ mod tests {
             ))
             .unwrap();
         first.pragma_update(None, "user_version", 5).unwrap();
+    }
+
+    #[test]
+    fn a_file_from_before_checklists_gains_none_and_keeps_its_tabs() {
+        let dir = TestDir::new();
+        let path = dir.path().join("tree.db");
+        version_five(&path);
+        {
+            let six = Connection::open(&path).unwrap();
+            six.execute_batch(MIGRATIONS[5]).unwrap();
+            six.pragma_update(None, "user_version", 6).unwrap();
+        }
+
+        let db = Db::open(&path).unwrap();
+
+        let count = "SELECT count(*) FROM checklists";
+        let lists: u32 = db.connection().query_row(count, [], |r| r.get(0)).unwrap();
+        assert_eq!(lists, 0);
+        assert!(!db.load().unwrap().tree.tabs.is_empty());
     }
 
     #[test]
@@ -677,6 +718,7 @@ mod tests {
                 ended: HashSet::new(),
                 env: HashMap::new(),
                 moved: HashMap::new(),
+                closed: HashMap::new(),
             }
         );
     }
@@ -691,6 +733,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         };
         Db::open(&path).unwrap().write(&snapshot).unwrap();
 
@@ -711,6 +754,7 @@ mod tests {
             ended: HashSet::new(),
             env: HashMap::new(),
             moved: HashMap::new(),
+            closed: HashMap::new(),
         })
         .unwrap();
 

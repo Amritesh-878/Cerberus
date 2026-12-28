@@ -13,8 +13,10 @@ use crate::work::{self, Work};
 
 /// The page's event with what a close would end.
 const ASK: &str = "window-close";
-/// A page that shows no question for this long is stuck, and the next close goes through.
+/// A page that shows no question for this long after it was told is stuck, and the next close goes through.
 const ANSWER_LIMIT: Duration = Duration::from_secs(3);
+/// After a look this long, the next close has the page ask without its answer.
+const LOOK_LIMIT: Duration = Duration::from_secs(10);
 
 /// Every look at what a close would end has a number, in the order they start.
 type CheckId = u64;
@@ -33,8 +35,16 @@ struct Checks {
     asked: CheckId,
     /// The newest check when the user last chose Keep open; none up to it may ask or close.
     kept: CheckId,
-    /// The window's own check and when it started, until its question is on screen.
-    window: Option<(CheckId, Instant)>,
+    /// The window's own check, until its question is on screen.
+    window: Option<WindowCheck>,
+}
+
+#[derive(Clone, Copy)]
+struct WindowCheck {
+    check: CheckId,
+    started: Instant,
+    /// When the page was given the question; none while the core still looks.
+    told: Option<Instant>,
 }
 
 impl Checks {
@@ -50,7 +60,7 @@ impl Checks {
     fn ask(&mut self, check: CheckId) {
         self.asked = check;
         // An older window check can't ask any more, so it must not count as a stuck page either.
-        self.window = self.window.filter(|&(window, _)| window >= check);
+        self.window = self.window.filter(|window| window.check >= check);
     }
 }
 
@@ -58,8 +68,10 @@ impl Checks {
 enum Request {
     /// The page is stuck, so this close goes through.
     Through,
-    /// The last request is still being looked into.
+    /// The last request is still being looked into, or the page has just been told.
     Wait,
+    /// The look takes too long, so the page asks without knowing what runs.
+    AskAnyway(CheckId),
     Look(CheckId),
 }
 
@@ -84,11 +96,22 @@ impl Quit {
     fn request(&self, now: Instant) -> Request {
         let mut checks = self.checks();
         match checks.window {
-            Some((_, since)) if now.duration_since(since) >= ANSWER_LIMIT => Request::Through,
+            Some(WindowCheck {
+                told: Some(told), ..
+            }) if now.duration_since(told) >= ANSWER_LIMIT => Request::Through,
+            Some(WindowCheck {
+                check,
+                started,
+                told: None,
+            }) if now.duration_since(started) >= LOOK_LIMIT => Request::AskAnyway(check),
             Some(_) => Request::Wait,
             None => {
                 let check = checks.start();
-                checks.window = Some((check, now));
+                checks.window = Some(WindowCheck {
+                    check,
+                    started: now,
+                    told: None,
+                });
                 Request::Look(check)
             }
         }
@@ -104,6 +127,9 @@ impl Quit {
             checks.ask(check);
         } else if checks.asked <= checks.kept {
             return Verdict::Close;
+        }
+        if let Some(window) = checks.window.as_mut().filter(|w| w.check == check) {
+            window.told.get_or_insert_with(Instant::now);
         }
         Verdict::Page(Checked { check, work })
     }
@@ -126,7 +152,7 @@ impl Quit {
 
     fn shown(&self, check: CheckId) {
         let mut checks = self.checks();
-        checks.window = checks.window.filter(|&(window, _)| window != check);
+        checks.window = checks.window.filter(|window| window.check != check);
     }
 
     fn keep(&self) -> CheckId {
@@ -151,6 +177,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         Request::Through => return,
         Request::Wait => {
             api.prevent_close();
+            return;
+        }
+        Request::AskAnyway(check) => {
+            api.prevent_close();
+            close_or_ask(app, check, || None);
             return;
         }
         Request::Look(check) => check,
@@ -263,25 +294,51 @@ mod tests {
     }
 
     #[test]
-    fn a_close_goes_through_only_when_no_question_came_up_in_time() {
+    fn a_close_goes_through_only_when_the_page_was_told_and_showed_nothing_in_time() {
         let quit = Quit::default();
-        let start = Instant::now();
-        let Request::Look(first) = quit.request(start) else {
-            panic!("a first close is looked into");
-        };
-        assert_eq!(quit.request(start + ANSWER_LIMIT), Request::Through);
+        let first = asked(&quit);
+        let told = Instant::now();
+        assert_eq!(quit.request(told), Request::Wait);
+        assert_eq!(quit.request(told + ANSWER_LIMIT), Request::Through);
 
         quit.shown(first);
-        assert_eq!(
-            quit.request(start + ANSWER_LIMIT),
-            Request::Look(first + 1),
-            "a question on screen is asked again"
-        );
+        let second = asked(&quit);
+        assert_eq!(second, first + 1, "a question on screen is asked again");
         quit.shown(first);
         assert_eq!(
-            quit.request(start + ANSWER_LIMIT * 2),
+            quit.request(Instant::now() + ANSWER_LIMIT),
             Request::Through,
             "an old question says nothing about the new one"
+        );
+    }
+
+    #[test]
+    fn while_the_core_still_looks_a_close_waits_and_after_the_limit_asks_without_an_answer() {
+        let quit = Quit::default();
+        let pressed = Instant::now();
+
+        let verdict = window_check_around(&quit, vec![work::working(1)], || {
+            assert_eq!(quit.request(pressed + ANSWER_LIMIT), Request::Wait);
+            let late = Instant::now() + LOOK_LIMIT;
+            assert_eq!(quit.request(late), Request::AskAnyway(1));
+            assert_eq!(
+                quit.window_check(1, || None),
+                Verdict::Page(Checked {
+                    check: 1,
+                    work: None
+                })
+            );
+            assert_eq!(quit.request(Instant::now()), Request::Wait);
+            assert_eq!(
+                quit.request(Instant::now() + ANSWER_LIMIT),
+                Request::Through,
+                "the page was told and stays silent"
+            );
+        });
+
+        assert!(
+            matches!(verdict, Verdict::Page(Checked { work: Some(_), .. })),
+            "the look's own answer still reaches the page: {verdict:?}"
         );
     }
 

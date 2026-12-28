@@ -7,7 +7,11 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::accounts::Accounts;
 use crate::blocking::blocking;
+use crate::bridge::Hooks;
+use crate::messages::AppHooks;
 use crate::programs::{Finder, ProgramChoice, pick_shell};
+use crate::saved::TabId;
+use crate::services::chat::Did;
 use crate::services::store::{Draft, ServiceId, StoreError};
 use crate::services::{Services, Sink, View, WatchId};
 
@@ -30,6 +34,19 @@ impl Sink for AppSink {
         let id = wanted.filter(|id| installed(id)).or(setting.as_deref());
         pick_shell(choices.clone(), id)
     }
+
+    fn by_chat(&self, service: ServiceId, did: Did, tab: TabId) {
+        let by = AppHooks(self.0.clone()).label(tab).text();
+        let _ = self.0.emit("service-by", ByChat { service, did, by });
+    }
+}
+
+/// Tells the webview which tab's chat started or stopped a service.
+#[derive(Clone, serde::Serialize)]
+struct ByChat {
+    service: ServiceId,
+    did: Did,
+    by: String,
 }
 
 #[derive(Debug, thiserror::Error)]

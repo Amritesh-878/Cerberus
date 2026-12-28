@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::bridge::adding;
 use crate::bridge::peek;
 use crate::bridge::queue::run_of;
 use crate::bridge::wire::{Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry};
@@ -79,6 +80,22 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             let (text, error) = core.hooks.update_checklist(tab, &changes);
             Reply::Told { text, error }
         }
+        AskKind::ReadServices { service, lines } => {
+            let (text, error) = core.hooks.read_services(tab, service, lines);
+            Reply::Told { text, error }
+        }
+        AskKind::ControlService { service, action } => {
+            let (text, error) = core.hooks.control_service(tab, service, action);
+            Reply::Told { text, error }
+        }
+        AskKind::AddService { call, wanted } => {
+            let (text, error) = adding::ask(core, (tab, &ask.token), call, &wanted, &stream);
+            Reply::Told { text, error }
+        }
+        AskKind::Cancel { call } => {
+            cancel(core, tab, call);
+            Reply::Ok
+        }
         // The helper leaves these tools out, but anything the chat starts has the token too.
         _ if !messages => Reply::Refused {
             reason: "messages between accounts are off in this tab".to_owned(),
@@ -106,21 +123,6 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         AskKind::Send { call, to, message } => Reply::Outcome {
             outcome: send(core, tab, &ask.token, call, &to, message),
         },
-        AskKind::Cancel { call } => {
-            let cancelled = {
-                let mut state = core.state();
-                let found = state.queue.cancel(tab, &call);
-                if found.is_none() {
-                    state.early_cancels.insert((tab, call));
-                }
-                found
-            };
-            if let Some(pending) = cancelled {
-                let _ = pending.waiter.try_send(Outcome::Cancelled);
-                core.changed();
-            }
-            Reply::Ok
-        }
         AskKind::Wait { to, timeout_s } => {
             let (text, error) = peek::wait(core, &ask.token, &to, timeout_s);
             Reply::Told { text, error }
@@ -142,6 +144,23 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
     };
     write_line(&stream, &reply)?;
     link::finish(&stream)
+}
+
+/// Takes the call out of the popup, or notes it for one still on its way.
+fn cancel(core: &Core, tab: TabId, call: String) {
+    let waiter = {
+        let mut state = core.state();
+        let message = state.queue.cancel(tab, &call);
+        if message.is_none() && !state.asks.cancel(tab, &call) {
+            state.early_cancels.insert((tab, call));
+            return;
+        }
+        message.map(|pending| pending.waiter)
+    };
+    if let Some(waiter) = waiter {
+        let _ = waiter.try_send(Outcome::Cancelled);
+    }
+    core.changed();
 }
 
 fn listening(

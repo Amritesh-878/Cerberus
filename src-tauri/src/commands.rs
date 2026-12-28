@@ -16,7 +16,9 @@ use crate::agy_chat::{self, Follower, Start, Told, Typed};
 use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::bridge::spawn::Server;
+use crate::checklist::Checklists;
 use crate::cli_link::{self, LinkError, Linked};
+use crate::findchat::app::tab_with;
 use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
     take_chat,
@@ -113,7 +115,8 @@ pub async fn pty_spawn(
     tab: Option<TabId>,
     events: Channel<InvokeResponseBody>,
 ) -> Result<Spawned, SpawnError> {
-    blocking(move || {
+    let after = app.clone();
+    let started = blocking(move || {
         let manager = app.state::<PtyManager>();
         let accounts = app.state::<Accounts>();
         let mut cli = Cli::of_program(&request.program);
@@ -134,6 +137,9 @@ pub async fn pty_spawn(
             }
             app.state::<Arc<RunningTabs>>()
                 .saved_last(tab, LAST_LOOK_WAIT);
+        }
+        if let Some(tab) = tab {
+            take_found(&app, &saved, tab)?;
         }
         let mut resume = Resume::New;
         let mut resumed = None;
@@ -158,6 +164,13 @@ pub async fn pty_spawn(
             && manager.runner_of(chat, tab).is_some()
         {
             return Err(PtyError::ChatOpen.into());
+        }
+        if let (Some(_), Some(tab)) = (&claude_home, tab) {
+            // A chat whose file is gone can't be resumed, so the tab is on none until its new one has a message.
+            let chat = saved
+                .session_of(tab, Cli::Claude)
+                .filter(|_| resume != Resume::Missing);
+            app.state::<Arc<Checklists>>().follow(tab, chat.as_deref());
         }
         if resume == Resume::Ended {
             let shell = pick_shell(
@@ -408,6 +421,9 @@ pub async fn pty_spawn(
             let running_app = app.clone();
             let on_running = move |chat: &str| {
                 running_app.state::<PtyManager>().runs(id, Some(chat));
+                if let Some(tab) = tab {
+                    running_app.state::<Arc<Checklists>>().runs(tab, chat);
+                }
             };
             let saved = Saved::clone(&saved);
             let session_ran = Arc::clone(&ran);
@@ -476,13 +492,30 @@ pub async fn pty_spawn(
             quoting,
         })
     })
-    .await
+    .await;
+    if let Some(tab) = tab {
+        let worked = started.is_ok();
+        blocking(move || after.state::<Saved>().found_tried(tab, worked)).await;
+    }
+    started
+}
+
+/// Ties a found chat again to the tab that was opened for it, as its last start failed; refused if another tab has it by now.
+fn take_found(app: &AppHandle, saved: &Saved, tab: TabId) -> Result<(), PtyError> {
+    let Some(chat) = saved.found_for(tab) else {
+        return Ok(());
+    };
+    if tab_with(app, &chat).is_some_and(|other| other != tab) {
+        return Err(PtyError::ChatOpen);
+    }
+    saved.set_session(tab, chat.cli, &chat.id);
+    Ok(())
 }
 
 /// Unlinks a tab that left this chat by `/clear` or `/resume` but is still saved on it, or both would resume it at the next start.
 fn let_go(manager: &PtyManager, saved: &Saved, tab: TabId, chat: &ChatId) {
-    for (other, runs) in manager.chats(chat.cli) {
-        if other != tab && !runs.eq_ignore_ascii_case(&chat.id) {
+    for (other, runs) in manager.chats() {
+        if other != tab && !runs.is_some_and(|runs| runs.is(chat)) {
             saved.forget_chat(other, chat);
         }
     }
@@ -534,6 +567,10 @@ impl agy_chat::Host for TabHost {
 
     fn left(&self) {
         self.app.state::<PtyManager>().left(self.tab, Cli::Agy);
+    }
+
+    fn away(&self) {
+        self.app.state::<PtyManager>().away(self.tab);
     }
 
     fn keep_ended(&self) {
@@ -643,14 +680,17 @@ impl Report for TabReport {
 
     fn running(&mut self, id: Option<&str>) {
         let manager = self.app.state::<PtyManager>();
+        let (saved, lists) = (
+            self.app.state::<Saved>(),
+            self.app.state::<Arc<Checklists>>(),
+        );
         manager.runs(self.id, id);
         if let Some(id) = id {
-            let_go(
-                &manager,
-                &self.app.state::<Saved>(),
-                self.tab,
-                &ChatId::new(Cli::Claude, id),
-            );
+            let_go(&manager, &saved, self.tab, &ChatId::new(Cli::Claude, id));
+            lists.runs(self.tab, id);
+        } else {
+            let chat = saved.session_of(self.tab, Cli::Claude);
+            lists.follow(self.tab, chat.as_deref());
         }
     }
 
@@ -680,7 +720,7 @@ impl Report for TabReport {
     }
 }
 
-/// Links the tab to the bridge and adds the `cerberus` MCP server, for its checklist and, with messages on, those.
+/// Links the tab to the bridge and adds the `cerberus` MCP server, for its checklist, its services and, with messages on, those.
 fn link_server(
     app: &AppHandle,
     accounts: &Accounts,
@@ -1282,10 +1322,14 @@ pub async fn tree_load(app: AppHandle) -> Result<Loaded, TreeError> {
 }
 
 #[tauri::command]
-pub async fn tree_save(app: AppHandle, tree: SavedTree) -> Result<(), TreeError> {
+pub async fn tree_save(
+    app: AppHandle,
+    tree: SavedTree,
+    closed: Vec<TabId>,
+) -> Result<(), TreeError> {
     blocking(move || {
         let saved = app.state::<Saved>();
-        saved.save(tree)
+        saved.save_keeping(tree, &closed)
     })
     .await
 }

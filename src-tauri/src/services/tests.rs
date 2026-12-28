@@ -1,4 +1,5 @@
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -9,8 +10,34 @@ use crate::sessions::procs::is_running;
 
 const WAIT: Duration = Duration::from_secs(40);
 
-struct TestSink {
-    views: Arc<Mutex<Vec<View>>>,
+/// What a chat did: the service, what, and the tab.
+pub(super) type By = Arc<Mutex<Vec<(ServiceId, Did, TabId)>>>;
+
+#[derive(Default)]
+pub(super) struct TestSink {
+    pub(super) views: Arc<Mutex<Vec<View>>>,
+    pub(super) by: By,
+    pub(super) held: Option<Arc<Held>>,
+}
+
+/// Keeps the first start in its shell lookup until every other start has answered, then finds no shell.
+pub(super) struct Held {
+    others: usize,
+    answered: AtomicUsize,
+    asked: AtomicUsize,
+}
+
+impl Held {
+    fn wait(&self) -> Option<ProgramChoice> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let start = Instant::now();
+        while self.answered.load(Ordering::SeqCst) < self.others
+            && start.elapsed() < Duration::from_secs(3)
+        {
+            thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
 }
 
 impl Sink for TestSink {
@@ -19,7 +46,14 @@ impl Sink for TestSink {
     }
 
     fn shell(&self, _wanted: Option<&str>) -> Option<ProgramChoice> {
-        test_shell()
+        match &self.held {
+            Some(held) => held.wait(),
+            None => test_shell(),
+        }
+    }
+
+    fn by_chat(&self, service: ServiceId, did: Did, tab: TabId) {
+        self.by.lock().unwrap().push((service, did, tab));
     }
 }
 
@@ -54,11 +88,11 @@ const STAND_IN: &str =
     "sleep 120 & echo \"child=$!=\"; echo 'ready on http://localhost:4321'; sleep 2; exit 3";
 
 #[cfg(windows)]
-const STAYS_UP: &str = "$c = Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; Write-Output \"child=$($c.Id)=\"; Start-Sleep 120";
+pub(super) const STAYS_UP: &str = "$c = Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; Write-Output \"child=$($c.Id)=\"; Start-Sleep 120";
 #[cfg(unix)]
-const STAYS_UP: &str = "sleep 120 & echo \"child=$!=\"; sleep 120";
+pub(super) const STAYS_UP: &str = "sleep 120 & echo \"child=$!=\"; sleep 120";
 
-fn draft(command: &str, restart: bool) -> Draft {
+pub(super) fn draft(command: &str, restart: bool) -> Draft {
     Draft {
         name: "stand-in".into(),
         command: command.into(),
@@ -73,6 +107,7 @@ fn services(dir: &TestDir) -> (Services, Arc<Mutex<Vec<View>>>) {
     let views = Arc::default();
     let sink = TestSink {
         views: Arc::clone(&views),
+        ..TestSink::default()
     };
     (
         Services::new(dir.path(), dir.path().to_path_buf(), sink),
@@ -97,7 +132,7 @@ fn children(services: &Services, id: ServiceId) -> Vec<u32> {
         .collect()
 }
 
-fn wait_for(what: &str, done: impl Fn() -> bool) {
+pub(super) fn wait_for(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
         assert!(start.elapsed() < WAIT, "timed out waiting for {what}");
@@ -260,6 +295,38 @@ fn the_list_comes_back_after_a_restart_of_the_app_and_never_holds_the_command() 
 }
 
 #[test]
+fn starts_at_the_same_moment_are_one_start() {
+    const STARTS: usize = 8;
+    for _ in 0..20 {
+        let dir = TestDir::new();
+        let held = Arc::new(Held {
+            others: STARTS - 1,
+            answered: AtomicUsize::new(0),
+            asked: AtomicUsize::new(0),
+        });
+        let sink = TestSink {
+            held: Some(Arc::clone(&held)),
+            ..TestSink::default()
+        };
+        let services = Services::new(dir.path(), dir.path().to_path_buf(), sink);
+        services.add(&draft("x", true)).unwrap();
+        let together = Barrier::new(STARTS);
+        thread::scope(|scope| {
+            for _ in 0..STARTS {
+                scope.spawn(|| {
+                    together.wait();
+                    services.start(0).unwrap();
+                    held.answered.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+        });
+
+        assert_eq!(held.asked.load(Ordering::SeqCst), 1);
+        assert_eq!(services.inner.state().runs[&0].generation, 1);
+    }
+}
+
+#[test]
 fn removing_a_service_stops_it_and_forgets_it() {
     let dir = TestDir::new();
     let (services, _) = services(&dir);
@@ -308,4 +375,31 @@ fn a_change_that_cannot_be_saved_changes_nothing() {
     );
     services.stop(0).unwrap();
     wait_for("the child to end", || gone(child));
+}
+
+#[test]
+fn every_saved_services_folder_is_known_unless_the_list_did_not_read_whole() {
+    let dir = TestDir::new();
+    let home = dir.path().join("home");
+    let list = |text: &str| {
+        std::fs::write(dir.path().join("services.json"), text).unwrap();
+        Services::new(dir.path(), home.clone(), TestSink::default()).folders()
+    };
+    let web = serde_json::to_string(&dir.path().join("web")).unwrap();
+    let good = format!(
+        r#"{{"id":1,"name":"web","command":"x","folder":{web}}},{{"id":2,"name":"tool","command":"x"}}"#
+    );
+
+    let whole = list(&format!(r#"{{"services":[{good}]}}"#));
+    let part = list(&format!(r#"{{"services":[{good},{{"name":"no id"}}]}}"#));
+
+    assert_eq!(
+        whole.unwrap(),
+        [
+            ("web".to_owned(), dir.path().join("web")),
+            ("tool".to_owned(), home.clone())
+        ]
+    );
+    assert_eq!(part, None);
+    assert_eq!(list("not json"), None);
 }

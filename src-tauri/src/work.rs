@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::blocking::blocking;
 use crate::live::Live;
-use crate::pty::{PtyManager, Runs};
+use crate::pty::{PtyManager, Runs, SessionId};
 use crate::saved::TabId;
 use crate::sessions::TabState;
 
@@ -35,12 +35,23 @@ pub struct Work {
     unseen: bool,
     /// One mark for each thing under way, so what began later can be told from it.
     marks: Vec<String>,
+    /// The shell and how often it was typed in, for a loop there that starts a new program each time round.
+    line: Option<(SessionId, u64)>,
 }
+
+/// Starts the mark of a shell's command.
+const COMMAND: &str = "command ";
 
 impl Work {
     /// Whether all of it was already under way in `agreed`; what ended since doesn't matter.
     pub fn within(&self, agreed: &Self) -> bool {
-        self.tab == agreed.tab && self.marks.iter().all(|mark| agreed.marks.contains(mark))
+        // Nothing was typed since, so a new program comes from what ran then.
+        let same_line = self.line.is_some() && self.line == agreed.line;
+        self.tab == agreed.tab
+            && self
+                .marks
+                .iter()
+                .all(|mark| agreed.marks.contains(mark) || (same_line && mark.starts_with(COMMAND)))
     }
 }
 
@@ -164,7 +175,7 @@ fn work_of(
     // Antigravity gives a count and no ids, and Claude's session file neither.
     marks.extend((1..=counted).map(|n| format!("background command {n}")));
     marks.extend(left.then(|| format!("left by turn {}", now.turns)));
-    marks.extend(commands.iter().map(|pid| format!("command {pid}")));
+    marks.extend(commands.iter().map(|pid| format!("{COMMAND}{pid}")));
     marks.extend(chat.map(|_| format!("turn {}", now.turns)));
     marks.extend(unchecked.then(|| "unchecked".to_owned()));
 
@@ -178,8 +189,25 @@ fn work_of(
         unchecked,
         unseen: !seen && (!shell || now.typed.is_some()),
         marks,
+        line: None,
     };
     (!work.marks.is_empty()).then_some(work)
+}
+
+fn look(
+    manager: &PtyManager,
+    (tab, id, runs): (TabId, SessionId, Runs),
+    now: Now,
+    tasks: Option<Vec<String>>,
+) -> Option<Work> {
+    let typed = manager.typed(id);
+    let work = work_of(tab, runs, now, tasks, || manager.commands(id))?;
+    // Typed in during the look, it may already run something the look missed.
+    let still = typed.filter(|_| work.command && manager.typed(id) == typed);
+    Some(Work {
+        line: still.map(|typed| (id, typed)),
+        ..work
+    })
 }
 
 /// Each of `tabs`, or of all with `None`, that has something under way; walks processes, so never on the main thread.
@@ -192,9 +220,7 @@ pub fn under_way(app: &AppHandle, tabs: Option<&[TabId]>) -> Vec<Work> {
         .into_iter()
         .filter(|(tab, ..)| tabs.is_none_or(|tabs| tabs.contains(tab)))
         .filter_map(|(tab, id, runs)| {
-            work_of(tab, runs, doings.of(tab), live.tasks(tab), || {
-                manager.commands(id)
-            })
+            look(&manager, (tab, id, runs), doings.of(tab), live.tasks(tab))
         })
         .collect();
     all.sort_by_key(|work| work.tab);
@@ -216,7 +242,14 @@ pub fn working(tab: TabId) -> Work {
         unchecked: false,
         unseen: false,
         marks: vec!["turn 1".to_owned()],
+        line: None,
     }
+}
+
+/// What a real shell tab with no chat has under way.
+#[cfg(all(test, windows))]
+pub fn in_shell(manager: &PtyManager, tab: TabId, id: SessionId) -> Option<Work> {
+    look(manager, (tab, id, Runs::Shell), Now::default(), None)
 }
 
 /// A shell tab running these commands.
@@ -350,6 +383,32 @@ mod tests {
             })
         );
         assert_eq!(shell(Some(Vec::new())), None);
+    }
+
+    #[test]
+    fn a_loop_agreed_to_stays_agreed_until_something_is_typed() {
+        let at = |line, commands: &[u32]| Work {
+            line,
+            ..running(5, commands)
+        };
+        let agreed = at(Some((1, 8)), &[70]);
+
+        assert!(
+            at(Some((1, 8)), &[71, 72]).within(&agreed),
+            "the next round"
+        );
+        assert!(!at(Some((1, 9)), &[71]).within(&agreed), "another command");
+        assert!(
+            at(Some((1, 9)), &[70]).within(&agreed),
+            "the same program, typed in"
+        );
+        assert!(!at(Some((2, 8)), &[71]).within(&agreed), "another shell");
+        assert!(!at(None, &[71]).within(&at(None, &[70])), "can't tell");
+        let chat = Work {
+            line: agreed.line,
+            ..working(5)
+        };
+        assert!(!chat.within(&agreed), "a chat's turn is no command");
     }
 
     #[test]

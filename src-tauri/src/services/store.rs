@@ -11,7 +11,7 @@ use serde_json::Value;
 
 pub type ServiceId = u32;
 
-const MOST_NAME: usize = 80;
+pub const MOST_NAME: usize = 80;
 const MOST_COMMAND: usize = 8 * 1024;
 
 /// A command may carry a token, so it never prints in a debug line, a panic or an error.
@@ -64,8 +64,8 @@ fn on() -> bool {
     true
 }
 
-/// What the form sends to add or change one.
-#[derive(Clone, Deserialize)]
+/// What the form sends to add or change one, and what the popup for a chat's request shows.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub name: String,
@@ -164,6 +164,8 @@ pub struct Store {
     path: PathBuf,
     /// Set when the file could not be read at all, so no save replaces what may still be fine.
     held: AtomicBool,
+    /// Set when the file held something that did not read, so what is here may not be every service.
+    lacks: AtomicBool,
 }
 
 impl Store {
@@ -171,6 +173,7 @@ impl Store {
         Self {
             path: dir.join("services.json"),
             held: AtomicBool::new(false),
+            lacks: AtomicBool::new(false),
         }
     }
 
@@ -183,6 +186,7 @@ impl Store {
             Err(e) => {
                 eprintln!("services: could not read the saved list: {}", e.kind());
                 self.held.store(true, Ordering::Release);
+                self.lacks.store(true, Ordering::Release);
                 return Saved::default();
             }
         };
@@ -217,7 +221,13 @@ impl Store {
         saved
     }
 
+    /// Whether every service the file held was read.
+    pub fn read_all(&self) -> bool {
+        !self.lacks.load(Ordering::Acquire)
+    }
+
     fn keep_aside(&self, bytes: &[u8]) {
+        self.lacks.store(true, Ordering::Release);
         if let Err(e) = fs::write(self.path.with_extension("json.bad"), bytes) {
             eprintln!(
                 "services: could not keep the unreadable list aside: {}",

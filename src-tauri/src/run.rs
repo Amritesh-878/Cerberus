@@ -1,6 +1,6 @@
 use std::io::{self, Read};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,8 @@ pub enum RunError {
     Read(io::Error),
     #[error("it did not answer in {} s", .0.as_secs())]
     TimedOut(Duration),
+    #[error("its answer was no longer wanted")]
+    Unwanted,
 }
 
 /// What a finished program printed, and whether it exited with success.
@@ -24,12 +26,22 @@ pub struct Ran {
 #[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const EXIT_POLL: Duration = Duration::from_millis(10);
+const WANTED_POLL: Duration = Duration::from_millis(50);
 
 /// Runs a program with no window, no input and stderr dropped, ending its whole tree at the deadline.
-pub fn run(mut command: Command, timeout: Duration) -> Result<Ran, RunError> {
+pub fn run(command: Command, timeout: Duration) -> Result<Ran, RunError> {
+    run_while(command, timeout, || true)
+}
+
+/// The same, also ending the tree once `wanted` says no.
+pub fn run_while(
+    mut command: Command,
+    timeout: Duration,
+    wanted: impl Fn() -> bool,
+) -> Result<Ran, RunError> {
     let (stdout, writer) = io::pipe().map_err(RunError::Read)?;
     command.stdout(writer).stderr(Stdio::null());
-    read_from(command, stdout, timeout)
+    read_from(command, stdout, timeout, wanted)
 }
 
 /// The same with stderr read as well, for a program that prints its help there.
@@ -37,13 +49,14 @@ pub fn run_joined(mut command: Command, timeout: Duration) -> Result<Ran, RunErr
     let (stdout, writer) = io::pipe().map_err(RunError::Read)?;
     let errors = writer.try_clone().map_err(RunError::Read)?;
     command.stdout(writer).stderr(errors);
-    read_from(command, stdout, timeout)
+    read_from(command, stdout, timeout, || true)
 }
 
 fn read_from(
     mut command: Command,
     mut stdout: io::PipeReader,
     timeout: Duration,
+    wanted: impl Fn() -> bool,
 ) -> Result<Ran, RunError> {
     command.stdin(Stdio::null());
     #[cfg(windows)]
@@ -62,9 +75,14 @@ fn read_from(
             let _ = tx.send(stdout.read_to_end(&mut out).map(|_| out));
         })
         .map_err(RunError::Read)?;
-    let result = match rx.recv_timeout(timeout) {
-        Ok(read) => read.map_err(RunError::Read),
-        Err(_) => Err(RunError::TimedOut(timeout)),
+    let result = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left.min(WANTED_POLL)) {
+            Ok(read) => break read.map_err(RunError::Read),
+            Err(RecvTimeoutError::Timeout) if !wanted() => break Err(RunError::Unwanted),
+            Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+            Err(_) => break Err(RunError::TimedOut(timeout)),
+        }
     };
     let mut success = false;
     let result = finished(
@@ -213,6 +231,30 @@ mod tests {
         let result = run(command, Duration::from_millis(300));
 
         assert!(matches!(result, Err(RunError::TimedOut(_))));
+    }
+
+    #[test]
+    fn a_program_whose_answer_is_no_longer_wanted_is_ended_at_once() {
+        #[cfg(windows)]
+        let mut command = Command::new("ping");
+        #[cfg(windows)]
+        command.args(["-n", "30", "127.0.0.1"]);
+        #[cfg(unix)]
+        let mut command = Command::new("/bin/sleep");
+        #[cfg(unix)]
+        command.arg("30");
+        let started = Instant::now();
+
+        let result = run_while(command, Duration::from_secs(25), || {
+            started.elapsed() < Duration::from_millis(200)
+        });
+
+        assert!(matches!(result, Err(RunError::Unwanted)));
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[cfg(windows)]
