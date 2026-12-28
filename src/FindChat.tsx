@@ -201,7 +201,7 @@ export function FindChat(props: {
       .then(
         (has) => {
           if (!wanted()) return;
-          if (has !== null) {
+          if (has !== null && props.tabs.some((t) => t.id === has)) {
             props.onSwitch(has);
             return;
           }

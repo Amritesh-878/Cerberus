@@ -689,3 +689,32 @@ test("a chat's tab picked while it is readied gives way to another once the open
   expect(activeTitle(root)).toBe("planner");
   expect(root.querySelectorAll(".tab-view.shown")).toHaveLength(1);
 });
+
+test("a row whose tab closes before the answer opens the chat instead", async () => {
+  let say: (tab: number | null) => void = () => undefined;
+  let first = true;
+  const find = findCore(undefined, () => {
+    if (!first) return null;
+    first = false;
+    return new Promise((resolve) => {
+      say = resolve;
+    });
+  });
+  const root = await openDialog(find);
+  await typeQuery(root, "qqq");
+  answer(find, 1, [OPEN]);
+  await settle();
+  expect(rows(root)).toEqual(["planner"]);
+  press("Enter");
+  await settle();
+  click(root, "Close planner");
+  await settle();
+  expect(sidebarTitles(root)).toEqual([]);
+
+  say(3);
+  await settle();
+  await settle();
+
+  expect(find.of("chat_resume")).toEqual([{ tab: 4, session: OPEN.id }]);
+  expect(sidebarTitles(root)).toHaveLength(1);
+});
