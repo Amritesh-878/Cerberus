@@ -1741,7 +1741,30 @@ mark {
   grid-template-columns: 208px minmax(0, 1fr) 236px;
 }
 .app.small .body.no-panel {
-  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-columns: 208px minmax(0, 1fr) 236px;
+}
+.app.small .no-panel .panel {
+  display: flex;
+}
+/* Whose chat it is, and the way out of the split, beside the prompt that is in the picture. */
+.pane .who .mini {
+  display: none;
+}
+.app.small .who {
+  order: 1;
+  padding: 4px 14px 8px;
+}
+.app.small .who > span:nth-child(2) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app.small .who .mini {
+  display: block;
+}
+.app.small .pane .prompt {
+  order: 2;
 }
 /* The newest lines lie on the prompt, so both are in the picture. */
 .app.small .log {

@@ -527,6 +527,16 @@ const pieces = (() => {
           getComputedStyle(el, "::before"),
           view,
         );
+      // On a phone a key shows its short name, drawn by the style sheet in place of the long one.
+      if (el.matches(".cap span") && style.fontSize === "0px")
+        loose(
+          el.dataset.short,
+          box.left,
+          box.top,
+          box.height,
+          getComputedStyle(el, "::before"),
+          view,
+        );
     }
 
     /** Small boxes fall whole; a big one breaks into shards. */
