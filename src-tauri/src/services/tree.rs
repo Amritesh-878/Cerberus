@@ -174,8 +174,11 @@ impl Endings {
     /// Returns once all of them are gone or were ended for good.
     pub fn wait(&self) {
         #[cfg(unix)]
-        for ending in std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner)) {
-            let _ = ending.join();
+        {
+            let going = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+            for ending in going {
+                let _ = ending.join();
+            }
         }
     }
 }
