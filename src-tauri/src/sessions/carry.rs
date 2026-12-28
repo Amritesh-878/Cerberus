@@ -264,8 +264,28 @@ fn replace(
         logged(rename, temp_folder, &target_folder, done)?;
     }
     // Last, so the transcript, which is what `--resume` looks for, appears only once all is in place.
-    logged(rename, temp, &target, done)
+    logged(rename, temp, &target, done)?;
+    made_now(&target);
+    Ok(())
 }
+
+/// Windows gives a file the time its name's last owner was made, when that one went seconds ago. The newest copy of a
+/// chat is told by that time, so it is set right; without it only the folder a search opens the chat in can be the older one.
+#[cfg(windows)]
+fn made_now(file: &Path) {
+    use std::os::windows::fs::FileTimesExt;
+    let times = fs::FileTimes::new().set_created(std::time::SystemTime::now());
+    let set = fs::File::options()
+        .write(true)
+        .open(file)
+        .and_then(|file| file.set_times(times));
+    if let Err(e) = set {
+        eprintln!("sessions: a copied chat keeps an older time: {e}");
+    }
+}
+
+#[cfg(not(windows))]
+fn made_now(_: &Path) {}
 
 fn logged(
     rename: FileOp<'_>,
@@ -461,6 +481,27 @@ mod tests {
             target.join(format!("{ID}.jsonl")).is_file(),
             "kept in the chat's own project"
         );
+    }
+
+    #[test]
+    fn a_chat_moved_back_to_its_first_folder_is_newest_there() {
+        let dir = TestDir::new();
+        let config = dir.path().join("personal");
+        let there = r"C:\work\other";
+        chat_in(&dir, "personal", CWD);
+        let nobody = |_, _| false;
+        // So that the first file's own time can't pass for the last copy's.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        copy_to_folder(&config, CWD, there, ID, &nobody).unwrap();
+        let moved = transcript(&config, there, ID).unwrap();
+        fs::write(&moved, "{\"fake\":\"chat\"}\n{\"fake\":\"more\"}\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        copy_to_folder(&config, there, CWD, ID, &nobody).unwrap();
+
+        let back = transcript(&config, CWD, ID).unwrap();
+        assert!(fs::read_to_string(&back).unwrap().contains("more"));
+        assert_eq!(newest_chat(&config, ID), Some(back));
     }
 
     #[test]
