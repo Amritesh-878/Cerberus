@@ -31,6 +31,13 @@ struct Ended {
 }
 
 impl Ended {
+    /// Whether it reaches the console's edge, so that the console may have wrapped it. A wide character takes two columns,
+    /// and anything but plain letters counts as one, so rather too many lines do than too few.
+    fn fills(&self) -> bool {
+        let columns = self.line.iter().map(|c| if c.is_ascii() { 1 } else { 2 });
+        columns.sum::<usize>() >= EDGE
+    }
+
     /// Where the line goes on when `c` comes after a jump back to its edge. Once its rows scroll, a Windows console
     /// wraps a line so: a line break, that jump, and the character at the edge once more, with any accent on it.
     fn edge(&self, c: char) -> Option<usize> {
@@ -106,17 +113,11 @@ impl Screen {
 
     /// Whether the last line may go on: it has no end yet, or it fills the console, which may have wrapped it.
     fn is_open(&self) -> bool {
-        // A wide character takes two columns, and anything but plain letters counts as one, so rather too many lines are open than too few.
-        let columns = |line: &[char]| {
-            line.iter()
-                .map(|c| if c.is_ascii() { 1 } else { 2 })
-                .sum::<usize>()
-        };
         !self.line.is_empty()
             || self
                 .ended
                 .as_ref()
-                .is_some_and(|e| e.back_to.is_some() || columns(&e.line) >= EDGE)
+                .is_some_and(|e| e.back_to.is_some() || e.fills())
     }
 
     /// The moves a console draws its lines with; colours and modes change no text.
@@ -136,7 +137,7 @@ impl Screen {
                 // Which it is, a wrapped line or a place on its own, shows with the next character.
                 if column >= EDGE - 1
                     && self.line.is_empty()
-                    && let Some(ended) = &mut self.ended
+                    && let Some(ended) = self.ended.as_mut().filter(|ended| ended.fills())
                 {
                     ended.back_to = Some(column);
                     return;
@@ -323,6 +324,17 @@ mod tests {
             lines.retain(|line| !line.is_empty());
             assert_eq!(lines, ["B".repeat(120), "B".repeat(120), "next".to_owned()]);
         }
+    }
+
+    #[test]
+    fn a_short_line_is_never_joined_to_what_is_drawn_at_the_edge() {
+        let lines = plain(b"ab\r\n\x1b[9;120Hb end\r\n");
+        assert_eq!(
+            (lines[0].as_str(), lines[lines.len() - 1].trim()),
+            ("ab", "b end")
+        );
+        let accent = plain("xabcdefe\u{301}\r\n\x1b[9;120He end\r\n".as_bytes());
+        assert_eq!(accent[0], "xabcdefe\u{301}");
     }
 
     #[test]
