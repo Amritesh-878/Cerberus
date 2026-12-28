@@ -49,13 +49,20 @@ const GEMINI: TabWork = { ...IDLE, tab: 4, chat: "asking" };
 const SERVER: TabWork = { ...IDLE, tab: 5, command: true };
 
 /** The app over a core where `work` runs; `calls` lists what the window was told. */
-async function app(work: () => TabWork[] | Promise<TabWork[]>) {
+async function app(
+  work: () => TabWork[] | Promise<TabWork[]>,
+  ended: number[] = [],
+) {
   const pty = ptyCore();
   const calls: string[] = [];
+  const resumed: unknown[] = [];
   let started = 0;
   const root = await renderApp(() => SAVED, {
     ...pty.core,
-    tree_load: () => ({ tree: TREE, ended: [], notice: null }),
+    tree_load: () => ({ tree: TREE, ended, notice: null }),
+    resume_chat: (args) => {
+      resumed.push(field(args, "tab"));
+    },
     close_check: async (args) => {
       const asked = field(args, "tabs") as number[];
       const check = ++started;
@@ -74,6 +81,7 @@ async function app(work: () => TabWork[] | Promise<TabWork[]>) {
     root,
     killed: pty.killed,
     calls,
+    resumed,
     /** The window's own check, which the core starts and answers later. */
     windowCheck: () => {
       const check = ++started;
@@ -380,4 +388,49 @@ test("each thing under way is said, and what can't be seen is not called idle", 
   ).toBe(
     "1 chat still working, 1 chat waiting for your answer, 4 background tasks, 1 command in a shell tab",
   );
+});
+
+async function pickResume(root: HTMLElement): Promise<void> {
+  row(root, "planner").dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 40 }),
+  );
+  await settle();
+  click(root.querySelector(".tab-menu") ?? root, "Resume chat");
+  await settle();
+}
+
+test("Resume chat asks first when the tab's shell runs something", async () => {
+  const { root, resumed } = await app(
+    () => [{ ...IDLE, tab: 3, command: true }],
+    [3],
+  );
+  await open(root, "planner");
+
+  await pickResume(root);
+  expect(question()?.textContent).toContain(
+    "End the shell and resume the chat?",
+  );
+  expect(question()?.textContent).toContain("A command is still running.");
+  expect(question()?.textContent).toContain("Resuming ends what is running.");
+  expect(resumed).toEqual([]);
+
+  click(root, "Keep the shell");
+  await settle();
+  expect(question()).toBeNull();
+  expect(resumed).toEqual([]);
+
+  await pickResume(root);
+  click(root, "End and resume");
+  await settle();
+  expect(resumed).toEqual([3]);
+});
+
+test("Resume chat asks nothing while the shell is at its prompt", async () => {
+  const { root, resumed } = await app(() => [], [3]);
+  await open(root, "planner");
+
+  await pickResume(root);
+
+  expect(question()).toBeNull();
+  expect(resumed).toEqual([3]);
 });

@@ -31,6 +31,8 @@ interface Checked {
 
 export type ClosingWhat =
   | { kind: "tab"; id: TabId }
+  /** Resume chat, which ends the shell the tab runs since its chat ended. */
+  | { kind: "resume"; id: TabId }
   | { kind: "project"; id: ProjectId }
   | { kind: "window"; check: number };
 
@@ -115,7 +117,7 @@ export function workSummary(work: readonly TabWork[]): string | undefined {
   return parts.length === 0 ? undefined : parts.join(", ");
 }
 
-/** Every way to close a tab, a project or the window: at once when nothing runs, else after one question. */
+/** Every way to close a tab, a project or the window, and Resume chat: at once when nothing runs, else after one question. */
 export function createClosing(tabs: Tabs) {
   const [question, setQuestion] = createSignal<Question>();
   // The tab check whose answer still counts; a second press meanwhile is the same close.
@@ -200,7 +202,8 @@ export function createClosing(tabs: Tabs) {
   });
 
   const gone = ({ what }: Question) =>
-    (what.kind === "tab" && !tabs.tabById(what.id)) ||
+    ((what.kind === "tab" || what.kind === "resume") &&
+      !tabs.tabById(what.id)) ||
     (what.kind === "project" &&
       !tabs.tree().projects.some((p) => p.id === what.id));
 
@@ -238,6 +241,11 @@ export function createClosing(tabs: Tabs) {
     tab: (id: TabId) => {
       ask({ kind: "tab", id }, [id], () => {
         tabs.close(id);
+      });
+    },
+    resume: (id: TabId) => {
+      ask({ kind: "resume", id }, [id], () => {
+        tabs.resume(id);
       });
     },
     /** `idle` runs instead of the removal when nothing would end, for a caller with a question of its own. */

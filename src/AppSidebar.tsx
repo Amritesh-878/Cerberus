@@ -52,7 +52,7 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
             ? app().startTaskFrom(id)
             : undefined
         }
-        onResume={tabs().resume}
+        onResume={app().closing.resume}
         canStartAgain={tabs().programDown}
         onStartAgain={(id) => {
           tabs().startAgain(id);
