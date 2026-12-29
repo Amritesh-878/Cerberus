@@ -1920,6 +1920,16 @@ fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
 
     world.peeks.lists.lost(5);
     assert!(ask(json!({})).is_some(), "after a compaction by itself");
+
+    let now = &world.peeks.lists.view().lists[&5];
+    let (list, version) = (now.list, now.notes.version.clone());
+    world
+        .peeks
+        .lists
+        .notes_by_user(5, list, "", &version)
+        .unwrap();
+    assert!(ask(json!({})).unwrap().contains("no longer hold"));
+    assert_eq!(ask(json!({})), None);
 }
 
 #[test]

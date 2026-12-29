@@ -301,7 +301,7 @@ pub async fn pty_spawn(
                     .as_ref()
                     .and_then(|_| link_agy_notes(&app, &mut request, tab));
                 lists().by_hand(tab, notes.is_none());
-                lists().lost(tab);
+                lists().starts(tab);
                 (notes, linked)
             }
             _ => (None, None),

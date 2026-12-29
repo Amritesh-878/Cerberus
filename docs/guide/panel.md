@@ -28,7 +28,7 @@ Cerberus keeps the order, the folded cards and the tab you had open, for all cha
 
 A long chat gets compacted: Claude Code replaces it with a summary, and details can get lost. **Notes** is a text for what has to last, like "prices are in cents" or how to run the tests here. It works like a `CLAUDE.md` for this one chat.
 
-Claude gets the notes again by itself after each compaction and when you resume the chat. If you change them, it gets the new ones with your next message. Nothing is sent just because you changed them, and nothing shows in the terminal.
+Claude gets the notes again by itself after each compaction and when you resume the chat. If you change them, it gets the new ones with your next message. If you empty them, your next message tells it once that the earlier ones no longer hold. Nothing is sent just because you changed them, and nothing shows in the terminal.
 
 Claude can write there too: ask it to note something down. It does so without asking you first. To be asked, or to block it, add `mcp__cerberus__update_notes` to `ask` or `deny` in Claude Code's own permission settings.
 

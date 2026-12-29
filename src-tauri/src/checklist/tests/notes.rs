@@ -1,5 +1,5 @@
 use super::*;
-use crate::checklist::notes::MOST_NOTES;
+use crate::checklist::notes::{EMPTIED, MOST_NOTES};
 
 const CHAT: &str = "11111111-2222-3333-4444-555555555555";
 const OTHER: &str = "99999999-2222-3333-4444-555555555555";
@@ -162,6 +162,88 @@ fn a_chat_that_lost_its_notes_is_given_them_with_its_next_message() {
     lists.lost(3);
     assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+}
+
+/// A chat that was given notes which the user then emptied, with nothing on its list.
+fn emptied(dir: &TestDir) -> Checklists {
+    let lists = open(dir, &saved(&[3]));
+    lists.follow(3, Some(CHAT));
+    write(&lists, 3, "- cents").unwrap();
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+    write(&lists, 3, "").unwrap();
+    lists
+}
+
+#[test]
+fn a_chat_hears_once_that_the_user_emptied_its_notes() {
+    let dir = TestDir::new();
+    let lists = emptied(&dir);
+
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), EMPTIED);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+}
+
+#[test]
+fn a_resumed_chat_still_hears_it_and_a_compacted_one_has_nothing_to_forget() {
+    for (moment, said) in [
+        (Moment::Start, EMPTIED),
+        (Moment::Compacted, ""),
+        (Moment::Compacting, ""),
+    ] {
+        let dir = TestDir::new();
+        let lists = emptied(&dir);
+
+        assert_eq!(due(&lists, 3, CHAT, moment), "", "{moment:?}");
+        assert_eq!(due(&lists, 3, CHAT, Moment::Message), said, "{moment:?}");
+    }
+    // The same for Antigravity, whose start and own compaction are told to Cerberus another way.
+    let dir = TestDir::new();
+    let lists = emptied(&dir);
+    lists.starts(3);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), EMPTIED);
+    let dir = TestDir::new();
+    let lists = emptied(&dir);
+    lists.lost(3);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+}
+
+#[test]
+fn a_chat_that_emptied_its_notes_or_never_had_any_hears_nothing() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    lists.follow(3, Some(CHAT));
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+    // Written and emptied again before the chat was given them.
+    write(&lists, 3, "never seen").unwrap();
+    write(&lists, 3, "").unwrap();
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+
+    let version = write(&lists, 3, "- cents").unwrap();
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+    assert!(!lists.notes(3, &rewrite("", Some(&version))).1);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+}
+
+#[test]
+fn a_new_chat_hears_nothing_of_notes_emptied_in_the_old_one() {
+    let dir = TestDir::new();
+    let lists = emptied(&dir);
+
+    assert_eq!(due(&lists, 3, OTHER, Moment::Message), "");
+    lists.follow(3, None);
+    assert_eq!(due(&lists, 3, OTHER, Moment::Message), "");
+}
+
+#[test]
+fn a_program_that_starts_again_is_given_its_notes_again() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    lists.follow(3, Some(CHAT));
+    write(&lists, 3, "- cents").unwrap();
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+
+    lists.starts(3);
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
 }
 
 #[test]

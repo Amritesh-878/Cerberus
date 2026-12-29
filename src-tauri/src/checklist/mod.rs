@@ -570,6 +570,19 @@ impl Checklists {
         state.given.remove(&key);
     }
 
+    /// The tab's program starts again, so its chat is given the notes again, or hears that they are gone.
+    pub fn starts(&self, tab: TabId) {
+        let mut state = self.state();
+        let key = state.key(tab);
+        let empty = state
+            .book
+            .as_ref()
+            .is_ok_and(|book| book.notes(&key).is_empty());
+        if !empty {
+            state.given.remove(&key);
+        }
+    }
+
     /// `chat` is one of another program than Claude Code.
     pub fn of_other(&self, chat: &str) {
         self.state().others.insert(chat.to_ascii_lowercase());
@@ -593,7 +606,9 @@ impl Checklists {
         let mut state = self.state();
         let book = self.book(&state, tab).ok()?;
         let own = Key::Chat(session.to_ascii_lowercase());
-        let key = if book.has(&own) {
+        let here = state.at.get(&tab).and_then(|at| at.chat.as_deref());
+        // With its list and notes both empty the chat has nothing saved, and may still have to hear that.
+        let key = if book.has(&own) || here.is_some_and(|chat| chat.eq_ignore_ascii_case(session)) {
             own
         } else {
             // After `/clear` the tab can still be on the old chat for a moment, whose notes are not this one's.
@@ -601,9 +616,18 @@ impl Checklists {
             waits.then_some(Key::Tab(tab))?
         };
         let notes = book.notes(&key);
-        if notes.is_empty() || moment == Moment::Compacting {
+        if moment == Moment::Compacting {
             state.given.remove(&key);
             return None;
+        }
+        if notes.is_empty() {
+            // A chat that is only resumed still has the old ones, so it hears it with its next message.
+            if moment == Moment::Start {
+                return None;
+            }
+            let had = state.given.remove(&key)?;
+            let takes_back = moment == Moment::Message && had != notes.version();
+            return takes_back.then(|| notes::EMPTIED.to_owned());
         }
         let version = notes.version();
         let had = state.given.get(&key);

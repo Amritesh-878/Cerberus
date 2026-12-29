@@ -85,8 +85,10 @@ impl fmt::Debug for Rewrite {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Moment {
-    /// The chat starts, is resumed or was compacted, so what it was given before may be gone.
+    /// The chat starts or is resumed.
     Start,
+    /// The chat was compacted, so what it was given before is gone.
+    Compacted,
     /// The user sends a message, or in Antigravity the model is about to be called.
     Message,
     /// The chat is about to be compacted, so what it was given goes.
@@ -118,6 +120,9 @@ pub fn given(notes: &Notes, changed: bool) -> String {
     };
     format!("{what} Version {}.\n{}", notes.version(), notes.as_str())
 }
+
+/// What it is told once, after the user took away notes it was given.
+pub const EMPTIED: &str = "The user emptied this chat's session notes in Cerberus. There are none now, and the earlier ones no longer hold.";
 
 pub fn read(notes: &Notes) -> String {
     if notes.is_empty() {

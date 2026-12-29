@@ -21,6 +21,9 @@ const MOST_WAIT_S: u32 = 5;
 struct Input {
     hook_event_name: String,
     session_id: String,
+    /// Why a session starts.
+    #[serde(default)]
+    source: Option<String>,
     /// Set when it is a subagent that was compacted, whose task has its own words.
     #[serde(default)]
     agent_id: Option<String>,
@@ -32,6 +35,7 @@ fn wanted(input: &[u8]) -> Option<(String, NotesAsk)> {
     }
     let input: Input = serde_json::from_slice(input).ok()?;
     let moment = match input.hook_event_name.as_str() {
+        "SessionStart" if input.source.as_deref() == Some("compact") => Moment::Compacted,
         "SessionStart" => Moment::Start,
         "UserPromptSubmit" => Moment::Message,
         _ => return None,
@@ -130,7 +134,12 @@ mod tests {
         let ask = |event: &str, more: &str| wanted(input(event, more).as_bytes());
 
         let (event, want) = ask("SessionStart", r#","source":"compact""#).unwrap();
-        assert_eq!((event.as_str(), want), ("SessionStart", due(Moment::Start)));
+        assert_eq!(
+            (event.as_str(), want),
+            ("SessionStart", due(Moment::Compacted))
+        );
+        let (_, want) = ask("SessionStart", r#","source":"resume""#).unwrap();
+        assert_eq!(want, due(Moment::Start));
         let (_, want) = ask("UserPromptSubmit", "").unwrap();
         assert_eq!(want, due(Moment::Message));
         assert!(!format!("{want:?}").contains("FAKE"));
