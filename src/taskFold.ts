@@ -42,6 +42,16 @@ export function clearedOf(tab: TabId | undefined): Cleared | undefined {
   return tab === undefined ? undefined : cleared().get(tab);
 }
 
+/** Drops what is kept for a closed tab. */
+export function forgetCleared(tab: TabId): void {
+  if (!cleared().has(tab)) return;
+  setCleared((all) => {
+    const next = new Map(all);
+    next.delete(tab);
+    return next;
+  });
+}
+
 export function clearFinished(tab: TabId, point: Cleared): void {
   setCleared((all) => new Map(all).set(tab, point));
 }
