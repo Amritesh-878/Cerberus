@@ -158,8 +158,7 @@ pub fn run() -> ExitCode {
     wrapper::start(command, "agy", "Antigravity CLI")
 }
 
-/// An `agy` or `claude` that this one starts is not the tab's chat, so it runs plain. Nor does this one speak for a
-/// Claude chat of the tab: it has no account, and reports only through its status line.
+// It has no account and reports only through its status line, so neither it nor what it starts speaks for the tab's chat.
 fn plain_children(command: &mut Command) {
     for name in [ARGS_VAR, TAB_VAR].into_iter().chain(wrapper::SPEAKS) {
         command.env_remove(name);

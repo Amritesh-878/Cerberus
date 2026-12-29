@@ -178,8 +178,12 @@ fn a_shell_tab_takes_the_accounts_status_line_and_never_its_first_folders() {
     let in_shell = written(&fx.live.register_shell(7, 2, &repo, &home).unwrap());
     let in_tab = written(&fx.live.register(8, 2, &repo, &home).unwrap());
 
-    assert!(!in_shell.contains("from-the-repo"), "{in_shell}");
-    assert!(!in_tab.contains("from-the-account"), "{in_tab}");
+    for (text, has, lacks) in [
+        (in_shell, "from-the-account", "from-the-repo"),
+        (in_tab, "from-the-repo", "from-the-account"),
+    ] {
+        assert!(text.contains(has) && !text.contains(lacks), "{text}");
+    }
 }
 
 #[test]
