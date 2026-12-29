@@ -201,11 +201,9 @@ export function createClosing(
     const listening = listen<Checked>("window-close", ({ payload }) => {
       const { check, work, services } = payload;
       const end = () => {
-        saveTyped()
-          .then(() => invoke("window_close_now", { check }))
-          .catch((error: unknown) => {
-            console.error("could not close the window:", error);
-          });
+        invoke("window_close_now", { check }).catch((error: unknown) => {
+          console.error("could not close the window:", error);
+        });
       };
       void ifCurrent(check, () => {
         if (work?.length === 0 && services.length === 0) end();
@@ -215,10 +213,19 @@ export function createClosing(
         }
       });
     });
+    // The core asks before anything that ends the app, and goes on without an answer after a moment.
+    const saving = listen<number>("save-typed", ({ payload: save }) => {
+      saveTyped()
+        .then(() => invoke("typed_saved", { save }))
+        .catch((error: unknown) => {
+          console.error("could not say that what was typed is saved:", error);
+        });
+    });
     onCleanup(() => {
-      void listening.then((stop) => {
-        stop();
-      });
+      for (const heard of [listening, saving])
+        void heard.then((stop) => {
+          stop();
+        });
     });
   });
 

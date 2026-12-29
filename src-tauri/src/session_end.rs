@@ -7,6 +7,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
 
+use crate::quit;
 use crate::saved::Saved;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -53,7 +54,10 @@ unsafe extern "system" fn on_message(
 ) -> LRESULT {
     if let Some(app) = APP.get() {
         match ending(message, wparam) {
-            Some(Ending::Asked) => app.state::<Saved>().quit(),
+            Some(Ending::Asked) => {
+                app.state::<Saved>().quit();
+                quit::save_typed_soon(app);
+            }
             Some(Ending::CalledOff) => app.state::<Saved>().stay(),
             None => {}
         }

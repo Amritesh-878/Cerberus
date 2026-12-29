@@ -320,6 +320,7 @@ pub fn run() {
             quit::close_kept,
             quit::window_close_shown,
             quit::window_close_now,
+            quit::typed_saved,
             update::update_about,
             update::update_check,
             update::update_on_start,

@@ -17,6 +17,7 @@ use crate::accounts::{Accounts, AccountsError};
 use crate::blocking::blocking;
 use crate::cli_link;
 use crate::pty::{PtyManager, SessionId};
+use crate::quit;
 use crate::services::store::ServiceId;
 use crate::services::{Services, View};
 use crate::work::{self, Work};
@@ -539,7 +540,12 @@ pub async fn update_install(
         None => download(&update, &progress).await?,
     };
     let handle = app.clone();
-    let running = blocking(move || Running::now(&handle)).await;
+    let running = blocking(move || {
+        // Here, since on Windows the installer ends the app by itself.
+        quit::save_typed(&handle);
+        Running::now(&handle)
+    })
+    .await;
     if !running.within(&agreed) {
         found.keep_download(Some(bytes));
         return Ok(Some(running));
@@ -549,18 +555,27 @@ pub async fn update_install(
     match installed {
         Ok(()) => {
             installing.keep();
-            app.request_restart();
+            restart(app).await;
             Ok(None)
         }
         Err(e) => {
             // The tabs already ended for an installer that then failed to start, so the old version starts again to bring them back.
             if found.wound_down.load(Ordering::SeqCst) {
                 installing.keep();
-                app.request_restart();
+                restart(app).await;
             }
             Err(e.into())
         }
     }
+}
+
+/// An install can take a while, so what was typed during it is saved first.
+async fn restart(app: AppHandle) {
+    blocking(move || {
+        quit::save_typed(&app);
+        app.request_restart();
+    })
+    .await;
 }
 
 #[cfg(test)]

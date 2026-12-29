@@ -1420,26 +1420,27 @@ test("a tab closed while a save runs is gone only once the words typed since are
   expect(saves).toEqual([2]);
 });
 
-test("a window closed right after a word closes once the word is saved", async () => {
+test("the core hears that what is typed is saved, so it can end the app", async () => {
   const core = checklistCore([]);
-  const closed: number[] = [];
+  const answers: unknown[] = [];
   const root = await renderApp(() => PROFILES, {
     ...core.core,
-    window_close_now: () => {
-      closed.push(core.written.length);
+    typed_saved: (args: unknown) => {
+      answers.push([args, core.written.length]);
     },
   });
   await open(root, "planner");
   const done = slow(core);
   await type(notes(root), "last words");
 
-  await emitEvent("window-close", { check: 1, work: [], services: [] });
+  await emitEvent("save-typed", 7);
   await settle();
-  expect(closed).toEqual([]);
+  expect(answers).toEqual([]);
+  await type(notes(root), "last words, and more");
   await done();
 
-  expect(core.written).toEqual(["last words"]);
-  expect(closed).toEqual([1]);
+  expect(core.written).toEqual(["last words", "last words, and more"]);
+  expect(answers).toEqual([[{ save: 7 }, 2]]);
 });
 
 test("Claude taking its change back ends the question and saves the user's words", async () => {
