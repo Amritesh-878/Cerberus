@@ -1340,9 +1340,10 @@ pub async fn tree_save(
 ) -> Result<(), TreeError> {
     blocking(move || {
         let open: Vec<TabId> = tree.tabs.iter().map(|t| t.id).collect();
+        let next = tree.next_id;
         app.state::<Saved>().save_keeping(tree, &closed)?;
         app.state::<Arc<RunningTabs>>()
-            .keep_only(|tab| open.contains(&tab) || closed.contains(&tab));
+            .keep_only(next, |tab| open.contains(&tab) || closed.contains(&tab));
         Ok(())
     })
     .await
