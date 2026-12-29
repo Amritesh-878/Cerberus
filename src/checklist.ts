@@ -47,14 +47,36 @@ interface ShownList {
   byHand?: boolean;
 }
 
-/** What was typed in the checklist and not saved. */
-export interface CheckDraft {
-  list: number;
-  adding: string;
-  editing: { item: CheckItem; was: string; wasLabel: string } | undefined;
-  draft: string;
-  labelDraft: string;
+/** What is typed in one tab's checklist. It outlives the card, so a change under way ends in the fields it came from. */
+function createCheckDraft() {
+  const [adding, setAdding] = createSignal("");
+  const [editing, setEditing] = createSignal<{
+    item: CheckItem;
+    was: string;
+    wasLabel: string;
+  }>();
+  const [draft, setDraft] = createSignal("");
+  const [labelDraft, setLabelDraft] = createSignal("");
+  const [error, setError] = createSignal<string>();
+  return {
+    /** The list that `editing` is about. */
+    list: 0,
+    /** An add or an edit is on its way to the core. */
+    saving: false,
+    adding,
+    setAdding,
+    editing,
+    setEditing,
+    draft,
+    setDraft,
+    labelDraft,
+    setLabelDraft,
+    error,
+    setError,
+  };
 }
+
+export type CheckDraft = ReturnType<typeof createCheckDraft>;
 
 interface ChecklistsView {
   lists: Record<TabId, ShownList>;
@@ -196,7 +218,11 @@ export function createChecklists() {
   const notes = (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES;
   const list = (tab: TabId): number => view.lists[tab]?.list ?? 0;
   return {
-    checkDrafts,
+    checkDraft: (tab: TabId): CheckDraft => {
+      const draft = checkDrafts.get(tab) ?? createCheckDraft();
+      checkDrafts.set(tab, draft);
+      return draft;
+    },
     notesEditor: (tab: TabId): NotesEditor => {
       const editor =
         notesEditors.get(tab) ??

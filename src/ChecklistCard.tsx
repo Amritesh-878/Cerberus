@@ -1,13 +1,4 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  Show,
-  untrack,
-} from "solid-js";
+import { createEffect, createMemo, For, on, Show, untrack } from "solid-js";
 
 import { Card } from "./Cards";
 import {
@@ -311,7 +302,7 @@ export function ChecklistCard(props: {
           onLabel={(label) => {
             props.lists.setLabel(props.tab, label);
           }}
-          drafts={props.lists.checkDrafts}
+          typed={props.lists.checkDraft(props.tab)}
           shared={props.shared}
         />
       </Show>
@@ -329,37 +320,26 @@ function ChecklistBody(props: {
   /** The one label the list is narrowed to. */
   label: string | undefined;
   onLabel: (label: string | undefined) => void;
-  /** What was typed and not saved when the card last left the page. */
-  drafts: Map<TabId, CheckDraft>;
+  typed: CheckDraft;
   shared: boolean;
 }) {
   // The card is made anew for each tab, so what it is about is read once.
-  const [tab, drafts, first] = untrack(
-    () => [props.tab, props.drafts, props.list] as const,
-  );
-  const kept = drafts.get(tab);
-  drafts.delete(tab);
-  const wasEditing = kept?.list === first ? kept.editing : undefined;
-  const [adding, setAdding] = createSignal(kept?.adding ?? "");
-  const [editing, setEditing] = createSignal(wasEditing);
-  const [draft, setDraft] = createSignal(kept?.draft ?? "");
-  const [labelDraft, setLabelDraft] = createSignal(kept?.labelDraft ?? "");
-  const [error, setError] = createSignal<string>();
-  onCleanup(() => {
-    const now = editing();
-    if (adding().trim() === "" && !now) return;
-    drafts.set(tab, {
-      list: untrack(() => props.list),
-      adding: adding(),
-      editing: now,
-      draft: draft(),
-      labelDraft: labelDraft(),
-    });
+  const typed = untrack(() => props.typed);
+  const { adding, setAdding, editing, setEditing } = typed;
+  const { draft, setDraft, labelDraft, setLabelDraft } = typed;
+  const { error, setError } = typed;
+  /** The tab's chat is another one: an edit was about the old chat's item, a new item's text is anyone's. */
+  const otherList = (list: number) => {
+    typed.list = list;
+    setEditing(undefined);
+    setError(undefined);
+  };
+  untrack(() => {
+    if (typed.list !== props.list) otherList(props.list);
   });
   const filtered = () =>
     props.items.length >= FILTERS_FROM || checkLabels(props.items).length > 0;
   const show = () => (filtered() ? props.show : "all");
-  let saving = false;
   let list: HTMLUListElement | undefined;
   let addField: HTMLInputElement | undefined;
   // Whether the keyboard is in this card, so a redraw never takes it from somewhere else.
@@ -447,14 +427,12 @@ function ChecklistBody(props: {
     ),
   );
 
-  // The tab's chat changed under the card: an edit or a drag was about the old chat's item, a new item's text is anyone's.
   createEffect(
     on(
       () => props.list,
-      () => {
-        setEditing(undefined);
+      (now) => {
+        otherList(now);
         order.stop();
-        setError(undefined);
         last = undefined;
         queueMicrotask(refocus);
       },
@@ -463,8 +441,8 @@ function ChecklistBody(props: {
   );
 
   const add = () => {
-    if (saving || adding().trim() === "") return;
-    saving = true;
+    if (typed.saving || adding().trim() === "") return;
+    typed.saving = true;
     const text = adding();
     const { label, list: under } = props;
     const shown = show();
@@ -472,7 +450,7 @@ function ChecklistBody(props: {
       { kind: "add", text, ...(label === undefined ? {} : { label }) },
       true,
     ).then((saved) => {
-      saving = false;
+      typed.saving = false;
       // A new item is not done, so it would be out of view, unless something else was chosen meanwhile.
       const asItWas = untrack(() => props.list === under && show() === shown);
       if (saved && asItWas && shown === "done") props.onShow("todo");
@@ -490,7 +468,7 @@ function ChecklistBody(props: {
   };
   const saveEdit = () => {
     const now = editing();
-    if (!now || saving) return;
+    if (!now || typed.saving) return;
     const [text, label] = [draft(), labelDraft()];
     const { id } = now.item;
     const relabelled = label.trim() !== now.wasLabel;
@@ -501,7 +479,7 @@ function ChecklistBody(props: {
       endEdit();
       return;
     }
-    saving = true;
+    typed.saving = true;
     void change(
       has(id)
         ? {
@@ -512,7 +490,7 @@ function ChecklistBody(props: {
           }
         : { kind: "add", text, ...(label.trim() === "" ? {} : { label }) },
     ).then((saved) => {
-      saving = false;
+      typed.saving = false;
       if (!saved || untrack(editing) !== now) return;
       if (untrack(draft) === text && untrack(labelDraft) === label) endEdit();
       // Typed on while it was saved, so the field stays with what is newer.

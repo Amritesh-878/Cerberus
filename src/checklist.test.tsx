@@ -583,6 +583,62 @@ test("what was typed and not added or saved is there again after another tab, th
   });
 });
 
+test("an item saved while another tab is shown is not in the field again, and what was typed since is", async () => {
+  for (const back of ["before", "after"]) {
+    const core = checklistCore(THREE);
+    const root = await openList(core);
+    const done = slow(core);
+    await addItem(root, "four");
+    await open(root, "coder");
+    if (back === "after") await done();
+    await open(root, "planner");
+    const add = list(root).querySelector<HTMLInputElement>(".check-add input");
+    if (back === "before") {
+      // Pressed once more, as nothing has happened yet.
+      add?.form?.requestSubmit();
+      await done();
+    }
+
+    expect(add?.value, back).toBe("");
+    expect(core.changes, back).toHaveLength(1);
+    expect(texts(root), back).toEqual(["one", "two", "three", "four"]);
+    await cleanup();
+  }
+
+  const core = checklistCore([]);
+  const root = await openList(core);
+  const done = slow(core);
+  await addItem(root, "one");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
+  if (!add) throw new Error("no field");
+  await type(add, "one more");
+  await open(root, "coder");
+  await done();
+  await open(root, "planner");
+  expect(
+    list(root).querySelector<HTMLInputElement>(".check-add input")?.value,
+  ).toBe("one more");
+});
+
+test("an edit saved while another tab is shown is over when the user is back", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  click(list(root), "Edit one");
+  await settle();
+  await type(editor(root), "still wanted");
+  // Saving it adds the item again, so a second save would make two.
+  await core.byClaude(THREE.slice(1));
+  const done = slow(core);
+  await key(editor(root), "Enter");
+
+  await open(root, "coder");
+  await done();
+  await open(root, "planner");
+
+  expect(list(root).querySelector("textarea")).toBeNull();
+  expect(texts(root)).toEqual(["two", "three", "still wanted"]);
+});
+
 test("a change by Claude never takes the keyboard from somewhere else", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
