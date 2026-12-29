@@ -153,10 +153,17 @@ pub fn run() -> ExitCode {
             command.arg("--settings").arg(&link.settings);
         }
     }
-    // An `agy` or `claude` that this one starts is not the tab's chat, so it runs plain.
-    command.env_remove(ARGS_VAR).env_remove(TAB_VAR);
+    plain_children(&mut command);
     command.args(&args);
     wrapper::start(command, "agy", "Antigravity CLI")
+}
+
+/// An `agy` or `claude` that this one starts is not the tab's chat, so it runs plain. Nor does this one speak for a
+/// Claude chat of the tab: it has no account, and reports only through its status line.
+fn plain_children(command: &mut Command) {
+    for name in [ARGS_VAR, TAB_VAR].into_iter().chain(wrapper::SPEAKS) {
+        command.env_remove(name);
+    }
 }
 
 /// One too old for the settings, or too slow to say, runs as typed, and the tab stays a shell.
@@ -205,6 +212,30 @@ mod tests {
 
     fn of(list: &[&str]) -> Typed {
         typed(&list.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn it_gets_nothing_that_speaks_for_the_tabs_claude() {
+        let mut command = Command::new("agy");
+
+        plain_children(&mut command);
+
+        let taken: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        for name in [
+            "CERBERUS_BRIDGE",
+            "CERBERUS_BRIDGE_TOKEN",
+            "CERBERUS_MESSAGES",
+        ] {
+            assert!(taken.iter().any(|n| n == name), "{name}: {taken:?}");
+        }
+        assert!(
+            !taken.iter().any(|n| n.contains("LIVE")),
+            "its status line reports through this"
+        );
     }
 
     #[test]
