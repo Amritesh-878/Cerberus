@@ -11,9 +11,14 @@ import {
 } from "solid-js";
 
 import { AgyConnectorsCard, AgySkillsCard, AgyUsageCard } from "./AgyCards";
-import { type AccountId, type Profiles, savedColor } from "./accounts";
+import {
+  type AccountId,
+  type PanelCard,
+  type Profiles,
+  savedColor,
+} from "./accounts";
 import { AccountTag } from "./AccountTag";
-import { Card, Row } from "./Cards";
+import { Card, PanelTabs, Row } from "./Cards";
 import {
   BranchIcon,
   ChecklistIcon,
@@ -52,6 +57,7 @@ import {
   type Target,
 } from "./panelFeed";
 import type { PanelState } from "./panelPrefs";
+import { PanelTabBar } from "./PanelTabs";
 import { type PrActions, PrList } from "./PrList";
 import { type RowAction, RowActions } from "./RowActions";
 import { createShiftHeld } from "./shiftHeld";
@@ -133,6 +139,27 @@ export function Panel(props: {
       dirs: tab.launch.spec.dirs ?? [],
       otherCli: otherCli(),
     };
+  };
+  const isClaude = () => props.tab?.launch.program === "claude";
+  /** The cards that apply to the shown tab, wherever they are. */
+  const cards = (): readonly PanelCard[] => [
+    "environment",
+    "changes",
+    ...(otherCli() && !isAgy()
+      ? []
+      : (["usage", "skills", "connectors"] as const)),
+    ...(isClaude() ? (["outputs", "tasks"] as const) : []),
+  ];
+  // With one of the two empty there is nothing to switch, so every card shows.
+  const split = createMemo(
+    () => new Set(cards().map((card) => props.state.tabOf(card))).size === 2,
+  );
+  const inPanel = {
+    shown: split,
+    has: (card: PanelCard) =>
+      card === "context" ||
+      !split() ||
+      props.state.tabOf(card) === props.state.tab(),
   };
   const feed = createPanelFeed(
     target,
@@ -251,320 +278,324 @@ export function Panel(props: {
   );
 
   return (
-    <aside
-      class="panel"
-      ref={(el) => {
-        aside = el;
-      }}
-      aria-label="Tab details"
-      style={{ "--panel-width": `${String(props.state.width())}px` }}
-    >
-      <PanelEdge
-        width={props.state.width()}
-        onWidth={(width) => {
-          props.state.drag(width);
+    <PanelTabs.Provider value={inPanel}>
+      <aside
+        class="panel"
+        ref={(el) => {
+          aside = el;
         }}
-        onDone={() => {
-          props.state.save();
-        }}
-      />
-      <Show when={props.overlay}>
-        <div class="panel-over-bar">
-          <span>Tab details</span>
-          <IconButton
-            label="Close the panel"
-            title="Close the panel"
-            onClick={() => {
-              props.onClose?.();
-            }}
-          >
-            <CloseIcon />
-          </IconButton>
-        </div>
-      </Show>
-      <div class="panel-cards">
-        <Show
-          when={props.tab}
-          fallback={<p class="panel-empty">Open a tab to see its details.</p>}
-        >
-          <Card
-            id="environment"
-            title="Environment"
-            state={props.state}
-            action={
-              <Show when={props.tab?.projectId != null}>
-                <IconButton
-                  size="small"
-                  class="card-action"
-                  label="Edit environment"
-                  title="Edit environment: name, folders and variables"
-                  onClick={() => {
-                    props.onEditEnvironment();
-                  }}
-                >
-                  <GearIcon />
-                </IconButton>
+        aria-label="Tab details"
+        style={{ "--panel-width": `${String(props.state.width())}px` }}
+      >
+        <PanelEdge
+          width={props.state.width()}
+          onWidth={(width) => {
+            props.state.drag(width);
+          }}
+          onDone={() => {
+            props.state.save();
+          }}
+        />
+        <Show when={props.overlay}>
+          <div class="panel-over-bar">
+            <span>Tab details</span>
+            <IconButton
+              label="Close the panel"
+              title="Close the panel"
+              onClick={() => {
+                props.onClose?.();
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </div>
+        </Show>
+        <div class="panel-cards">
+          <Show when={split() || isClaude() || isAgy()}>
+            <div class="panel-top">
+              <Show when={split()}>
+                <PanelTabBar state={props.state} dot={false} />
               </Show>
-            }
+              <Show when={isClaude() || isAgy()}>
+                <ContextCard
+                  live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
+                  liveOn={props.profiles.live}
+                  canType={props.canType}
+                  state={props.state}
+                  onCompact={() => {
+                    props.onType("/compact");
+                  }}
+                />
+              </Show>
+            </div>
+          </Show>
+          <Show
+            when={props.tab}
+            fallback={<p class="panel-empty">Open a tab to see its details.</p>}
           >
-            <Show
-              when={account()}
-              fallback={
-                <Show when={!otherCli()}>
-                  <Row icon={<PeopleIcon />} text="No account" />
-                </Show>
-              }
-            >
-              {(tabAccount) => {
-                const status = () => props.statuses.get(tabAccount().id);
-                return (
-                  <Row
-                    icon={
-                      <Show
-                        when={props.profiles.accounts.length > 1}
-                        fallback={<PeopleIcon />}
-                      >
-                        <AccountTag
-                          id={tabAccount().id}
-                          color={savedColor(props.profiles, tabAccount().id)}
-                        />
-                      </Show>
-                    }
-                    text={accountName(tabAccount().id, tabAccount().name)}
-                    detail={
-                      status()?.state === "loggedIn"
-                        ? (status()?.email ?? null)
-                        : (status()?.summary ?? "checking…")
-                    }
-                    meta={status()?.plan ?? undefined}
-                  />
-                );
-              }}
-            </Show>
-            <Show
-              when={props.tab?.launch.spec.cwd}
-              fallback={<Row icon={<FolderIcon />} text="Home folder" />}
-            >
-              {(folder) => (
-                <Row
-                  icon={<FolderIcon />}
-                  text={folderName(folder())}
-                  title={`${folder()}\nOpen in the file manager`}
-                  onClick={() => {
-                    act(openFolder(folder()));
-                  }}
-                />
-              )}
-            </Show>
-            <For each={props.tab?.launch.spec.dirs ?? []}>
-              {(dir) => (
-                <Row
-                  icon={<FolderIcon />}
-                  text={folderName(dir)}
-                  detail={branchText(changesOf(dir))}
-                  title={`${dir}\nOpen in the file manager`}
-                  onClick={() => {
-                    act(openFolder(dir));
-                  }}
-                />
-              )}
-            </For>
-            <Show when={branchText(changes())}>
-              {(branch) => <Row icon={<BranchIcon />} text={branch()} />}
-            </Show>
-            <Show when={props.checklist}>
-              {(count) => (
-                <Row
-                  icon={<ChecklistIcon />}
-                  text="Checklist"
-                  meta={count()}
-                  title="What you and Claude keep in sight for this tab"
-                  onClick={() => {
-                    props.onOpenChecklist?.();
-                  }}
-                />
-              )}
-            </Show>
-            <Show when={props.onStartTask !== undefined}>
-              <Row
-                icon={<PlusIcon />}
-                text={"Start a task…"}
-                title="Opens a coder tab with the task's prompt typed in"
-                onClick={() => {
-                  props.onStartTask?.();
-                }}
-              />
-            </Show>
-          </Card>
-          <Show when={props.tab?.launch.program === "claude"}>
-            <ContextCard
-              live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
-              liveOn={props.profiles.live}
-              canType={props.canType}
-              state={props.state}
-              onCompact={() => {
-                props.onType("/compact");
-              }}
-            />
-            <OutputsCard
-              live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
-              liveOn={props.profiles.live}
-              state={props.state}
-              opened={props.openedFile}
-              onOpenFile={props.onOpenFile}
-            />
-            <TasksCard
-              tab={props.tab?.id}
-              canType={props.canType}
-              onType={props.onType}
-              live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
-              liveOn={props.profiles.live}
-              state={props.state}
-            />
-          </Show>
-          <Show when={isAgy()}>
-            <ContextCard
-              live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
-              liveOn={props.profiles.live}
-              canType={props.canType}
-              state={props.state}
-              onCompact={() => {
-                props.onType("/compact");
-              }}
-            />
-            <AgyUsageCard
-              pool={props.live.agy}
-              liveOn={props.profiles.live}
-              warnAt={props.profiles.warnAt}
-              state={props.state}
-            />
-            <AgySkillsCard
-              folder={props.tab?.launch.spec.cwd ?? null}
-              focused={props.windowPlace.focused()}
-              state={props.state}
-            />
-            <AgyConnectorsCard
-              folder={props.tab?.launch.spec.cwd ?? null}
-              focused={props.windowPlace.focused()}
-              state={props.state}
-            />
-          </Show>
-          <Show when={!otherCli()}>
-            <UsageCard
-              profiles={props.profiles}
-              pool={props.live.pool}
-              state={props.state}
-            />
-          </Show>
-          <Card id="changes" title="Changes" state={props.state}>
-            <ChangesBody
-              tab={props.tab?.id ?? 0}
-              tabTitle={props.tabTitle}
-              worktreeActions={worktreeActions}
-              onAddFolder={addFolder()}
-              folder={props.tab?.launch.spec.cwd ?? null}
-              folders={feed.folders()}
-              prs={loadedValue(feed.prs()) ?? []}
-              isDismissed={(pr) => props.state.isDismissed(pr.key, pr.updated)}
-              actions={prActions}
-              onCreatePr={props.onCreatePr}
-              onOpenVsCode={(folder) => {
-                act(openVsCode(folder));
-              }}
-            />
-          </Card>
-          <Show when={!otherCli()}>
             <Card
-              id="skills"
-              title="Skills"
-              meta={skills()?.length ? String(skills()?.length) : undefined}
-              keepsRows={starred().length > 0}
+              id="environment"
+              title="Environment"
               state={props.state}
-            >
-              <Show
-                when={skills()}
-                fallback={
-                  <Note>{loadedError(feed.skills()) ?? "Reading…"}</Note>
-                }
-              >
-                <For each={starred()}>{skillRow}</For>
-                <Show when={starred().length > 0 && unstarred().length > 0}>
-                  <Fold
-                    class="skills-more"
-                    open={!props.state.collapsed("skills")}
-                    onToggle={() => {
-                      props.state.toggleCard("skills");
+              action={
+                <Show when={props.tab?.projectId != null}>
+                  <IconButton
+                    size="small"
+                    class="card-action"
+                    label="Edit environment"
+                    title="Edit environment: name, folders and variables"
+                    onClick={() => {
+                      props.onEditEnvironment();
                     }}
                   >
-                    {unstarred().length} more
-                  </Fold>
+                    <GearIcon />
+                  </IconButton>
                 </Show>
-                <Show when={!props.state.collapsed("skills")}>
-                  <For each={unstarred()}>{skillRow}</For>
-                </Show>
-                <Show when={skills()?.length === 0}>
-                  <Note>No skills</Note>
-                </Show>
-              </Show>
-            </Card>
-            <Card
-              id="connectors"
-              title="Connectors"
-              subtitle="MCP servers this chat loads"
-              meta={
-                connectors()?.servers.length
-                  ? `${String(connectors()?.servers.length)} configured`
-                  : undefined
               }
-              state={props.state}
             >
               <Show
-                when={connectors()}
+                when={account()}
                 fallback={
-                  <Note>{loadedError(feed.connectors()) ?? "Reading…"}</Note>
+                  <Show when={!otherCli()}>
+                    <Row icon={<PeopleIcon />} text="No account" />
+                  </Show>
                 }
               >
-                {(found) => (
-                  <>
-                    <For
-                      each={found().servers}
-                      fallback={<Note>None configured</Note>}
-                    >
-                      {(server) => (
-                        <Row
-                          icon={<PlugIcon />}
-                          text={server.name}
-                          meta={`${server.kind} · ${connectorScope(server.scope)}`}
-                        />
-                      )}
-                    </For>
-                    <For each={found().unreadable}>
-                      {(file) => <Note>Could not read {file}</Note>}
-                    </For>
-                    <Note faint>Connectors from claude.ai aren't listed</Note>
-                  </>
+                {(tabAccount) => {
+                  const status = () => props.statuses.get(tabAccount().id);
+                  return (
+                    <Row
+                      icon={
+                        <Show
+                          when={props.profiles.accounts.length > 1}
+                          fallback={<PeopleIcon />}
+                        >
+                          <AccountTag
+                            id={tabAccount().id}
+                            color={savedColor(props.profiles, tabAccount().id)}
+                          />
+                        </Show>
+                      }
+                      text={accountName(tabAccount().id, tabAccount().name)}
+                      detail={
+                        status()?.state === "loggedIn"
+                          ? (status()?.email ?? null)
+                          : (status()?.summary ?? "checking…")
+                      }
+                      meta={status()?.plan ?? undefined}
+                    />
+                  );
+                }}
+              </Show>
+              <Show
+                when={props.tab?.launch.spec.cwd}
+                fallback={<Row icon={<FolderIcon />} text="Home folder" />}
+              >
+                {(folder) => (
+                  <Row
+                    icon={<FolderIcon />}
+                    text={folderName(folder())}
+                    title={`${folder()}\nOpen in the file manager`}
+                    onClick={() => {
+                      act(openFolder(folder()));
+                    }}
+                  />
                 )}
               </Show>
+              <For each={props.tab?.launch.spec.dirs ?? []}>
+                {(dir) => (
+                  <Row
+                    icon={<FolderIcon />}
+                    text={folderName(dir)}
+                    detail={branchText(changesOf(dir))}
+                    title={`${dir}\nOpen in the file manager`}
+                    onClick={() => {
+                      act(openFolder(dir));
+                    }}
+                  />
+                )}
+              </For>
+              <Show when={branchText(changes())}>
+                {(branch) => <Row icon={<BranchIcon />} text={branch()} />}
+              </Show>
+              <Show when={props.checklist}>
+                {(count) => (
+                  <Row
+                    icon={<ChecklistIcon />}
+                    text="Checklist"
+                    meta={count()}
+                    title="What you and Claude keep in sight for this tab"
+                    onClick={() => {
+                      props.onOpenChecklist?.();
+                    }}
+                  />
+                )}
+              </Show>
+              <Show when={props.onStartTask !== undefined}>
+                <Row
+                  icon={<PlusIcon />}
+                  text={"Start a task…"}
+                  title="Opens a coder tab with the task's prompt typed in"
+                  onClick={() => {
+                    props.onStartTask?.();
+                  }}
+                />
+              </Show>
             </Card>
+            <Show when={isClaude()}>
+              <OutputsCard
+                live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
+                liveOn={props.profiles.live}
+                state={props.state}
+                opened={props.openedFile}
+                onOpenFile={props.onOpenFile}
+              />
+              <TasksCard
+                tab={props.tab?.id}
+                canType={props.canType}
+                onType={props.onType}
+                live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
+                liveOn={props.profiles.live}
+                state={props.state}
+              />
+            </Show>
+            <Show when={isAgy()}>
+              <AgyUsageCard
+                pool={props.live.agy}
+                liveOn={props.profiles.live}
+                warnAt={props.profiles.warnAt}
+                state={props.state}
+              />
+              <AgySkillsCard
+                folder={props.tab?.launch.spec.cwd ?? null}
+                focused={props.windowPlace.focused()}
+                state={props.state}
+              />
+              <AgyConnectorsCard
+                folder={props.tab?.launch.spec.cwd ?? null}
+                focused={props.windowPlace.focused()}
+                state={props.state}
+              />
+            </Show>
+            <Show when={!otherCli()}>
+              <UsageCard
+                profiles={props.profiles}
+                pool={props.live.pool}
+                state={props.state}
+              />
+            </Show>
+            <Card id="changes" title="Changes" state={props.state}>
+              <ChangesBody
+                tab={props.tab?.id ?? 0}
+                tabTitle={props.tabTitle}
+                worktreeActions={worktreeActions}
+                onAddFolder={addFolder()}
+                folder={props.tab?.launch.spec.cwd ?? null}
+                folders={feed.folders()}
+                prs={loadedValue(feed.prs()) ?? []}
+                isDismissed={(pr) =>
+                  props.state.isDismissed(pr.key, pr.updated)
+                }
+                actions={prActions}
+                onCreatePr={props.onCreatePr}
+                onOpenVsCode={(folder) => {
+                  act(openVsCode(folder));
+                }}
+              />
+            </Card>
+            <Show when={!otherCli()}>
+              <Card
+                id="skills"
+                title="Skills"
+                meta={skills()?.length ? String(skills()?.length) : undefined}
+                keepsRows={starred().length > 0}
+                state={props.state}
+              >
+                <Show
+                  when={skills()}
+                  fallback={
+                    <Note>{loadedError(feed.skills()) ?? "Reading…"}</Note>
+                  }
+                >
+                  <For each={starred()}>{skillRow}</For>
+                  <Show when={starred().length > 0 && unstarred().length > 0}>
+                    <Fold
+                      class="skills-more"
+                      open={!props.state.collapsed("skills")}
+                      onToggle={() => {
+                        props.state.toggleCard("skills");
+                      }}
+                    >
+                      {unstarred().length} more
+                    </Fold>
+                  </Show>
+                  <Show when={!props.state.collapsed("skills")}>
+                    <For each={unstarred()}>{skillRow}</For>
+                  </Show>
+                  <Show when={skills()?.length === 0}>
+                    <Note>No skills</Note>
+                  </Show>
+                </Show>
+              </Card>
+              <Card
+                id="connectors"
+                title="Connectors"
+                subtitle="MCP servers this chat loads"
+                meta={
+                  connectors()?.servers.length
+                    ? `${String(connectors()?.servers.length)} configured`
+                    : undefined
+                }
+                state={props.state}
+              >
+                <Show
+                  when={connectors()}
+                  fallback={
+                    <Note>{loadedError(feed.connectors()) ?? "Reading…"}</Note>
+                  }
+                >
+                  {(found) => (
+                    <>
+                      <For
+                        each={found().servers}
+                        fallback={<Note>None configured</Note>}
+                      >
+                        {(server) => (
+                          <Row
+                            icon={<PlugIcon />}
+                            text={server.name}
+                            meta={`${server.kind} · ${connectorScope(server.scope)}`}
+                          />
+                        )}
+                      </For>
+                      <For each={found().unreadable}>
+                        {(file) => <Note>Could not read {file}</Note>}
+                      </For>
+                      <Note faint>Connectors from claude.ai aren't listed</Note>
+                    </>
+                  )}
+                </Show>
+              </Card>
+            </Show>
+            <Show when={failed()}>
+              {(message) => <p class="panel-error">{message()}</p>}
+            </Show>
+            <Show when={props.state.reordered()}>
+              <Button
+                kind="quiet"
+                size="small"
+                class="panel-reset"
+                onClick={() => {
+                  props.state.resetOrder();
+                }}
+              >
+                Reset card order
+              </Button>
+            </Show>
           </Show>
-          <Show when={failed()}>
-            {(message) => <p class="panel-error">{message()}</p>}
-          </Show>
-          <Show when={props.state.reordered()}>
-            <Button
-              kind="quiet"
-              size="small"
-              class="panel-reset"
-              onClick={() => {
-                props.state.resetOrder();
-              }}
-            >
-              Reset card order
-            </Button>
-          </Show>
-        </Show>
-      </div>
-    </aside>
+        </div>
+      </aside>
+    </PanelTabs.Provider>
   );
 }
 

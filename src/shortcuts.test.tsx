@@ -310,7 +310,7 @@ test("rename, moving rows and a new line have no button", async () => {
   const { root } = await start();
   for (const does of [
     "Rename the focused tab or project",
-    "Move the focused tab or project",
+    "Move the focused tab, project or card",
     "New line in a message",
   ]) {
     expect(rowOf(root, does).querySelector("button")).toBeNull();

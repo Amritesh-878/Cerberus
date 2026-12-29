@@ -316,6 +316,9 @@ export function createAppModel() {
       settingsActions.settings();
     } else if (shortcut === "panel") {
       if (!inSetup) setup.panel.toggle();
+    } else if (shortcut === "projectCards" || shortcut === "sessionCards") {
+      const tab = shortcut === "projectCards" ? "project" : "session";
+      if (!inSetup) setup.panel.showTab(tab);
     } else if (shortcut === "findChat") {
       if (!inSetup) setFinding((open) => !open);
     } else if (shortcut === "sidebar") {

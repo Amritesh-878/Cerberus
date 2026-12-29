@@ -1,0 +1,72 @@
+import { For, Show } from "solid-js";
+
+import type { PanelTab } from "./accounts";
+import { dropsInto } from "./cardDrag";
+import type { PanelState } from "./panelPrefs";
+import { useKeys } from "./shortcutKeys";
+import { Button } from "./ui/Button";
+
+const TABS = [
+  ["project", "Project", "projectCards"],
+  ["session", "Session", "sessionCards"],
+] as const;
+
+/** The panel's two tabs, each also where a card is dropped to move there. */
+export function PanelTabBar(props: {
+  state: PanelState;
+  /** The Session tab holds notes or open items of the shown chat. */
+  dot: boolean;
+}) {
+  const keys = useKeys();
+  let bar: HTMLDivElement | undefined;
+  const show = (tab: PanelTab, focus: boolean) => {
+    props.state.showTab(tab);
+    if (focus)
+      bar?.querySelector<HTMLElement>(`[data-panel-tab="${tab}"]`)?.focus();
+  };
+  return (
+    <div
+      class="panel-tabs"
+      role="tablist"
+      aria-label="Cards"
+      ref={(el) => {
+        bar = el;
+      }}
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "ArrowLeft") show("project", true);
+        else if (event.key === "ArrowRight") show("session", true);
+        else return;
+        event.preventDefault();
+      }}
+    >
+      <For each={TABS}>
+        {([tab, name, shortcut]) => (
+          <Button
+            kind="quiet"
+            role="tab"
+            class="panel-tab"
+            data-panel-tab={tab}
+            classList={{ "drop-into": dropsInto(tab, props.state) }}
+            aria-selected={props.state.tab() === tab}
+            tabIndex={props.state.tab() === tab ? 0 : -1}
+            title={keys.hint(
+              tab === "project"
+                ? "What holds for the project and your accounts"
+                : "What belongs to this chat",
+              shortcut,
+            )}
+            onClick={() => {
+              show(tab, false);
+            }}
+          >
+            {name}
+            <Show when={tab === "session" && props.dot}>
+              <span class="panel-dot" role="img" aria-label="Has something" />
+            </Show>
+          </Button>
+        )}
+      </For>
+    </div>
+  );
+}

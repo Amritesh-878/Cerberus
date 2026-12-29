@@ -1857,6 +1857,52 @@ pre {
   touch-action: none;
 }
 
+.panel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1);
+}
+
+.panel-tab {
+  position: relative;
+  justify-content: center;
+  color: var(--dim);
+}
+
+.panel-tab[aria-selected="true"] {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--selected);
+}
+
+.panel-tab.drop-into {
+  color: var(--text);
+  outline: 2px solid var(--dim);
+  outline-offset: -2px;
+}
+
+.panel-dot {
+  width: 6px;
+  height: 6px;
+  margin-left: var(--space-1-half);
+  background: var(--accent);
+  border-radius: var(--radius-round);
+}
+
+/* Always in view. It scrolls with the cards rather than above them, so a scrollbar leaves both the same width. */
+.panel-top {
+  position: sticky;
+  top: calc(-1 * var(--space-2));
+  z-index: 4;
+  display: grid;
+  flex: none;
+  gap: var(--space-2);
+  order: -1;
+  padding: var(--space-2) 0;
+  margin: calc(-1 * var(--space-2)) 0;
+  background: var(--side);
+}
+
 .panel-cards {
   display: flex;
   flex: 1;
@@ -1865,6 +1911,10 @@ pre {
   min-height: 0;
   padding: var(--space-2);
   overflow-y: auto;
+}
+
+.panel-cards .card[hidden] {
+  display: none;
 }
 
 .panel-cards .card-head {

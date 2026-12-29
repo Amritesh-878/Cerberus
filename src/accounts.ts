@@ -24,7 +24,12 @@ export type PanelCard =
   | "tasks"
   | "changes"
   | "connectors"
-  | "skills";
+  | "skills"
+  | "checklist"
+  | "notes";
+
+/** The panel's two tabs: what holds for the project and the accounts, and what belongs to the shown chat. */
+export type PanelTab = "project" | "session";
 
 /** A card, or a section inside one that folds and is saved the same way but never moves. */
 export type PanelFold = PanelCard | "tokens";
@@ -42,6 +47,10 @@ export interface PanelPrefs {
   dismissed?: Partial<Record<string, string>>;
   /** The cards in the order the user dragged them to; empty keeps the built-in order. */
   order?: PanelCard[];
+  /** The cards the user took to the other tab than their first one. */
+  moved?: PanelCard[];
+  /** The tab that was open last. */
+  tab?: PanelTab | null;
 }
 
 export interface Profiles {
