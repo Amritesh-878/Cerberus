@@ -389,7 +389,7 @@ test("nothing starts or edits the tab while its chat and variables are on their 
 
   await give({ kind: "here", ended: false });
   expect(core.pty.spawned).toHaveLength(before + 1);
-  expect(lists()?.querySelector("input")).not.toBeNull();
+  expect(lists()?.querySelector("input")).toBeInstanceOf(HTMLInputElement);
   click(root, "Edit environment");
   await settle();
   expect(root.querySelector('[aria-modal="true"]')).not.toBeNull();
