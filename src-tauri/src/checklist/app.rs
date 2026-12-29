@@ -1,4 +1,4 @@
-//! The app's side of checklists: where they start, which chat each tab is on, what the page hears, and its commands.
+//! The app's side of checklists and notes: where they start, which chat each tab is on, what the page hears, and its commands.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -109,6 +109,22 @@ pub(super) fn start(
 #[tauri::command]
 pub async fn checklists_view(app: AppHandle) -> View {
     blocking(move || app.state::<Arc<Checklists>>().view()).await
+}
+
+/// The version the notes have after it.
+#[tauri::command]
+pub async fn notes_change(
+    app: AppHandle,
+    tab: TabId,
+    list: ListNo,
+    text: String,
+    version: String,
+) -> Result<String, ChecklistError> {
+    blocking(move || {
+        app.state::<Arc<Checklists>>()
+            .notes_by_user(tab, list, &text, &version)
+    })
+    .await
 }
 
 #[tauri::command]

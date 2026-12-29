@@ -32,6 +32,7 @@ use crate::bridge::deliver::{Landed, land, prefill_into};
 use crate::bridge::queue::{Pending, PendingView, Queue};
 use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
 use crate::checklist::chat::Changes;
+use crate::checklist::notes::NotesAsk;
 use crate::hidden::one_line;
 use crate::pty::SessionId;
 use crate::saved::TabId;
@@ -108,6 +109,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error.
     fn read_checklist(&self, tab: TabId) -> (String, bool);
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
+    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool);
     /// The services of the tab's own folders, or the last lines of one.
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told;
     /// Answers once a start came to something, or some seconds have passed.

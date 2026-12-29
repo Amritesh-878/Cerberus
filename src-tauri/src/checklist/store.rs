@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::checklist::book::{Book, Kept, Key};
 use crate::checklist::days::Clock;
 use crate::checklist::list::List;
+use crate::checklist::notes::Notes;
 use crate::saved::TabId;
 use crate::sessions::is_session_id;
 
@@ -48,14 +49,15 @@ pub fn load(connection: &Connection) -> rusqlite::Result<Option<Book>> {
         last: number(connection, LAST_DAY)?.unwrap_or(0),
     };
     let rows = connection
-        .prepare("SELECT chat, tab, closed, items FROM checklists")?
+        .prepare("SELECT chat, tab, closed, items, notes FROM checklists")?
         .query_map([], |row| {
             let whose: (Option<String>, Option<TabId>) = (row.get(0)?, row.get(1)?);
-            Ok((whose, row.get(2)?, row.get::<_, String>(3)?))
+            let texts: (String, String) = (row.get(3)?, row.get(4)?);
+            Ok((whose, row.get(2)?, texts))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut lists = BTreeMap::new();
-    for (whose, closed, items) in rows {
+    for (whose, closed, (items, notes)) in rows {
         let key = match whose {
             (Some(chat), None) if is_session_id(&chat) => Key::Chat(chat),
             (None, Some(tab)) => Key::Tab(tab),
@@ -67,8 +69,12 @@ pub fn load(connection: &Connection) -> rusqlite::Result<Option<Book>> {
         let Some(list) = (List { next_id, items }).restored() else {
             return Ok(None);
         };
-        let items = list.items;
-        lists.insert(key, Kept { items, closed });
+        let kept = Kept {
+            items: list.items,
+            notes: Notes::restored(&notes),
+            closed,
+        };
+        lists.insert(key, kept);
     }
     Ok(Some(Book {
         next_id,
@@ -99,8 +105,8 @@ fn write_in(tx: &Transaction<'_>, disk: &Book, book: &Book) -> rusqlite::Result<
         let items = serde_json::to_string(&kept.items)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
         tx.execute(
-            "INSERT INTO checklists (chat, tab, closed, items) VALUES (?1, ?2, ?3, ?4)",
-            params![chat, tab, kept.closed, items],
+            "INSERT INTO checklists (chat, tab, closed, items, notes) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![chat, tab, kept.closed, items, kept.notes.as_str()],
         )?;
     }
     set_number(tx, NEXT_ID, book.next_id)?;

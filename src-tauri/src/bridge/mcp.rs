@@ -18,6 +18,7 @@ use crate::bridge::wire::{
     Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
 };
 use crate::checklist::list::{MOST_ITEMS, MOST_LABEL, MOST_LABELS, MOST_TEXT};
+use crate::checklist::notes::{MOST_NOTES, NotesAsk, Rewrite};
 use crate::services::chat::{Action, MOST_LINES, Wanted};
 use crate::services::store::ServiceId;
 
@@ -28,19 +29,23 @@ const DEFAULT_WAIT_S: u64 = 600;
 
 pub const READ_CHECKLIST: &str = "read_checklist";
 pub const UPDATE_CHECKLIST: &str = "update_checklist";
+const READ_NOTES: &str = "read_notes";
+const UPDATE_NOTES: &str = "update_notes";
 const READ_SERVICES: &str = "read_services";
 const CONTROL_SERVICE: &str = "control_service";
 const ADD_SERVICE: &str = "add_service";
 
 const CHECKLIST: &str = "Cerberus runs this chat in a tab, and this chat has a checklist that the user can open beside it and edit too. It stays with this chat, also after a restart or in another tab. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
 
+const NOTES: &str = "The chat also has session notes, a short text that the user can write too. You get them again after each compaction and when the chat is resumed, so they are the place for what must not be forgotten: rules the user sets for this chat, decisions, how to run something here. Write one down with update_notes when the user asks, or when you learn something the rest of the chat depends on.";
+
 const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
 
 fn instructions(messages: bool) -> String {
     if messages {
-        format!("{CHECKLIST} {MESSAGES}")
+        format!("{CHECKLIST} {NOTES} {MESSAGES}")
     } else {
-        CHECKLIST.to_owned()
+        format!("{CHECKLIST} {NOTES}")
     }
 }
 
@@ -51,6 +56,7 @@ fn tools(messages: bool) -> Vec<Value> {
         Vec::new()
     };
     tools.extend(checklist_tools());
+    tools.extend(note_tools());
     tools.extend(service_tools());
     tools
 }
@@ -111,6 +117,31 @@ fn checklist_tools() -> Vec<Value> {
                     },
                     "remove": numbers("take off the list")
                 },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        }),
+    ]
+}
+
+fn note_tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": READ_NOTES,
+            "description": "Read this chat's session notes and their version. You get them without asking after a compaction, at a resume and when the user changed them, so call this mainly before an update.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true }
+        }),
+        json!({
+            "name": UPDATE_NOTES,
+            "description": "Rewrite this chat's session notes: what has to outlive a compaction, such as a rule the user set for this chat, a decision or a command that works here. Keep them short, a line each, and never copy files or logs into them. The text replaces all of them, so keep what still holds, the user's words above all.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "description": format!("All of the notes, at most {MOST_NOTES} characters. Empty clears them.") },
+                    "version": { "type": "string", "description": "The version of the notes you started from. Leave it out only while there are none." }
+                },
+                "required": ["text"],
                 "additionalProperties": false
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
@@ -229,7 +260,7 @@ pub struct Env {
     pub socket: Option<String>,
     pub child_token: Option<String>,
     pub config_dir: Option<PathBuf>,
-    /// Without it the chat gets only its checklist and services.
+    /// Without it the chat gets only its checklist, notes and services.
     pub messages: bool,
 }
 
@@ -254,9 +285,9 @@ impl Env {
 }
 
 /// One ask per connection to the app's bridge.
-struct Client {
-    name: String,
-    token: String,
+pub struct Client {
+    pub name: String,
+    pub token: String,
 }
 
 impl Client {
@@ -277,7 +308,7 @@ impl Client {
         out.flush()
     }
 
-    fn ask(&self, kind: AskKind) -> io::Result<Reply> {
+    pub fn ask(&self, kind: AskKind) -> io::Result<Reply> {
         let stream = self.connect()?;
         self.write_ask(&stream, kind)?;
         let mut line = String::new();
@@ -365,6 +396,9 @@ fn call_tool(
     if name == READ_CHECKLIST || name == UPDATE_CHECKLIST {
         return checklist(client, name, args);
     }
+    if name == READ_NOTES || name == UPDATE_NOTES {
+        return notes(client, name, args);
+    }
     if [READ_SERVICES, CONTROL_SERVICE, ADD_SERVICE].contains(&name) {
         return services(client, call, name, args);
     }
@@ -444,6 +478,41 @@ fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
         AskKind::UpdateChecklist { changes }
     };
     told(client, kind)
+}
+
+fn notes(client: Option<&Client>, name: &str, args: &Value) -> Value {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Update {
+        text: String,
+        version: Option<String>,
+    }
+    let Some(client) = client else {
+        return text_result(
+            "This chat was not started by Cerberus, so it has no session notes.",
+            true,
+        );
+    };
+    if name == READ_NOTES {
+        let want = NotesAsk::Read;
+        return told(client, AskKind::Notes { want });
+    }
+    if args.to_string().len() > MOST_MESSAGE {
+        let reason = format!(
+            "That is too much. Nothing was changed. Notes are at most {MOST_NOTES} characters."
+        );
+        return text_result(&reason, true);
+    }
+    // Not the reader's own error, which would quote the text.
+    let Ok(Update { text, version }) = serde_json::from_value(args.clone()) else {
+        return text_result(
+            "update_notes could not read that. Nothing was changed. It takes text (all of the notes) and version (the one you started from).",
+            true,
+        );
+    };
+    let rewrite = Rewrite { text, version };
+    let want = NotesAsk::Rewrite { rewrite };
+    told(client, AskKind::Notes { want })
 }
 
 fn told(client: &Client, kind: AskKind) -> Value {
@@ -754,6 +823,8 @@ mod tests {
                 "read_tab",
                 "read_checklist",
                 "update_checklist",
+                "read_notes",
+                "update_notes",
                 "read_services",
                 "control_service",
                 "add_service"
@@ -769,6 +840,8 @@ mod tests {
             [
                 "read_checklist",
                 "update_checklist",
+                "read_notes",
+                "update_notes",
                 "read_services",
                 "control_service",
                 "add_service"

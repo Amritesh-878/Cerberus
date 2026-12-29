@@ -6,6 +6,7 @@ pub mod files;
 pub mod helper;
 mod hooks;
 mod meters;
+mod notes;
 #[cfg(test)]
 mod replay;
 pub mod settings;
@@ -332,7 +333,10 @@ impl Live {
         );
         let hook = settings::hook_command(&core.helper, core.shell);
         let file = core.dir.join(format!("tab-{tab}.json"));
-        let written = settings::settings(command.as_deref(), &hook, theirs.as_ref());
+        let mut written = settings::settings(command.as_deref(), &hook, theirs.as_ref());
+        if let Some(hooks) = written["hooks"].as_object_mut() {
+            notes::add(hooks, &core.helper, core.shell);
+        }
         if let Err(e) = settings::write(&file, &written) {
             eprintln!("live: could not write tab {tab}'s settings: {e}");
             return None;
@@ -414,6 +418,19 @@ impl Live {
             && let Some(link) = core.state().links.get_mut(token)
         {
             link.agy = Some(hear);
+        }
+    }
+
+    /// `--settings=<file>` for a `claude` with live cards off, which still gets its notes.
+    pub fn notes_arg(&self) -> Option<String> {
+        let core = self.core.as_ref()?;
+        let file = core.dir.join("notes.json");
+        match settings::write(&file, &settings::notes_only(&core.helper, core.shell)) {
+            Ok(()) => Some(format!("--settings={}", file.display())),
+            Err(e) => {
+                eprintln!("live: could not write the settings for notes: {e}");
+                None
+            }
         }
     }
 

@@ -1,4 +1,4 @@
-//! The checklist each Claude chat keeps: changed by the user and by the chat, saved in the tabs' database.
+//! The checklist and the notes each chat keeps: changed by the user and by the chat, saved in the tabs' database.
 
 pub mod app;
 mod book;
@@ -6,6 +6,7 @@ pub mod chat;
 mod days;
 mod import;
 pub mod list;
+pub mod notes;
 mod store;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -18,6 +19,7 @@ use crate::checklist::book::{Book, Key};
 use crate::checklist::chat::Changes;
 use crate::checklist::days::Day;
 use crate::checklist::list::{Change, Item, List, ListError};
+use crate::checklist::notes::{MOST_NOTES, Moment, Notes, NotesAsk, Rewrite};
 use crate::saved::{Saved, TabId, TreeError};
 
 #[derive(Debug, thiserror::Error)]
@@ -26,11 +28,15 @@ pub enum ChecklistError {
     List(#[from] ListError),
     #[error("{0}")]
     Off(String),
-    #[error("This tab isn't saved, so it has no checklist.")]
+    #[error("This tab isn't saved, so it has no checklist and no notes.")]
     NoTab,
     #[error("This tab moved on to another chat, so nothing was changed.")]
     OtherChat,
-    #[error("The checklist could not be saved: {0}.")]
+    #[error("Notes are at most {MOST_NOTES} characters, and these have {0}.")]
+    LongNotes(usize),
+    #[error("The notes were changed meanwhile.")]
+    OtherNotes,
+    #[error("This could not be saved: {0}.")]
     NotSaved(#[from] TreeError),
 }
 
@@ -45,7 +51,10 @@ impl ChecklistError {
     fn for_chat(&self, now: &List) -> String {
         match self {
             Self::List(e) => chat::refusal(e, now),
-            Self::Off(_) | Self::NoTab | Self::OtherChat => {
+            Self::LongNotes(n) => format!(
+                "Notes are at most {MOST_NOTES} characters and these have {n}. Nothing was changed. Shorten them; what is long belongs in a file."
+            ),
+            Self::Off(_) | Self::NoTab | Self::OtherChat | Self::OtherNotes => {
                 format!("{self} Nothing was changed. Tell the user, and carry on without it.")
             }
             Self::NotSaved(_) => {
@@ -73,6 +82,21 @@ pub struct Shown {
     /// Another number once the tab shows another chat's list.
     pub list: ListNo,
     pub items: Vec<Item>,
+    pub notes: ShownNotes,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShownNotes {
+    pub text: Notes,
+    /// For the page to say which text a change was made on.
+    pub version: String,
+}
+
+impl From<Notes> for ShownNotes {
+    fn from(text: Notes) -> Self {
+        let version = text.version();
+        Self { text, version }
+    }
 }
 
 /// What the page shows at its start.
@@ -114,6 +138,8 @@ struct State {
     last_list: ListNo,
     /// What each chat was last shown, in memory only.
     seen: HashMap<Key, Vec<Item>>,
+    /// The version of the notes each chat was last given or wrote itself, in memory only.
+    given: HashMap<Key, String>,
     /// Closed tabs on their way back, whose waiting lists stay though nothing else knows them for a moment.
     coming: HashSet<TabId>,
 }
@@ -124,10 +150,16 @@ impl State {
     }
 
     fn shown(&self, tab: TabId) -> Shown {
-        let items = |book: &Book| book.items(&self.key(tab)).to_vec();
+        let key = self.key(tab);
+        let (items, notes) = self
+            .book
+            .as_ref()
+            .map(|book| (book.items(&key).to_vec(), book.notes(&key)))
+            .unwrap_or_default();
         Shown {
             list: self.at.get(&tab).map_or(0, |at| at.list),
-            items: self.book.as_ref().map(items).unwrap_or_default(),
+            items,
+            notes: notes.into(),
         }
     }
 
@@ -159,6 +191,11 @@ impl State {
         {
             self.seen.insert(to.clone(), seen);
         }
+        if let Some(given) = self.given.remove(from)
+            && whole
+        {
+            self.given.insert(to.clone(), given);
+        }
         whole
     }
 
@@ -168,7 +205,8 @@ impl State {
         let old = self.at.get(&tab).and_then(|at| at.chat.clone());
         let (waiting, next) = (Key::Tab(tab), Key::of(tab, chat.as_deref()));
         let before = self.shown(tab);
-        let there = self.book.as_ref().map_or(0, |book| book.items(&next).len());
+        let size = |state: &Self| state.book.as_ref().ok().map(|book| book.size(&next));
+        let there = size(self);
         let mut goes_on = true;
         if let Some(old) = old.filter(|old| Some(old) != chat.as_ref()) {
             let left = Key::Chat(old.clone());
@@ -189,11 +227,7 @@ impl State {
             self.last_list += 1;
             at.list = self.last_list;
         }
-        let now = self
-            .book
-            .as_ref()
-            .map_or(there, |book| book.items(&next).len());
-        let mut tabs = if now == there {
+        let mut tabs = if size(self) == there {
             Vec::new()
         } else {
             self.tabs_on(&next)
@@ -245,6 +279,7 @@ impl Checklists {
             at: HashMap::new(),
             last_list: 0,
             seen: HashMap::new(),
+            given: HashMap::new(),
             coming: HashSet::new(),
         };
         if let Tabs::Saved(tabs) = tabs {
@@ -291,6 +326,7 @@ impl Checklists {
             book,
             at,
             seen,
+            given,
             disk,
             ..
         } = state;
@@ -304,10 +340,12 @@ impl Checklists {
                 .map(|chat| chat.to_ascii_lowercase()),
         );
         book.count(&open, self.host.today());
-        seen.retain(|key, _| match key {
+        let still = |key: &Key| match key {
             Key::Chat(chat) => open.contains(chat) || book.has(key),
             Key::Tab(_) => true,
-        });
+        };
+        seen.retain(|key, _| still(key));
+        given.retain(|key, _| still(key));
         if disk == book {
             return;
         }
@@ -325,10 +363,12 @@ impl Checklists {
         let stays =
             |tab: TabId| on_disk.contains(&tab) || coming.contains(&tab) || self.host.known(tab);
         state.at.retain(|tab, _| stays(*tab));
-        state.seen.retain(|key, _| match key {
+        let still = |key: &Key| match key {
             Key::Tab(tab) => stays(*tab),
             Key::Chat(_) => true,
-        });
+        };
+        state.seen.retain(|key, _| still(key));
+        state.given.retain(|key, _| still(key));
         if let Ok(book) = &mut state.book {
             book.keep_waiting(stays);
         }
@@ -361,21 +401,20 @@ impl Checklists {
         state.coming.remove(&closed);
         let Some(tab) = tab else { return };
         state.at.remove(&closed);
-        let count =
-            |state: &State, key: &Key| state.book.as_ref().map_or(0, |book| book.items(key).len());
+        let size = |state: &State, key: &Key| state.book.as_ref().ok().map(|book| book.size(key));
         let (left, waits, shows) = (Key::Tab(closed), Key::Tab(tab), state.key(tab));
-        let before = count(&state, &shows);
+        let before = size(&state, &shows);
         // With the tab first, since a list under a closed tab's number is dropped at the next save of the tabs.
         state.hand_over(&left, &waits);
-        if count(&state, &left) > 0 {
-            // Items added to the new tab meanwhile leave it no room, so it stays where it is.
+        if state.book.as_ref().is_ok_and(|book| book.has(&left)) {
+            // What was added to the new tab meanwhile leave it no room, so it stays where it is.
             state.coming.insert(closed);
         }
         if shows != waits {
             state.hand_over(&waits, &shows);
         }
         self.settle(&mut state);
-        if count(&state, &shows) != before {
+        if size(&state, &shows) != before {
             for tab in state.tabs_on(&shows) {
                 self.host.changed(tab, &state.shown(tab));
             }
@@ -396,28 +435,145 @@ impl Checklists {
         edit: impl FnOnce(&mut List) -> Result<(), ListError>,
     ) -> Result<Vec<Item>, ChecklistError> {
         let key = state.key(tab);
-        let book = match &mut state.book {
-            Ok(book) => book,
-            Err(why) => return Err(ChecklistError::Off(why.clone())),
-        };
-        if !self.host.known(tab) {
-            return Err(ChecklistError::NoTab);
-        }
+        let book = self.book(state, tab)?;
         let mut next = book.list(&key);
         edit(&mut next)?;
         let items = next.items.clone();
         if book.items(&key) != items {
             let mut all = book.clone();
             all.put(key.clone(), next);
-            self.saved.in_db(|db| store::write(db, &state.disk, &all))?;
-            state.disk.clone_from(&all);
-            *book = all;
-            // Under the lock, so the page hears changes in the order they were made.
-            for tab in state.tabs_on(&key) {
-                self.host.changed(tab, &state.shown(tab));
-            }
+            self.save(state, &key, all)?;
         }
         Ok(items)
+    }
+
+    fn book<'a>(&self, state: &'a State, tab: TabId) -> Result<&'a Book, ChecklistError> {
+        let book = state
+            .book
+            .as_ref()
+            .map_err(|why| ChecklistError::Off(why.clone()))?;
+        if self.host.known(tab) {
+            Ok(book)
+        } else {
+            Err(ChecklistError::NoTab)
+        }
+    }
+
+    /// Writes the book with its change to `key`, and only then shows it.
+    fn save(&self, state: &mut State, key: &Key, all: Book) -> Result<(), ChecklistError> {
+        self.saved.in_db(|db| store::write(db, &state.disk, &all))?;
+        state.disk.clone_from(&all);
+        state.book = Ok(all);
+        // Under the lock, so the page hears changes in the order they were made.
+        for tab in state.tabs_on(key) {
+            self.host.changed(tab, &state.shown(tab));
+        }
+        Ok(())
+    }
+
+    /// The notes are the ones named by `version`, or there are none; else nothing is written, so no words are lost.
+    fn rewrite(
+        &self,
+        state: &mut State,
+        tab: TabId,
+        text: &str,
+        version: Option<&str>,
+    ) -> Result<Notes, ChecklistError> {
+        let key = state.key(tab);
+        let book = self.book(state, tab)?;
+        let now = book.notes(&key);
+        let next = Notes::clean(text).map_err(ChecklistError::LongNotes)?;
+        if next == now {
+            return Ok(next);
+        }
+        if !now.is_empty() && version != Some(&now.version()) {
+            return Err(ChecklistError::OtherNotes);
+        }
+        let mut all = book.clone();
+        all.put_notes(key.clone(), next.clone());
+        self.save(state, &key, all)?;
+        Ok(next)
+    }
+
+    /// `list` and `version` are what the page showed when the user wrote; the answer is the version there is now.
+    pub fn notes_by_user(
+        &self,
+        tab: TabId,
+        list: ListNo,
+        text: &str,
+        version: &str,
+    ) -> Result<String, ChecklistError> {
+        let mut state = self.state();
+        if state.book.is_ok() && state.shown(tab).list != list {
+            return Err(ChecklistError::OtherChat);
+        }
+        self.rewrite(&mut state, tab, text, Some(version))
+            .map(|notes| notes.version())
+    }
+
+    /// The answer to the tab's helper, and whether it reads as an error.
+    pub fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool) {
+        match ask {
+            NotesAsk::Read => self.notes_read_by_chat(tab),
+            NotesAsk::Rewrite { rewrite } => self.notes_by_chat(tab, rewrite),
+            NotesAsk::Due { session, moment } => {
+                let due = self.notes_due(tab, session, *moment);
+                (due.unwrap_or_default(), false)
+            }
+        }
+    }
+
+    fn notes_read_by_chat(&self, tab: TabId) -> (String, bool) {
+        let mut state = self.state();
+        let key = state.key(tab);
+        match self.book(&state, tab).map(|book| book.notes(&key)) {
+            Ok(notes) => {
+                state.given.insert(key, notes.version());
+                (notes::read(&notes), false)
+            }
+            Err(e) => (e.for_chat(&List::default()), true),
+        }
+    }
+
+    fn notes_by_chat(&self, tab: TabId, rewrite: &Rewrite) -> (String, bool) {
+        let mut state = self.state();
+        let key = state.key(tab);
+        let done = self.rewrite(&mut state, tab, &rewrite.text, rewrite.version.as_deref());
+        let (known, answer) = match done {
+            Ok(notes) => (notes.version(), (notes::written(&notes), false)),
+            Err(ChecklistError::OtherNotes) => {
+                let now = state.shown(tab).notes;
+                (now.version, (notes::outdated(&now.text), true))
+            }
+            Err(e) => return (e.for_chat(&List::default()), true),
+        };
+        state.given.insert(key, known);
+        answer
+    }
+
+    /// What Claude Code adds to the chat `session` in the tab by itself, if there is something it doesn't have.
+    fn notes_due(&self, tab: TabId, session: &str, moment: Moment) -> Option<String> {
+        let mut state = self.state();
+        let book = self.book(&state, tab).ok()?;
+        let own = Key::Chat(session.to_ascii_lowercase());
+        let key = if book.has(&own) {
+            own
+        } else {
+            // After `/clear` the tab can still be on the old chat for a moment, whose notes are not this one's.
+            let waits = state.at.get(&tab).is_none_or(|at| at.chat.is_none());
+            waits.then_some(Key::Tab(tab))?
+        };
+        let notes = book.notes(&key);
+        if notes.is_empty() {
+            state.given.remove(&key);
+            return None;
+        }
+        let version = notes.version();
+        if moment == Moment::Message && state.given.get(&key) == Some(&version) {
+            return None;
+        }
+        state.given.insert(key, version);
+        Some(notes::given(&notes, moment))
     }
 
     /// `list` is the one the page showed when the user made the change.

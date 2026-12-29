@@ -280,6 +280,7 @@ pub fn run() {
             messages::set_messages,
             checklist::app::checklists_view,
             checklist::app::checklist_change,
+            checklist::app::notes_change,
             cards::live_view,
             tokens::app::usage_tokens,
             cards::live_dismiss,

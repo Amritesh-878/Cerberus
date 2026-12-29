@@ -176,6 +176,16 @@ pub fn one_line(text: &str) -> String {
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `text` with its lines and spaces as they are, and everything hidden taken out.
+pub fn prose(text: &str) -> String {
+    let lines = text
+        .replace("\r\n", "\n")
+        .replace(['\r', '\u{2028}', '\u{2029}'], "\n");
+    marked(&lines, Kind::Prose)
+        .filter_map(|(c, hides)| (!hides).then_some(c))
+        .collect()
+}
+
 /// Control characters, and what Unicode says to draw as nothing or uses to turn text around.
 fn shows_nothing(c: char) -> bool {
     c.is_control()
@@ -303,6 +313,14 @@ mod tests {
         assert_eq!(
             codes(&tags, Kind::Prose).as_deref(),
             Some("U+E0061, U+E0062, U+E0063, U+E0064, U+E0065 and others")
+        );
+    }
+
+    #[test]
+    fn prose_loses_only_what_is_hidden() {
+        assert_eq!(
+            prose("- a\r\n\t- b\u{200B}\u{E0041}  \n\n\u{2764}\u{FE0F}\u{1b}[8m "),
+            "- a\n\t- b  \n\n\u{2764}\u{FE0F}[8m "
         );
     }
 

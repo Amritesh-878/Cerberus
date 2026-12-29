@@ -82,6 +82,10 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             let (text, error) = core.hooks.update_checklist(tab, &changes);
             Reply::Told { text, error }
         }
+        AskKind::Notes { want } => {
+            let (text, error) = core.hooks.notes(tab, &want);
+            Reply::Told { text, error }
+        }
         AskKind::ReadServices { service, lines } => {
             let (text, error) = core.hooks.read_services(tab, service, lines);
             Reply::Told { text, error }

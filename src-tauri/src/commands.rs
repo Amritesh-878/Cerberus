@@ -835,7 +835,7 @@ fn own_var(request: &SpawnRequest, name: &str) -> Option<std::ffi::OsString> {
         .or_else(|| std::env::var_os(name))
 }
 
-/// With live cards on, gives the tab its status line settings and token; off leaves the spawn as it was.
+/// Gives the tab the settings for its chat's notes and, with live cards on, its status line and token.
 fn link_live(
     live: &Live,
     accounts: &Accounts,
@@ -845,6 +845,9 @@ fn link_live(
 ) -> Option<String> {
     // An unreadable profiles file is reported elsewhere; the tab starts without live cards.
     if !accounts.load().is_ok_and(|p| p.live) {
+        if let Some(arg) = live.notes_arg() {
+            request.args.insert(0, arg);
+        }
         return None;
     }
     let cwd = std::path::Path::new(cwd);

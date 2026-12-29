@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::live::helper::{HOOK, PASS};
+use crate::live::notes;
 
 // Claude Code refuses a `--settings` file over 2 MiB, so a larger file is not one it reads either.
 const MOST_SETTINGS: u64 = 2 * 1024 * 1024;
@@ -119,8 +120,15 @@ pub(super) fn posix_quote(path: &Path) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-fn powershell_quote(path: &Path) -> String {
+pub(super) fn powershell_quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "''"))
+}
+
+/// What a tab gets with live cards off: only the hooks for its chat's notes.
+pub fn notes_only(helper: &Path, shell: Shell) -> Value {
+    let mut hooks = Map::new();
+    notes::add(&mut hooks, helper, shell);
+    json!({ "hooks": hooks })
 }
 
 /// The settings object: the hooks, and Cerberus's status line with his display keys when it has one.

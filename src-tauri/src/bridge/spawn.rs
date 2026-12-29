@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 pub const SEND_TOOL: &str = "mcp__cerberus__send_to_tab";
-/// Run without Claude Code's question: they read, touch only the list the user sees, or ask in Cerberus's own popup. Never the whole server.
-const ALLOWED_TOOLS: &str = "mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_services,mcp__cerberus__add_service";
+/// Run without Claude Code's question: they read, touch only the list and the notes the user sees, or ask in Cerberus's own popup. Never the whole server.
+const ALLOWED_TOOLS: &str = "mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_notes,mcp__cerberus__update_notes,mcp__cerberus__read_services,mcp__cerberus__add_service";
 const CONFIG_FILE: &str = "mcp.json";
 // Claude Code caps a server's call timeout at the largest 32-bit millisecond count, ~24 days.
 const CALL_TIMEOUT_MS: u64 = 2_147_483_647;
@@ -24,7 +24,7 @@ impl Server {
     pub fn prepare(data_dir: &Path) -> Self {
         let Some(helper) = helper_path() else {
             eprintln!(
-                "bridge: the cerberus-mcp helper is missing, so chats have no messages, checklist or services tools"
+                "bridge: the cerberus-mcp helper is missing, so chats have no tools for messages, the checklist, notes and services"
             );
             return Self::default();
         };
@@ -104,7 +104,7 @@ mod tests {
             args,
             [
                 "--mcp-config=/data/mcp.json",
-                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_services,mcp__cerberus__add_service,mcp__cerberus__send_to_tab",
+                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_notes,mcp__cerberus__update_notes,mcp__cerberus__read_services,mcp__cerberus__add_service,mcp__cerberus__send_to_tab",
                 "--model",
                 "opus"
             ]
@@ -124,7 +124,7 @@ mod tests {
             args,
             [
                 "--mcp-config=/data/mcp.json",
-                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_services,mcp__cerberus__add_service",
+                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_notes,mcp__cerberus__update_notes,mcp__cerberus__read_services,mcp__cerberus__add_service",
                 "--continue"
             ]
         );
