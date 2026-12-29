@@ -436,6 +436,59 @@ fn a_new_search_stops_the_last_and_close_forgets_what_was_read() {
 }
 
 #[test]
+fn a_search_starts_only_when_the_one_before_has_stopped() {
+    let fx = corpus();
+    let finder = ChatFinder::default();
+    let (sent, was_sent) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel::<()>();
+    let held = Mutex::new(may_go_on);
+    // The first search stands still where it hands over its chats.
+    finder.search(places(vec![fx.work.clone()]), "", HashMap::new, move |_| {
+        sent.send(()).unwrap();
+        let _ = held.lock().unwrap().recv();
+    });
+    was_sent.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (tx, rx) = mpsc::channel();
+
+    finder.search(places(vec![fx.work.clone()]), "", HashMap::new, move |b| {
+        let _ = tx.send(b);
+    });
+
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+    drop(go_on);
+    assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
+}
+
+#[test]
+fn only_a_chat_that_could_hold_half_of_the_words_is_read_for_a_close_match() {
+    let fx = corpus();
+    let finder = ChatFinder::default();
+    let file = transcript(&fx.work.config_dir, &fx.alive, ONE).unwrap();
+    let stamp = Stamp {
+        modified: 1,
+        len: 1,
+    };
+    let look = |query: &str| {
+        let query = Query::new(query);
+        let asked = Asked {
+            search: 0,
+            cancelled: &|| false,
+            folders: &[],
+            query: &query,
+            words: Words::of(&query),
+        };
+        finder.check(&asked, &file, stamp)
+    };
+
+    assert!(matches!(look("redirect changed"), Checked::Hit(_)));
+    assert!(matches!(look("redirect giraffe"), Checked::Could(_, could) if could == [true, false]));
+    assert!(matches!(look("redirect giraffe quokka"), Checked::Nothing));
+    assert!(matches!(look("giraffe quokka"), Checked::Nothing));
+    // In the file, but only in what a tool gave back, so the read itself says how close it is.
+    assert!(matches!(look("redirect secret"), Checked::Close(_)));
+}
+
+#[test]
 fn a_full_read_matches_the_reader_on_a_whole_chat() {
     let dir = TestDir::new();
     let home = dir.path().join("acct");
@@ -521,6 +574,19 @@ fn a_lone_early_match_shows_while_the_rest_are_still_read() {
     assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
 }
 
+/// What search number `search` gives for one chat with nothing typed.
+fn list_one(finder: &ChatFinder, search: u64, file: &Path, stamp: Stamp) -> Checked {
+    let query = Query::new("");
+    let asked = Asked {
+        search,
+        cancelled: &|| false,
+        folders: &[],
+        query: &query,
+        words: Words::of(&query),
+    };
+    finder.check(&asked, file, stamp)
+}
+
 #[test]
 fn a_chat_that_grew_after_it_was_listed_is_read_to_its_new_end() {
     let fx = corpus();
@@ -537,16 +603,9 @@ fn a_chat_that_grew_after_it_was_listed_is_read_to_its_new_end() {
         len: 0,
     };
 
-    let found = finder
-        .check(
-            (0, &|| false),
-            &file,
-            stamp,
-            &[],
-            &Query::new(""),
-            Pass::Main,
-        )
-        .unwrap();
+    let Checked::Hit(found) = list_one(&finder, 0, &file, stamp) else {
+        panic!("an empty search lists every chat");
+    };
 
     assert!(found.meta.title.is_some());
     assert!(found.meta.folder.is_some());
@@ -568,24 +627,13 @@ fn a_stopped_search_adds_nothing_to_the_cache() {
     };
     finder.current.store(5, Ordering::Release);
 
-    let stale = finder.check(
-        (4, &|| false),
-        &file,
-        stamp,
-        &[],
-        &Query::new(""),
-        Pass::Main,
+    let stale = list_one(&finder, 4, &file, stamp);
+    assert!(
+        matches!(stale, Checked::Hit(_)),
+        "it still answers its own caller"
     );
-    assert!(stale.is_some(), "it still answers its own caller");
     assert!(finder.cache().is_empty());
-    finder.check(
-        (5, &|| false),
-        &file,
-        stamp,
-        &[],
-        &Query::new(""),
-        Pass::Main,
-    );
+    list_one(&finder, 5, &file, stamp);
     assert_eq!(finder.cache().len(), 1);
 }
 
@@ -816,37 +864,6 @@ fn a_tab_that_moved_on_while_agy_listed_is_not_offered() {
 }
 
 static MOVED: AtomicBool = AtomicBool::new(false);
-
-/// Times the first list, a list from the cache, and a text search over a folder of fake accounts; prints them.
-#[test]
-#[ignore = "benchmark: FINDCHAT_BENCH_DIR=<folder of acc-*/projects> cargo test --release --lib bench_ -- --ignored --nocapture"]
-fn bench_first_list_then_search() {
-    let Some(root) = std::env::var_os("FINDCHAT_BENCH_DIR").map(std::path::PathBuf::from) else {
-        return;
-    };
-    let sources: Vec<Source> = fs::read_dir(&root)
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.join("projects").is_dir())
-        .map(|config_dir| Source {
-            account: Some(1),
-            config_dir,
-        })
-        .collect();
-    let finder = ChatFinder::default();
-    let timed = |query: &str| {
-        let started = std::time::Instant::now();
-        let found = search(&finder, sources.clone(), query, HashMap::new());
-        (started.elapsed(), found.len())
-    };
-    let (first, listed) = timed("");
-    let (again, _) = timed("");
-    let (text, matched) = timed("budget invoice");
-    println!(
-        "first list {first:?} ({listed} chats), cached list {again:?}, text search {text:?} ({matched} chats)"
-    );
-}
 
 #[test]
 fn a_chat_is_found_by_its_file_name_on_the_account_with_its_newest_copy() {

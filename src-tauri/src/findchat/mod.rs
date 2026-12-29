@@ -4,6 +4,7 @@ mod agy;
 pub mod app;
 mod fuzzy;
 pub mod read;
+mod scan;
 
 use std::cmp::Ordering as Order;
 use std::collections::HashMap;
@@ -18,7 +19,8 @@ use serde::Serialize;
 
 use crate::accounts::AccountId;
 use crate::findchat::agy::{Listed, Listing};
-use crate::findchat::read::{Meta, Query, field, folder_in, holds_all, holds_any, meta_of, read};
+use crate::findchat::read::{Meta, Query, Read, field, folder_in, meta_of, read};
+use crate::findchat::scan::Words;
 use crate::saved::TabId;
 use crate::sessions::{Cli, copy_order, is_project_of};
 
@@ -100,11 +102,29 @@ struct Matched {
     snippet: Option<String>,
 }
 
-/// Which pass reads a file: the main lists, or "Close matches" after they came up empty.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pass {
-    Main,
-    Close,
+/// What one look at a chat gave.
+enum Checked {
+    /// It is in the main lists.
+    Hit(Matched),
+    /// It is a close match, which shows only when the main lists stay empty.
+    Close(Matched),
+    /// Not all words could be in it, but these could, enough of them for a close match.
+    Could(Meta, Vec<bool>),
+    Nothing,
+}
+
+/// What a search asks of each file.
+struct Asked<'a> {
+    search: u64,
+    cancelled: &'a dyn Fn() -> bool,
+    folders: &'a [String],
+    query: &'a Query,
+    words: Words<'a>,
+}
+
+/// Whether so many of a search's words make a close match: at least half of them.
+fn is_most(words: usize, all: usize) -> bool {
+    words * 2 >= all
 }
 
 // A title or folder holding every word ranks above a chat whose words are only in its messages.
@@ -209,6 +229,8 @@ pub struct ChatFinder {
     cache: Arc<Mutex<HashMap<PathBuf, (Stamp, Meta)>>>,
     /// Antigravity's chats for this opening of the dialog.
     listing: Arc<Mutex<Option<Arc<Listing>>>>,
+    /// Held by the search that works, so the ones typed meanwhile never add up in memory or on the disk.
+    working: Arc<Mutex<()>>,
     list_agy: agy::Ask,
     wait: Duration,
 }
@@ -225,6 +247,7 @@ impl ChatFinder {
             current: Arc::default(),
             cache: Arc::default(),
             listing: Arc::default(),
+            working: Arc::default(),
             list_agy: agy::list,
             wait,
         }
@@ -367,7 +390,11 @@ impl ChatFinder {
         send: &dyn Fn(Batch),
     ) {
         let cancelled = || self.current.load(Ordering::Acquire) != search;
-        let mut files = newest_copies(list(&places.sources));
+        let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut files = newest_copies(list(&places.sources, &cancelled));
+        if cancelled() {
+            return;
+        }
         if let Some(wanted) = wanted {
             files.retain(|(path, _, _)| {
                 path.file_stem()
@@ -377,130 +404,78 @@ impl ChatFinder {
         }
         // Newest first, so the chats most likely wanted show before the rest are read.
         files.sort_by_key(|f| std::cmp::Reverse(f.2.modified));
-        let mut folders: HashMap<String, bool> = HashMap::new();
-        let mut batch = Vec::new();
-        let mut sent = Instant::now();
-        let mut found_any = false;
-        let emit = |mut chats: Vec<Found>| {
-            let open = open();
-            for chat in &mut chats {
-                chat.open_in = open.get(&chat.id).copied();
-            }
-            send(Batch::found(search, chats));
+        let asked = Asked {
+            search,
+            cancelled: &cancelled,
+            folders: &places.folders,
+            query,
+            words: Words::of(query),
         };
-        // "Close matches" are read only when nothing holds every word, so they never mix into the main list.
-        let close_pass = query.words().len() >= 2;
-        for pass in [Pass::Main, Pass::Close] {
-            if pass == Pass::Close && (found_any || !close_pass) {
-                break;
+        let mut out = Outbox::new(search, self.wait, open, send);
+        let mut found_any = false;
+        let mut later = Vec::new();
+        for file in &files {
+            if cancelled() {
+                return;
             }
-            for (path, account, stamp) in &files {
-                if cancelled() {
-                    return;
+            out.send_if_due();
+            match self.check(&asked, &file.0, file.2) {
+                Checked::Hit(hit) => {
+                    found_any = true;
+                    later.clear();
+                    out.put(file, hit);
                 }
-                // Checked on every file, so a lone early match shows while the rest are still read.
-                if !batch.is_empty() && sent.elapsed() >= self.wait {
-                    emit(std::mem::take(&mut batch));
-                    sent = Instant::now();
+                Checked::Nothing => {}
+                close => {
+                    if !found_any {
+                        later.push((file, close));
+                    }
                 }
-                let Some(hit) = self.check(
-                    (search, &cancelled),
-                    path,
-                    *stamp,
-                    &places.folders,
-                    query,
-                    pass,
-                ) else {
-                    continue;
-                };
-                let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                found_any = true;
-                let folder_exists = hit.meta.folder.as_ref().is_some_and(|f| {
-                    *folders
-                        .entry(f.clone())
-                        .or_insert_with(|| Path::new(f).is_dir())
-                });
-                batch.push(Found {
-                    id: id.to_owned(),
-                    cli: Cli::Claude,
-                    account: *account,
-                    title: hit.meta.title.unwrap_or_else(|| "Untitled chat".to_owned()),
-                    folder: hit.meta.folder,
-                    folder_exists,
-                    last: hit.meta.last.unwrap_or(stamp.modified),
-                    group: hit.group,
-                    score: hit.score,
-                    place: hit.place,
-                    marks: hit.marks,
-                    snippet: hit.snippet,
-                    open_in: None,
-                });
-                if batch.len() >= BATCH || sent.elapsed() >= self.wait {
-                    emit(std::mem::take(&mut batch));
-                    sent = Instant::now();
-                }
+            }
+        }
+        // "Close matches" come only when nothing holds every word, so they never mix into the main list.
+        for (file, close) in later {
+            if cancelled() {
+                return;
+            }
+            out.send_if_due();
+            let hit = match close {
+                Checked::Could(meta, could) => close_in(&asked, &file.0, meta, &could),
+                Checked::Hit(hit) | Checked::Close(hit) => Some(hit),
+                Checked::Nothing => None,
+            };
+            if let Some(hit) = hit {
+                out.put(file, hit);
             }
         }
         if cancelled() {
             return;
         }
-        if !batch.is_empty() {
-            emit(batch);
-        }
+        out.send_all();
         send(Batch::Done {
             search,
             searched: files.len(),
         });
     }
 
-    /// Where and how well the chat matches in this pass; a file that can't be read is skipped.
-    fn check(
-        &self,
-        (search, cancelled): (u64, &dyn Fn() -> bool),
-        path: &Path,
-        stamp: Stamp,
-        folders: &[String],
-        query: &Query,
-        pass: Pass,
-    ) -> Option<Matched> {
+    /// Where and how well the chat matches; a file that can't be read is skipped.
+    fn check(&self, asked: &Asked, path: &Path, stamp: Stamp) -> Checked {
+        let query = asked.query;
         let known = self
             .cache()
             .get(path)
             .filter(|(was, _)| *was == stamp)
             .map(|(_, meta)| meta.clone());
-        if query.is_empty()
-            && let Some(meta) = known
-        {
-            return Some(listed(meta));
-        }
-        // A name that matches needs no read of the chat, once an earlier search has its title.
-        if pass == Pass::Main
-            && let Some(hit) = known.as_ref().and_then(|meta| by_name(meta, query))
-        {
-            return Some(hit);
-        }
-        let meta = match known {
-            Some(meta) => meta,
-            None => {
-                // Only the ends of the file, so listing a chat never reads all of it.
-                let quick = meta_at(path, folders, cancelled).ok()?;
-                let mut cache = self.cache();
-                // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
-                if self.current.load(Ordering::Acquire) == search {
-                    cache.insert(path.to_path_buf(), (stamp, quick.clone()));
-                }
-                quick
-            }
+        // Only the ends of the file, so listing a chat never reads all of it.
+        let Some(meta) = known.or_else(|| self.first_look(asked, path, stamp)) else {
+            return Checked::Nothing;
         };
         if query.is_empty() {
-            return Some(listed(meta));
+            return Checked::Hit(listed(meta));
         }
-        if pass == Pass::Main
-            && let Some(hit) = by_name(&meta, query)
-        {
-            return Some(hit);
+        // A name that matches needs no read of the chat.
+        if let Some(hit) = by_name(&meta, query) {
+            return Checked::Hit(hit);
         }
         // One letter is for names only; message text is searched from two letters on.
         if query
@@ -510,39 +485,163 @@ impl ChatFinder {
             .sum::<usize>()
             < 2
         {
-            return None;
+            return Checked::Nothing;
         }
-        let bytes = fs::read(path).ok()?;
-        // Most files lack a word, and these checks are far cheaper than parsing their records.
-        let folder = meta.folder.as_deref();
-        let could = match pass {
-            Pass::Main => holds_all(&bytes, folder, query),
-            Pass::Close => holds_any(&bytes, folder, query),
+        // Most files lack a word, and this look is far cheaper than parsing their records.
+        let could = fs::File::open(path).and_then(|file| {
+            let folder = meta.folder.as_deref();
+            asked.words.could_be_in(file, folder, asked.cancelled)
+        });
+        let Ok(Some(could)) = could else {
+            return Checked::Nothing;
         };
-        if !could {
-            return None;
+        let all = could.len();
+        let possible = could.iter().filter(|&&could| could).count();
+        if possible < all {
+            return if possible > 0 && is_most(possible, all) {
+                Checked::Could(meta, could)
+            } else {
+                Checked::Nothing
+            };
         }
-        let found = read(&bytes, folder, query, cancelled)?;
-        let words = usize::try_from(found.rank.words).unwrap_or(usize::MAX);
-        let all = query.words().len();
-        match pass {
-            Pass::Main if words == all => {
-                Some(by_text(meta, found.snippet, found.rank.exact, query))
-            }
-            Pass::Close if words < all && words * 2 >= all => {
-                let snippet_marks = found.snippet.as_deref().map(|s| field(s, query).marks);
-                Some(Matched {
-                    meta,
-                    group: Group::Close,
-                    score: found.rank.words * 100 + found.rank.exact,
-                    place: Place::Text,
-                    marks: snippet_marks.unwrap_or_default(),
-                    snippet: found.snippet,
-                })
-            }
-            _ => None,
+        let Some(found) = read_at(asked, path, &meta, &could) else {
+            return Checked::Nothing;
+        };
+        if usize::try_from(found.rank.words) == Ok(all) {
+            return Checked::Hit(by_text(meta, found.snippet, found.rank.exact, query));
+        }
+        close_match(meta, found, query).map_or(Checked::Nothing, Checked::Close)
+    }
+
+    /// The list fields of a chat not seen before, kept until the dialog closes.
+    fn first_look(&self, asked: &Asked, path: &Path, stamp: Stamp) -> Option<Meta> {
+        let meta = meta_at(path, asked.folders, asked.cancelled).ok()?;
+        let mut cache = self.cache();
+        // Under the lock `close` clears with, so a search it stopped can't refill the cache after.
+        if self.current.load(Ordering::Acquire) == asked.search {
+            cache.insert(path.to_path_buf(), (stamp, meta.clone()));
+        }
+        Some(meta)
+    }
+}
+
+/// Collects a search's chats and sends them on in batches.
+struct Outbox<'a> {
+    search: u64,
+    wait: Duration,
+    open: &'a dyn Fn() -> HashMap<String, TabId>,
+    send: &'a dyn Fn(Batch),
+    batch: Vec<Found>,
+    sent: Instant,
+    /// Which folders are still there, each asked once.
+    folders: HashMap<String, bool>,
+}
+
+impl<'a> Outbox<'a> {
+    fn new(
+        search: u64,
+        wait: Duration,
+        open: &'a dyn Fn() -> HashMap<String, TabId>,
+        send: &'a dyn Fn(Batch),
+    ) -> Self {
+        Self {
+            search,
+            wait,
+            open,
+            send,
+            batch: Vec::new(),
+            sent: Instant::now(),
+            folders: HashMap::new(),
         }
     }
+
+    fn put(&mut self, (path, account, stamp): &Transcript, hit: Matched) {
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+            return;
+        };
+        let folder_exists = hit.meta.folder.as_ref().is_some_and(|f| {
+            *self
+                .folders
+                .entry(f.clone())
+                .or_insert_with(|| Path::new(f).is_dir())
+        });
+        self.batch.push(Found {
+            id: id.to_owned(),
+            cli: Cli::Claude,
+            account: *account,
+            title: hit.meta.title.unwrap_or_else(|| "Untitled chat".to_owned()),
+            folder: hit.meta.folder,
+            folder_exists,
+            last: hit.meta.last.unwrap_or(stamp.modified),
+            group: hit.group,
+            score: hit.score,
+            place: hit.place,
+            marks: hit.marks,
+            snippet: hit.snippet,
+            open_in: None,
+        });
+        if self.batch.len() >= BATCH {
+            self.send_all();
+        }
+        self.send_if_due();
+    }
+
+    /// Asked before every file, so a lone early match shows while the rest are still read.
+    fn send_if_due(&mut self) {
+        if self.sent.elapsed() >= self.wait {
+            self.send_all();
+        }
+    }
+
+    fn send_all(&mut self) {
+        if self.batch.is_empty() {
+            return;
+        }
+        let open = (self.open)();
+        for chat in &mut self.batch {
+            chat.open_in = open.get(&chat.id).copied();
+        }
+        (self.send)(Batch::found(self.search, std::mem::take(&mut self.batch)));
+        self.sent = Instant::now();
+    }
+}
+
+/// Reads a chat's messages for the words that `could` be in it.
+fn read_at(asked: &Asked, path: &Path, meta: &Meta, could: &[bool]) -> Option<Read> {
+    let file = fs::File::open(path).ok()?;
+    let words = (&asked.words, could);
+    read(
+        file,
+        meta.folder.as_deref(),
+        asked.query,
+        words,
+        asked.cancelled,
+    )
+    .ok()?
+}
+
+/// A close match in a chat that lacks some of the words.
+fn close_in(asked: &Asked, path: &Path, meta: Meta, could: &[bool]) -> Option<Matched> {
+    let found = read_at(asked, path, &meta, could)?;
+    close_match(meta, found, asked.query)
+}
+
+/// A chat with at least half of the words but not all, which is a close match.
+fn close_match(meta: Meta, found: Read, query: &Query) -> Option<Matched> {
+    let words = usize::try_from(found.rank.words).ok()?;
+    let all = query.words().len();
+    if words == 0 || words >= all || !is_most(words, all) {
+        return None;
+    }
+    let marks = found.snippet.as_deref().map(|s| field(s, query).marks);
+    Some(Matched {
+        meta,
+        group: Group::Close,
+        score: found.rank.words * 100 + found.rank.exact,
+        place: Place::Text,
+        marks: marks.unwrap_or_default(),
+        snippet: found.snippet,
+    })
 }
 
 /// A chat listed with nothing typed: newest first, nothing marked.
@@ -598,7 +697,7 @@ pub struct Held {
 
 /// The account and tab that have the chat with this id, or `None` when no account folder holds it.
 pub fn holder(sources: &[Source], id: &str, open: &HashMap<String, TabId>) -> Option<Held> {
-    let (_, account, _) = list(sources)
+    let (_, account, _) = list(sources, &|| false)
         .into_iter()
         .filter(|(path, _, _)| {
             path.file_stem()
@@ -631,7 +730,7 @@ pub fn session_id_in(text: &str) -> Option<String> {
 fn meta_at(path: &Path, folders: &[String], cancelled: &dyn Fn() -> bool) -> std::io::Result<Meta> {
     let mut file = fs::File::open(path)?;
     let len = file.metadata()?.len();
-    let mut meta = meta_of(&mut file, len)?;
+    let mut meta = meta_of(&mut file, len, cancelled)?;
     let Some(project) = path.parent().and_then(Path::file_name) else {
         return Ok(meta);
     };
@@ -668,14 +767,17 @@ fn newest_copies(files: Vec<Transcript>) -> Vec<Transcript> {
     newest.into_values().collect()
 }
 
-/// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp.
-fn list(sources: &[Source]) -> Vec<Transcript> {
+/// Every `projects/<folder>/<id>.jsonl` of every source, with its account and stamp; cut short once it is cancelled.
+fn list(sources: &[Source], cancelled: &dyn Fn() -> bool) -> Vec<Transcript> {
     let mut files = Vec::new();
     for source in sources {
         let Ok(folders) = fs::read_dir(source.config_dir.join("projects")) else {
             continue;
         };
         for folder in folders.flatten().filter(|e| e.path().is_dir()) {
+            if cancelled() {
+                return files;
+            }
             let Ok(chats) = fs::read_dir(folder.path()) else {
                 continue;
             };
@@ -710,5 +812,7 @@ fn list(sources: &[Source]) -> Vec<Transcript> {
     files
 }
 
+#[cfg(test)]
+mod bench;
 #[cfg(test)]
 mod tests;
