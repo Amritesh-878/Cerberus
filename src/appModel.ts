@@ -79,6 +79,7 @@ export function createAppModel() {
   const messaging = createMessaging();
   const checklists = createChecklists();
   tabs.whenClosed(checklists.forget);
+  tabs.saveFirst(checklists.notesSaved);
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
   const reopening = createReopen(setup, tabs);

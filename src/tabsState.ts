@@ -145,12 +145,13 @@ export function createTabs(
   let lastSave: Promise<void> = saving;
   // The closed tabs the core was last told can still come back.
   let coreKeeps: readonly TabId[] = [];
+  let savedFirst: () => Promise<void> = () => Promise.resolve();
   const save = (current: Tree) => {
     if (!untrack(restored) || untrack(treeError) !== undefined) return;
     const next = toSaved(current);
     const closed = closedTabs.ids();
     coreKeeps = closed;
-    lastSave = saving.then(() => saveTree(next, closed));
+    lastSave = saving.then(savedFirst).then(() => saveTree(next, closed));
     saving = lastSave.then(
       () => {
         setCallError(undefined);
@@ -618,6 +619,10 @@ export function createTabs(
         !onRemoved(id)
         ? id
         : undefined;
+    },
+    /** What the core must have before it hears that a tab is gone, since it takes nothing for one after that. */
+    saveFirst: (saved: () => Promise<void>) => {
+      savedFirst = saved;
     },
     whenClosed: (forget: (id: TabId) => void) => {
       closeHooks.push(forget);

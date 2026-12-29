@@ -1309,6 +1309,36 @@ test("Keep mine saves the user's words also when they are the ones from before C
   expect(notes(root).value).toBe("one");
 });
 
+test("a tab closed right after a word tells the core so once the word is saved", async () => {
+  const core = checklistCore([]);
+  const order: string[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    notes_change: async (args: unknown) => {
+      const version = await core.core.notes_change(args);
+      order.push("notes");
+      return version;
+    },
+    tree_save: () => {
+      order.push("tabs");
+    },
+  });
+  await open(root, "planner");
+  order.length = 0;
+  const done = slow(core);
+  await type(notes(root), "last words");
+
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settle();
+  await settle();
+  expect(cardOf(root, "notes")?.textContent).not.toContain("last words");
+  expect(order).toEqual([]);
+  await done();
+
+  expect(core.written).toEqual(["last words"]);
+  expect(order).toEqual(["notes", "tabs"]);
+});
+
 test("Claude taking its change back ends the question and saves the user's words", async () => {
   const core = checklistCore([], { notes: "one" });
   const root = await openNotes(core);
