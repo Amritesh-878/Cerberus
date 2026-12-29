@@ -101,19 +101,6 @@ export function checkAfter(
   return at === -1 ? null : (rest[at + 1]?.id ?? null);
 }
 
-/** Where one step up or down puts an item: in front of which one, `null` for the end, or nothing at either end. */
-export function checkNudge(
-  items: readonly CheckItem[],
-  id: number,
-  step: 1 | -1,
-): number | null | undefined {
-  const at = items.findIndex((item) => item.id === id);
-  if (at === -1) return undefined;
-  if (step === -1) return items[at - 1]?.id;
-  if (at + 1 >= items.length) return undefined;
-  return items[at + 2]?.id ?? null;
-}
-
 /** The checklist of each tab's chat, kept current from the core's `checklist` event. */
 export function createChecklists() {
   const [view, setView] = createStore<ChecklistsView>({

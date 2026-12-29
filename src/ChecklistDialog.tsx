@@ -15,7 +15,6 @@ import {
   checkCount,
   type CheckItem,
   checkLabels,
-  checkNudge,
   type CheckShow,
   checkShown,
   nothingShown,
@@ -23,6 +22,7 @@ import {
 import { DiscardAsk } from "./DiscardAsk";
 import { CloseIcon, EditIcon, GripIcon } from "./icons";
 import { moveStep } from "./keys";
+import { createListDrag, type Mark, nudge } from "./listDrag";
 import { type TabDragEvents, tabDrag } from "./tabDrag";
 import type { TabId } from "./tree";
 import { Actions } from "./ui/Ask";
@@ -30,8 +30,6 @@ import { Button, IconButton } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import { Dialog } from "./ui/Dialog";
 import { Input, Note, TextArea } from "./ui/Form";
-
-type Mark = "before" | "after";
 
 /** A row's own button, so the focus can go back to it when the row is redrawn or gone. */
 type Control = "move" | "edit" | "remove" | "tick";
@@ -301,7 +299,6 @@ export function ChecklistDialog(props: {
   const [labelDraft, setLabelDraft] = createSignal("");
   const [error, setError] = createSignal<string>();
   const [discarding, setDiscarding] = createSignal(false);
-  const [drag, setDrag] = createSignal<{ id: number; before: number | null }>();
   let saving = false;
   let list: HTMLUListElement | undefined;
   let addField: HTMLInputElement | undefined;
@@ -394,7 +391,7 @@ export function ChecklistDialog(props: {
       () => props.list,
       () => {
         setEditing(undefined);
-        setDrag(undefined);
+        order.stop();
         setError(undefined);
         if (adding().trim() === "") setDiscarding(false);
         last = undefined;
@@ -480,20 +477,6 @@ export function ChecklistDialog(props: {
     else props.onClose();
   };
 
-  /** In front of the item whose upper half is below `y`; `null` is the end. */
-  const spotAt = (y: number): number | null => {
-    const all = [...(list?.querySelectorAll<HTMLElement>("[data-item]") ?? [])];
-    const found = all.find((row) => {
-      const box = row.getBoundingClientRect();
-      return y < box.top + box.height / 2;
-    });
-    return found ? Number(found.dataset.item) : null;
-  };
-  /** Whether dropping there changes the order of what is shown. */
-  const moves = (id: number, before: number | null) => {
-    const at = rows().findIndex((item) => item.id === id);
-    return before !== id && before !== (rows()[at + 1]?.id ?? null);
-  };
   /** `null` is the end of what is shown, which may not be the list's. */
   const move = (id: number, before: number | null) => {
     const others = rows().filter((item) => item.id !== id);
@@ -503,25 +486,7 @@ export function ChecklistDialog(props: {
       before: before ?? checkAfter(props.items, id, others.at(-1)?.id),
     });
   };
-  const dragOf = (id: number): TabDragEvents => ({
-    move: (_, y) => setDrag({ id, before: spotAt(y) }),
-    drop: (_, y) => {
-      setDrag(undefined);
-      const before = spotAt(y);
-      if (moves(id, before)) move(id, before);
-    },
-    cancel: () => {
-      setDrag(undefined);
-    },
-  });
-  const markOf = (id: number): Mark | undefined => {
-    const now = drag();
-    if (!now || !moves(now.id, now.before)) return undefined;
-    if (now.before === id) return "before";
-    return now.before === null && rows().at(-1)?.id === id
-      ? "after"
-      : undefined;
-  };
+  const order = createListDrag({ rows, list: () => list, move });
 
   const ticked = () => props.items.filter((item) => item.done);
   return (
@@ -578,7 +543,7 @@ export function ChecklistDialog(props: {
               if (step === undefined || !row) return;
               event.preventDefault();
               const id = Number(row.dataset.item);
-              const before = checkNudge(rows(), id, step);
+              const before = nudge(rows(), id, step);
               if (before !== undefined) move(id, before);
             }}
           >
@@ -589,9 +554,9 @@ export function ChecklistDialog(props: {
                   fallback={
                     <ItemRow
                       item={item}
-                      mark={markOf(item.id)}
-                      dragging={drag()?.id === item.id}
-                      drag={dragOf(item.id)}
+                      mark={order.markOf(item.id)}
+                      dragging={order.dragged() === item.id}
+                      drag={order.eventsOf(item.id)}
                       onTick={(done) =>
                         change({ kind: "tick", id: item.id, done })
                       }

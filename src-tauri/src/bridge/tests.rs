@@ -1499,6 +1499,43 @@ fn a_restart_keeps_the_new_runs_send_that_beat_its_hello() {
 }
 
 #[test]
+fn what_waits_for_a_tab_that_started_again_outlives_its_old_program() {
+    let mut world = World::new("2.1.317");
+    let old = world.tabs[&2].ticket.token.clone();
+    world.helper(2).send_to_tab("1", "from the old run");
+    world.waiting();
+    // The new program is linked before the old one has ended, as a restart does it.
+    let dir = world.tabs[&2].dir.clone();
+    let socket = world.tabs[&2].socket.clone();
+    let ticket = world.bridge.register(2, Path::new("acc-b"), true).unwrap();
+    let _again = Helper::start(&ticket, Some(&socket), Some(&dir));
+    world.until(|state| state.links.values().filter(|l| l.hello.is_some()).count() == 4);
+    world.helper(1).send_to_tab("2", "for the new run");
+    world.until(|state| state.queue.views().len() == 2);
+
+    world.bridge.closed(&old);
+
+    let pending = world.bridge.snapshot().pending;
+    let left: Vec<_> = pending.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(left, ["for the new run"]);
+}
+
+#[test]
+fn accounts_are_told_apart_by_the_folders_rule_of_the_accounts() {
+    let world = World::new("2.1.317");
+    let core = world.bridge.0.as_ref().unwrap();
+    let dir = std::env::temp_dir().join("cerberus-same");
+    let slashed = PathBuf::from(format!("{}/", dir.display()));
+    for (tab, home) in [(20, &dir), (21, &slashed)] {
+        world.bridge.register(tab, home, true).unwrap();
+    }
+
+    let state = core.state();
+    let home_of = |tab| &state.links.values().find(|l| l.tab == tab).unwrap().home;
+    assert_eq!(home_of(20), home_of(21));
+}
+
+#[test]
 fn a_program_with_the_tabs_token_cannot_send_words_as_its_address() {
     let world = World::new("2.1.317");
     let core = world.bridge.0.as_ref().unwrap();

@@ -21,6 +21,8 @@ export interface ServiceRow {
   shell: string | null;
   startWithApp: boolean;
   restart: boolean;
+  /** Its row is one line, without its address. */
+  small: boolean;
   /** Why the last start failed. */
   problem: string | null;
 }
@@ -210,6 +212,21 @@ export function serviceCommand(id: ServiceId): Promise<string> {
 
 export function openServiceUrl(id: ServiceId): Promise<void> {
   return invoke("service_open_url", { id });
+}
+
+/** Puts a service in front of `before`; `null` is the end. */
+export function moveService(
+  id: ServiceId,
+  before: ServiceId | null,
+): Promise<ServicesView> {
+  return invoke("service_move", { id, before });
+}
+
+export function shrinkService(
+  id: ServiceId,
+  small: boolean,
+): Promise<ServicesView> {
+  return invoke("service_shrink", { id, small });
 }
 
 export function foldServices(folded: boolean): Promise<ServicesView> {

@@ -34,6 +34,7 @@ const TUNNEL: ServiceRow = {
   shell: null,
   startWithApp: true,
   restart: true,
+  small: false,
   problem: null,
 };
 
@@ -78,6 +79,17 @@ function servicesCore() {
       service_restart: record("service_restart"),
       service_remove: record("service_remove"),
       services_fold: record("services_fold", { ...VIEW, folded: true }),
+      service_move: (args: unknown) => {
+        calls.push({ cmd: "service_move", args });
+        const [first, second, third] = VIEW.services;
+        return { ...VIEW, services: [second, first, third] };
+      },
+      service_shrink: (args: unknown) => {
+        calls.push({ cmd: "service_shrink", args });
+        const small = field(args, "small") as boolean;
+        const rest = VIEW.services.slice(1);
+        return { ...VIEW, services: [{ ...TUNNEL, small }, ...rest] };
+      },
       service_command: record("service_command", "npm run dev -- --port 9"),
       service_watch: record("service_watch", 7),
       service_unwatch: record("service_unwatch", null),
@@ -527,4 +539,69 @@ test("the rail's dot and summary for a set of services", () => {
   expect(
     servicesSummary([row("starting"), row("crashed"), row("restarting")]),
   ).toBe("0 of 3 running, 1 crashed, 1 restarting, 1 starting");
+});
+
+test("a minimized service is one line, and its arrow brings the address back", async () => {
+  const { core, of } = servicesCore();
+  const root = await renderApp(() => SAVED, core);
+  await settle();
+  expect(rows(root)[0]).toBe(
+    "tunnel running fake-words-here.trycloudflare.com,Copy",
+  );
+
+  click(row(root, "tunnel"), "Minimize tunnel");
+  await settle();
+
+  expect(of("service_shrink")).toEqual([{ id: 1, small: true }]);
+  expect(rows(root)[0]).toBe("tunnel running");
+  click(row(root, "tunnel"), "Expand tunnel");
+  await settle();
+  expect(of("service_shrink")[1]).toEqual({ id: 1, small: false });
+  expect(rows(root)[0]).toContain("fake-words-here");
+});
+
+test("a service is dragged or stepped to another place, and the drop opens nothing", async () => {
+  const { core, of } = servicesCore();
+  const root = await renderApp(() => SAVED, core);
+  await settle();
+  const all = ["tunnel", "api", "docs"].map((name) => row(root, name));
+  all.forEach((el, at) => {
+    el.getBoundingClientRect = () => new DOMRect(0, at * 30, 200, 30);
+  });
+  const name = all[0]?.querySelector<HTMLElement>(".service-name");
+  if (!name) throw new Error("no name");
+  name.setPointerCapture = () => undefined;
+  name.hasPointerCapture = () => false;
+  const at = (type: string, y: number) =>
+    name.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 1,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        clientY: y,
+      }),
+    );
+
+  at("pointerdown", 10);
+  at("pointermove", 70);
+  expect(all[2]?.classList.contains("drop-before")).toBe(true);
+  at("pointerup", 70);
+  name.click();
+  await settle();
+  expect(of("service_move")).toEqual([{ id: 1, before: 3 }]);
+  const order = rows(root).map((text) => text.split(" ")[0]);
+  expect(order).toEqual(["api", "tunnel", "docs"]);
+  expect(of("service_watch")).toEqual([]);
+
+  const step = (key: string) =>
+    name.dispatchEvent(
+      new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }),
+    );
+  step("ArrowUp");
+  step("ArrowDown");
+  expect(of("service_move").slice(1)).toEqual([
+    { id: 1, before: 2 },
+    { id: 1, before: null },
+  ]);
 });

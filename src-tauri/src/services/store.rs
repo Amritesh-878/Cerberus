@@ -58,6 +58,9 @@ pub struct Service {
     pub start_with_app: bool,
     #[serde(default = "on")]
     pub restart: bool,
+    /// Its row in the sidebar is one line, without its address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub small: bool,
 }
 
 fn on() -> bool {
@@ -124,6 +127,27 @@ pub struct Saved {
 }
 
 impl Saved {
+    /// Puts a service in front of another one, or at the end.
+    pub fn put_before(
+        &mut self,
+        id: ServiceId,
+        before: Option<ServiceId>,
+    ) -> Result<(), StoreError> {
+        let at = |services: &[Service], id| services.iter().position(|s| s.id == id);
+        let from = at(&self.services, id).ok_or(StoreError::Gone)?;
+        // In front of itself is where it is.
+        if before == Some(id) {
+            return Ok(());
+        }
+        let service = self.services.remove(from);
+        // One that was removed meanwhile leaves the end.
+        let to = before
+            .and_then(|before| at(&self.services, before))
+            .unwrap_or(self.services.len());
+        self.services.insert(to, service);
+        Ok(())
+    }
+
     /// Checks a draft against the others; `editing` is the service being changed, if any.
     pub fn checked(
         &self,
@@ -156,6 +180,9 @@ impl Saved {
             shell: draft.shell.clone().filter(|s| !s.is_empty()),
             start_with_app: draft.start_with_app,
             restart: draft.restart,
+            small: editing
+                .and_then(|id| self.services.iter().find(|s| s.id == id))
+                .is_some_and(|s| s.small),
         })
     }
 }
