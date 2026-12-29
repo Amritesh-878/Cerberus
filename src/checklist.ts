@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
+import { createNotesEditor, type NotesEditor } from "./notesEditor";
 import type { TabId } from "./tree";
 
 export interface CheckItem {
@@ -55,13 +56,6 @@ export interface CheckDraft {
   labelDraft: string;
 }
 
-/** Notes typed and not saved, with the version they were made on. */
-export interface NotesDraft {
-  text: string;
-  saved: string;
-  version: string;
-}
-
 interface ChecklistsView {
   lists: Record<TabId, ShownList>;
   /** An old file was set aside. */
@@ -77,16 +71,6 @@ export function changeChecklist(
   change: CheckChange,
 ): Promise<void> {
   return invoke("checklist_change", { tab, list, change });
-}
-
-/** The notes' version after the change; refused when they are not the ones named by `version`, so no words are lost. */
-export function changeNotes(
-  tab: TabId,
-  list: number,
-  text: string,
-  version: string,
-): Promise<string> {
-  return invoke("notes_change", { tab, list, text, version });
 }
 
 /** What the card says at its end: "3 of 7". */
@@ -207,20 +191,41 @@ export function createChecklists() {
     });
   });
   const checkDrafts = new Map<TabId, CheckDraft>();
-  const notesDrafts = new Map<TabId, NotesDraft>();
+  const notesEditors = new Map<TabId, NotesEditor>();
+  const notesSaves = new Set<Promise<void>>();
+  const notes = (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES;
+  const list = (tab: TabId): number => view.lists[tab]?.list ?? 0;
   return {
     checkDrafts,
-    notesDrafts,
+    notesEditor: (tab: TabId): NotesEditor => {
+      const editor =
+        notesEditors.get(tab) ??
+        createNotesEditor(
+          tab,
+          // Read out here, since the store changes the notes it holds rather than giving new ones.
+          () => ({ list: list(tab), notes: { ...notes(tab) } }),
+          (saving) => {
+            notesSaves.add(saving);
+            void saving.then(() => notesSaves.delete(saving));
+          },
+        );
+      notesEditors.set(tab, editor);
+      return editor;
+    },
+    /** Once every save of notes under way has ended, well or not. */
+    notesSaved: async (): Promise<void> => {
+      await Promise.all(notesSaves);
+    },
     /** Drops what was typed for a closed tab. */
     forget: (tab: TabId) => {
       checkDrafts.delete(tab);
-      notesDrafts.delete(tab);
+      notesEditors.delete(tab);
     },
-    notes: (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES,
+    notes,
     byHand: (tab: TabId): boolean => view.lists[tab]?.byHand === true,
     items: (tab: TabId): readonly CheckItem[] => view.lists[tab]?.items ?? [],
     /** Which list that is, for a change to name; 0 is a new tab's first. */
-    list: (tab: TabId): number => view.lists[tab]?.list ?? 0,
+    list,
     show,
     setShow,
     label: (tab: TabId) => labels().get(tab)?.label,

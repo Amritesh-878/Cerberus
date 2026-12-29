@@ -1,5 +1,5 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { Profiles } from "./accounts";
 import type { CheckChange, CheckItem, Notes } from "./checklist";
@@ -17,7 +17,10 @@ import {
 } from "./harness";
 import type { SavedTab, SavedTree } from "./saved";
 
-afterEach(cleanup);
+afterEach(async () => {
+  vi.useRealTimers();
+  await cleanup();
+});
 
 const FOLDER = String.raw`C:\code\alpha`;
 
@@ -142,12 +145,17 @@ function checklistCore(
           field(args, "list") !== list
         )
           throw new Error("The notes were changed meanwhile.");
+        const asked = list;
         await held;
         if (refuse !== undefined) throw new Error(refuse);
-        notes = noted(String(field(args, "text")));
-        written.push(notes.text);
-        await tell(items);
-        return notes.version;
+        const next = noted(String(field(args, "text")));
+        written.push(next.text);
+        // The answer can come after the tab went on to another chat, whose notes these are not.
+        if (list === asked) {
+          notes = next;
+          await tell(items);
+        }
+        return next.version;
       },
       checklist_change: async (args: unknown) => {
         const change = field(args, "change") as CheckChange;
@@ -1050,7 +1058,32 @@ function notes(root: HTMLElement): HTMLTextAreaElement {
   return found;
 }
 
-const saved = () => new Promise((resolve) => setTimeout(resolve, 450));
+/** Opens the planner on a clock that only `saved` moves on. */
+async function openNotes(core: ReturnType<typeof checklistCore>) {
+  const root = await openList(core);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  return root;
+}
+
+/** Past the pause after which typed notes are saved. */
+async function saved(): Promise<void> {
+  vi.advanceTimersByTime(450);
+  await settle();
+}
+
+/** A slow save, and what ends it. */
+function slow(core: ReturnType<typeof checklistCore>): () => Promise<void> {
+  let done: () => void = () => undefined;
+  core.hold(
+    new Promise((resolve) => {
+      done = resolve;
+    }),
+  );
+  return async () => {
+    done();
+    await settle();
+  };
+}
 
 /** The words of the newer notes on offer. */
 const offered = (root: HTMLElement) =>
@@ -1058,7 +1091,7 @@ const offered = (root: HTMLElement) =>
 
 test("notes are saved while they are typed, once the typing pauses", async () => {
   const core = checklistCore([]);
-  const root = await openList(core);
+  const root = await openNotes(core);
   expect(notes(root).placeholder).toBe(
     "Notes for this chat. Claude gets them again after each compaction.",
   );
@@ -1079,7 +1112,7 @@ test("notes are saved while they are typed, once the typing pauses", async () =>
 
 test("Claude's notes show at once while the user isn't typing there", async () => {
   const core = checklistCore([], { notes: "one" });
-  const root = await openList(core);
+  const root = await openNotes(core);
   expect(notes(root).value).toBe("one");
 
   await core.notesByClaude("one\ntwo");
@@ -1091,7 +1124,7 @@ test("Claude's notes show at once while the user isn't typing there", async () =
 test("while the user types, Claude's notes are offered and nobody's words go", async () => {
   for (const mine of [true, false]) {
     const core = checklistCore([], { notes: "one" });
-    const root = await openList(core);
+    const root = await openNotes(core);
     notes(root).focus();
     await type(notes(root), "one and mine");
 
@@ -1108,24 +1141,19 @@ test("while the user types, Claude's notes are offered and nobody's words go", a
     expect(notes(root).value).toBe(left);
     expect(core.written).toEqual(mine ? [left] : []);
     expect(offered(root)).toBeUndefined();
+    vi.useRealTimers();
     await cleanup();
   }
 });
 
 test("what is typed while notes are being saved is saved next, and is no clash", async () => {
   const core = checklistCore([]);
-  const root = await openList(core);
-  let done: () => void = () => undefined;
-  core.hold(
-    new Promise((resolve) => {
-      done = resolve;
-    }),
-  );
+  const root = await openNotes(core);
+  const done = slow(core);
   await type(notes(root), "a");
   await saved();
   await type(notes(root), "a b");
-  done();
-  await settle();
+  await done();
   expect(offered(root)).toBeUndefined();
   await saved();
 
@@ -1135,7 +1163,7 @@ test("what is typed while notes are being saved is saved next, and is no clash",
 
 test("leaving the tab saves the notes at once, and what can't be saved is there again", async () => {
   const core = checklistCore([]);
-  const root = await openList(core);
+  const root = await openNotes(core);
   await type(notes(root), "quick");
   await open(root, "coder");
   expect(core.written).toEqual(["quick"]);
@@ -1159,7 +1187,7 @@ test("leaving the tab saves the notes at once, and what can't be saved is there 
 
 test("notes that are too long say by how much and wait in the field", async () => {
   const core = checklistCore([]);
-  const root = await openList(core);
+  const root = await openNotes(core);
 
   await type(notes(root), "é".repeat(4003));
   await saved();
@@ -1173,7 +1201,7 @@ test("notes that are too long say by how much and wait in the field", async () =
 
 test("after /clear the field shows the new chat's notes, and typed words are not lost to it", async () => {
   const core = checklistCore([], { notes: "old" });
-  const root = await openList(core);
+  const root = await openNotes(core);
   await core.otherChat([]);
   expect(notes(root).value).toBe("");
 
@@ -1181,6 +1209,137 @@ test("after /clear the field shows the new chat's notes, and typed words are not
   await core.otherChat([], true, "a third chat's");
   expect(notes(root).value).toBe("for the new one");
   expect(offered(root)).toBe("a third chat's");
+});
+
+test("words typed for a chat the tab has left are saved to no other one unless the user says so", async () => {
+  for (const mine of [true, false]) {
+    const core = checklistCore([]);
+    const root = await openNotes(core);
+    await type(notes(root), "for the first chat");
+    // Both have no notes, so nothing but the list tells them apart.
+    await core.otherChat([]);
+    await saved();
+    await open(root, "coder");
+    await open(root, "planner");
+    await saved();
+
+    expect(core.written).toEqual([]);
+    expect(notes(root).value).toBe("for the first chat");
+    expect(cardOf(root, "notes")?.textContent).toContain(
+      "went on to another chat before your text was saved",
+    );
+    expect(offered(root)).toBe("(empty)");
+
+    click(root, mine ? "Keep mine" : "Use these");
+    await settle();
+    expect(core.written).toEqual(mine ? ["for the first chat"] : []);
+    expect(notes(root).value).toBe(mine ? "for the first chat" : "");
+    expect(offered(root)).toBeUndefined();
+    vi.useRealTimers();
+    await cleanup();
+  }
+});
+
+test("a chat that changes while its notes are being saved leaves them with the first one", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+  await core.otherChat([], true, "the second's");
+  await done();
+  await saved();
+
+  expect(core.written).toEqual(["a"]);
+  expect(notes(root).value).toBe("a b");
+  expect(offered(root)).toBe("the second's");
+});
+
+test("a save that ends after the card is gone and back is no clash, and what was typed since follows", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+  await open(root, "coder");
+  await open(root, "planner");
+  expect(notes(root).value).toBe("a b");
+  await done();
+  expect(offered(root)).toBeUndefined();
+  await saved();
+
+  expect(core.written).toEqual(["a", "a b"]);
+  expect(notes(root).value).toBe("a b");
+});
+
+test("a choice not made yet is asked again after another tab, and nothing is saved before it", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  await core.notesByClaude("");
+  // Back to the words it started from, which are not saved any more.
+  await type(notes(root), "one");
+
+  await open(root, "coder");
+  await open(root, "planner");
+  expect(offered(root)).toBe("(empty)");
+  await saved();
+  expect(notes(root).value).toBe("one");
+  expect(core.written).toEqual([]);
+
+  click(root, "Keep mine");
+  await settle();
+  expect(core.written).toEqual(["one"]);
+  expect(offered(root)).toBeUndefined();
+});
+
+test("Keep mine saves the user's words also when they are the ones from before Claude's", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  await core.notesByClaude("Claude's");
+  await type(notes(root), "one");
+
+  click(root, "Keep mine");
+  await settle();
+
+  expect(core.written).toEqual(["one"]);
+  expect(notes(root).value).toBe("one");
+});
+
+test("Claude taking its change back ends the question and saves the user's words", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  await core.notesByClaude("two");
+  await saved();
+  expect(offered(root)).toBe("two");
+
+  await core.notesByClaude("one");
+  expect(offered(root)).toBeUndefined();
+  await saved();
+
+  expect(core.written).toEqual(["mine"]);
+});
+
+test("the first word of a tab's core is no change of its empty notes", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  await open(root, "coder");
+  await type(notes(root), "early");
+
+  await emitEvent("checklist", {
+    tab: 4,
+    list: 0,
+    items: [item(9, "an item")],
+    notes: noted(""),
+  });
+  await settle();
+
+  expect(list(root).textContent).toContain("an item");
+  expect(offered(root)).toBeUndefined();
 });
 
 test("Session has a dot while the chat has notes or something left to do there", async () => {
@@ -1232,4 +1391,10 @@ test("an Antigravity tab has both cards, and types notes its chat isn't given fo
   expect(writes).toEqual([
     "\x1b[200~Notes for this chat:\n- cents\n- euros\x1b[201~",
   ]);
+
+  // What the field shows, also while it is still being saved.
+  await type(notes(root), "- pounds");
+  click(root, "Type into chat");
+  await settle();
+  expect(writes.at(-1)).toContain("\n- pounds\x1b[201~");
 });

@@ -32,7 +32,7 @@ Claude gets the notes again by itself after each compaction and when you resume 
 
 Claude can write there too: ask it to note something down. It does so without asking you first. To be asked, or to block it, add `mcp__cerberus__update_notes` to `ask` or `deny` in Claude Code's own permission settings.
 
-Your text is saved as you type. If Claude changes the notes while you're typing, Cerberus shows you its text and you choose which one to keep.
+Your text is saved as you type. If Claude changes the notes while you're typing, Cerberus shows you its text and you choose which one to keep. It asks the same if the tab goes on to another chat before your text is saved, so nothing you wrote for one chat ends up in another by itself.
 
 Notes hold up to 4,000 characters. They belong to the chat and are kept as long as its checklist, which the next part explains.
 
