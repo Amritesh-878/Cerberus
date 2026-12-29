@@ -343,6 +343,10 @@ fn send(core: &Core, from: TabId, token: &str, call: String, to: &str, message: 
                 "tab \"{to}\" is on this chat's own account; use SendMessage for chats on the same account."
             ));
         }
+        let run = run_of(&call).map(str::to_owned);
+        if let Some(sender) = state.links.get_mut(token) {
+            sender.sender = run;
+        }
         state.queue.push(from, to, call, message, tx);
     }
     core.changed();

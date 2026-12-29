@@ -223,6 +223,8 @@ struct TabLink {
     sighting: Option<(Sighting, SyncSender<()>)>,
     /// Helper runs that are gone, newest last.
     ended: VecDeque<String>,
+    /// The helper run that last sent something, which can be before its hello.
+    sender: Option<String>,
     /// A shell tab's link, held for a `claude` that may never be typed, so no hello is no fault.
     waits: bool,
     /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
@@ -432,6 +434,7 @@ impl Bridge {
                 delivered_at: None,
                 sighting: None,
                 ended: VecDeque::new(),
+                sender: None,
                 waits,
                 messages,
             },
@@ -481,8 +484,12 @@ impl Bridge {
             // The tab runs again already, so only what its old run sent ends here.
             let again = state.links.values().any(|l| l.tab == link.tab);
             let gone = if again {
-                let run = link.hello.as_ref().map_or("", |h| h.run.as_str());
-                state.queue.drop_run(link.tab, run)
+                let hello = link.hello.as_ref().map(|h| h.run.clone());
+                let mut runs: Vec<String> = hello.into_iter().chain(link.sender).collect();
+                runs.dedup();
+                runs.iter()
+                    .flat_map(|run| state.queue.drop_run(link.tab, run))
+                    .collect()
             } else {
                 state.early_cancels.retain(|(tab, _)| *tab != link.tab);
                 state.unseen.retain(|_, (to, _)| *to != link.tab);
