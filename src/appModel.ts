@@ -150,10 +150,13 @@ export function createAppModel() {
   const [sidebarMenu, setSidebarMenu] = createSignal(false);
   const [finding, setFinding] = createSignal(false);
 
-  // Only a saved Claude tab has a checklist and notes: another program's chat can't reach it, and a setup tab's would be lost.
+  // Only a saved tab has a checklist and notes, since a setup tab's would be lost, and only one whose chat Cerberus follows.
   const hasChecklist = (id: TabId | undefined) => {
     const tab = id === undefined ? undefined : tabById(id);
-    return tab?.launch.program === "claude" && tab.projectId !== null;
+    const program = tab?.launch.program;
+    return (
+      (program === "claude" || program === "agy") && tab?.projectId != null
+    );
   };
 
   // The tab whose Edit environment dialog is open, and the tabs whose change is still being applied.

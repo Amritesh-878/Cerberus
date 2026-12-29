@@ -87,8 +87,10 @@ impl fmt::Debug for Rewrite {
 pub enum Moment {
     /// The chat starts, is resumed or was compacted, so what it was given before may be gone.
     Start,
-    /// The user sends a message.
+    /// The user sends a message, or in Antigravity the model is about to be called.
     Message,
+    /// The chat is about to be compacted, so what it was given goes.
+    Compacting,
 }
 
 /// What a tab's helper asks about the notes; which tab is known by its token.
@@ -108,14 +110,11 @@ pub enum NotesAsk {
 }
 
 /// What the chat is given without asking for it.
-pub fn given(notes: &Notes, moment: Moment) -> String {
-    let what = match moment {
-        Moment::Start => {
-            "This chat's session notes, which the user keeps beside it in Cerberus. They hold until they are changed."
-        }
-        Moment::Message => {
-            "The user changed this chat's session notes in Cerberus. This is all of them now, in place of earlier ones."
-        }
+pub fn given(notes: &Notes, changed: bool) -> String {
+    let what = if changed {
+        "The user changed this chat's session notes in Cerberus. This is all of them now, in place of earlier ones."
+    } else {
+        "This chat's session notes, which the user keeps beside it in Cerberus. They hold until they are changed."
     };
     format!("{what} Version {}.\n{}", notes.version(), notes.as_str())
 }

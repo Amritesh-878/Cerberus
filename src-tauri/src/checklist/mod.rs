@@ -83,6 +83,9 @@ pub struct Shown {
     pub list: ListNo,
     pub items: Vec<Item>,
     pub notes: ShownNotes,
+    /// The chat doesn't get the notes by itself.
+    #[serde(rename = "byHand")]
+    pub by_hand: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -140,6 +143,10 @@ struct State {
     seen: HashMap<Key, Vec<Item>>,
     /// The version of the notes each chat was last given or wrote itself, in memory only.
     given: HashMap<Key, String>,
+    /// Chats of another program than Claude Code, whose files Cerberus never looks for.
+    others: HashSet<String>,
+    /// Tabs whose program can't be given the notes, so the user types them in.
+    by_hand: HashSet<TabId>,
     /// Closed tabs on their way back, whose waiting lists stay though nothing else knows them for a moment.
     coming: HashSet<TabId>,
 }
@@ -160,6 +167,7 @@ impl State {
             list: self.at.get(&tab).map_or(0, |at| at.list),
             items,
             notes: notes.into(),
+            by_hand: self.by_hand.contains(&tab),
         }
     }
 
@@ -214,6 +222,7 @@ impl State {
             // Nobody can open a chat with no file again, so its list stays with the tab.
             goes_on = has_list
                 && self.tabs_on(&left) == [tab]
+                && !self.others.contains(&old)
                 && !host.has_file(&old)
                 && self.hand_over(&left, &waiting);
         }
@@ -280,6 +289,8 @@ impl Checklists {
             last_list: 0,
             seen: HashMap::new(),
             given: HashMap::new(),
+            others: HashSet::new(),
+            by_hand: HashSet::new(),
             coming: HashSet::new(),
         };
         if let Tabs::Saved(tabs) = tabs {
@@ -363,6 +374,7 @@ impl Checklists {
         let stays =
             |tab: TabId| on_disk.contains(&tab) || coming.contains(&tab) || self.host.known(tab);
         state.at.retain(|tab, _| stays(*tab));
+        state.by_hand.retain(|tab| stays(*tab));
         let still = |key: &Key| match key {
             Key::Tab(tab) => stays(*tab),
             Key::Chat(_) => true,
@@ -551,6 +563,31 @@ impl Checklists {
         answer
     }
 
+    /// The tab's chat may have lost what it was given, so it is given again.
+    pub fn lost(&self, tab: TabId) {
+        let mut state = self.state();
+        let key = state.key(tab);
+        state.given.remove(&key);
+    }
+
+    /// `chat` is one of another program than Claude Code.
+    pub fn of_other(&self, chat: &str) {
+        self.state().others.insert(chat.to_ascii_lowercase());
+    }
+
+    /// Whether the program that starts in the tab can't be given the notes.
+    pub fn by_hand(&self, tab: TabId, by_hand: bool) {
+        let mut state = self.state();
+        let changed = if by_hand {
+            state.by_hand.insert(tab)
+        } else {
+            state.by_hand.remove(&tab)
+        };
+        if changed {
+            self.host.changed(tab, &state.shown(tab));
+        }
+    }
+
     /// What Claude Code adds to the chat `session` in the tab by itself, if there is something it doesn't have.
     fn notes_due(&self, tab: TabId, session: &str, moment: Moment) -> Option<String> {
         let mut state = self.state();
@@ -564,16 +601,18 @@ impl Checklists {
             waits.then_some(Key::Tab(tab))?
         };
         let notes = book.notes(&key);
-        if notes.is_empty() {
+        if notes.is_empty() || moment == Moment::Compacting {
             state.given.remove(&key);
             return None;
         }
         let version = notes.version();
-        if moment == Moment::Message && state.given.get(&key) == Some(&version) {
+        let had = state.given.get(&key);
+        if moment == Moment::Message && had == Some(&version) {
             return None;
         }
+        let changed = moment == Moment::Message && had.is_some();
         state.given.insert(key, version);
-        Some(notes::given(&notes, moment))
+        Some(notes::given(&notes, changed))
     }
 
     /// `list` is the one the page showed when the user made the change.

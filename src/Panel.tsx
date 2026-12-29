@@ -462,11 +462,15 @@ export function Panel(props: {
                     tab={tab}
                     lists={props.lists}
                     state={props.state}
+                    shared={isClaude()}
                   />
                   <NotesCard
                     tab={tab}
                     lists={props.lists}
                     state={props.state}
+                    program={isClaude() ? "Claude" : "Gemini"}
+                    canType={props.canType}
+                    onType={props.onType}
                   />
                 </>
               )}

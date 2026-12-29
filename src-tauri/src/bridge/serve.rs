@@ -68,22 +68,27 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         .state()
         .links
         .get(&ask.token)
-        .map(|l| (l.tab, l.messages));
-    let Some((tab, messages)) = link else {
+        .map(|l| (l.tab, l.messages, l.notes_only));
+    let Some((tab, messages, notes_only)) = link else {
         // A wrong token learns nothing, not even that the pipe is Cerberus.
         return Ok(());
     };
     let reply = match ask.kind {
+        AskKind::Notes { want } => {
+            let (text, error) = core.hooks.notes(tab, &want);
+            Reply::Told { text, error }
+        }
+        // The helper offers nothing else there, but anything the chat starts has the token too.
+        _ if notes_only => Reply::Told {
+            text: "This chat has only its notes in Cerberus.".to_owned(),
+            error: true,
+        },
         AskKind::ReadChecklist => {
             let (text, error) = core.hooks.read_checklist(tab);
             Reply::Told { text, error }
         }
         AskKind::UpdateChecklist { changes } => {
             let (text, error) = core.hooks.update_checklist(tab, &changes);
-            Reply::Told { text, error }
-        }
-        AskKind::Notes { want } => {
-            let (text, error) = core.hooks.notes(tab, &want);
             Reply::Told { text, error }
         }
         AskKind::ReadServices { service, lines } => {

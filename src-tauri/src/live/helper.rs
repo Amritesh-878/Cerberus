@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::bridge::{link, wire};
 use crate::live::agy;
+use crate::live::agy_notes;
 use crate::live::event::{Event, Line, PIPE_VAR, TOKEN_VAR, status_from};
 use crate::live::hooks::hook_from;
 use crate::live::notes;
@@ -45,7 +46,7 @@ impl Env {
 /// Never fails the status line or the hook: a problem only means the app misses this one update.
 pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env) {
     let mode = args.first().map_or(notes::MODE, String::as_str);
-    if ![STATUS, HOOK, agy::MODE, notes::MODE].contains(&mode) {
+    if ![STATUS, HOOK, agy::MODE, notes::MODE, agy_notes::MODE].contains(&mode) {
         return;
     }
     let mut stdin = stdin;
@@ -54,10 +55,16 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
     if stdin.read_to_end(&mut input).is_err() {
         return;
     }
-    if mode == notes::MODE {
+    if mode == notes::MODE || mode == agy_notes::MODE {
         let text = |var: &Option<OsString>| var.as_ref()?.to_str().map(str::to_owned);
         let (bridge, token) = (text(&env.bridge), text(&env.bridge_token));
-        if let Some(answer) = notes::answer(&input, bridge.as_deref(), token.as_deref()) {
+        let (bridge, token) = (bridge.as_deref(), token.as_deref());
+        let answer = if mode == notes::MODE {
+            notes::answer(&input, bridge, token)
+        } else {
+            Some(agy_notes::answer(&input, bridge, token))
+        };
+        if let Some(answer) = answer {
             let _ = pass_on(&mut stdout, answer.as_bytes());
         }
         return;

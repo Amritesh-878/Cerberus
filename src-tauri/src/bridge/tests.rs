@@ -17,7 +17,7 @@ use crate::bridge::adding::{AskedView, Verdict};
 use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
-use crate::bridge::mcp::{self, Env};
+use crate::bridge::mcp::{self, Env, Offer};
 #[cfg(windows)]
 use crate::bridge::wire::Written;
 use crate::bridge::wire::{
@@ -207,7 +207,11 @@ impl Helper {
             socket: socket.map(str::to_owned),
             child_token: socket.map(|_| format!("child-{}", &ticket.token[..6])),
             config_dir: config_dir.map(Path::to_path_buf),
-            messages: env_of("CERBERUS_MESSAGES").is_some(),
+            offer: if env_of("CERBERUS_MESSAGES").is_some() {
+                Offer::Messages
+            } else {
+                Offer::Own
+            },
         };
         let (stdin_r, stdin) = io::pipe().unwrap();
         let (stdout_r, stdout_w) = io::pipe().unwrap();
@@ -1620,7 +1624,11 @@ fn bridge_test_helper() {
     let env = Env {
         bridge: var(BRIDGE_VAR),
         token: var(TOKEN_VAR),
-        messages: var(MESSAGES_VAR).is_some(),
+        offer: if var(MESSAGES_VAR).is_some() {
+            Offer::Messages
+        } else {
+            Offer::Own
+        },
         ..Env::default()
     };
     mcp::run(io::stdin().lock(), io::stdout(), env);
@@ -1817,6 +1825,12 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
 
 /// What Claude Code gets from the hook of this tab's `claude`, started with or without its argument.
 fn hooked(ticket: &Ticket, args: &[&str], event: &str) -> String {
+    let input = json!({"hook_event_name": event, "session_id": "a-new-chat", "prompt": "hi"});
+    ran(ticket, args, &input)
+}
+
+/// What the live helper prints for this input in the tab.
+fn ran(ticket: &Ticket, args: &[&str], input: &Value) -> String {
     let var = |name: &str| {
         let found = ticket.env.iter().find(|(n, _)| *n == name);
         found.map(|(_, value)| value.clone())
@@ -1829,7 +1843,6 @@ fn hooked(ticket: &Ticket, args: &[&str], event: &str) -> String {
         bridge_token: var(TOKEN_VAR),
     };
     let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-    let input = json!({"hook_event_name": event, "session_id": "a-new-chat", "prompt": "hi"});
     let mut out = Vec::new();
     helper::run(&args, input.to_string().as_bytes(), &mut out, &env);
     String::from_utf8(out).unwrap()
@@ -1872,6 +1885,41 @@ fn a_chats_hooks_give_it_only_its_own_tabs_notes() {
     world.helper(1).call("read_notes", &json!({}));
     let (text, _) = world.helper(1).result();
     assert!(text.contains("- mine") && !text.contains("FAKE"), "{text}");
+}
+
+#[test]
+fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
+    let world = World::new("2.1.317");
+    let ticket = world.bridge.register_notes(5).unwrap();
+    let mut helper = Helper::start(&ticket, None, None);
+    helper.call("update_notes", &json!({"text": "- by Gemini"}));
+    assert!(!helper.result().1);
+    // Past what the helper offers, as any program the chat starts could.
+    for tool in ["update_checklist", "read_services"] {
+        helper.call(tool, &json!({}));
+        assert!(helper.result().1, "{tool}");
+    }
+
+    let ask = |more: Value| {
+        let mut input = json!({"conversationId": "a-new-chat", "hookEventName": "PreInvocation"});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let out = ran(&ticket, &["agy-notes"], &input);
+        let out: Value = serde_json::from_str(&out).unwrap();
+        out["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    assert_eq!(ask(json!({})), None, "it wrote them itself");
+    assert_eq!(ask(json!({"lastUserInput": "/compact"})), None);
+    let again = ask(json!({"lastUserInput": "go on"})).unwrap();
+    assert!(again.ends_with("\n- by Gemini"), "{again}");
+    assert_eq!(ask(json!({})), None);
+
+    world.peeks.lists.lost(5);
+    assert!(ask(json!({})).is_some(), "after a compaction by itself");
 }
 
 #[test]

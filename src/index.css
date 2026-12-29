@@ -2704,6 +2704,23 @@ button.card-row:focus-visible,
   margin: var(--space-2) 0 0;
 }
 
+/* What to do about notes the program isn't given, with its button at the end. */
+.notes-type {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+}
+
+.notes-type .note {
+  margin: 0;
+}
+
+.notes-type .button {
+  flex: none;
+}
+
 .notes-other {
   margin-top: var(--space-2-half);
 }

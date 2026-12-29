@@ -42,6 +42,8 @@ interface ShownList {
   list: number;
   items: CheckItem[];
   notes?: Notes;
+  /** The chat doesn't get the notes by itself, so the user types them in. */
+  byHand?: boolean;
 }
 
 /** What was typed in the checklist and not saved. */
@@ -156,7 +158,8 @@ export function createChecklists() {
       return next;
     });
   };
-  const put = (tab: TabId, { list, items, notes }: ShownList) => {
+  const put = (tab: TabId, shown: ShownList) => {
+    const { list, items, notes = NO_NOTES, byHand = false } = shown;
     const chosen = untrack(labels).get(tab);
     // Dropped for good, so it doesn't hide items again when the label comes back.
     if (
@@ -168,9 +171,10 @@ export function createChecklists() {
       batch(() => {
         // By id, so a row and what is typed in it stay when another item changes.
         setView("lists", tab, "items", reconcile(items, { key: "id" }));
-        setView("lists", tab, "notes", notes ?? NO_NOTES);
+        setView("lists", tab, "notes", notes);
+        setView("lists", tab, "byHand", byHand);
       });
-    else setView("lists", tab, { list, items, notes: notes ?? NO_NOTES });
+    else setView("lists", tab, { list, items, notes, byHand });
   };
   onMount(() => {
     // An event that lands first is newer than the view asked for, so it wins.
@@ -213,6 +217,7 @@ export function createChecklists() {
       notesDrafts.delete(tab);
     },
     notes: (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES,
+    byHand: (tab: TabId): boolean => view.lists[tab]?.byHand === true,
     items: (tab: TabId): readonly CheckItem[] => view.lists[tab]?.items ?? [],
     /** Which list that is, for a change to name; 0 is a new tab's first. */
     list: (tab: TabId): number => view.lists[tab]?.list ?? 0,

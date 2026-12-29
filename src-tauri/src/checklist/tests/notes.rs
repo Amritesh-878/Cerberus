@@ -135,7 +135,7 @@ fn a_chat_is_given_its_notes_at_a_start_and_once_after_the_user_changed_them() {
 
     write(&lists, 3, "- cents everywhere").unwrap();
     let told = due(&lists, 3, CHAT, Moment::Message);
-    assert!(told.contains("The user changed") && told.ends_with("\n- cents everywhere"));
+    assert!(told.contains("session notes") && told.ends_with("\n- cents everywhere"));
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
 
     for _ in 0..2 {
@@ -143,6 +143,57 @@ fn a_chat_is_given_its_notes_at_a_start_and_once_after_the_user_changed_them() {
         assert!(again.ends_with("\n- cents everywhere"));
     }
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+
+    write(&lists, 3, "- euros").unwrap();
+    let told = due(&lists, 3, CHAT, Moment::Message);
+    assert!(told.contains("The user changed") && told.ends_with("\n- euros"));
+}
+
+#[test]
+fn a_chat_that_lost_its_notes_is_given_them_with_its_next_message() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    lists.follow(3, Some(CHAT));
+    write(&lists, 3, "- cents").unwrap();
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+
+    assert_eq!(due(&lists, 3, CHAT, Moment::Compacting), "");
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+    lists.lost(3);
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+}
+
+#[test]
+fn another_programs_chat_keeps_its_notes_though_it_has_no_file_here() {
+    let dir = TestDir::new();
+    let world = World::new();
+    world.gone.lock().unwrap().insert(CHAT.to_owned());
+    let lists = start(&dir, &saved(&[3]), Arc::clone(&world));
+    lists.of_other(CHAT);
+    lists.follow(3, Some(CHAT));
+    write(&lists, 3, "of the first chat").unwrap();
+
+    lists.follow(3, Some(OTHER));
+    assert_eq!(text(&lists, 3), "");
+    lists.follow(3, Some(CHAT));
+    assert_eq!(text(&lists, 3), "of the first chat");
+}
+
+#[test]
+fn the_page_hears_once_that_a_program_takes_no_notes() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[3]), Arc::clone(&world));
+    let by_hand = || lists.view().lists.get(&3).is_some_and(|s| s.by_hand);
+
+    lists.follow(3, None);
+    lists.by_hand(3, true);
+    lists.by_hand(3, true);
+    assert!(by_hand());
+    assert_eq!(world.told().len(), 1);
+    lists.by_hand(3, false);
+    assert!(!by_hand());
 }
 
 #[test]
@@ -172,7 +223,7 @@ fn a_new_chat_is_never_given_the_notes_of_the_one_the_tab_just_left() {
     lists.follow(3, None);
     write(&lists, 3, "of the new chat").unwrap();
     let told = due(&lists, 3, OTHER, Moment::Message);
-    assert!(told.contains("of the new chat") && !told.contains("old"));
+    assert!(told.contains("of the new chat") && !told.contains("of the old"));
     // Once the chat has its first message, what it was given stays known.
     lists.follow(3, Some(OTHER));
     assert_eq!(due(&lists, 3, OTHER, Moment::Message), "");

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -291,13 +291,28 @@ pub async fn pty_spawn(
                 None => (None, None),
             },
             (None, None, Some(tab)) if cli == Some(Cli::Agy) => {
-                let linked = follower
+                let lists = || Arc::clone(&app.state::<Arc<Checklists>>());
+                let linked = follower.as_ref().and_then(|follower| {
+                    link_agy((&live, &accounts), &mut request, (tab, lists()), follower)
+                });
+                // Without its status line the chat isn't known, and so neither are its notes.
+                let notes = linked
                     .as_ref()
-                    .and_then(|follower| link_agy((&live, &accounts), &mut request, tab, follower));
-                (None, linked)
+                    .and_then(|_| link_agy_notes(&app, &mut request, tab));
+                lists().by_hand(tab, notes.is_none());
+                lists().lost(tab);
+                (notes, linked)
             }
             _ => (None, None),
         };
+        if let (true, Some(tab)) = (runs_claude, tab) {
+            let hooked = request
+                .args
+                .iter()
+                .any(|arg| arg.starts_with("--settings="));
+            app.state::<Arc<Checklists>>()
+                .by_hand(tab, token.is_none() || !hooked);
+        }
         let (exit_live, exit_live_token) = (live.clone(), live_token.clone());
         let (output_bridge, output_token) = (bridge.clone(), token.clone());
         let (exit_bridge, exit_token) = (bridge.clone(), token.clone());
@@ -868,11 +883,47 @@ fn hearing(follower: &Arc<Follower>) -> HearAgy {
     Arc::new(move |report| follower.hear(report))
 }
 
+/// A chat's context only falls by itself when it is compacted, and then by far more than this share.
+const COMPACTED: f64 = 10.0;
+
+/// Hears an Antigravity tab as its follower does, and notes when the chat was compacted, which `agy` never says.
+fn hearing_notes(follower: &Arc<Follower>, lists: Arc<Checklists>, tab: TabId) -> HearAgy {
+    let follow = hearing(follower);
+    let last: Mutex<Option<(String, f64)>> = Mutex::new(None);
+    Arc::new(move |report| {
+        let heard = follow(report);
+        if let (true, Some(chat), Some(used)) = (heard, &report.chat, report.context) {
+            let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = last.replace((chat.clone(), used));
+            if before.is_some_and(|(of, before)| of == *chat && before - used >= COMPACTED) {
+                lists.lost(tab);
+            }
+        }
+        heard
+    })
+}
+
+/// Gives the tab's `agy` what its chat gets its notes by; `None` leaves them for the user to type in.
+fn link_agy_notes(app: &AppHandle, request: &mut SpawnRequest, tab: TabId) -> Option<String> {
+    if !crate::agy::takes_folder(std::path::Path::new(&request.program)) {
+        return None;
+    }
+    let folder = app
+        .state::<Live>()
+        .agy_folder(app.state::<Server>().helper()?)?;
+    let ticket = app.state::<Bridge>().register_notes(tab)?;
+    request
+        .args
+        .splice(0..0, ["--add-dir".to_owned(), folder.display().to_string()]);
+    request.env.extend(ticket.env);
+    Some(ticket.token)
+}
+
 /// Starts the tab's `agy` with Cerberus's status line, which is how its chat is known; without one it still runs.
 fn link_agy(
     (live, accounts): (&Live, &Accounts),
     request: &mut SpawnRequest,
-    tab: TabId,
+    (tab, lists): (TabId, Arc<Checklists>),
     follower: &Arc<Follower>,
 ) -> Option<String> {
     match crate::agy::settings(std::path::Path::new(&request.program)) {
@@ -886,7 +937,7 @@ fn link_agy(
     let settings = live.agy_settings()?;
     // With live cards off the chat is still followed, since nothing else gives its id.
     let cards = accounts.load().is_ok_and(|p| p.live);
-    let ticket = live.register_agy(tab, hearing(follower), cards)?;
+    let ticket = live.register_agy(tab, hearing_notes(follower, lists, tab), cards)?;
     request.args.splice(
         0..0,
         ["--settings".to_owned(), settings.display().to_string()],

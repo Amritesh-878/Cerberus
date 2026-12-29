@@ -17,6 +17,7 @@ const CALL_TIMEOUT_MS: u64 = 2_147_483_647;
 #[derive(Debug, Clone, Default)]
 pub struct Server {
     config: Option<PathBuf>,
+    helper: Option<PathBuf>,
 }
 
 impl Server {
@@ -31,12 +32,18 @@ impl Server {
         match write_config(data_dir, &helper) {
             Ok(config) => Self {
                 config: Some(config),
+                helper: Some(helper),
             },
             Err(e) => {
                 eprintln!("bridge: could not write the MCP config: {e}");
                 Self::default()
             }
         }
+    }
+
+    /// The program behind it, for a CLI that takes it another way.
+    pub fn helper(&self) -> Option<&Path> {
+        self.helper.as_deref()
     }
 
     pub fn ready(&self) -> bool {
@@ -95,6 +102,7 @@ mod tests {
     fn with_messages_on_the_server_and_its_send_tool_come_first() {
         let server = Server {
             config: Some(PathBuf::from("/data/mcp.json")),
+            helper: None,
         };
         let user = ["--model".to_owned(), "opus".to_owned()];
 
@@ -116,6 +124,7 @@ mod tests {
     fn with_messages_off_the_server_still_comes_and_sending_does_not() {
         let server = Server {
             config: Some(PathBuf::from("/data/mcp.json")),
+            helper: None,
         };
 
         let args = server.args(&["--continue".to_owned()], false);

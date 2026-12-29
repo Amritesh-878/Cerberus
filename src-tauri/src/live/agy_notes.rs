@@ -1,0 +1,157 @@
+//! What gives an Antigravity chat its notes: a folder of Cerberus's own that `agy` is started with, holding a hook and an MCP server.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::bridge::mcp::{Client, NOTE_TOOLS, NOTES_ONLY};
+use crate::bridge::wire::{AskKind, Reply};
+use crate::checklist::notes::{Moment, NotesAsk};
+use crate::live::event::MOST_INPUT;
+use crate::live::settings::{posix_quote, write};
+
+/// The helper's mode for Antigravity's hook.
+pub const MODE: &str = "agy-notes";
+/// Antigravity waits for the answer before each call of the model.
+const MOST_WAIT_S: u32 = 5;
+/// An empty answer in the shape Antigravity asks for.
+const NOTHING: &str = "{}";
+
+// Only these names are read, and of the message only whether it is this command.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Input {
+    conversation_id: String,
+    /// Another one for a subagent, whose task has its own words.
+    #[serde(default)]
+    root_conversation_id: Option<String>,
+    #[serde(default)]
+    last_user_input: Option<String>,
+}
+
+fn wanted(input: &[u8]) -> Option<NotesAsk> {
+    if input.len() > MOST_INPUT {
+        return None;
+    }
+    let input: Input = serde_json::from_slice(input).ok()?;
+    let session = input.conversation_id;
+    if input
+        .root_conversation_id
+        .is_some_and(|root| root != session)
+    {
+        return None;
+    }
+    let compacts = input
+        .last_user_input
+        .is_some_and(|text| text.trim_start().starts_with("/compact"));
+    // What is given with this call would only be summarized away, so it waits for the next.
+    let moment = if compacts {
+        Moment::Compacting
+    } else {
+        Moment::Message
+    };
+    Some(NotesAsk::Due { session, moment })
+}
+
+/// What Antigravity reads from the hook.
+pub fn answer(input: &[u8], bridge: Option<&str>, token: Option<&str>) -> String {
+    let ask = || {
+        let app = Client {
+            name: bridge?.to_owned(),
+            token: token?.to_owned(),
+        };
+        let want = wanted(input)?;
+        match app.ask(AskKind::Notes { want }).ok()? {
+            Reply::Told { text, error: false } if !text.is_empty() => Some(text),
+            _ => None,
+        }
+    };
+    ask().map_or_else(
+        || NOTHING.to_owned(),
+        |text| {
+            json!({ "injectSteps": [{ "systemMessage": { "systemMessage": text } }] }).to_string()
+        },
+    )
+}
+
+fn hooks(helper: &Path) -> Value {
+    let helper = if cfg!(windows) {
+        format!("\"{}\"", helper.display())
+    } else {
+        posix_quote(helper)
+    };
+    json!({ "cerberus-notes": { "PreInvocation": [{
+        "type": "command", "command": format!("{helper} {MODE}"), "timeout": MOST_WAIT_S
+    }] } })
+}
+
+fn servers(helper: &Path) -> Value {
+    // In the prompt rather than looked up, so the chat knows what they are for.
+    let eager = NOTE_TOOLS.map(|tool| (tool.to_owned(), json!({ "eager": true })));
+    json!({ "mcpServers": { "cerberus": {
+        "command": helper, "args": [NOTES_ONLY], "tools": Value::Object(eager.into_iter().collect())
+    } } })
+}
+
+/// Writes the folder, the same for every tab: which tab an `agy` is in comes from its environment.
+pub fn prepare(dir: &Path, live: &Path, mcp: &Path) -> io::Result<PathBuf> {
+    let own = dir.join(".agents");
+    write(&own.join("hooks.json"), &hooks(live))?;
+    write(&own.join("mcp_config.json"), &servers(mcp))?;
+    Ok(dir.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::testdir::TestDir;
+
+    #[test]
+    fn a_message_asks_and_a_compaction_only_notes_that_the_notes_are_gone() {
+        let ask = |more: &str| {
+            wanted(format!(r#"{{"conversationId":"a-1","transcriptPath":"/x"{more}}}"#).as_bytes())
+        };
+        let due = |moment| {
+            let session = "a-1".to_owned();
+            Some(NotesAsk::Due { session, moment })
+        };
+
+        let said = r#","rootConversationId":"a-1","lastUserInput":"FAKE-SECRET""#;
+        assert_eq!(ask(said), due(Moment::Message));
+        assert_eq!(
+            ask(r#","lastUserInput":"/compact keep the names""#),
+            due(Moment::Compacting)
+        );
+        assert_eq!(ask(r#","rootConversationId":"b-2""#), None);
+        assert_eq!(wanted(b"[]"), None);
+        assert_eq!(answer(b"[]", None, None), "{}");
+    }
+
+    #[test]
+    fn the_folder_holds_only_the_hook_and_the_server_and_names_no_tab() {
+        let dir = TestDir::new();
+        let (live, mcp) = (Path::new("/a b/live"), Path::new("/a b/mcp"));
+
+        let folder = prepare(&dir.path().join("agy"), live, mcp).unwrap();
+
+        let own = folder.join(".agents");
+        let mut names: Vec<_> = std::fs::read_dir(&own)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["hooks.json", "mcp_config.json"]);
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(own.join(name)).unwrap()).unwrap()
+        };
+        let hook = &read("hooks.json")["cerberus-notes"]["PreInvocation"][0]["command"];
+        let quoted = if cfg!(windows) { '"' } else { '\'' };
+        assert_eq!(*hook, format!("{quoted}/a b/live{quoted} agy-notes"));
+        let server = &read("mcp_config.json")["mcpServers"]["cerberus"];
+        assert_eq!(server["args"], json!(["--notes"]));
+        assert_eq!(server["tools"]["update_notes"]["eager"], true);
+        assert_eq!(server.get("env"), None);
+    }
+}

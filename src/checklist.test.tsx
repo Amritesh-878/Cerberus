@@ -311,7 +311,7 @@ test("a Claude tab's card counts its own list, and other programs show none", as
   await open(root, "coder");
   expect(count(root)).toBeUndefined();
   expect(cardOf(root, "checklist")).not.toBeNull();
-  for (const other of ["gravity", "codex", "shell"]) {
+  for (const other of ["codex", "shell"]) {
     await open(root, other);
     expect(root.querySelector(".panel .card")).not.toBeNull();
     expect(cardOf(root, "checklist")).toBeNull();
@@ -1202,4 +1202,34 @@ test("with checklists off the notes say so too", async () => {
 
   expect(cardOf(root, "notes")?.textContent).toContain("Off for a reason.");
   expect(cardOf(root, "notes")?.querySelector("textarea")).toBeNull();
+});
+
+test("an Antigravity tab has both cards, and types notes its chat isn't given for the user to send", async () => {
+  const core = checklistCore([]);
+  const writes: string[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    pty_write: (args: unknown) => {
+      writes.push(String(field(args, "data")));
+    },
+  });
+  await open(root, "gravity");
+  expect(notes(root).placeholder).toContain("Gemini gets them again");
+  expect(list(root).textContent).not.toContain("Claude");
+
+  const shown = { list: 1, items: [], notes: noted("- cents\n- euros") };
+  await emitEvent("checklist", { tab: 5, ...shown, byHand: false });
+  await settle();
+  expect(cardOf(root, "notes")?.textContent).not.toContain("Type into chat");
+  await emitEvent("checklist", { tab: 5, ...shown, byHand: true });
+  await settle();
+
+  expect(cardOf(root, "notes")?.textContent).toContain(
+    "Gemini doesn't get these by itself here.",
+  );
+  click(root, "Type into chat");
+  await settle();
+  expect(writes).toEqual([
+    "\x1b[200~Notes for this chat:\n- cents\n- euros\x1b[201~",
+  ]);
 });

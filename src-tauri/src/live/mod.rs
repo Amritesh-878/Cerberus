@@ -1,6 +1,7 @@
 //! Live cards: each Claude tab's status line reports context and limits to the app over a pipe.
 
 pub mod agy;
+mod agy_notes;
 pub mod event;
 pub mod files;
 pub mod helper;
@@ -429,6 +430,19 @@ impl Live {
             Ok(()) => Some(format!("--settings={}", file.display())),
             Err(e) => {
                 eprintln!("live: could not write the settings for notes: {e}");
+                None
+            }
+        }
+    }
+
+    /// The folder an `agy` is started with to get its chat's notes; `None` when it can't be written.
+    pub fn agy_folder(&self, mcp: &Path) -> Option<PathBuf> {
+        let core = self.core.as_ref()?;
+        let folder = core.dir.join("antigravity");
+        match agy_notes::prepare(&folder, &core.helper, mcp) {
+            Ok(folder) => Some(folder),
+            Err(e) => {
+                eprintln!("live: could not write Antigravity's folder: {e}");
                 None
             }
         }

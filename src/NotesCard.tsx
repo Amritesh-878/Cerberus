@@ -26,12 +26,19 @@ export function NotesCard(props: {
   tab: TabId;
   lists: Checklists;
   state: PanelState;
+  /** The chat's program, as its line about the notes names it. */
+  program: "Claude" | "Gemini";
+  /** The shown tab is a running chat that can be typed into. */
+  canType: boolean;
+  /** Types into it, never with Enter. */
+  onType: (text: string) => void;
 }) {
+  const byHand = () => props.lists.byHand(props.tab);
+  const text = () => props.lists.notes(props.tab).text.trim();
   return (
     <Card
       id="notes"
       title="Notes"
-      hint="Claude gets them again after each compaction"
       meta={props.lists.off() === null ? undefined : "Off"}
       state={props.state}
     >
@@ -39,13 +46,42 @@ export function NotesCard(props: {
         when={props.lists.off() === null}
         fallback={<Note>{props.lists.off()}</Note>}
       >
-        <NotesField tab={props.tab} lists={props.lists} />
+        <NotesField
+          tab={props.tab}
+          lists={props.lists}
+          program={props.program}
+          byHand={byHand()}
+        />
+        <Show when={byHand() && text() !== ""}>
+          <div class="notes-type">
+            <Note>{props.program} doesn't get these by itself here.</Note>
+            <Button
+              size="small"
+              disabled={!props.canType}
+              title={
+                props.canType
+                  ? "Types the notes into the chat for you to send"
+                  : "Open the running chat to type them in"
+              }
+              onClick={() => {
+                props.onType(`Notes for this chat:\n${text()}`);
+              }}
+            >
+              Type into chat
+            </Button>
+          </div>
+        </Show>
       </Show>
     </Card>
   );
 }
 
-function NotesField(props: { tab: TabId; lists: Checklists }) {
+function NotesField(props: {
+  tab: TabId;
+  lists: Checklists;
+  program: string;
+  byHand: boolean;
+}) {
   // The card is made anew for each tab, so what it is about is read once.
   const [tab, lists] = untrack(() => [props.tab, props.lists] as const);
   // Read out here, since the store changes the notes it holds rather than giving new ones.
@@ -145,7 +181,11 @@ function NotesField(props: { tab: TabId; lists: Checklists }) {
       <TextArea
         class="notes-field"
         aria-label="Notes"
-        placeholder="Notes for this chat. Claude gets them again after each compaction."
+        placeholder={
+          props.byHand
+            ? "Notes for this chat."
+            : `Notes for this chat. ${props.program} gets them again after each compaction.`
+        }
         autocomplete="off"
         spellcheck={false}
         rows={6}

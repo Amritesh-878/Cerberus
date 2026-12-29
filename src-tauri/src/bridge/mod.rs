@@ -231,6 +231,8 @@ struct TabLink {
     waits: bool,
     /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
     messages: bool,
+    /// Not even those: only its notes.
+    notes_only: bool,
 }
 
 impl TabLink {
@@ -413,6 +415,14 @@ impl Bridge {
         self.link(tab, home, true, messages)
     }
 
+    /// Links an Antigravity tab, whose chat can ask for its notes and nothing else.
+    pub fn register_notes(&self, tab: TabId) -> Option<Ticket> {
+        let ticket = self.link(tab, Path::new(""), false, false)?;
+        let mut state = self.0.as_ref()?.state();
+        state.links.get_mut(&ticket.token)?.notes_only = true;
+        Some(ticket)
+    }
+
     fn link(&self, tab: TabId, home: &Path, waits: bool, messages: bool) -> Option<Ticket> {
         let core = self.0.as_ref()?;
         let token = match link::random_hex(32) {
@@ -439,6 +449,7 @@ impl Bridge {
                 sender: None,
                 waits,
                 messages,
+                notes_only: false,
             },
         );
         let weak = Arc::downgrade(core);

@@ -275,6 +275,8 @@ export function ChecklistCard(props: {
   tab: TabId;
   lists: Checklists;
   state: PanelState;
+  /** Whether the chat's program can read and change the list too. */
+  shared: boolean;
 }) {
   const items = () => props.lists.items(props.tab);
   const off = () => props.lists.off();
@@ -282,7 +284,11 @@ export function ChecklistCard(props: {
     <Card
       id="checklist"
       title="Checklist"
-      hint="What you and Claude keep in sight in this chat"
+      hint={
+        props.shared
+          ? "What you and Claude keep in sight in this chat"
+          : "What you keep in sight in this chat"
+      }
       meta={
         off() !== null
           ? "Off"
@@ -307,6 +313,7 @@ export function ChecklistCard(props: {
             props.lists.setLabel(props.tab, label);
           }}
           drafts={props.lists.checkDrafts}
+          shared={props.shared}
         />
       </Show>
     </Card>
@@ -325,6 +332,7 @@ function ChecklistBody(props: {
   onLabel: (label: string | undefined) => void;
   /** What was typed and not saved when the card last left the page. */
   drafts: Map<TabId, CheckDraft>;
+  shared: boolean;
 }) {
   // The card is made anew for each tab, so what it is about is read once.
   const [tab, drafts, first] = untrack(
@@ -562,7 +570,9 @@ function ChecklistBody(props: {
         fallback={
           <Note role="status">
             {props.items.length === 0
-              ? "Nothing here yet. Add something, or ask Claude to."
+              ? props.shared
+                ? "Nothing here yet. Add something, or ask Claude to."
+                : "Nothing here yet."
               : nothingShown(props.items, show(), props.label)}
           </Note>
         }
