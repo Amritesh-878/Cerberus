@@ -73,6 +73,24 @@ function canvasesOf(term: Terminal): HTMLCanvasElement[] {
   return [...(term.element?.querySelectorAll("canvas") ?? [])];
 }
 
+// xterm learns that it is on screen a frame late, which would show an empty tab first, so it is told here.
+function setDrawing(term: Terminal, on: boolean): void {
+  const { _core: core } = term as Terminal & {
+    _core?: {
+      _renderService?: {
+        _handleIntersectionChange?: (entry: {
+          isIntersecting: boolean;
+        }) => void;
+      };
+    };
+  };
+  try {
+    core?._renderService?._handleIntersectionChange?.({ isIntersecting: on });
+  } catch (error) {
+    console.warn("xterm finds out by itself, a frame late:", error);
+  }
+}
+
 // WebKit keeps only a few WebGL contexts alive, so only the tab on screen holds one.
 export function createRenderer(term: Terminal): {
   show: () => void;
@@ -80,7 +98,7 @@ export function createRenderer(term: Terminal): {
 } {
   let webgl: WebglAddon | undefined;
   let contexts: WebGL2RenderingContext[] = [];
-  const hide = () => {
+  const drop = () => {
     webgl?.dispose();
     webgl = undefined;
     // The addon leaves its context to the garbage collector, which may not run before the next tab needs one.
@@ -89,13 +107,13 @@ export function createRenderer(term: Terminal): {
     }
     contexts = [];
   };
-  const show = () => {
+  const load = () => {
     if (webgl) return;
     try {
       const addon = new WebglAddon();
       // Disposing the addon on a lost context hands drawing back to the DOM renderer.
       addon.onContextLoss(() => {
-        if (webgl === addon) hide();
+        if (webgl === addon) drop();
       });
       const before = new Set(canvasesOf(term));
       term.loadAddon(addon);
@@ -108,7 +126,17 @@ export function createRenderer(term: Terminal): {
       console.warn("WebGL unavailable, using the DOM renderer:", error);
     }
   };
-  return { show, hide };
+  return {
+    show: () => {
+      load();
+      setDrawing(term, true);
+    },
+    hide: () => {
+      // Without it xterm still counts a hidden tab as on screen, and nothing but the call in `show` would wake it.
+      if (CSS.supports("content-visibility", "hidden")) setDrawing(term, false);
+      drop();
+    },
+  };
 }
 
 /** `send` goes straight to the program, so a copy never counts as typing. */
@@ -529,6 +557,8 @@ export function TerminalView(props: {
     }, FIT_INTERVAL_MS);
     const observer = new ResizeObserver(refit.call);
     observer.observe(element);
+    // A browser reports no new size of what a hidden pane holds, only of the pane itself.
+    if (element.parentElement) observer.observe(element.parentElement);
     createEffect(() => {
       if (!props.active) {
         renderer.hide();
