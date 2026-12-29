@@ -23,6 +23,7 @@ use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
     take_chat,
 };
+use crate::live::agy::Fill;
 use crate::live::{HearAgy, Live};
 use crate::programs::{
     AGY_UPDATE, Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of,
@@ -883,21 +884,15 @@ fn hearing(follower: &Arc<Follower>) -> HearAgy {
     Arc::new(move |report| follower.hear(report))
 }
 
-/// A chat's context only falls by itself when it is compacted, and then by far more than this share.
-const COMPACTED: f64 = 10.0;
-
-/// Hears an Antigravity tab as its follower does, and notes when the chat was compacted, which `agy` never says.
+/// Hears an Antigravity tab as its follower does, and has the notes given again once the chat was compacted.
 fn hearing_notes(follower: &Arc<Follower>, lists: Arc<Checklists>, tab: TabId) -> HearAgy {
     let follow = hearing(follower);
-    let last: Mutex<Option<(String, f64)>> = Mutex::new(None);
+    let fill = Mutex::new(Fill::default());
     Arc::new(move |report| {
         let heard = follow(report);
-        if let (true, Some(chat), Some(used)) = (heard, &report.chat, report.context) {
-            let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
-            let before = last.replace((chat.clone(), used));
-            if before.is_some_and(|(of, before)| of == *chat && before - used >= COMPACTED) {
-                lists.lost(tab);
-            }
+        let mut fill = fill.lock().unwrap_or_else(PoisonError::into_inner);
+        if heard && fill.compacted(report) {
+            lists.lost(tab);
         }
         heard
     })
