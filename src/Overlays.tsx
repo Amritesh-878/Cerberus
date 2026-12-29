@@ -4,7 +4,6 @@ import { accountState, crossesOrganization, type Profiles } from "./accounts";
 import type { AppModel } from "./appModel";
 import { Approvals } from "./Approvals";
 import { continueTargets } from "./carry";
-import { ChecklistDialog } from "./ChecklistDialog";
 import { CloseAsk } from "./CloseAsk";
 import { EnvironmentDialog } from "./EnvironmentDialog";
 import { FindChat } from "./FindChat";
@@ -206,13 +205,8 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             if (id !== undefined && !app().environmentBusy(id))
               app().setEditing(id);
           }}
-          checklist={app().checklistRow()}
-          onOpenChecklist={() => {
-            const id = tabs().shown();
-            // An item added before the closed tab's list arrives could leave that one no room.
-            if (id !== undefined && !tabs().comingBack().has(id))
-              app().setChecklistOpen(id);
-          }}
+          lists={app().checklists}
+          listed={app().listed()}
           onStartTask={(() => {
             const id = tabs().shown();
             return id !== undefined && tasks().canStartTask(id)
@@ -234,26 +228,6 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
             onSave={(change) => app().saveEnvironment(tab().id, change)}
             onClose={() => {
               app().setEditing(undefined);
-            }}
-          />
-        )}
-      </Show>
-      <Show when={app().checklistOpen()} keyed>
-        {(id) => (
-          <ChecklistDialog
-            tab={id}
-            list={app().checklists.list(id)}
-            items={app().checklists.items(id)}
-            show={app().checklists.show()}
-            onShow={app().checklists.setShow}
-            label={app().checklists.label(id)}
-            onLabel={(label) => {
-              app().checklists.setLabel(id, label);
-            }}
-            notice={app().checklists.notice()}
-            off={app().checklists.off()}
-            onClose={() => {
-              app().setChecklistOpen(undefined);
             }}
           />
         )}

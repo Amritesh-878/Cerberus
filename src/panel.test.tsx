@@ -181,7 +181,13 @@ test("the panel's two tabs keep Context on top of both, and the open one is ther
   click(root, "Session");
   await settle();
 
-  expect(shownCards(root)).toEqual(["Context", "Outputs", "Background tasks"]);
+  expect(shownCards(root)).toEqual([
+    "Context",
+    "Checklist",
+    "Notes",
+    "Outputs",
+    "Background tasks",
+  ]);
   expect(core.saved.at(-1)?.tab).toBe("session");
 
   await cleanup();

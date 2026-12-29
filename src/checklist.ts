@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
 import type { TabId } from "./tree";
@@ -13,7 +13,7 @@ export interface CheckItem {
   label?: string;
 }
 
-/** Which items the popup shows: all, the open ones or the ticked ones. */
+/** Which items the list shows: all, the open ones or the ticked ones. */
 export type CheckShow = "all" | "todo" | "done";
 
 /** One change about the items it names, never the whole list, so nothing Claude does meanwhile is lost. */
@@ -28,11 +28,36 @@ export type CheckChange =
   /** The items seen ticked. */
   | { kind: "clear"; ids: number[] };
 
-/** The list a tab shows. */
+export interface Notes {
+  text: string;
+  /** Names this exact text, for a change to say what it was made on. */
+  version: string;
+}
+
+const NO_NOTES: Notes = { text: "", version: "" };
+
+/** What a tab's chat has: its checklist and its notes. */
 interface ShownList {
-  /** Another number once the tab shows another chat's list. */
+  /** Another number once the tab shows another chat's. */
   list: number;
   items: CheckItem[];
+  notes?: Notes;
+}
+
+/** What was typed in the checklist and not saved. */
+export interface CheckDraft {
+  list: number;
+  adding: string;
+  editing: { item: CheckItem; was: string; wasLabel: string } | undefined;
+  draft: string;
+  labelDraft: string;
+}
+
+/** Notes typed and not saved, with the version they were made on. */
+export interface NotesDraft {
+  text: string;
+  saved: string;
+  version: string;
 }
 
 interface ChecklistsView {
@@ -52,9 +77,18 @@ export function changeChecklist(
   return invoke("checklist_change", { tab, list, change });
 }
 
-/** What the panel's row says at its end: "3 of 7". */
+/** The notes' version after the change; refused when they are not the ones named by `version`, so no words are lost. */
+export function changeNotes(
+  tab: TabId,
+  list: number,
+  text: string,
+  version: string,
+): Promise<string> {
+  return invoke("notes_change", { tab, list, text, version });
+}
+
+/** What the card says at its end: "3 of 7". */
 export function checkCount(items: readonly CheckItem[]): string {
-  if (items.length === 0) return "Empty";
   const done = items.filter((item) => item.done).length;
   return `${String(done)} of ${String(items.length)}`;
 }
@@ -101,7 +135,7 @@ export function checkAfter(
   return at === -1 ? null : (rest[at + 1]?.id ?? null);
 }
 
-/** The checklist of each tab's chat, kept current from the core's `checklist` event. */
+/** The checklist and the notes of each tab's chat, kept current from the core's `checklist` event. */
 export function createChecklists() {
   const [view, setView] = createStore<ChecklistsView>({
     lists: {},
@@ -122,7 +156,7 @@ export function createChecklists() {
       return next;
     });
   };
-  const put = (tab: TabId, { list, items }: ShownList) => {
+  const put = (tab: TabId, { list, items, notes }: ShownList) => {
     const chosen = untrack(labels).get(tab);
     // Dropped for good, so it doesn't hide items again when the label comes back.
     if (
@@ -131,9 +165,12 @@ export function createChecklists() {
     )
       setLabel(tab, undefined);
     if (untrack(() => view.lists[tab]?.list) === list)
-      // By id, so a row and what is typed in it stay when another item changes.
-      setView("lists", tab, "items", reconcile(items, { key: "id" }));
-    else setView("lists", tab, { list, items });
+      batch(() => {
+        // By id, so a row and what is typed in it stay when another item changes.
+        setView("lists", tab, "items", reconcile(items, { key: "id" }));
+        setView("lists", tab, "notes", notes ?? NO_NOTES);
+      });
+    else setView("lists", tab, { list, items, notes: notes ?? NO_NOTES });
   };
   onMount(() => {
     // An event that lands first is newer than the view asked for, so it wins.
@@ -165,7 +202,17 @@ export function createChecklists() {
       });
     });
   });
+  const checkDrafts = new Map<TabId, CheckDraft>();
+  const notesDrafts = new Map<TabId, NotesDraft>();
   return {
+    checkDrafts,
+    notesDrafts,
+    /** Drops what was typed for a closed tab. */
+    forget: (tab: TabId) => {
+      checkDrafts.delete(tab);
+      notesDrafts.delete(tab);
+    },
+    notes: (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES,
     items: (tab: TabId): readonly CheckItem[] => view.lists[tab]?.items ?? [],
     /** Which list that is, for a change to name; 0 is a new tab's first. */
     list: (tab: TabId): number => view.lists[tab]?.list ?? 0,

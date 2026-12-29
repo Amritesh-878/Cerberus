@@ -4,31 +4,34 @@ import {
   createSignal,
   For,
   on,
+  onCleanup,
   Show,
   untrack,
 } from "solid-js";
 
+import { Card } from "./Cards";
 import {
   changeChecklist,
   type CheckChange,
   checkAfter,
   checkCount,
+  type CheckDraft,
   type CheckItem,
   checkLabels,
+  type Checklists,
   type CheckShow,
   checkShown,
   nothingShown,
 } from "./checklist";
-import { DiscardAsk } from "./DiscardAsk";
 import { CloseIcon, EditIcon, GripIcon } from "./icons";
 import { moveStep } from "./keys";
 import { createListDrag, type Mark, nudge } from "./listDrag";
+import type { PanelState } from "./panelPrefs";
 import { type TabDragEvents, tabDrag } from "./tabDrag";
 import type { TabId } from "./tree";
 import { Actions } from "./ui/Ask";
 import { Button, IconButton } from "./ui/Button";
 import { Chip } from "./ui/Chip";
-import { Dialog } from "./ui/Dialog";
 import { Input, Note, TextArea } from "./ui/Form";
 
 /** A row's own button, so the focus can go back to it when the row is redrawn or gone. */
@@ -146,9 +149,6 @@ function Filters(props: {
   return (
     <div class="check-filters">
       <div role="group" aria-label="Show">
-        <span class="check-by" aria-hidden="true">
-          Show
-        </span>
         <div class="chip-parts">
           <For each={SHOWS}>
             {([show, name]) => (
@@ -167,9 +167,6 @@ function Filters(props: {
       </div>
       <Show when={checkLabels(props.items).length > 0}>
         <div role="group" aria-label="Label">
-          <span class="check-by" aria-hidden="true">
-            Label
-          </span>
           <div class="check-labels">
             <For each={checkLabels(props.items)}>
               {(label) => (
@@ -211,8 +208,6 @@ function ItemEditor(props: {
       event.preventDefault();
       props.onSave();
     } else if (event.key === "Escape") {
-      // Ends the edit, not the whole popup.
-      event.stopPropagation();
       props.onCancel();
     }
   };
@@ -272,8 +267,53 @@ function ItemEditor(props: {
   );
 }
 
+/** A shorter list with no labels is seen at a glance, so it has no filters. */
+const FILTERS_FROM = 11;
+
 /** The checklist of a tab's chat, where the user changes it while Claude may be doing the same. */
-export function ChecklistDialog(props: {
+export function ChecklistCard(props: {
+  tab: TabId;
+  lists: Checklists;
+  state: PanelState;
+}) {
+  const items = () => props.lists.items(props.tab);
+  const off = () => props.lists.off();
+  return (
+    <Card
+      id="checklist"
+      title="Checklist"
+      hint="What you and Claude keep in sight in this chat"
+      meta={
+        off() !== null
+          ? "Off"
+          : items().length > 0
+            ? checkCount(items())
+            : undefined
+      }
+      state={props.state}
+    >
+      <Show when={off() ?? props.lists.notice()}>
+        {(text) => <Note>{text()}</Note>}
+      </Show>
+      <Show when={off() === null}>
+        <ChecklistBody
+          tab={props.tab}
+          list={props.lists.list(props.tab)}
+          items={items()}
+          show={props.lists.show()}
+          onShow={props.lists.setShow}
+          label={props.lists.label(props.tab)}
+          onLabel={(label) => {
+            props.lists.setLabel(props.tab, label);
+          }}
+          drafts={props.lists.checkDrafts}
+        />
+      </Show>
+    </Card>
+  );
+}
+
+function ChecklistBody(props: {
   tab: TabId;
   /** Which list the tab shows; another number means another chat's. */
   list: number;
@@ -283,25 +323,40 @@ export function ChecklistDialog(props: {
   /** The one label the list is narrowed to. */
   label: string | undefined;
   onLabel: (label: string | undefined) => void;
-  /** An old file was set aside. */
-  notice: string | null;
-  /** Why checklists are off this run. */
-  off: string | null;
-  onClose: () => void;
+  /** What was typed and not saved when the card last left the page. */
+  drafts: Map<TabId, CheckDraft>;
 }) {
-  const [adding, setAdding] = createSignal("");
-  const [editing, setEditing] = createSignal<{
-    item: CheckItem;
-    was: string;
-    wasLabel: string;
-  }>();
-  const [draft, setDraft] = createSignal("");
-  const [labelDraft, setLabelDraft] = createSignal("");
+  // The card is made anew for each tab, so what it is about is read once.
+  const [tab, drafts, first] = untrack(
+    () => [props.tab, props.drafts, props.list] as const,
+  );
+  const kept = drafts.get(tab);
+  drafts.delete(tab);
+  const wasEditing = kept?.list === first ? kept.editing : undefined;
+  const [adding, setAdding] = createSignal(kept?.adding ?? "");
+  const [editing, setEditing] = createSignal(wasEditing);
+  const [draft, setDraft] = createSignal(kept?.draft ?? "");
+  const [labelDraft, setLabelDraft] = createSignal(kept?.labelDraft ?? "");
   const [error, setError] = createSignal<string>();
-  const [discarding, setDiscarding] = createSignal(false);
+  onCleanup(() => {
+    const now = editing();
+    if (adding().trim() === "" && !now) return;
+    drafts.set(tab, {
+      list: untrack(() => props.list),
+      adding: adding(),
+      editing: now,
+      draft: draft(),
+      labelDraft: labelDraft(),
+    });
+  });
+  const filtered = () =>
+    props.items.length >= FILTERS_FROM || checkLabels(props.items).length > 0;
+  const show = () => (filtered() ? props.show : "all");
   let saving = false;
   let list: HTMLUListElement | undefined;
   let addField: HTMLInputElement | undefined;
+  // Whether the keyboard is in this card, so a redraw never takes it from somewhere else.
+  let inside = false;
 
   const change = (what: CheckChange, fromAdding = false): Promise<boolean> => {
     const about = props.list;
@@ -328,7 +383,7 @@ export function ChecklistDialog(props: {
   const rows = createMemo(() => {
     const edited = editing()?.item;
     const items = props.items.filter((item) =>
-      checkShown(item, props.show, props.label),
+      checkShown(item, show(), props.label),
     );
     if (!edited) return items;
     const at = items.findIndex((item) => item.id === edited.id);
@@ -357,7 +412,7 @@ export function ChecklistDialog(props: {
   const control = (row: Element | undefined, name: Control) =>
     row?.querySelector<HTMLElement>(`[data-control="${name}"]`);
   const refocus = () => {
-    if (document.activeElement !== document.body) return;
+    if (!inside || document.activeElement !== document.body) return;
     const field = list?.querySelector("textarea");
     if (field) {
       field.focus();
@@ -385,7 +440,7 @@ export function ChecklistDialog(props: {
     ),
   );
 
-  // The tab's chat changed under the popup: an edit or a drag was about the old chat's item, a new item's text is anyone's.
+  // The tab's chat changed under the card: an edit or a drag was about the old chat's item, a new item's text is anyone's.
   createEffect(
     on(
       () => props.list,
@@ -393,11 +448,8 @@ export function ChecklistDialog(props: {
         setEditing(undefined);
         order.stop();
         setError(undefined);
-        if (adding().trim() === "") setDiscarding(false);
         last = undefined;
-        queueMicrotask(() => {
-          if (document.activeElement === document.body) addField?.focus();
-        });
+        queueMicrotask(refocus);
       },
       { defer: true },
     ),
@@ -407,17 +459,16 @@ export function ChecklistDialog(props: {
     if (saving || adding().trim() === "") return;
     saving = true;
     const text = adding();
-    const { label, list: under, show } = props;
+    const { label, list: under } = props;
+    const shown = show();
     void change(
       { kind: "add", text, ...(label === undefined ? {} : { label }) },
       true,
     ).then((saved) => {
       saving = false;
       // A new item is not done, so it would be out of view, unless something else was chosen meanwhile.
-      const asItWas = untrack(
-        () => props.list === under && props.show === show,
-      );
-      if (saved && asItWas && show === "done") props.onShow("todo");
+      const asItWas = untrack(() => props.list === under && show() === shown);
+      if (saved && asItWas && shown === "done") props.onShow("todo");
       // Only what was sent goes, never what was typed since.
       if (saved && adding() === text) setAdding("");
       list?.lastElementChild?.scrollIntoView({ block: "nearest" });
@@ -469,14 +520,6 @@ export function ChecklistDialog(props: {
       (draft() !== now.was || labelDraft().trim() !== now.wasLabel)
     );
   };
-  const dirty = () => adding().trim() !== "" || editTouched();
-  // Escape and the backdrop are easy to hit by accident, so typed text asks first.
-  const leave = () => {
-    if (discarding()) setDiscarding(false);
-    else if (dirty()) setDiscarding(true);
-    else props.onClose();
-  };
-
   /** `null` is the end of what is shown, which may not be the list's. */
   const move = (id: number, before: number | null) => {
     const others = rows().filter((item) => item.id !== id);
@@ -490,162 +533,150 @@ export function ChecklistDialog(props: {
 
   const ticked = () => props.items.filter((item) => item.done);
   return (
-    <Dialog
-      titleId="checklist-title"
-      title="Checklist"
-      class="env-dialog checklist"
-      onDismiss={leave}
-      onClose={() => {
-        props.onClose();
+    <div
+      class="checklist"
+      onFocusIn={() => {
+        inside = true;
       }}
-      focus={(sheet) => sheet.querySelector<HTMLElement>(".check-add input")}
+      onFocusOut={(event) => {
+        const box = event.currentTarget;
+        const from = event.target as Node;
+        queueMicrotask(() => {
+          // A field or button that the redraw took off the page didn't lose the keyboard to anything.
+          if (from.isConnected && !box.contains(document.activeElement))
+            inside = false;
+        });
+      }}
     >
-      <Show when={props.off ?? props.notice}>
-        {(text) => <Note>{text()}</Note>}
+      <Show when={filtered()}>
+        <Filters
+          items={props.items}
+          show={props.show}
+          label={props.label}
+          onShow={props.onShow}
+          onLabel={props.onLabel}
+        />
       </Show>
-      <Show when={props.off === null}>
-        <Show when={props.items.length > 0}>
-          <Filters
-            items={props.items}
-            show={props.show}
-            label={props.label}
-            onShow={props.onShow}
-            onLabel={props.onLabel}
-          />
-        </Show>
-        <Show
-          when={rows().length > 0}
-          fallback={
-            <Note role="status">
-              {props.items.length === 0
-                ? "Nothing here yet. Add something, or ask Claude to."
-                : nothingShown(props.items, props.show, props.label)}
-            </Note>
-          }
-        >
-          <ul
-            class="check-list"
-            ref={(el) => {
-              list = el;
-            }}
-            onFocusIn={({ target }) => {
-              if (!(target instanceof HTMLElement)) return;
-              const name = target.dataset.control as Control | undefined;
-              const row = target.closest<HTMLElement>("[data-item]");
-              if (!name || !row) return;
-              const id = Number(row.dataset.item);
-              const at = rows().findIndex((item) => item.id === id);
-              last = { id, at, control: name };
-            }}
-            onKeyDown={(event) => {
-              const step = moveStep(event);
-              const row = event.target.closest<HTMLElement>("[data-item]");
-              if (step === undefined || !row) return;
-              event.preventDefault();
-              const id = Number(row.dataset.item);
-              const before = nudge(rows(), id, step);
-              if (before !== undefined) move(id, before);
-            }}
-          >
-            <For each={rows()}>
-              {(item) => (
-                <Show
-                  when={editing()?.item.id === item.id}
-                  fallback={
-                    <ItemRow
-                      item={item}
-                      mark={order.markOf(item.id)}
-                      dragging={order.dragged() === item.id}
-                      drag={order.eventsOf(item.id)}
-                      onTick={(done) =>
-                        change({ kind: "tick", id: item.id, done })
-                      }
-                      onEdit={() => {
-                        // One field at a time; an unsaved edit is never dropped for another.
-                        if (untrack(editTouched)) {
-                          setError("Save or cancel the item you're editing.");
-                          return;
-                        }
-                        const wasLabel = item.label ?? "";
-                        setDraft(item.text);
-                        setLabelDraft(wasLabel);
-                        setEditing({ item, was: item.text, wasLabel });
-                      }}
-                      onRemove={() =>
-                        void change({ kind: "remove", id: item.id })
-                      }
-                    />
-                  }
-                >
-                  <ItemEditor
-                    draft={draft()}
-                    label={labelDraft()}
-                    note={editNote()}
-                    onDraft={setDraft}
-                    onLabel={setLabelDraft}
-                    onSave={saveEdit}
-                    onCancel={endEdit}
-                  />
-                </Show>
-              )}
-            </For>
-          </ul>
-        </Show>
-        <form
-          class="check-add"
-          onSubmit={(event) => {
-            event.preventDefault();
-            add();
-          }}
-        >
-          <Input
-            aria-label="New item"
-            placeholder="Add an item"
-            autocomplete="off"
-            value={adding()}
-            ref={(el) => {
-              addField = el;
-            }}
-            onInput={(event) => setAdding(event.currentTarget.value)}
-          />
-          <Button type="submit">Add</Button>
-        </form>
-        <Show when={error()}>
-          {(message) => (
-            <p class="error" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-        <Show when={discarding()}>
-          <DiscardAsk
-            onDiscard={() => {
-              props.onClose();
-            }}
-            onKeep={() => setDiscarding(false)}
-          />
-        </Show>
-        <div class="check-foot">
+      <Show
+        when={rows().length > 0}
+        fallback={
           <Note role="status">
             {props.items.length === 0
-              ? "Claude can see and change this list."
-              : `${checkCount(props.items)} ticked. Claude can see and change this list.`}
+              ? "Nothing here yet. Add something, or ask Claude to."
+              : nothingShown(props.items, show(), props.label)}
           </Note>
-          <Show when={ticked().length > 0}>
-            <Button
-              flush
-              size="small"
-              kind="quiet"
-              onClick={() => {
-                const ids = ticked().map((item) => item.id);
-                void change({ kind: "clear", ids });
-              }}
-            >
-              Clear {ticked().length} ticked
-            </Button>
-          </Show>
-        </div>
+        }
+      >
+        <ul
+          class="check-list"
+          ref={(el) => {
+            list = el;
+          }}
+          onFocusIn={({ target }) => {
+            if (!(target instanceof HTMLElement)) return;
+            const name = target.dataset.control as Control | undefined;
+            const row = target.closest<HTMLElement>("[data-item]");
+            if (!name || !row) return;
+            const id = Number(row.dataset.item);
+            const at = rows().findIndex((item) => item.id === id);
+            last = { id, at, control: name };
+          }}
+          onKeyDown={(event) => {
+            const step = moveStep(event);
+            const row = event.target.closest<HTMLElement>("[data-item]");
+            if (step === undefined || !row) return;
+            event.preventDefault();
+            const id = Number(row.dataset.item);
+            const before = nudge(rows(), id, step);
+            if (before !== undefined) move(id, before);
+          }}
+        >
+          <For each={rows()}>
+            {(item) => (
+              <Show
+                when={editing()?.item.id === item.id}
+                fallback={
+                  <ItemRow
+                    item={item}
+                    mark={order.markOf(item.id)}
+                    dragging={order.dragged() === item.id}
+                    drag={order.eventsOf(item.id)}
+                    onTick={(done) =>
+                      change({ kind: "tick", id: item.id, done })
+                    }
+                    onEdit={() => {
+                      // One field at a time; an unsaved edit is never dropped for another.
+                      if (untrack(editTouched)) {
+                        setError("Save or cancel the item you're editing.");
+                        return;
+                      }
+                      const wasLabel = item.label ?? "";
+                      setDraft(item.text);
+                      setLabelDraft(wasLabel);
+                      setEditing({ item, was: item.text, wasLabel });
+                    }}
+                    onRemove={() =>
+                      void change({ kind: "remove", id: item.id })
+                    }
+                  />
+                }
+              >
+                <ItemEditor
+                  draft={draft()}
+                  label={labelDraft()}
+                  note={editNote()}
+                  onDraft={setDraft}
+                  onLabel={setLabelDraft}
+                  onSave={saveEdit}
+                  onCancel={endEdit}
+                />
+              </Show>
+            )}
+          </For>
+        </ul>
       </Show>
-    </Dialog>
+      <form
+        class="check-add"
+        onSubmit={(event) => {
+          event.preventDefault();
+          add();
+        }}
+      >
+        <Input
+          aria-label="New item"
+          placeholder="Add an item"
+          autocomplete="off"
+          value={adding()}
+          ref={(el) => {
+            addField = el;
+          }}
+          onInput={(event) => setAdding(event.currentTarget.value)}
+        />
+        <Show when={adding().trim() !== ""}>
+          <Button type="submit">Add</Button>
+        </Show>
+      </form>
+      <Show when={error()}>
+        {(message) => (
+          <p class="error" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
+      <Show when={ticked().length > 0}>
+        <Button
+          flush
+          size="small"
+          kind="quiet"
+          class="check-clear"
+          onClick={() => {
+            const ids = ticked().map((item) => item.id);
+            void change({ kind: "clear", ids });
+          }}
+        >
+          Clear {ticked().length} ticked
+        </Button>
+      </Show>
+    </div>
   );
 }

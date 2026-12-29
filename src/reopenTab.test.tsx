@@ -371,13 +371,10 @@ test("nothing starts or edits the tab while its chat and variables are on their 
   click(root, "Edit environment");
   await settle();
   expect(root.querySelector('[aria-modal="true"]')).toBeNull();
-  const checklist = [...root.querySelectorAll("button")].find(
-    (b) => b.querySelector(".row-main")?.textContent === "Checklist",
-  );
-  if (!checklist) throw new Error("no Checklist row");
-  checklist.click();
-  await settle();
-  expect(root.querySelector('[aria-modal="true"]')).toBeNull();
+  const lists = () =>
+    root.querySelector<HTMLElement>('[data-card="checklist"]');
+  expect(lists()?.textContent).toContain("Bringing the tab back");
+  expect(lists()?.querySelector("input")).toBeNull();
   row(root, "coder").dispatchEvent(
     new MouseEvent("contextmenu", { bubbles: true }),
   );
@@ -392,6 +389,7 @@ test("nothing starts or edits the tab while its chat and variables are on their 
 
   await give({ kind: "here", ended: false });
   expect(core.pty.spawned).toHaveLength(before + 1);
+  expect(lists()?.querySelector("input")).not.toBeNull();
   click(root, "Edit environment");
   await settle();
   expect(root.querySelector('[aria-modal="true"]')).not.toBeNull();

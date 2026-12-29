@@ -15,7 +15,7 @@ import { createCacheHints } from "./cacheHint";
 import { chatNamed } from "./chatNames";
 import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
-import { checkCount, createChecklists } from "./checklist";
+import { createChecklists } from "./checklist";
 import { takeChat } from "./carry";
 import { createClosing } from "./closing";
 import type { Elsewhere } from "./chatSearch";
@@ -78,6 +78,7 @@ export function createAppModel() {
   const closing = createClosing(tabs);
   const messaging = createMessaging();
   const checklists = createChecklists();
+  tabs.whenClosed(checklists.forget);
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
   const reopening = createReopen(setup, tabs);
@@ -149,15 +150,11 @@ export function createAppModel() {
   const [sidebarMenu, setSidebarMenu] = createSignal(false);
   const [finding, setFinding] = createSignal(false);
 
-  // Only a saved Claude tab has a checklist: another program's chat can't reach it, and a setup tab's would be lost.
+  // Only a saved Claude tab has a checklist and notes: another program's chat can't reach it, and a setup tab's would be lost.
   const hasChecklist = (id: TabId | undefined) => {
     const tab = id === undefined ? undefined : tabById(id);
     return tab?.launch.program === "claude" && tab.projectId !== null;
   };
-  const [checklistTab, setChecklistTab] = createSignal<TabId>();
-  // Gone with its tab.
-  const checklistOpen = () =>
-    hasChecklist(checklistTab()) ? checklistTab() : undefined;
 
   // The tab whose Edit environment dialog is open, and the tabs whose change is still being applied.
   const [editing, setEditing] = createSignal<TabId>();
@@ -191,7 +188,6 @@ export function createAppModel() {
   // One the user opened, or that asks something; the notice of a failed reopen waits for these.
   const dialogOpen = () =>
     editing() !== undefined ||
-    checklistOpen() !== undefined ||
     tasks.startingTask() !== undefined ||
     limits.moveFailed() !== undefined ||
     tasks.handoffFailed() !== undefined ||
@@ -408,15 +404,12 @@ export function createAppModel() {
     closing,
     messaging,
     checklists,
-    checklistOpen,
-    setChecklistOpen: setChecklistTab,
-    /** What the shown tab's Checklist row says at its end; none for a tab without one. */
-    checklistRow: () => {
+    /** Whether the shown tab's chat has a checklist and notes. */
+    listed: (): "no" | "coming" | "yes" => {
       const id = shown();
-      if (id === undefined || !hasChecklist(id)) return undefined;
-      return checklists.off() === null
-        ? checkCount(checklists.items(id))
-        : "Off";
+      if (id === undefined || !hasChecklist(id)) return "no";
+      // Words added before a closed tab's own arrive could leave those no room.
+      return tabs.comingBack().has(id) ? "coming" : "yes";
     },
     stage,
     launch,

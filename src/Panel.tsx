@@ -19,9 +19,10 @@ import {
 } from "./accounts";
 import { AccountTag } from "./AccountTag";
 import { Card, PanelTabs, Row } from "./Cards";
+import { ChecklistCard } from "./ChecklistCard";
+import type { Checklists } from "./checklist";
 import {
   BranchIcon,
-  ChecklistIcon,
   CloseIcon,
   CodeIcon,
   DiffIcon,
@@ -35,6 +36,7 @@ import {
   StarIcon,
   TypeIcon,
 } from "./icons";
+import { NotesCard } from "./NotesCard";
 import {
   type Changes,
   connectorScope,
@@ -110,9 +112,10 @@ export function Panel(props: {
   onEditEnvironment: () => void;
   /** Set for a planner tab, or a tab under one, which can open a task's coder tab. */
   onStartTask?: () => void;
-  /** What the shown tab's Checklist row says at its end; none for a tab without a checklist. */
-  checklist?: string;
-  onOpenChecklist?: () => void;
+  /** What each tab's chat has on its list and in its notes. */
+  lists: Checklists;
+  /** Whether the shown tab's chat has them; `coming` while a closed tab's are on their way back. */
+  listed: "no" | "coming" | "yes";
   /** A new shell or Claude tab in a folder, beside the shown tab. */
   onOpenTab: (folder: string, kind: TabKind) => void;
   /** Saves a folder to the shown tab, as Edit environment's Add folder does. */
@@ -148,12 +151,27 @@ export function Panel(props: {
     ...(otherCli() && !isAgy()
       ? []
       : (["usage", "skills", "connectors"] as const)),
+    ...(props.listed === "no" ? [] : (["checklist", "notes"] as const)),
     ...(isClaude() ? (["outputs", "tasks"] as const) : []),
   ];
   // With one of the two empty there is nothing to switch, so every card shows.
   const split = createMemo(
     () => new Set(cards().map((card) => props.state.tabOf(card))).size === 2,
   );
+  // Keyed by the tab, so a card is about one chat from its first moment to its last.
+  const listsTab = createMemo(() =>
+    props.listed === "yes" ? props.tab?.id : undefined,
+  );
+  const dot = () => {
+    const tab = listsTab();
+    if (tab === undefined) return false;
+    const open = props.lists.items(tab).some((item) => !item.done);
+    const noted = props.lists.notes(tab).text.trim() !== "";
+    return (
+      (open && props.state.tabOf("checklist") === "session") ||
+      (noted && props.state.tabOf("notes") === "session")
+    );
+  };
   const inPanel = {
     shown: split,
     has: (card: PanelCard) =>
@@ -314,7 +332,7 @@ export function Panel(props: {
           <Show when={split() || isClaude() || isAgy()}>
             <div class="panel-top">
               <Show when={split()}>
-                <PanelTabBar state={props.state} dot={false} />
+                <PanelTabBar state={props.state} dot={dot()} />
               </Show>
               <Show when={isClaude() || isAgy()}>
                 <ContextCard
@@ -418,19 +436,6 @@ export function Panel(props: {
               <Show when={branchText(changes())}>
                 {(branch) => <Row icon={<BranchIcon />} text={branch()} />}
               </Show>
-              <Show when={props.checklist}>
-                {(count) => (
-                  <Row
-                    icon={<ChecklistIcon />}
-                    text="Checklist"
-                    meta={count()}
-                    title="What you and Claude keep in sight for this tab"
-                    onClick={() => {
-                      props.onOpenChecklist?.();
-                    }}
-                  />
-                )}
-              </Show>
               <Show when={props.onStartTask !== undefined}>
                 <Row
                   icon={<PlusIcon />}
@@ -442,6 +447,30 @@ export function Panel(props: {
                 />
               </Show>
             </Card>
+            <Show when={props.listed === "coming"}>
+              <Card id="checklist" title="Checklist" state={props.state}>
+                <Note>Bringing the tab back…</Note>
+              </Card>
+              <Card id="notes" title="Notes" state={props.state}>
+                <Note>Bringing the tab back…</Note>
+              </Card>
+            </Show>
+            <Show when={listsTab()} keyed>
+              {(tab) => (
+                <>
+                  <ChecklistCard
+                    tab={tab}
+                    lists={props.lists}
+                    state={props.state}
+                  />
+                  <NotesCard
+                    tab={tab}
+                    lists={props.lists}
+                    state={props.state}
+                  />
+                </>
+              )}
+            </Show>
             <Show when={isClaude()}>
               <OutputsCard
                 live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
