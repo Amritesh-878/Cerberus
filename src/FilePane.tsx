@@ -21,6 +21,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from "solid-js";
 
 import { terminalFont } from "./font";
@@ -32,12 +33,15 @@ import {
   outputStamp,
   readOutput,
 } from "./live";
+import { createLooking, type Place } from "./looking";
 import type { TabId } from "./tree";
 import { Button } from "./ui/Button";
 import { NoteBar } from "./ui/NoteBar";
 
 /** How often the pane asks whether the file changed on disk. */
 export const POLL_MS = 500;
+/** The same while another window has the focus. */
+const BEHIND_MS = 2_000;
 
 const LANGUAGES: Record<string, () => Extension> = {
   ts: () => javascript({ typescript: true }),
@@ -193,6 +197,7 @@ export default function FilePane(props: {
   path: string;
   /** The chat's files, newest first, so Follow can move to each new one. */
   outputs: readonly Output[];
+  windowPlace: Place;
   onOpen: (path: string) => void;
   onClose: () => void;
 }) {
@@ -306,16 +311,20 @@ export default function FilePane(props: {
         ],
       }),
     });
-    const timer = setInterval(() => {
-      void poll();
-    }, POLL_MS);
     pane?.focus();
     onCleanup(() => {
-      clearInterval(timer);
       editor?.destroy();
       editor = undefined;
     });
   });
+
+  createLooking(
+    () => {
+      void poll();
+    },
+    { front: POLL_MS, behind: BEHIND_MS },
+    untrack(() => props.windowPlace),
+  );
 
   createEffect(
     on(

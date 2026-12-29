@@ -131,6 +131,23 @@ export function createWindowFocus(): () => boolean {
   return focused;
 }
 
+/** Whether the window is minimized, which `document.hidden` doesn't say in WebView2. */
+export function createWindowMinimized(): () => boolean {
+  const [minimized, setMinimized] = createSignal(false);
+  onMount(() => {
+    // Windows gives a minimized window no size.
+    const resized = getCurrentWindow()
+      .onResized(({ payload }) => {
+        setMinimized(payload.width === 0 && payload.height === 0);
+      })
+      .catch(logged("could not follow the window's size"));
+    onCleanup(() => {
+      void resized.then((stop) => stop?.());
+    });
+  });
+  return minimized;
+}
+
 /** Returns the call to make with each change, before the board takes it. */
 export function createNotifier(
   app: AlertsApp,

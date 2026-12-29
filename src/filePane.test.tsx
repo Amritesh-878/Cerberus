@@ -99,10 +99,12 @@ function fileCore(files: Record<string, FileView>) {
   const reads: unknown[] = [];
   const opened: unknown[] = [];
   const stamps: Record<string, string> = {};
+  let asked = 0;
   let profiles = OPEN_PANEL;
   return {
     files,
     stamps,
+    asked: () => asked,
     reads,
     opened,
     profiles: () => profiles,
@@ -122,8 +124,10 @@ function fileCore(files: Record<string, FileView>) {
         reads.push(args);
         return files[String(field(args, "path"))] ?? { kind: "gone" };
       },
-      live_output_stamp: (args: unknown) =>
-        stamps[String(field(args, "path"))] ?? null,
+      live_output_stamp: (args: unknown) => {
+        asked += 1;
+        return stamps[String(field(args, "path"))] ?? null;
+      },
       live_open_output: (args: unknown) => {
         opened.push(args);
         return null;
@@ -292,6 +296,30 @@ test("Follow switches to each new file the chat writes", async () => {
     expect(pane.querySelector(".file-name")?.textContent).toBe("app.ts");
   });
   expect(app.reads.map((r) => field(r, "path"))).toEqual([APP, README, APP]);
+});
+
+test("the open file is asked for less often behind another window, and not at all minimized", async () => {
+  const app = await start({ [APP]: text("one") }, [APP_OUT]);
+  app.stamps[APP] = "1-3";
+  await openFile(app.root, "app.ts");
+  await settle();
+  const during = async (ms: number) => {
+    const from = app.asked();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return app.asked() - from;
+  };
+
+  await emitEvent("tauri://blur");
+  expect(await during(1200)).toBe(0);
+  await emitEvent("tauri://resize", { width: 0, height: 0 });
+  expect(await during(2300)).toBe(0);
+
+  const from = app.asked();
+  await emitEvent("tauri://resize", { width: 900, height: 700 });
+  await emitEvent("tauri://focus");
+  await settle();
+  expect(app.asked()).toBeGreaterThan(from);
+  expect(await during(1200)).toBeGreaterThanOrEqual(2);
 });
 
 test("a change on disk reloads in place and keeps the scroll place", async () => {

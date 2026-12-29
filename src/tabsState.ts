@@ -23,7 +23,11 @@ import { type Board, cleared, markOf, opened, startedTabs } from "./board";
 import type { ChatInputs } from "./chatInput";
 import { closedFrom, createClosedTabs } from "./closedTabs";
 import { createHandChats } from "./handChat";
-import { createNotifier, createWindowFocus } from "./notify";
+import {
+  createNotifier,
+  createWindowFocus,
+  createWindowMinimized,
+} from "./notify";
 import type { Anchor, Side } from "./place";
 import type { AgyChat, SpawnSpec } from "./pty";
 import { repointed } from "./repoint";
@@ -339,6 +343,10 @@ export function createTabs(
     sidebar.setDrawer(false);
   };
   const windowFocused = createWindowFocus();
+  const windowPlace = {
+    focused: windowFocused,
+    minimized: createWindowMinimized(),
+  };
   const notify = createNotifier({
     tree,
     board,
@@ -588,6 +596,7 @@ export function createTabs(
     startAgain,
     select,
     windowFocused,
+    windowPlace,
     notify,
     logins,
     defaultTarget: () => {

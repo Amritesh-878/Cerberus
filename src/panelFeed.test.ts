@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { field } from "./harness";
 import type { Written } from "./panelData";
 import {
+  BEHIND_MS,
   createPanelFeed,
   FOCUS_SETTLE_MS,
   POLL_MS,
@@ -77,14 +78,16 @@ function feedFor(initial: Target | undefined) {
   const [target, setTarget] = createSignal(initial);
   const [links, setLinks] = createSignal(0);
   const [focused, setFocused] = createSignal(true);
+  const [minimized, setMinimized] = createSignal(false);
   const feed = createRoot((stop) => {
     dispose = stop;
-    return createPanelFeed(target, POLL_MS, links, focused);
+    return createPanelFeed(target, links, { focused, minimized });
   });
   return {
     feed,
     setTarget,
     setFocused,
+    setMinimized,
     linkChanged: () => setLinks((n) => n + 1),
   };
 }
@@ -99,6 +102,9 @@ test("gaining the focus reads connectors and skills once, after it settles", asy
   const { setFocused, setTarget } = feedFor(A);
   await flush();
   calls.length = 0;
+  // Git is read at once with the focus, which has its own test.
+  const config = () =>
+    calls.filter((c) => /^panel_(connectors|skills) /.test(c)).sort();
 
   setFocused(false);
   await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS);
@@ -109,9 +115,9 @@ test("gaining the focus reads connectors and skills once, after it settles", asy
   setFocused(false);
   setFocused(true);
   await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS - 1);
-  expect(calls).toEqual([]);
+  expect(config()).toEqual([]);
   await vi.advanceTimersByTimeAsync(1);
-  expect(calls.sort()).toEqual([
+  expect(config()).toEqual([
     String.raw`panel_connectors C:\a`,
     String.raw`panel_skills C:\a`,
   ]);
@@ -122,7 +128,7 @@ test("gaining the focus reads connectors and skills once, after it settles", asy
   setFocused(false);
   setFocused(true);
   await vi.advanceTimersByTimeAsync(FOCUS_SETTLE_MS);
-  expect(calls).toEqual([]);
+  expect(config()).toEqual([]);
 });
 
 test("a feed reads every card once on start, then only git on each poll", async () => {
@@ -298,6 +304,43 @@ test("a hidden window skips the poll", async () => {
   });
 
   expect(calls).toEqual([]);
+});
+
+test("behind another window git is read once a minute, and at once with the focus", async () => {
+  const { calls } = core();
+  const { setFocused } = feedFor(A);
+  await flush();
+  const gits = () => calls.filter((c) => c.startsWith("panel_changes")).length;
+  calls.length = 0;
+
+  setFocused(false);
+  await vi.advanceTimersByTimeAsync(BEHIND_MS - 1);
+  expect(gits()).toBe(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(gits()).toBe(1);
+
+  setFocused(true);
+  await flush();
+  expect(gits()).toBe(2);
+  await vi.advanceTimersByTimeAsync(POLL_MS);
+  expect(gits()).toBe(3);
+});
+
+test("a minimized window reads nothing until it is back", async () => {
+  const { calls } = core();
+  const { setFocused, setMinimized } = feedFor(A);
+  await flush();
+  const gits = () => calls.filter((c) => c.startsWith("panel_changes")).length;
+  calls.length = 0;
+
+  setFocused(false);
+  setMinimized(true);
+  await vi.advanceTimersByTimeAsync(BEHIND_MS * 3);
+  expect(calls).toEqual([]);
+
+  setMinimized(false);
+  await flush();
+  expect(gits()).toBe(1);
 });
 
 test("a late reply for the tab left behind never shows on the new one", async () => {
