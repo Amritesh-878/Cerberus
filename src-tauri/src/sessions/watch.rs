@@ -15,6 +15,8 @@ use crate::sessions::{SessionFile, Status, parse_session_file, transcript};
 const POLL: Duration = Duration::from_millis(500);
 const QUICK_SEARCH: Duration = Duration::from_secs(10);
 const SLOW_SEARCH: Duration = Duration::from_secs(2);
+/// Two writes within one tick of the file system's clock look the same, so a file just written is read again.
+const SETTLED: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -173,12 +175,37 @@ fn is_current(file: &SessionFile, modified_ms: Option<u64>, started_ms: u64) -> 
 /// The session file at `path`, unless it is unreadable or older than `started_ms`.
 pub(super) fn read_current(path: &Path, started_ms: u64) -> Option<SessionFile> {
     let file = parse_session_file(&fs::read(path).ok()?)?;
-    let modified_ms = fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .and_then(|d| u64::try_from(d.as_millis()).ok());
-    is_current(&file, modified_ms, started_ms).then_some(file)
+    let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
+    is_current(&file, modified.and_then(unix_ms), started_ms).then_some(file)
+}
+
+fn unix_ms(time: SystemTime) -> Option<u64> {
+    u64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+}
+
+/// A session file as it was last read, so it is parsed again only once its time or size has changed.
+#[derive(Default)]
+struct Kept(Option<(PathBuf, SystemTime, u64, SessionFile)>);
+
+impl Kept {
+    fn read(&mut self, path: &Path, started_ms: u64) -> Option<SessionFile> {
+        // Taken before the read, so a write in between shows up at the next look.
+        let found = fs::metadata(path).ok()?;
+        let (modified, len) = (found.modified().ok(), found.len());
+        if let Some((of, at, size, file)) = &self.0
+            && of == path
+            && Some(*at) == modified
+            && *size == len
+        {
+            return Some(file.clone());
+        }
+        let file = read_current(path, started_ms);
+        let settled = modified.filter(|at| at.elapsed().is_ok_and(|age| age > SETTLED));
+        self.0 = settled
+            .zip(file.clone())
+            .map(|(at, file)| (path.to_path_buf(), at, len, file));
+        file
+    }
 }
 
 /// How long to wait before another search for a file that was not there: quick at first, then slower.
@@ -198,6 +225,7 @@ struct Finder {
     next_pid_search: Instant,
     transcript: Option<(String, PathBuf)>,
     next_transcript_search: Instant,
+    kept: Kept,
 }
 
 impl Finder {
@@ -210,6 +238,7 @@ impl Finder {
             next_pid_search: now,
             transcript: None,
             next_transcript_search: now,
+            kept: Kept::default(),
         }
     }
 
@@ -229,8 +258,9 @@ impl Finder {
             .join(format!("{pid}.json"))
     }
 
-    fn read(&self, pid: u32) -> Option<SessionFile> {
-        read_current(&self.file_of(pid), self.watched.started_ms)
+    fn read(&mut self, pid: u32) -> Option<SessionFile> {
+        let path = self.file_of(pid);
+        self.kept.read(&path, self.watched.started_ms)
     }
 
     fn session(&mut self) -> Option<SessionFile> {
@@ -747,6 +777,48 @@ mod tests {
         assert!(is_current(&unknown, Some(2_500), 2_000));
         assert!(!is_current(&unknown, Some(1_500), 2_000));
         assert!(!is_current(&unknown, None, 2_000));
+    }
+
+    #[test]
+    fn a_settled_file_is_parsed_once_and_again_after_any_write() {
+        let dir = TestDir::new();
+        let path = dir.path().join("7.json");
+        let text = |status: &str| {
+            format!(r#"{{"sessionId":"{FIRST}","status":"{status}","startedAt":5}}"#)
+        };
+        let write = |status: &str, age: u64| {
+            fs::write(&path, text(status)).unwrap();
+            let at = SystemTime::now() - Duration::from_secs(age);
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(at).unwrap();
+            at
+        };
+        let mut kept = Kept::default();
+        let mut status = || kept.read(&path, 0).map(|file| file.status);
+
+        let settled = write("busy", 60);
+        assert_eq!(status(), Some(Status::Busy));
+        // Same size and time, so only a file that is read again could say idle.
+        fs::write(&path, text("idle")).unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(settled).unwrap();
+        drop(file);
+        assert_eq!(status(), Some(Status::Busy));
+
+        write("idle", 30);
+        assert_eq!(status(), Some(Status::Idle));
+
+        // Written a moment ago: the next write may carry the same time.
+        let fresh = write("busy", 0);
+        assert_eq!(status(), Some(Status::Busy));
+        fs::write(&path, text("idle")).unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(fresh).unwrap();
+        drop(file);
+        assert_eq!(status(), Some(Status::Idle));
+
+        fs::remove_file(&path).unwrap();
+        assert_eq!(status(), None);
     }
 
     #[test]

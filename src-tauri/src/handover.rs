@@ -113,11 +113,21 @@ impl RunningTabs {
     }
 
     pub fn watching(&self, tab: TabId, watcher: JoinHandle<()>) {
-        lock(&self.tabs)
-            .entry(tab)
-            .or_default()
-            .watchers
-            .push(watcher);
+        let mut tabs = lock(&self.tabs);
+        let watchers = &mut tabs.entry(tab).or_default().watchers;
+        // Each restart adds one, and a finished one still holds its thread's handle.
+        watchers.retain(|w| !w.is_finished());
+        watchers.push(watcher);
+    }
+
+    /// Drops what is kept of tabs that are gone for good, once nothing of theirs runs. A tab from `next` on is newer than what `wanted` knows, so it stays.
+    pub fn keep_only(&self, next: TabId, wanted: impl Fn(TabId) -> bool) {
+        lock(&self.tabs).retain(|&tab, procs| {
+            tab >= next
+                || wanted(tab)
+                || procs.live > 0
+                || procs.watchers.iter().any(|w| !w.is_finished())
+        });
     }
 
     pub fn ended(&self, tab: TabId) {
@@ -476,6 +486,33 @@ mod tests {
             running_by: |_, _| false,
             stop: stop_nothing,
         })
+    }
+
+    #[test]
+    fn a_gone_tab_is_dropped_only_once_nothing_of_it_runs() {
+        let running = quiet();
+        for tab in [1, 2, 3, 4] {
+            running.started(tab);
+        }
+        for tab in [1, 2, 4] {
+            running.ended(tab);
+        }
+        let kept = || {
+            let mut tabs: Vec<TabId> = lock(&running.tabs).keys().copied().collect();
+            tabs.sort_unstable();
+            tabs
+        };
+
+        running.keep_only(4, |tab| tab == 2);
+        assert_eq!(
+            kept(),
+            [2, 3, 4],
+            "2 is open, 3 still runs, 4 is newer than the save"
+        );
+
+        running.ended(3);
+        running.keep_only(5, |tab| tab == 2);
+        assert_eq!(kept(), [2]);
     }
 
     #[test]

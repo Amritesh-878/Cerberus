@@ -393,6 +393,10 @@ impl ChatFinder {
     ) {
         let cancelled = || self.current.load(Ordering::Acquire) != search;
         let turn = take_turn(&self.working);
+        // A newer search may have come while this one waited.
+        if cancelled() {
+            return;
+        }
         let mut files = newest_copies(list(&places.sources, &cancelled));
         if cancelled() {
             return;

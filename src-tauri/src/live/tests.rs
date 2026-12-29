@@ -119,6 +119,26 @@ pub(super) fn env_of(ticket: &Ticket) -> Env {
     }
 }
 
+#[test]
+fn a_line_that_changes_nothing_sends_the_page_nothing() {
+    let fx = start(85);
+    let cwd = fx.dir.path().to_path_buf();
+    let ticket = fx.live.register(7, 3, &cwd, &cwd).unwrap();
+    let env = env_of(&ticket);
+    status_line(&env, &status_of("a", 20.0), false);
+    let first = next_view_where(&fx.views, |v| !v.meters.is_empty());
+
+    for _ in 0..3 {
+        status_line(&env, &status_of("a", 20.0), false);
+    }
+    fx.live.refresh();
+    status_line(&env, &status_of("a", 21.0), false);
+
+    let next = fx.views.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_ne!(next, first);
+    assert_eq!(next.meters[0].five_hour.as_ref().unwrap().used, 21.0);
+}
+
 /// Runs the helper as Claude Code would, and returns what it printed.
 pub(super) fn status_line(env: &Env, input: &str, pass: bool) -> Vec<u8> {
     let mut args = vec!["status".to_owned()];
@@ -260,9 +280,9 @@ fn crossing_the_line_warns_once_and_offers_accounts_below_it() {
     next_view_where(&fx.views, |v| v.meters.iter().any(|m| m.account == 3));
     status_line(&env_of(&work), FAKE_INPUT, false);
     let view = next_view_where(&fx.views, |v| v.warnings.len() == 2);
-    // The same window again: no second notification.
-    status_line(&env_of(&work), FAKE_INPUT, false);
-    next_view_where(&fx.views, |v| v.warnings.len() == 2);
+    // The same window again, a little fuller: no second notification.
+    status_line(&env_of(&work), &FAKE_INPUT.replace("87.2", "88"), false);
+    next_view_where(&fx.views, |v| v.warnings.iter().any(|w| w.used == 88.0));
 
     let work_warning = view.warnings.iter().find(|w| w.account == 2).unwrap();
     assert_eq!(work_warning.tab, 7);
@@ -385,11 +405,13 @@ fn replies_from_a_tab_that_keeps_its_own_status_line_never_mark_the_plan_silent(
     while fx.views.try_recv().is_ok() {}
     let silent =
         |view: &View, account| view.meters.iter().any(|m| m.account == account && m.silent);
-    // Each reply changes the view once, so waiting for it keeps the replies in order.
+    // Each reply lists another task, so it changes the view once, and waiting for that keeps the replies in order.
     let replies = |ticket: &Ticket| {
         let mut last = None;
-        for _ in 0..3 {
-            hook(&env_of(ticket), crate::live::hooks::tests::FAKE_STOP);
+        for n in 0..3 {
+            let stop = crate::live::hooks::tests::FAKE_STOP
+                .replace("aec41a0ac0cf62716", &format!("aec41a0ac0cf6271{n}"));
+            hook(&env_of(ticket), &stop);
             last = Some(fx.views.recv_timeout(Duration::from_secs(5)).unwrap());
         }
         last.unwrap()

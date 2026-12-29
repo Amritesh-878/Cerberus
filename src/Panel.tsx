@@ -7,6 +7,7 @@ import {
   on,
   Show,
   Switch,
+  untrack,
 } from "solid-js";
 
 import { AgyConnectorsCard, AgySkillsCard, AgyUsageCard } from "./AgyCards";
@@ -47,7 +48,6 @@ import {
   createPanelFeed,
   type FolderChanges,
   type Loaded,
-  POLL_MS,
   type RepoPrs,
   type Target,
 } from "./panelFeed";
@@ -56,6 +56,7 @@ import { type PrActions, PrList } from "./PrList";
 import { type RowAction, RowActions } from "./RowActions";
 import { createShiftHeld } from "./shiftHeld";
 import type { LiveView } from "./live";
+import type { Place } from "./looking";
 import { ContextCard } from "./LiveCards";
 import { PanelEdge } from "./SidebarEdge";
 import type { Statuses } from "./statuses";
@@ -95,7 +96,7 @@ export function Panel(props: {
   onType: (text: string) => void;
   /** The bridge's latest report, which changes as chats link and unlink. */
   links: unknown;
-  windowFocused: boolean;
+  windowPlace: Place;
   live: LiveView;
   /** The file the file pane shows, if any. */
   openedFile?: string;
@@ -135,9 +136,8 @@ export function Panel(props: {
   };
   const feed = createPanelFeed(
     target,
-    POLL_MS,
     () => props.links,
-    () => props.windowFocused,
+    untrack(() => props.windowPlace),
   );
   const [failed, setFailed] = createSignal<string>();
   const act = (doing: Promise<void>) => {
@@ -440,12 +440,12 @@ export function Panel(props: {
             />
             <AgySkillsCard
               folder={props.tab?.launch.spec.cwd ?? null}
-              focused={props.windowFocused}
+              focused={props.windowPlace.focused()}
               state={props.state}
             />
             <AgyConnectorsCard
               folder={props.tab?.launch.spec.cwd ?? null}
-              focused={props.windowFocused}
+              focused={props.windowPlace.focused()}
               state={props.state}
             />
           </Show>

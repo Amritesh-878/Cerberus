@@ -8,7 +8,7 @@ use memchr::memmem::{self, Finder};
 use crate::findchat::read::{Query, forgives, one_edit, plain_pieces};
 
 /// Read at a time, and as often as this a search looks whether it is still wanted.
-const PIECE: usize = 256 * 1024;
+pub const PIECE: usize = 256 * 1024;
 
 /// What a word needs in the raw file to be in one of its messages.
 struct Needed<'q> {
@@ -54,6 +54,11 @@ impl<'q> Needed<'q> {
         self.near
             .as_ref()
             .is_some_and(|near| near.is_in(lower, self.word))
+    }
+
+    /// Whether `lower` holds a letter that only turns into one of the word's own in full lower case.
+    fn may_fold(&self, lower: &[u8]) -> bool {
+        self.folding.iter().any(|letter| has(lower, letter))
     }
 }
 
@@ -132,6 +137,7 @@ impl<'q> Words<'q> {
             .map(|w| {
                 w.pieces.iter().all(|p| p.find(folder.as_bytes()).is_some())
                     || w.is_near(folder.as_bytes())
+                    || w.may_fold(folder.as_bytes())
             })
             .collect();
         let mut missing: Vec<Vec<&Finder>> =
@@ -153,7 +159,7 @@ impl<'q> Words<'q> {
             for ((word, could), missing) in self.0.iter().zip(&mut could).zip(&mut missing) {
                 if !*could {
                     missing.retain(|piece| piece.find(lower).is_none());
-                    *could = missing.is_empty() || word.is_near(lower);
+                    *could = missing.is_empty() || word.is_near(lower) || word.may_fold(lower);
                 }
             }
             let end = held + read;
@@ -169,7 +175,7 @@ impl<'q> Words<'q> {
         self.0.get(at).is_some_and(|word| {
             word.pieces.iter().all(|piece| piece.find(lower).is_some())
                 || (typo && word.is_near(lower))
-                || word.folding.iter().any(|letter| has(lower, letter))
+                || word.may_fold(lower)
         })
     }
 }
@@ -342,6 +348,17 @@ mod tests {
         file[PIECE * 2 + 50..PIECE * 2 + 55].copy_from_slice(b"token");
 
         assert_eq!(could(&file, "auth.token giraffe"), [true, false]);
+    }
+
+    #[test]
+    fn a_letter_that_folds_into_the_word_counts_in_every_piece() {
+        for at in [10, PIECE - 1, PIECE * 2 + 50] {
+            let mut file = vec![b' '; PIECE * 3];
+            let kelvin = "\u{212a}elv";
+            file[at..at + kelvin.len()].copy_from_slice(kelvin.as_bytes());
+
+            assert_eq!(could(&file, "kelv giraffe"), [true, false], "at {at}");
+        }
     }
 
     #[test]

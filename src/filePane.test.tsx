@@ -1,7 +1,14 @@
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import { changeBetween, languageOf, refusal } from "./FilePane";
 import type { PanelPrefs, Profiles } from "./accounts";
@@ -99,10 +106,12 @@ function fileCore(files: Record<string, FileView>) {
   const reads: unknown[] = [];
   const opened: unknown[] = [];
   const stamps: Record<string, string> = {};
+  let asked = 0;
   let profiles = OPEN_PANEL;
   return {
     files,
     stamps,
+    asked: () => asked,
     reads,
     opened,
     profiles: () => profiles,
@@ -122,8 +131,10 @@ function fileCore(files: Record<string, FileView>) {
         reads.push(args);
         return files[String(field(args, "path"))] ?? { kind: "gone" };
       },
-      live_output_stamp: (args: unknown) =>
-        stamps[String(field(args, "path"))] ?? null,
+      live_output_stamp: (args: unknown) => {
+        asked += 1;
+        return stamps[String(field(args, "path"))] ?? null;
+      },
       live_open_output: (args: unknown) => {
         opened.push(args);
         return null;
@@ -292,6 +303,51 @@ test("Follow switches to each new file the chat writes", async () => {
     expect(pane.querySelector(".file-name")?.textContent).toBe("app.ts");
   });
   expect(app.reads.map((r) => field(r, "path"))).toEqual([APP, README, APP]);
+});
+
+test("a row that stays keeps its element, and with it the focus", async () => {
+  const app = await start({}, [APP_OUT]);
+  const before = outputRow(app.root, "app.ts");
+  const press = before.querySelector<HTMLButtonElement>(".output-open");
+  press?.focus();
+
+  await emitEvent("live", liveView([README_OUT, APP_OUT]));
+  await settle();
+
+  expect(
+    [...app.root.querySelectorAll(".output-row .row-main")].map(
+      (r) => r.textContent,
+    ),
+  ).toEqual(["readme.md", "app.ts"]);
+  expect(outputRow(app.root, "app.ts")).toBe(before);
+  expect(document.activeElement).toBe(press);
+});
+
+test("the open file is asked for less often behind another window, and not at all minimized", async () => {
+  const app = await start({ [APP]: text("one") }, [APP_OUT]);
+  app.stamps[APP] = "1-3";
+  // On the test's clock from before the pane sets its timer.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await openFile(app.root, "app.ts");
+  await emitEvent("tauri://blur");
+  const during = async (ms: number) => {
+    const from = app.asked();
+    await vi.advanceTimersByTimeAsync(ms);
+    return app.asked() - from;
+  };
+
+  expect(await during(60_000)).toBe(30);
+  await emitEvent("tauri://resize", { width: 0, height: 0 });
+  expect(await during(60_000)).toBe(0);
+
+  const from = app.asked();
+  await emitEvent("tauri://resize", { width: 900, height: 700 });
+  await emitEvent("tauri://focus");
+  expect(app.asked()).toBeGreaterThan(from);
+  expect(await during(60_000)).toBe(120);
 });
 
 test("a change on disk reloads in place and keeps the scroll place", async () => {

@@ -8,6 +8,7 @@ import {
 } from "solid-js";
 
 import type { AccountId } from "./accounts";
+import { createLooking, type Place } from "./looking";
 import {
   type Changes,
   type Connectors,
@@ -57,6 +58,8 @@ export type Loaded<T> = { value: T } | { error: string } | undefined;
 
 /** Measured at 0.2 to 0.7 s of git per poll on Windows; the core holds `gh` to once a minute per repo. */
 export const POLL_MS = 10_000;
+/** The same while another window has the focus. */
+export const BEHIND_MS = 60_000;
 
 /** Focus can flicker as windows switch, so a reload waits until it has stayed this long. */
 export const FOCUS_SETTLE_MS = 300;
@@ -109,14 +112,13 @@ export interface PanelFeed {
   skills: () => Loaded<Skill[]>;
 }
 
-/** Reads on mount, on each tab change and every `every` ms while the window shows; nothing once disposed. */
+/** Reads on mount, on each tab change and at each poll while the window isn't minimized; nothing once disposed. */
 export function createPanelFeed(
   target: () => Target | undefined,
-  every = POLL_MS,
   /** Changes whenever a chat links to the bridge or leaves it, which is when Cerberus's own server comes or goes. */
   links: () => unknown = () => undefined,
-  /** Whether the window has the focus; gaining it reloads the connectors and skills once. */
-  windowFocused: () => boolean = () => true,
+  /** Gaining the focus reloads the connectors and skills once, and git at once. */
+  place: Place = { focused: () => true, minimized: () => false },
 ): PanelFeed {
   const keyOf = (t: Target) =>
     JSON.stringify([t.tab, t.folder, t.account, t.dirs]);
@@ -239,12 +241,13 @@ export function createPanelFeed(
       if (folder === null) return;
       // Only git can change under a running chat often enough to poll; config and skills reload on a tab change or window focus.
       // A read slower than the poll is not stacked on, since each one holds a core thread until git or gh answers.
-      const timer = setInterval(() => {
-        if (!document.hidden && !reading) read();
-      }, every);
-      onCleanup(() => {
-        clearInterval(timer);
-      });
+      createLooking(
+        () => {
+          if (!reading) read();
+        },
+        { front: POLL_MS, behind: BEHIND_MS },
+        place,
+      );
     }),
   );
 
@@ -269,7 +272,7 @@ export function createPanelFeed(
   // Connectors and skills are often added in another window while this tab stays shown.
   createEffect(
     on(
-      windowFocused,
+      () => place.focused(),
       (focused) => {
         if (!focused) return;
         const timer = setTimeout(() => {
