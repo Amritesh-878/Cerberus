@@ -224,6 +224,7 @@ export function attachLinks(
   };
   // Let go outside the terminal, which is no click on its link.
   const onUpAnywhere = (event: MouseEvent) => {
+    if (event.button !== 0) return;
     if (!(event.target instanceof Node && host.contains(event.target)))
       kept = undefined;
   };
