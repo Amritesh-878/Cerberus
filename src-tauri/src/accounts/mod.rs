@@ -1034,9 +1034,10 @@ fn twin_of(
         .map(|(id, _)| *id)
 }
 
+/// The same for every spelling of one folder.
 // Windows paths ignore case, accept either slash, and reach one folder through `..` or a short name.
 #[cfg(windows)]
-fn dir_key(path: &Path) -> String {
+pub fn dir_key(path: &Path) -> String {
     resolved(path)
         .to_string_lossy()
         .replace('/', "\\")
@@ -1046,7 +1047,7 @@ fn dir_key(path: &Path) -> String {
 
 // Kept as spelled, since Claude Code uses the folder exactly as given; links and `..` still resolve.
 #[cfg(not(windows))]
-fn dir_key(path: &Path) -> String {
+pub fn dir_key(path: &Path) -> String {
     resolved(path)
         .to_string_lossy()
         .trim_end_matches('/')

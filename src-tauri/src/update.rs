@@ -624,6 +624,7 @@ mod tests {
             shell: None,
             start_with_app: false,
             restart: false,
+            small: false,
             problem: None,
         }
     }

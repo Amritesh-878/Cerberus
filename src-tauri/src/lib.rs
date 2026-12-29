@@ -310,6 +310,8 @@ pub fn run() {
             services::app::service_command,
             services::app::service_open_url,
             services::app::services_fold,
+            services::app::service_move,
+            services::app::service_shrink,
             services::app::service_watch,
             services::app::service_unwatch,
             work::tabs_work,

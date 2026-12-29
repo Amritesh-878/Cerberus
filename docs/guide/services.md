@@ -17,6 +17,8 @@ The dot shows how the service is doing: green for running, amber for starting, r
 
 If it prints an address, like `http://localhost:5173` or a tunnel's link, that shows on the row. Click it to open it, or copy it. Click the service's name to see what it has printed. Links there work [as in a tab](shortcuts.md), and what you select is copied, also with Ctrl+C (Cmd+C on a Mac).
 
+Drag a service by its name to move it, or press Alt+Up or Alt+Down (Option on a Mac) on it. The arrow beside the name makes it one line, without its address, and back again.
+
 ## Ask Claude
 
 A Claude Code chat can use the services of its own project. Try "start the dev server and give me a tunnel link", or "why did the api service stop?".

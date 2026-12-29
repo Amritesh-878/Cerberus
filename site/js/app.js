@@ -785,10 +785,10 @@ const demo = (() => {
         "div",
         { class: "services", "data-spot": "services" },
         h("h3", null, "Services"),
-        services.map((v) =>
+        services.map((v, i) =>
           h(
             "div",
-            { class: "service" },
+            { class: v.small ? "service small" : "service" },
             h("span", {
               class: "dot",
               c: {
@@ -801,15 +801,33 @@ const demo = (() => {
               "span",
               null,
               v.name,
-              h(
-                "small",
-                null,
-                {
-                  up: v.up,
-                  wait: `starting again in ${v.left} s`,
-                  crashed: "crashed",
-                }[v.state],
-              ),
+              // As in the app, a small one still says when something is wrong.
+              v.small && v.state === "up"
+                ? null
+                : h(
+                    "small",
+                    null,
+                    {
+                      up: v.up,
+                      wait: `starting again in ${v.left} s`,
+                      crashed: "crashed",
+                    }[v.state],
+                  ),
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "shrink",
+                "aria-label": `${v.small ? "Expand" : "Minimize"} ${v.name}`,
+                "aria-expanded": String(!v.small),
+                "data-key": `shrink-${i}`,
+                onclick: () => {
+                  v.small = !v.small;
+                  draw();
+                },
+              },
+              "\u203a",
             ),
             v.state === "crashed"
               ? button("Restart", restart, "mini", "restart")

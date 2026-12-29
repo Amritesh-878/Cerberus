@@ -267,7 +267,13 @@ pub async fn pty_spawn(
             (Some(home), _, Some(tab)) => (
                 link_server(&app, &accounts, &mut request, home, (tab, false)),
                 account.and_then(|account| {
-                    link_live(&live, &accounts, &mut request, (tab, account), (home, &cwd))
+                    link_live(
+                        &live,
+                        &accounts,
+                        &mut request,
+                        (tab, account, false),
+                        (home, &cwd),
+                    )
                 }),
             ),
             (None, Some(home), Some(tab)) => match &bin {
@@ -782,7 +788,7 @@ fn link_shell(
             live,
             accounts,
             &mut claude,
-            (shell.tab, account),
+            (shell.tab, account, true),
             (shell.home, shell.cwd),
         )
     });
@@ -834,14 +840,19 @@ fn link_live(
     live: &Live,
     accounts: &Accounts,
     request: &mut SpawnRequest,
-    (tab, account): (TabId, AccountId),
+    (tab, account, in_shell): (TabId, AccountId, bool),
     (home, cwd): (&std::path::Path, &str),
 ) -> Option<String> {
     // An unreadable profiles file is reported elsewhere; the tab starts without live cards.
     if !accounts.load().is_ok_and(|p| p.live) {
         return None;
     }
-    let ticket = live.register(tab, account, std::path::Path::new(cwd), home)?;
+    let cwd = std::path::Path::new(cwd);
+    let ticket = if in_shell {
+        live.register_shell(tab, account, cwd, home)
+    } else {
+        live.register(tab, account, cwd, home)
+    }?;
     if let Some(arg) = ticket.arg {
         request.args.insert(0, arg);
     }

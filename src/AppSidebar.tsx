@@ -5,7 +5,13 @@ import type { AppModel } from "./appModel";
 import { markOf } from "./board";
 import { newTabLabel } from "./newTabs";
 import { placeProject, placeTab } from "./reorder";
-import { act as actOnService, foldServices, openServiceUrl } from "./services";
+import {
+  act as actOnService,
+  foldServices,
+  moveService,
+  openServiceUrl,
+  shrinkService,
+} from "./services";
 import { ServicesRailIcon, ServicesSection } from "./ServicesSection";
 import { Sidebar } from "./Sidebar";
 import { SidebarEdge } from "./SidebarEdge";
@@ -117,6 +123,18 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
               layout().setDrawer(false);
             }}
             onEdit={(service) => stage().setServiceForm({ editing: service })}
+            onMove={(id, before) => {
+              moveService(id, before).then(
+                services().set,
+                stage().onServiceError,
+              );
+            }}
+            onShrink={(id, small) => {
+              shrinkService(id, small).then(
+                services().set,
+                stage().onServiceError,
+              );
+            }}
             onOpenUrl={(id) => {
               openServiceUrl(id).catch(stage().onServiceError);
             }}

@@ -490,6 +490,7 @@ mod tests {
             shell: None,
             start_with_app,
             restart: true,
+            small: false,
             problem: None,
         };
         let services = lost(vec![

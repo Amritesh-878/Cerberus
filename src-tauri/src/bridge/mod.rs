@@ -223,6 +223,8 @@ struct TabLink {
     sighting: Option<(Sighting, SyncSender<()>)>,
     /// Helper runs that are gone, newest last.
     ended: VecDeque<String>,
+    /// The helper run that last sent something, which can be before its hello.
+    sender: Option<String>,
     /// A shell tab's link, held for a `claude` that may never be typed, so no hello is no fault.
     waits: bool,
     /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
@@ -307,8 +309,11 @@ impl State {
         (!inbox).then_some(to)
     }
 
+    /// The same one as `by_tab`: a tab that starts again has its old link too until the old program has ended.
     fn by_tab_mut(&mut self, tab: TabId) -> Option<&mut TabLink> {
-        self.links.values_mut().find(|l| l.tab == tab)
+        self.links
+            .values_mut()
+            .find(|l| l.tab == tab && l.hello.is_some())
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -419,7 +424,7 @@ impl Bridge {
             token.clone(),
             TabLink {
                 tab,
-                home: home.to_string_lossy().to_lowercase(),
+                home: crate::accounts::dir_key(home),
                 pty: None,
                 born: Instant::now(),
                 hello: None,
@@ -429,6 +434,7 @@ impl Bridge {
                 delivered_at: None,
                 sighting: None,
                 ended: VecDeque::new(),
+                sender: None,
                 waits,
                 messages,
             },
@@ -474,14 +480,23 @@ impl Bridge {
             let Some(link) = state.links.remove(token) else {
                 return;
             };
-            state.early_cancels.retain(|(tab, _)| *tab != link.tab);
             state.asks.closed(token);
-            state.unseen.retain(|_, (to, _)| *to != link.tab);
-            let (sent, received): (Vec<_>, Vec<_>) = state
-                .queue
-                .drop_tab(link.tab)
-                .into_iter()
-                .partition(|p| p.from == link.tab);
+            // The tab runs again already, so only what its old run sent ends here.
+            let again = state.links.values().any(|l| l.tab == link.tab);
+            let gone = if again {
+                let hello = link.hello.as_ref().map(|h| h.run.clone());
+                let mut runs: Vec<String> = hello.into_iter().chain(link.sender).collect();
+                runs.dedup();
+                runs.iter()
+                    .flat_map(|run| state.queue.drop_run(link.tab, run))
+                    .collect()
+            } else {
+                state.early_cancels.retain(|(tab, _)| *tab != link.tab);
+                state.unseen.retain(|_, (to, _)| *to != link.tab);
+                state.queue.drop_tab(link.tab)
+            };
+            let (sent, received): (Vec<_>, Vec<_>) =
+                gone.into_iter().partition(|p| p.from == link.tab);
             (state.sender_left(sent), received)
         };
         for waiter in sent {

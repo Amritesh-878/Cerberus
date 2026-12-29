@@ -296,9 +296,32 @@ impl Live {
         cwd: &Path,
         config_dir: &Path,
     ) -> Option<Ticket> {
+        let theirs = settings::their_line(&settings::their_files(cwd, config_dir));
+        self.ready(tab, account, cwd, theirs)
+    }
+
+    /// The same for a shell tab, whose `claude` can start in any folder. So the status line of the project the shell
+    /// opened in is left out, or it would run in another project, which the user may trust while not trusting this one.
+    pub fn register_shell(
+        &self,
+        tab: TabId,
+        account: AccountId,
+        cwd: &Path,
+        config_dir: &Path,
+    ) -> Option<Ticket> {
+        let theirs = settings::their_line(&[settings::account_file(config_dir)]);
+        self.ready(tab, account, cwd, theirs)
+    }
+
+    fn ready(
+        &self,
+        tab: TabId,
+        account: AccountId,
+        cwd: &Path,
+        theirs: Option<settings::TheirLine>,
+    ) -> Option<Ticket> {
         let core = self.core.as_ref()?;
         let token = link::random_hex(16).ok()?;
-        let theirs = settings::their_line(&settings::their_files(cwd, config_dir));
         let command = settings::command(
             &core.helper,
             core.shell,

@@ -306,6 +306,16 @@ describe("a right-click in a terminal", () => {
       outside.dispatchEvent(new MouseEvent("mouseup", at(12, 0)));
       expect(term.getSelection()).toBe("tps://");
 
+      // Another button let go out there says nothing about the one that is held.
+      term.clearSelection();
+      screen.dispatchEvent(new MouseEvent("mousedown", at(6, 1)));
+      outside.dispatchEvent(
+        new MouseEvent("mouseup", { ...at(6, 1), button: 2 }),
+      );
+      screen.dispatchEvent(new MouseEvent("mousemove", at(12, 1)));
+      screen.dispatchEvent(new MouseEvent("mouseup", at(12, 0)));
+      expect(term.getSelection()).toBe("tps://");
+
       screen.dispatchEvent(new MouseEvent("mousedown", at(6, 1)));
       outside.dispatchEvent(new MouseEvent("mouseup", at(6, 0)));
       screen.dispatchEvent(new MouseEvent("mouseup", at(6, 0)));

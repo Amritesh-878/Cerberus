@@ -295,6 +295,51 @@ fn the_list_comes_back_after_a_restart_of_the_app_and_never_holds_the_command() 
 }
 
 #[test]
+fn the_order_and_the_one_line_rows_are_the_users_and_outlive_a_restart_and_an_edit() {
+    let dir = TestDir::new();
+    let named = |name: &str| Draft {
+        name: name.into(),
+        ..draft("exit 0", false)
+    };
+    let names = |view: &View| {
+        let services = view.services.iter();
+        services
+            .map(|s| format!("{}{}", s.name, if s.small { " -" } else { "" }))
+            .collect::<Vec<_>>()
+    };
+    {
+        let (services, _) = services(&dir);
+        for name in ["a", "b", "c"] {
+            services.add(&named(name)).unwrap();
+        }
+        let view = services.put_before(2, Some(0)).unwrap();
+        assert_eq!(names(&view), ["c", "a", "b"]);
+        assert_eq!(
+            names(&services.put_before(2, None).unwrap()),
+            ["a", "b", "c"]
+        );
+        assert_eq!(
+            names(&services.put_before(1, Some(1)).unwrap()),
+            ["a", "b", "c"]
+        );
+        // The one it was dropped on is gone by now.
+        assert_eq!(
+            names(&services.put_before(0, Some(9)).unwrap()),
+            ["b", "c", "a"]
+        );
+        assert!(services.put_before(9, None).is_err());
+        assert!(services.shrink(9, true).is_err());
+        services.shrink(1, true).unwrap();
+        services.update(1, &named("b2")).unwrap();
+    }
+
+    let (again, _) = services(&dir);
+
+    assert_eq!(names(&again.view()), ["b2 -", "c", "a"]);
+    assert_eq!(names(&again.shrink(1, false).unwrap()), ["b2", "c", "a"]);
+}
+
+#[test]
 fn starts_at_the_same_moment_are_one_start() {
     const STARTS: usize = 8;
     for _ in 0..20 {

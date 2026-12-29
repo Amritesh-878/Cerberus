@@ -95,7 +95,8 @@ fn deliver(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> 
     };
     let mut state = core.state();
     state.deliveries.remove(&armed.id);
-    if let Some(target) = state.by_tab_mut(to) {
+    // Whichever of the tab's links it was set on; its helper may have gone meanwhile.
+    for target in state.links.values_mut().filter(|l| l.tab == to) {
         target.sighting = None;
     }
     let still = state.links.values().any(|l| l.sighting.is_some());

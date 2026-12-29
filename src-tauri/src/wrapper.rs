@@ -57,6 +57,9 @@ struct Link {
     home: Option<PathBuf>,
 }
 
+/// What lets a program speak for the tab's chat: read other tabs' replies, ask to send, use services.
+pub const SPEAKS: [&str; 3] = [wire::BRIDGE_VAR, wire::TOKEN_VAR, wire::MESSAGES_VAR];
+
 /// What ties a `claude` to the tab, all of it taken off one that runs under another account folder.
 const TIES: [&str; 7] = [
     ARGS_VAR,
