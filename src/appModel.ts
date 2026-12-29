@@ -12,6 +12,7 @@ import { createAddDirQueue } from "./addDirQueue";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
+import { cardMenuOpen } from "./Cards";
 import { chatNamed } from "./chatNames";
 import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
@@ -204,6 +205,7 @@ export function createAppModel() {
   const menuOpen = () =>
     pillMenu() !== undefined ||
     linkMenu() !== undefined ||
+    cardMenuOpen() ||
     sidebarMenu() ||
     tabs.opening() !== undefined;
   // Only after the key that closed the last one is over, or that Escape would close the notice too.

@@ -2,6 +2,7 @@ import {
   createContext,
   createSignal,
   type JSX,
+  onCleanup,
   Show,
   untrack,
   useContext,
@@ -22,6 +23,9 @@ export const PanelTabs = createContext<{
   shown: () => boolean;
 }>({ has: () => true, shown: () => false });
 
+/** Whether a card's own menu is open, over which no shortcut acts. */
+export const [cardMenuOpen, setCardMenuOpen] = createSignal(false);
+
 const TO_TAB = { project: "Move to Project", session: "Move to Session" };
 
 /** What the header's drag does, for the keyboard and for a mouse that would rather not drag. */
@@ -35,6 +39,8 @@ function CardMenu(props: {
   state: PanelState;
   onClose: () => void;
 }) {
+  setCardMenuOpen(true);
+  onCleanup(() => setCardMenuOpen(false));
   const step = (by: 1 | -1) => stepOf(props.head, props.id, by, props.state);
   const move = (by: 1 | -1) => {
     const before = step(by);
@@ -127,7 +133,12 @@ export function Card(props: {
   const inPanel = useContext(PanelTabs);
   const movable = () => props.fixed !== true;
   const refocus = () => {
-    head?.querySelector<HTMLElement>("button.card-title")?.focus();
+    const title = head?.querySelector<HTMLElement>("button.card-title");
+    // Reset can take the card to the other tab, where nothing can have the focus.
+    const open = head
+      ?.closest(".panel")
+      ?.querySelector<HTMLElement>('[data-panel-tab][aria-selected="true"]');
+    (inPanel.has(props.id) ? title : open)?.focus();
   };
   const onKey = (event: KeyboardEvent) => {
     const step = moveStep(event);

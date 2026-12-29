@@ -2560,13 +2560,24 @@ button.card-row:focus-visible,
   right: -4px;
 }
 
+/* A finger needs more room than a mouse, and Remove asks nothing, so the two stand apart. */
 @media (hover: none) {
-  .check-item {
-    padding-right: 48px;
+  .check-item:not(.editing) {
+    min-height: 32px;
+    padding-right: 68px;
   }
 
   .check-item > .icon-button {
     opacity: 1;
+  }
+
+  .check-item > :is([data-control="edit"], [data-control="remove"]) {
+    width: 28px;
+    height: 28px;
+  }
+
+  .check-item > [data-control="edit"] {
+    right: 32px;
   }
 }
 

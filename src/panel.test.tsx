@@ -324,6 +324,51 @@ test("Alt and the arrows move a card without a mouse, and its menu does the same
   expect(core.saved.at(-1)?.moved).toEqual([]);
 });
 
+/** Right-clicks a card's title. */
+async function cardMenu(root: HTMLElement, title: string): Promise<void> {
+  card(root, title)
+    .querySelector(".card-title")
+    ?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  await settle();
+}
+
+test("under a card's open menu the shortcuts wait, so it is never hidden with its card", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  await cardMenu(root, "Usage");
+
+  altPress("2");
+  await settle();
+  expect(panelTabs(root)).toEqual(["[Project]", "Session"]);
+  expect(root.querySelector(".panel [role=menu]")).not.toBeNull();
+
+  press("Escape");
+  await settle();
+  altPress("2");
+  await settle();
+  expect(panelTabs(root)).toEqual(["Project", "[Session]"]);
+});
+
+test("a card that Reset takes to the other tab leaves the keyboard on the open tab's name", async () => {
+  const core = panelCore(
+    withPanel({ open: true, tab: "session", moved: ["usage"] }),
+  );
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  await cardMenu(root, "Usage");
+  const menu = root.querySelector(".panel [role=menu]");
+  if (!menu) throw new Error("no menu");
+
+  click(menu, "Reset card order");
+  await settle();
+
+  expect(shownCards(root)).not.toContain("Usage");
+  expect(document.activeElement).toBe(button(root, "Session"));
+});
+
 test("a closed panel reads nothing, and its button opens it and saves that", async () => {
   const core = panelCore(withPanel({}));
   const root = await renderApp(core.profiles, core.core);
