@@ -1,7 +1,7 @@
 import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import { emptyTypedText } from "./typedText";
+import { sendTypedText } from "./typedText";
 
 let term: Terminal;
 let host: HTMLElement;
@@ -15,7 +15,7 @@ beforeEach(() => {
   term.open(host);
   sent = [];
   term.onData((data) => sent.push(data));
-  stop = emptyTypedText(term);
+  stop = sendTypedText(term);
 });
 afterEach(() => {
   stop();
@@ -52,6 +52,19 @@ function input(value: string, data: string, inputType = "insertText") {
     new InputEvent("input", { data, inputType, bubbles: true, composed: true }),
   );
 }
+/** Text a browser puts in at the caret, unless the page stops it. */
+function insert(data: string, inputType = "insertText") {
+  const before = new InputEvent("beforeinput", {
+    data,
+    inputType,
+    bubbles: true,
+    cancelable: true,
+  });
+  field().dispatchEvent(before);
+  if (before.defaultPrevented) return false;
+  input(field().value + data, data, inputType);
+  return true;
+}
 /** Keys as a browser does them: one that nothing cancelled goes into the field. */
 function type(text: string) {
   for (const key of text) {
@@ -60,7 +73,7 @@ function type(text: string) {
       !down.defaultPrevented &&
       !press("keypress", key, key.charCodeAt(0)).defaultPrevented
     )
-      input(field().value + key, key);
+      insert(key);
     press("keyup", key, key.toUpperCase().charCodeAt(0));
   }
 }
@@ -112,17 +125,7 @@ test("text put in without a composition is sent once, also after a longer one", 
 
   for (const data of ["à", "à"]) {
     press("keydown", "Unidentified", TAKEN);
-    const before = new InputEvent("beforeinput", {
-      data,
-      inputType: "insertFromComposition",
-      bubbles: true,
-      cancelable: true,
-    });
-    field().dispatchEvent(before);
-    if (!before.defaultPrevented) {
-      input(field().value + data, data, "insertFromComposition");
-      compose("compositionend");
-    }
+    if (insert(data, "insertFromComposition")) compose("compositionend");
     await later();
     expect(taken()).toBe("à");
   }
@@ -150,20 +153,60 @@ test("composed text stays until it is sent, also when keys come at once", async 
   expect(taken()).toBe("b");
 });
 
-test("keys an input method takes are sent once, also as the next key comes at once", async () => {
-  // Chromium's order: the key, then its text.
-  press("keydown", "1", TAKEN);
-  press("keydown", "Shift", 16);
-  input("1", "1");
+test("text put in while a composition is still being read keeps its place", async () => {
+  compose("compositionstart");
+  input("か", "か", "insertCompositionText");
+  compose("compositionend");
+  press("keydown", "2", TAKEN);
+  insert("2");
   await later();
-  expect(taken()).toBe("1");
-  press("keyup", "Shift", 16);
+  expect(taken()).toBe("か2");
+});
 
-  // WebKit's order: the text, then its key.
-  input("j", "j");
-  press("keydown", "j", TAKEN);
-  input(`${field().value}k`, "k");
-  press("keydown", "k", TAKEN);
+// How WebKit passes on a key that an input method takes: its text first, then the key.
+const down = (key: string) => {
+  insert(key);
+  press("keydown", key, TAKEN);
+};
+const up = (key: string) => press("keyup", key, key.charCodeAt(0));
+
+test("Caps Lock between capitals neither repeats what came before nor loses what comes next", async () => {
+  type("HELLO THERE");
+  // An input method opens here and leaves nothing.
+  compose("compositionstart");
+  compose("compositionend");
+  await later();
+  type("  HELLO T");
+  // A Mac sends no keyup for Caps Lock, and switching the input source can end a composition that isn't there.
+  press("keydown", "CapsLock", 20);
+  compose("compositionend");
+  await later();
+  for (const key of "HE") {
+    down(key);
+    await later();
+  }
+  up("H");
+  up("E");
+  for (const key of "RE") {
+    down(key);
+    await later();
+    up(key);
+  }
+  // xterm alone sends "HELLO THERE  HELLO T  HELLO TRE".
+  expect(taken()).toBe("HELLO THERE  HELLO THERE");
+});
+
+test("overlapping keys are sent once each, whichever comes first, key or text", async () => {
+  down("j");
+  up("j");
+  down("k");
+  up("k");
+  await later();
+  expect(taken()).toBe("jk");
+  for (const key of "jk") {
+    press("keydown", key, TAKEN);
+    insert(key);
+  }
   await later();
   expect(taken()).toBe("jk");
   expect(field().value).toBe("");

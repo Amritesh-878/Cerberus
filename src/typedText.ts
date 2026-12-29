@@ -2,31 +2,59 @@ import type { Terminal } from "@xterm/xterm";
 
 /** The code a browser gives a key that an input method or the system takes first. */
 const TAKEN_KEY = 229;
+/** How text arrives that isn't being composed; WebKitGTK sends the second without starting a composition. */
+const PUT_IN: readonly string[] = ["insertText", "insertFromComposition"];
 
-/** Keeps xterm's hidden text field empty: capitals, spaces, pastes and composed text stay in it after they are sent, and a later change to them makes xterm send it all again. */
-export function emptyTypedText(term: Terminal): () => void {
+/** Sends typed text to the program as it arrives and keeps it out of xterm's hidden text field, whose changes xterm would otherwise read back, late, as new text. */
+export function sendTypedText(term: Terminal): () => void {
   const { element, textarea: field } = term;
   if (!element || !field) return () => undefined;
-  // Text being composed, and text xterm still has to read a moment after the event, must stay.
   let composing = false;
+  /** Compositions that ended, which xterm still has to read from the field. */
+  let ended = 0;
+  /** Everything xterm still has to read from the field. */
   let unread = 0;
+  /** The text that comes next is a key press's, which xterm sends itself. */
+  let pressed = false;
+  // Text of a composition or a paste does go into the field, and must not stay there.
   const empty = () => {
     if (!composing && unread === 0 && field.value !== "") field.value = "";
   };
-  const emptyOnceRead = () => {
+  const emptyOnceRead = (read?: () => void) => {
     unread++;
     setTimeout(() => {
       unread--;
+      read?.();
       empty();
     }, 0);
   };
   const stop = new AbortController();
   // Capture runs before xterm's own listeners on the field.
   const before = { capture: true, signal: stop.signal };
-  // Bubbling runs after them, so this timer fires once xterm's has read the field.
+  // Bubbling runs after them, so its timers fire once xterm's have read the field.
   const after = { signal: stop.signal };
 
-  element.addEventListener("keydown", empty, before);
+  element.addEventListener(
+    "beforeinput",
+    (event) => {
+      if (composing || ended > 0 || event.data === null) return;
+      if (!PUT_IN.includes(event.inputType)) return;
+      event.preventDefault();
+      if (!pressed) term.input(event.data);
+      pressed = false;
+    },
+    before,
+  );
+  element.addEventListener("keypress", () => (pressed = true), before);
+  element.addEventListener("keyup", () => (pressed = false), before);
+  element.addEventListener(
+    "keydown",
+    () => {
+      pressed = false;
+      empty();
+    },
+    before,
+  );
   element.addEventListener(
     "keydown",
     (event) => {
@@ -39,9 +67,7 @@ export function emptyTypedText(term: Terminal): () => void {
   element.addEventListener("input", () => setTimeout(empty, 0), before);
   element.addEventListener(
     "compositionstart",
-    () => {
-      composing = true;
-    },
+    () => (composing = true),
     before,
   );
   element.addEventListener(
@@ -53,16 +79,13 @@ export function emptyTypedText(term: Terminal): () => void {
     },
     before,
   );
-  element.addEventListener("compositionend", emptyOnceRead, after);
   element.addEventListener(
-    "beforeinput",
-    (event) => {
-      // WebKitGTK's text from such a composition; xterm would find it only by that same older place.
-      if (composing || event.inputType !== "insertFromComposition") return;
-      event.preventDefault();
-      if (event.data) term.input(event.data);
+    "compositionend",
+    () => {
+      ended++;
+      emptyOnceRead(() => ended--);
     },
-    before,
+    after,
   );
   return () => {
     stop.abort();
