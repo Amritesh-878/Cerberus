@@ -23,9 +23,10 @@ pub struct Plain {
     pub open: bool,
 }
 
-/// Whether `c` is drawn on the character before it and takes no column of its own.
+/// Whether `c` is drawn on the character before it, in any script, and takes no column of its own.
 fn is_mark(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}' | '\u{fe20}'..='\u{fe2f}')
+    // The standard library names these only by escaping them, as it does what can't be seen at all.
+    !c.is_ascii() && c.escape_debug().len() > 1
 }
 
 /// A line that has just ended, in case the console only wrapped it.
@@ -39,8 +40,12 @@ impl Ended {
     /// Whether it reaches the console's edge, so that the console may have wrapped it. A wide character takes two columns,
     /// and anything but plain letters and marks counts as one, so rather too many lines do than too few.
     fn fills(&self) -> bool {
-        // So many characters are enough to tell, and a line that was joined many times is not counted anew each time.
-        let start = self.line.iter().filter(|&&c| !is_mark(c)).take(EDGE);
+        // Never more than a few rows' worth, since this is asked at each wrap of a line that may be megabytes long.
+        const MOST: usize = 4 * EDGE;
+        if self.line.len() > MOST {
+            return true;
+        }
+        let start = self.line.iter().filter(|&&c| !is_mark(c));
         start
             .map(|c| if c.is_ascii() { 1 } else { 2 })
             .sum::<usize>()
@@ -65,7 +70,7 @@ struct Screen {
     column: usize,
     places: usize,
     ended: Option<Ended>,
-    /// The marks of a joined line's last character, last first, which the console draws once more after it.
+    /// The marks of a joined line's last character, the first one last, which the console draws once more after it.
     again: Vec<char>,
     #[cfg(test)]
     copied: usize,
@@ -142,6 +147,10 @@ impl Screen {
 
     /// The moves a console draws its lines with; colours and modes change no text.
     fn control(&mut self, params: &str, last: char) {
+        // Marks are drawn again at once or not at all, with at most a colour between.
+        if last != 'm' {
+            self.again.clear();
+        }
         let mut numbers = params.split(';').map(|n| n.parse::<usize>().ok());
         let first = numbers.next().flatten();
         let steps = first.unwrap_or(1).max(1);
@@ -223,8 +232,14 @@ fn draw(bytes: &[u8]) -> (Screen, bool) {
         }
         match c {
             '\n' => screen.end_line(),
-            '\r' => screen.column = 0,
-            '\x08' => screen.column = screen.column.saturating_sub(1),
+            '\r' => {
+                screen.again.clear();
+                screen.column = 0;
+            }
+            '\x08' => {
+                screen.again.clear();
+                screen.column = screen.column.saturating_sub(1);
+            }
             '\t' => screen.go((screen.column / TAB + 1) * TAB),
             '\x1b' => screen.escape(&mut chars),
             c if c.is_control() => {}
@@ -375,6 +390,37 @@ mod tests {
         let line = format!("{}e\u{301}\u{323}", "z".repeat(119));
         let read = plain(format!("{line}\r\n\x1b[39;120He\u{301}\u{323}f\r\n").as_bytes());
         assert_eq!(read, [format!("{line}f")]);
+        // A Hebrew point, a Thai vowel and a Devanagari sign are such marks too; a letter with its accent built in is not.
+        for mark in ['\u{5b0}', '\u{e34}', '\u{941}', '\u{fe0f}'] {
+            assert!(is_mark(mark), "{mark:?}");
+            let line = format!("{}e{mark}", "z".repeat(119));
+            let read = plain(format!("{line}\r\n\x1b[39;120He{mark}f\r\n").as_bytes());
+            assert_eq!(read, [format!("{line}f")], "{mark:?}");
+        }
+        assert!(
+            !"a\u{e9}\u{65e5}\u{5d0}\u{1f600}\u{2500}"
+                .chars()
+                .any(is_mark)
+        );
+    }
+
+    #[test]
+    fn a_mark_after_a_move_is_drawn_where_the_move_led() {
+        let line = format!("{}e\u{301}", "z".repeat(119));
+        let read = plain(format!("{line}\r\n\x1b[39;120He\x1b[3G\u{301}\r\n").as_bytes());
+        assert_eq!(read[0].matches('\u{301}').count(), 2, "{read:?}");
+    }
+
+    #[test]
+    fn many_marks_on_one_letter_cost_no_more_at_each_wrap() {
+        let mut text = format!("z{}{}", "\u{301}".repeat(500_000), "z".repeat(119));
+        for _ in 0..4_990 {
+            text.push_str("\r\n\x1b[39;120Hz");
+            text.push_str(&"z".repeat(119));
+        }
+        let began = std::time::Instant::now();
+        assert_eq!(plain(text.as_bytes()).len(), 1);
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     }
 
     #[test]
