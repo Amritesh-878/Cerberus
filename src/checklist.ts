@@ -214,6 +214,8 @@ export function createChecklists() {
   });
   const checkDrafts = new Map<TabId, CheckDraft>();
   const notesEditors = new Map<TabId, NotesEditor>();
+  /** Those that a tab closed with words not saved, for when it is reopened. */
+  const closedEditors = new Map<TabId, NotesEditor>();
   const notesSaves = new Set<Promise<void>>();
   /** Once every save of notes under way has ended, well or not. */
   const notesSaved = async (): Promise<void> => {
@@ -221,37 +223,46 @@ export function createChecklists() {
   };
   const notes = (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES;
   const list = (tab: TabId): number => view.lists[tab]?.list ?? 0;
+  const notesEditor = (tab: TabId): NotesEditor => {
+    const editor =
+      notesEditors.get(tab) ??
+      createNotesEditor(
+        tab,
+        // Read out here, since the store changes the notes it holds rather than giving new ones.
+        () => ({ list: list(tab), notes: { ...notes(tab) } }),
+        (saving) => {
+          notesSaves.add(saving);
+          void saving.then(() => notesSaves.delete(saving));
+        },
+      );
+    notesEditors.set(tab, editor);
+    return editor;
+  };
   return {
     checkDraft: (tab: TabId): CheckDraft => {
       const draft = checkDrafts.get(tab) ?? createCheckDraft();
       checkDrafts.set(tab, draft);
       return draft;
     },
-    notesEditor: (tab: TabId): NotesEditor => {
-      const editor =
-        notesEditors.get(tab) ??
-        createNotesEditor(
-          tab,
-          // Read out here, since the store changes the notes it holds rather than giving new ones.
-          () => ({ list: list(tab), notes: { ...notes(tab) } }),
-          (saving) => {
-            notesSaves.add(saving);
-            void saving.then(() => notesSaves.delete(saving));
-          },
-        );
-      notesEditors.set(tab, editor);
-      return editor;
-    },
+    notesEditor,
     notesSaved,
     /** Saves at once what is typed in every tab's notes, and what is typed meanwhile. */
     saveNotes: (): Promise<void> => {
       for (const editor of notesEditors.values()) editor.saveAll();
       return notesSaved();
     },
-    /** Drops what was typed for a closed tab. */
+    /** Drops what was typed for a closed tab, but for notes that aren't saved. */
     forget: (tab: TabId) => {
+      const editor = notesEditors.get(tab);
+      if (editor?.leftWords()) closedEditors.set(tab, editor);
       checkDrafts.delete(tab);
       notesEditors.delete(tab);
+    },
+    /** The closed tab is back as `tab`, and so are the notes it couldn't save. */
+    cameBack: (closed: TabId, tab: TabId) => {
+      const words = closedEditors.get(closed)?.leftWords();
+      closedEditors.delete(closed);
+      if (words) notesEditor(tab).bringBack(words);
     },
     notes,
     byHand: (tab: TabId): boolean => view.lists[tab]?.byHand === true,

@@ -1114,6 +1114,11 @@ function notes(root: HTMLElement): HTMLTextAreaElement {
   return found;
 }
 
+/** Closing or reopening a tab takes several calls to the core. */
+async function settleAll(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await settle();
+}
+
 /** Opens the planner on a clock that only `saved` moves on. */
 async function openNotes(core: ReturnType<typeof checklistCore>) {
   const root = await openList(core);
@@ -1418,6 +1423,51 @@ test("a tab closed while a save runs is gone only once the words typed since are
 
   expect(core.written).toEqual(["a", "a b"]);
   expect(saves).toEqual([2]);
+});
+
+test("a tab reopened after it closed with notes that couldn't be saved has them again", async () => {
+  const long = "x".repeat(4001);
+  for (const why of ["too long", "a failed save", "a choice", "another chat"]) {
+    const core = checklistCore([], { notes: "one" });
+    const root = await renderApp(() => PROFILES, {
+      ...core.core,
+      closed_tab_open_in: () => null,
+      tab_bring_back: async () => {
+        // The chat goes along, so its notes are the new tab's.
+        await emitEvent("checklist", {
+          tab: 8,
+          list: 1,
+          items: [],
+          notes: noted(why === "a choice" ? "Claude's" : "one"),
+        });
+        return { kind: "here", ended: false };
+      },
+    });
+    await open(root, "planner");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    if (why === "a failed save") core.refuse("This could not be saved.");
+    const words = why === "too long" ? long : "one and mine";
+    await type(notes(root), words);
+    if (why === "a choice") await core.notesByClaude("Claude's");
+    // With the same notes, so only the chat tells them apart.
+    if (why === "another chat") await core.otherChat([], true, "one");
+    press("W", { ctrlKey: true, shiftKey: true });
+    await settleAll();
+    expect(core.written, why).toEqual([]);
+
+    core.refuse(undefined);
+    press("Z", { ctrlKey: true, shiftKey: true });
+    await settleAll();
+
+    expect(notes(root).value, why).toBe(words);
+    expect(offered(root), why).toBe(
+      { "a choice": "Claude's", "another chat": "one" }[why],
+    );
+    await saved();
+    expect(core.written, why).toEqual(why === "a failed save" ? [words] : []);
+    vi.useRealTimers();
+    await cleanup();
+  }
 });
 
 test("the core hears that what is typed is saved, so it can end the app", async () => {

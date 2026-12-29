@@ -24,6 +24,18 @@ interface Other {
   moved: boolean;
 }
 
+/** Words that couldn't be saved before their tab closed. */
+interface LeftWords {
+  text: string;
+  /** The notes they were typed on. */
+  notes: Notes;
+  /** The tab had gone on to another chat than theirs. */
+  moved: boolean;
+}
+
+/** No list's number, so words from another chat are never taken for this one's. */
+const NO_LIST = -1;
+
 /** The notes' version after the change; refused when they are not the ones named by `version`, so no words are lost. */
 function changeNotes(
   tab: TabId,
@@ -169,6 +181,26 @@ export function createNotesEditor(
     },
     useOther: () => {
       take(untrack(shown));
+    },
+    /** What a tab that comes back still has to save. */
+    leftWords: (): LeftWords | undefined =>
+      unsaved()
+        ? {
+            text: untrack(text),
+            notes: { ...from.notes },
+            moved: untrack(shown).list !== from.list,
+          }
+        : undefined,
+    /** This tab is the closed one again, so its words are saved, or offered beside the notes there are now. */
+    bringBack: (words: LeftWords) => {
+      if (unsaved()) return;
+      from = {
+        list: words.moved ? NO_LIST : untrack(shown).list,
+        notes: words.notes,
+      };
+      setText(words.text);
+      settle();
+      if (typed()) later();
     },
     /** Its card is on the page. */
     opened: () => {

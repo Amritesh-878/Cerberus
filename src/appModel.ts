@@ -83,7 +83,7 @@ export function createAppModel() {
   const messaging = createMessaging();
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
-  const reopening = createReopen(setup, tabs);
+  const reopening = createReopen(setup, tabs, checklists.cameBack);
   // A started task's prompt, typed once its chat is ready.
   const prefills = new Prefills();
   const limits = createLimitMoves(setup, tabs, prefills);
