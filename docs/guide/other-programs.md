@@ -15,7 +15,7 @@ You sign in to them inside their own tabs. Cerberus never signs in for you, and 
 | Start a task, and its handoff | Yes | No |
 | Find a chat | By title | No |
 | Messages between accounts | No | No |
-| A checklist | No | No |
+| A checklist and notes in the panel | Yes | No |
 | Using your services | No | No |
 
 Shift+Enter makes a new line in both.
@@ -27,6 +27,16 @@ There's one Antigravity sign-in per computer, so these tabs have no account and 
 Cerberus follows the chat through Antigravity's status line, so your own status line is hidden in these tabs. If you'd rather keep yours, run `agy --settings <your file>` in a shell tab. Cerberus won't follow that chat.
 
 If Cerberus says that your Antigravity CLI is too old, update it. The tab still opens, but it can't resume its chat.
+
+### Notes in an Antigravity chat
+
+An Antigravity tab has a checklist and [notes](panel.md#write-notes-for-a-chat) like a Claude Code tab. The checklist is only for you.
+
+Gemini gets the notes when you resume the chat, after a compaction and once you've changed them. It can read and write them too. Antigravity asks you before it does, and there you can choose to always allow it.
+
+Antigravity doesn't say when it compacts a chat by itself. Cerberus sees it from how full the chat is, so Gemini can do one step before it has the notes again.
+
+For this, Cerberus starts `agy` with a small folder of its own beside yours. Gemini is told that the folder is there, but nothing of yours is in it. It needs Antigravity CLI 1.5.32 or newer. With an older one, **Type into chat** puts the notes in the chat's prompt for you to send.
 
 ## When the program exits
 

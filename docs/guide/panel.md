@@ -1,37 +1,62 @@
 # The right panel
 
-Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The panel follows you from tab to tab. Click a card's title to fold it, or drag the title to move the card.
+Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The panel follows you from tab to tab. **Context**, how full the chat is, always stays on top.
 
-| Card | What it shows |
-|---|---|
-| **Environment** | The tab's account, folders and branch, its **Checklist**, and **Start a task…** |
-| **Context** | How full the chat is |
-| **Outputs** | The files that the chat wrote |
-| **Background tasks** | Its background commands and subagents |
-| **Usage** | How much of its limits each account has used |
-| **Changes** | What changed in each repo, and its pull requests |
-| **Skills** | The skills that the chat can use |
-| **Connectors** | The MCP servers it's set up with |
+Below it are two tabs. **Project** has what holds for the project and your accounts, and **Session** has what belongs to this one chat. A dot on **Session** means that the chat has notes or something left to do there. Press Alt+1 or Alt+2 (Cmd+Option+1 or 2 on a Mac) to go to one of them.
+
+| Tab | Card | What it shows |
+|---|---|---|
+| Project | **Environment** | The tab's account, folders and branch, and **Start a task…** |
+| | **Usage** | How much of its limits each account has used |
+| | **Changes** | What changed in each repo, and its pull requests |
+| | **Skills** | The skills that the chat can use |
+| | **Connectors** | The MCP servers it's set up with |
+| Session | **Checklist** | What you want to keep in sight |
+| | **Notes** | What the chat should not forget |
+| | **Outputs** | The files that the chat wrote |
+| | **Background tasks** | Its background commands and subagents |
+
+A tab that has only one kind of card, like a shell, shows them without the two tabs.
+
+## Put the cards where you want them
+
+Click a card's title to fold it. Drag the title to move the card, also onto the name of the other tab. Without a mouse, Tab to the title and press Alt with an arrow key (Option on a Mac): up and down move the card, left and right take it to the other tab. A right-click on the title has the same.
+
+Cerberus keeps the order, the folded cards and the tab you had open, for all chats alike. **Reset card order** at the end of the panel puts every card back.
+
+## Write notes for a chat
+
+A long chat gets compacted: Claude Code replaces it with a summary, and details can get lost. **Notes** is a text for what has to last, like "prices are in cents" or how to run the tests here. It works like a `CLAUDE.md` for this one chat.
+
+Claude gets the notes again by itself after each compaction and when you resume the chat. If you change them, it gets the new ones with your next message. Nothing is sent just because you changed them, and nothing shows in the terminal.
+
+Claude can write there too: ask it to note something down. It does so without asking you first. To be asked, or to block it, add `mcp__cerberus__update_notes` to `ask` or `deny` in Claude Code's own permission settings.
+
+Your text is saved as you type. If Claude changes the notes while you're typing, Cerberus shows you its text and you choose which one to keep.
+
+Notes hold up to 4,000 characters. They belong to the chat and are kept as long as its checklist, which the next part explains.
+
+If you've turned off hooks in Claude Code with `disableAllHooks`, Claude doesn't get the notes by itself. It can still read them when you ask it to.
 
 ## Keep a checklist
 
-Each Claude Code chat has a checklist for what you want to keep in sight, like open questions and things to test. Click **Checklist** on **Environment** to open it. The row shows how many items are ticked.
+Each chat has a checklist for what you want to keep in sight, like open questions and things to test. The card's title shows how many items are ticked.
 
 Ask Claude to put something on the list, or add it yourself. You can both add, tick, edit and remove items. Claude changes the list without asking you first, and you see each change at once. To be asked, or to block it, add `mcp__cerberus__update_checklist` to `ask` or `deny` in Claude Code's own permission settings.
 
-Drag an item by its dots to move it. You can also Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes every ticked item, also those a filter hides.
+Point at an item for its buttons. Drag it by its dots to move it, or Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes every ticked item, also those a filter hides.
 
-**All**, **To do** and **Done** choose which items you see. The choice counts for every list and goes back to **All** when Cerberus restarts. The row on **Environment** always counts the whole list.
+An item can have a label, like "bug" or "question". Claude can give it one, or click the pencil and type it yourself. Clear the field to take it off.
 
-An item can have a label, like "bug" or "question". Claude can give it one, or click the pencil and type it yourself. Clear the field to take it off. The labels in use show up as filters too: click one to see only its items, and again to see the rest. Both choices count together: **To do** with "bug" shows the bugs that are left. What you add while a label is chosen gets that label.
+Once a list has labels or more than ten items, it gets filters. **All**, **To do** and **Done** choose which items you see. The choice counts for every list and goes back to **All** when Cerberus restarts. Click a label to see only its items, and again to see the rest. Both choices count together: **To do** with "bug" shows the bugs that are left. What you add while a label is chosen gets that label.
 
 Cerberus types nothing into the chat when you change the list. Claude sees your changes the next time it reads the list, so tell it to look if they matter now.
 
-The list belongs to the chat. It stays when you restart Cerberus, compact the chat, move it to another account or close its tab, and it's there again in whichever tab you resume the chat. `/clear` and any other new chat start with an empty list, and `/resume` brings the old chat's list back.
+The list and the notes belong to the chat. They stay when you restart Cerberus, compact the chat, move it to another account or close its tab, and they're there again in whichever tab you resume the chat. `/clear` and any other new chat start with none, and `/resume` brings the old chat's back.
 
-What you add before a chat has its first message waits with the tab. If the tab goes on to another chat instead, those items go to the end of that chat's list. If they don't fit there, they wait for the tab's next chat. The same happens to the list of a chat that can't be resumed any more, because its own file is gone.
+What you write before a chat has its first message waits with the tab. If the tab goes on to another chat instead, it goes to the end of what that chat has. If it doesn't fit there, it waits for the tab's next chat. The same happens to the list and notes of a chat that can't be resumed any more, because its own file is gone.
 
-A list holds up to 100 items of 200 characters each, with up to 8 different labels of 20 characters. Once no tab has the chat open, Cerberus keeps its list for at least 30 days. It can be longer if you don't use Cerberus for a while.
+A list holds up to 100 items of 200 characters each, with up to 8 different labels of 20 characters. Once no tab has the chat open, Cerberus keeps its list and notes for at least 30 days. It can be longer if you don't use Cerberus for a while.
 
 ## Read what a chat wrote
 

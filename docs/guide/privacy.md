@@ -38,7 +38,7 @@ From these files, Cerberus takes only what the tables name. It drops the rest, s
 
 | What | Why | What it keeps |
 |---|---|---|
-| Claude Code's status line and hooks | For the context, usage, written files and background tasks in the panel, the chat's name on its tab, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
+| Claude Code's status line and hooks | To give a chat its notes, and for the context, usage, written files and background tasks in the panel, the chat's name on its tab, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
 | `claude auth status` | To show if an account is signed in, with its email, organization and plan | Nothing |
 | Antigravity's status line | To resume its chat and show its usage | The chat's id and folder, and the last usage numbers |
 | Antigravity's lists of chats, plugins and MCP servers, from `agy` | To find chats by title and fill the panel | Nothing |
@@ -52,16 +52,21 @@ Your settings files stay as they are, with one exception. If you press [Keep the
 
 When you move a chat, Cerberus copies its file without reading what's in it. The text of a message between accounts is never saved.
 
-## The checklists
+## The checklists and notes
 
-A chat's [checklist](panel.md#keep-a-checklist) is text from a chat that Cerberus saves, and only what Claude or you put on the list. The only other text it saves from a chat is a [service](services.md#ask-claude) that Claude asked for and you approved: its name, command and folder, in `services.json`.
+A chat's [checklist](panel.md#keep-a-checklist) and [notes](panel.md#write-notes-for-a-chat) are text that Cerberus saves, and only what you or the chat put there. The only other text it saves from a chat is a [service](services.md#ask-claude) that Claude asked for and you approved: its name, command and folder, in `services.json`.
 
-- **What it stores:** each item's text and label, its number, its place in the list and whether it's ticked, with the chat's id. For a chat that no tab has open, it also stores how many days that has been, and the days it counts from. Before a chat's first message, the list is stored with the number of its tab instead.
-- **Where:** in `tree.db`, with your tabs, as plain text on this computer. When an item goes, its text is overwritten in the file. Don't put passwords or keys on a list.
-- **When it goes:** an item when you or Claude remove it, and the whole list once no tab has had its chat open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. A list whose chat had no message yet goes with its tab, once you can't [bring the closed tab back](tabs.md#bring-a-closed-tab-back) any more.
-- **Who sees it:** only that chat, and programs it starts, can read or change the list through Cerberus. What Claude reads or writes there goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file.
+- **What it stores:** each item's text and label, its number, its place in the list and whether it's ticked, and the text of the notes, with the chat's id. For a chat that no tab has open, it also stores how many days that has been, and the days it counts from. Before a chat's first message, all of it is stored with the number of its tab instead.
+- **Where:** in `tree.db`, with your tabs, as plain text on this computer. When you remove an item or change the notes, the old text is overwritten in the file. Don't put passwords or keys there.
+- **When it goes:** an item or the notes when you or Claude remove them, and everything of a chat once no tab has had it open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. What was written before a chat's first message goes with its tab, once you can't [bring the closed tab back](tabs.md#bring-a-closed-tab-back) any more.
+- **Where it's sent:** the notes go to Anthropic as part of the chat, by themselves: after a compaction, when you resume the chat, and with your next message once you've changed them. From the checklist, only what Claude reads or writes there goes to Anthropic. Claude Code keeps both in the chat's own file. In an Antigravity tab the notes go to Google the same way, and `agy` keeps them in its chat history. The checklist of such a tab is never sent.
+- **Who sees it:** only that chat, and programs it starts, can read or change the list and the notes through Cerberus.
 
-If `tree.db` is damaged, Cerberus starts without tabs or lists and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists off until the next start.
+To give the notes at the right moment, Claude Code starts a small program of Cerberus's with each message and each time a chat starts, is resumed or was compacted. The program also gets your message from Claude Code, but it doesn't keep it or pass it on. It only asks Cerberus for the notes of that chat.
+
+Antigravity gets a folder of Cerberus's own for this, `live/antigravity`. It holds two settings files and none of your text. `agy` sees the folder as part of the chat's workspace and keeps its path in its own log and chat history.
+
+If `tree.db` is damaged, Cerberus starts without tabs, lists or notes and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists and notes off until the next start.
 
 Cerberus 1.3.0 kept one list per tab in `checklists.json`. The first start of a newer version gives each list to the chat of its tab and deletes that file. If the file is damaged, or your tabs are gone, it keeps it as `checklists.json.bad`. If it can't open the file, it leaves it where it is and switches checklists off until the next start.
 
@@ -85,7 +90,7 @@ A request that waits for you is kept in memory only.
 
 Cerberus starts each Claude tab with a small settings file of its own that adds the status line and hooks. Your own status line and hooks keep working beside it.
 
-You can switch off **Live cards** in Settings if you don't want that. Context, usage and written files then stop updating, and Claude Code tabs don't show their chat's name.
+You can switch off **Live cards** in Settings if you don't want that. Context, usage and written files then stop updating, and Claude Code tabs don't show their chat's name. The settings file then holds only the hooks that give a chat its notes.
 
 ## Where it stores things
 
@@ -95,6 +100,6 @@ You can switch off **Live cards** in Settings if you don't want that. Context, u
 | Mac | `~/Library/Application Support/com.cerberus.terminal` |
 | Linux | `~/.config/com.cerberus.terminal` and `~/.local/share/com.cerberus.terminal` |
 
-In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs and your chats' checklists), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
+In there you'll find `profiles.json` (accounts and settings), `tree.db` (your tabs and your chats' checklists and notes), `services.json`, `usage.db` (token counts) and `live` (the settings file each Claude tab starts with, which has the copy of your status line setting). The variables you set for a tab and the commands of your services are in there as plain text.
 
 [Uninstalling Cerberus](install.md#uninstall) leaves these folders unless you delete them.
