@@ -12,7 +12,7 @@ mod notes;
 mod replay;
 pub mod settings;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod work;
 
 use std::collections::{BTreeMap, HashMap};

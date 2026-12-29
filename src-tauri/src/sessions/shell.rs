@@ -33,6 +33,16 @@ pub enum HandChat {
     Ended { saved: bool },
 }
 
+impl HandChat {
+    /// Whether a chat that starts is given its notes by itself, where `linked` says if the shell has what a wrapped `claude` needs for that.
+    pub fn gets_notes(&self, linked: bool) -> Option<bool> {
+        match self {
+            Self::Started { cli, wrapped, .. } => Some(*cli == Cli::Claude && *wrapped && linked),
+            Self::Kept | Self::Ended { .. } => None,
+        }
+    }
+}
+
 /// A shell tab's program, watched for a `claude` started below it on the tab's own account.
 pub struct Shell {
     /// The tab's account folder; a `claude` given another `CLAUDE_CONFIG_DIR` writes elsewhere and is not seen.

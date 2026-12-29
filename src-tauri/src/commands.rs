@@ -264,10 +264,10 @@ pub async fn pty_spawn(
         let follower = host
             .filter(|_| cli == Some(Cli::Agy) || shell_home.is_some())
             .map(|host| Arc::new(Follower::new(host, start)));
-        let (token, live_token) = match (claude_home.as_deref(), shell_home.as_deref(), tab) {
+        let (token, linked) = match (claude_home.as_deref(), shell_home.as_deref(), tab) {
             (Some(home), _, Some(tab)) => (
                 link_server(&app, &accounts, &mut request, home, (tab, false)),
-                account.and_then(|account| {
+                account.map_or_else(LiveLink::default, |account| {
                     link_live(
                         &live,
                         &accounts,
@@ -289,7 +289,7 @@ pub async fn pty_spawn(
                     };
                     link_shell(&app, &accounts, &live, &mut request, &shell)
                 }
-                None => (None, None),
+                None => (None, LiveLink::default()),
             },
             (None, None, Some(tab)) if cli == Some(Cli::Agy) => {
                 let lists = || Arc::clone(&app.state::<Arc<Checklists>>());
@@ -302,17 +302,19 @@ pub async fn pty_spawn(
                     .and_then(|_| link_agy_notes(&app, &mut request, tab));
                 lists().by_hand(tab, notes.is_none());
                 lists().starts(tab);
+                let linked = LiveLink {
+                    token: linked,
+                    hooked: false,
+                };
                 (notes, linked)
             }
-            _ => (None, None),
+            _ => (None, LiveLink::default()),
         };
+        // The hooks ask through the bridge, so they give nothing without its link.
+        let hooked = linked.hooked && token.is_some();
+        let live_token = linked.token;
         if let (true, Some(tab)) = (runs_claude, tab) {
-            let hooked = request
-                .args
-                .iter()
-                .any(|arg| arg.starts_with("--settings="));
-            app.state::<Arc<Checklists>>()
-                .by_hand(tab, token.is_none() || !hooked);
+            app.state::<Arc<Checklists>>().by_hand(tab, !hooked);
         }
         let (exit_live, exit_live_token) = (live.clone(), live_token.clone());
         let (output_bridge, output_token) = (bridge.clone(), token.clone());
@@ -500,6 +502,7 @@ pub async fn pty_spawn(
                 app: app.clone(),
                 id,
                 link: token.map(|token| (bridge, token)),
+                hooked,
                 doing,
             };
             // Without a watcher the shell still works; a `claude` started in it is just not followed.
@@ -606,6 +609,7 @@ impl agy_chat::Host for TabHost {
     fn tell_hand(&self, chat: HandChat) {
         // The card starts and ends empty, so neither chat's numbers stand for the other's.
         self.app.state::<Live>().chat_ended(self.tab);
+        tell_notes(&self.app, self.tab, &chat, false);
         match chat {
             HandChat::Started { .. } => self.doing.chat_started(true),
             HandChat::Ended { .. } => self.doing.chat_ended(),
@@ -662,7 +666,16 @@ struct TabReport {
     id: SessionId,
     /// The shell's bridge link, which a wrapped `claude` uses as its own.
     link: Option<(Bridge, String)>,
+    /// A wrapped `claude` is given its chat's notes.
+    hooked: bool,
     doing: Doing,
+}
+
+/// Tells the notes card whether the chat that starts in the shell is given its notes; an `agy` typed there never is.
+fn tell_notes(app: &AppHandle, tab: TabId, chat: &HandChat, hooked: bool) {
+    if let Some(given) = chat.gets_notes(hooked) {
+        app.state::<Arc<Checklists>>().by_hand(tab, !given);
+    }
 }
 
 impl Report for TabReport {
@@ -687,6 +700,7 @@ impl Report for TabReport {
             },
             ended => ended.clone(),
         };
+        tell_notes(&self.app, self.tab, &chat, self.hooked);
         match &chat {
             HandChat::Started { wrapped, .. } => self.doing.chat_started(*wrapped),
             HandChat::Ended { .. } => self.doing.chat_ended(),
@@ -784,7 +798,7 @@ fn link_shell(
     live: &Live,
     request: &mut SpawnRequest,
     shell: &ShellLink,
-) -> (Option<String>, Option<String>) {
+) -> (Option<String>, LiveLink) {
     // Stands in for the `claude` the wrapper starts, so the links' flags land here and not on the shell.
     let mut claude = SpawnRequest {
         program: String::new(),
@@ -799,7 +813,7 @@ fn link_shell(
         owner: None,
     };
     let token = link_server(app, accounts, &mut claude, shell.home, (shell.tab, true));
-    let mut live_token = shell.account.and_then(|account| {
+    let mut linked = shell.account.map_or_else(LiveLink::default, |account| {
         link_live(
             live,
             accounts,
@@ -810,13 +824,13 @@ fn link_shell(
     });
     let cards = accounts.load().is_ok_and(|p| p.live);
     if let Some(follower) = shell.follower {
-        match &live_token {
+        match &linked.token {
             Some(token) => live.hear_agy(token, hearing(follower)),
             // With live cards off or no account only `agy` reports, since its chat can't be resumed otherwise.
             None => {
                 if let Some(ticket) = live.register_agy(shell.tab, hearing(follower), cards) {
                     claude.env.extend(ticket.env);
-                    live_token = Some(ticket.token);
+                    linked.token = Some(ticket.token);
                 }
             }
         }
@@ -838,7 +852,7 @@ fn link_shell(
         path,
     ));
     request.args = wrapper::powershell_args(&request.program, std::mem::take(&mut request.args));
-    (token, live_token)
+    (token, linked)
 }
 
 /// A variable as the tab would have it: its own, else the app's.
@@ -851,6 +865,15 @@ fn own_var(request: &SpawnRequest, name: &str) -> Option<std::ffi::OsString> {
         .or_else(|| std::env::var_os(name))
 }
 
+/// What a tab's `claude` was linked with.
+#[derive(Default)]
+struct LiveLink {
+    /// For its live cards.
+    token: Option<String>,
+    /// It has the hooks that give its chat the notes.
+    hooked: bool,
+}
+
 /// Gives the tab the settings for its chat's notes and, with live cards on, its status line and token.
 fn link_live(
     live: &Live,
@@ -858,25 +881,33 @@ fn link_live(
     request: &mut SpawnRequest,
     (tab, account, in_shell): (TabId, AccountId, bool),
     (home, cwd): (&std::path::Path, &str),
-) -> Option<String> {
+) -> LiveLink {
     // An unreadable profiles file is reported elsewhere; the tab starts without live cards.
     if !accounts.load().is_ok_and(|p| p.live) {
-        if let Some(arg) = live.notes_arg() {
-            request.args.insert(0, arg);
-        }
-        return None;
+        let arg = live.notes_arg();
+        let hooked = arg.is_some();
+        request.args.splice(0..0, arg);
+        return LiveLink {
+            token: None,
+            hooked,
+        };
     }
     let cwd = std::path::Path::new(cwd);
     let ticket = if in_shell {
         live.register_shell(tab, account, cwd, home)
     } else {
         live.register(tab, account, cwd, home)
-    }?;
-    if let Some(arg) = ticket.arg {
-        request.args.insert(0, arg);
-    }
+    };
+    let Some(ticket) = ticket else {
+        return LiveLink::default();
+    };
+    let hooked = ticket.arg.is_some();
+    request.args.splice(0..0, ticket.arg);
     request.env.extend(ticket.env);
-    Some(ticket.token)
+    LiveLink {
+        token: Some(ticket.token),
+        hooked,
+    }
 }
 
 fn hearing(follower: &Arc<Follower>) -> HearAgy {
@@ -1448,4 +1479,43 @@ pub async fn install_cli(app: AppHandle) -> Result<Linked, LinkError> {
 #[tauri::command]
 pub async fn cli_state(app: AppHandle) -> Result<String, LinkError> {
     blocking(move || cli_link::state(app.path().home_dir().ok())).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::accounts::testdir::TestDir;
+
+    #[test]
+    fn settings_the_user_passes_are_not_taken_for_the_hooks_of_the_notes() {
+        let home = TestDir::new();
+        let accounts = Accounts::new(&home.path().join("app"), home.path().to_path_buf());
+        let theirs = "--settings=custom.json";
+        let mut request = SpawnRequest {
+            program: "claude".to_owned(),
+            args: vec![theirs.to_owned()],
+            cwd: None,
+            cols: 0,
+            rows: 0,
+            claude_config_dir: None,
+            env: Vec::new(),
+            dirs: Vec::new(),
+            tab_env: Vec::new(),
+            owner: None,
+        };
+
+        let mut link = |live: &Live| {
+            let tab = (3, 1, false);
+            let at = (Path::new("home"), "folder");
+            link_live(live, &accounts, &mut request, tab, at).hooked
+        };
+
+        // Without its helper program there is nothing to write a settings file for.
+        assert!(!link(&Live::off()));
+        assert!(link(&crate::live::tests::start(85).live));
+        assert_eq!(request.args.len(), 2);
+        assert_eq!(request.args[1], theirs);
+    }
 }

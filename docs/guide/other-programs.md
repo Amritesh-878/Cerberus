@@ -36,7 +36,7 @@ Gemini gets the notes when you resume the chat, after a compaction and once you'
 
 Antigravity doesn't say when it compacts a chat by itself. Cerberus sees it from how full the chat is, so Gemini can do one step before it has the notes again.
 
-For this, Cerberus starts `agy` with a small folder of its own beside yours. Gemini is told that the folder is there, but nothing of yours is in it. It needs Antigravity CLI 1.5.32 or newer. With an older one, **Type into chat** puts the notes in the chat's prompt for you to send.
+For this, Cerberus starts `agy` with a small folder of its own beside yours. Gemini is told that the folder is there, but nothing of yours is in it. It needs Antigravity CLI 1.5.32 or newer. With an older one, and with an `agy` that you type in a shell tab, **Type into chat** puts the notes in the chat's prompt for you to send.
 
 ## When the program exits
 

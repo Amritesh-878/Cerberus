@@ -55,8 +55,8 @@ impl Sink for FakeSink {
     }
 }
 
-pub(super) struct Fixture {
-    pub(super) live: Live,
+pub(crate) struct Fixture {
+    pub(crate) live: Live,
     pub(super) views: Receiver<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
     kept: Arc<Mutex<Vec<KeptUsage>>>,
@@ -66,7 +66,7 @@ pub(super) struct Fixture {
     pub(super) dir: TestDir,
 }
 
-pub(super) fn start(warn_at: u8) -> Fixture {
+pub(crate) fn start(warn_at: u8) -> Fixture {
     start_in(warn_at, Shell::Posix)
 }
 
