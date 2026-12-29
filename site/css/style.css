@@ -1228,6 +1228,37 @@ footer p:first-child {
   flex: 1;
   min-width: 0;
 }
+/* The app's arrow, which makes a service one line. */
+.app .service .shrink {
+  order: 1;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -2px 0;
+  color: var(--dim);
+  font-size: 18px;
+  line-height: 1;
+  text-align: center;
+  opacity: 0;
+  transform: rotate(90deg);
+}
+.app .service.small .shrink {
+  transform: none;
+}
+.app .service:hover .shrink,
+.app .service.small .shrink,
+.app .service .shrink:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .app .service .shrink {
+    opacity: 1;
+  }
+}
+/* The views on a phone never come close enough to press it. */
+.app.small .service .shrink {
+  display: none;
+}
 .service small {
   display: block;
   color: var(--faint);
