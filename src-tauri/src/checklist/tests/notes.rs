@@ -297,6 +297,63 @@ fn a_chat_that_emptied_its_notes_or_never_had_any_hears_nothing() {
 }
 
 #[test]
+fn a_program_that_starts_again_hears_that_its_notes_were_emptied_before_its_next_message() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    lists.follow(3, Some(CHAT));
+    lists.starts(3);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "", "never had any");
+    write(&lists, 3, "- cents").unwrap();
+    assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
+
+    lists.starts(3);
+    write(&lists, 3, "").unwrap();
+
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), EMPTIED);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+}
+
+#[test]
+fn a_tab_is_not_given_the_notes_of_a_chat_another_tab_has_open() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[3, 4]), Arc::clone(&world));
+    lists.follow(3, Some(CHAT));
+    lists.follow(4, Some(OTHER));
+    write(&lists, 4, "of the other tab").unwrap();
+
+    for moment in [Moment::Message, Moment::Start, Moment::Compacted] {
+        assert_eq!(due(&lists, 3, OTHER, moment), "", "{moment:?}");
+    }
+    assert_ne!(due(&lists, 4, OTHER, Moment::Message), "");
+    assert_eq!(due(&lists, 3, OTHER, Moment::Compacting), "");
+    assert_eq!(due(&lists, 4, OTHER, Moment::Message), "");
+
+    // Really resumed here too, which is known only a moment later.
+    assert_eq!(due(&lists, 3, OTHER, Moment::Start), "");
+    lists.follow(3, Some(OTHER));
+    assert_ne!(due(&lists, 3, OTHER, Moment::Message), "");
+}
+
+#[test]
+fn a_chat_resumed_in_a_tab_is_given_its_notes_before_the_tab_is_seen_on_it() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[3, 4]), Arc::clone(&world));
+    lists.follow(4, Some(OTHER));
+    write(&lists, 4, "of the closed tab").unwrap();
+    // Closed, though the tabs file still has it.
+    world.closed.lock().unwrap().insert(4);
+
+    for on in [Some(CHAT), None] {
+        lists.follow(3, on);
+        assert_ne!(due(&lists, 3, OTHER, Moment::Start), "", "{on:?}");
+        lists.follow(3, Some(OTHER));
+        assert_eq!(due(&lists, 3, OTHER, Moment::Message), "", "{on:?}");
+    }
+}
+
+#[test]
 fn a_new_chat_hears_nothing_of_notes_emptied_in_the_old_one() {
     let dir = TestDir::new();
     let lists = emptied(&dir);

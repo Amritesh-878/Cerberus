@@ -131,6 +131,22 @@ struct At {
     list: ListNo,
 }
 
+/// The version of its notes a chat has.
+struct Given {
+    version: String,
+    /// The program started again since, so the chat gets the notes once more.
+    again: bool,
+}
+
+impl Given {
+    fn now(version: String) -> Self {
+        Self {
+            version,
+            again: false,
+        }
+    }
+}
+
 struct State {
     /// Or why there are none this run.
     book: Result<Book, String>,
@@ -142,7 +158,7 @@ struct State {
     /// What each chat was last shown, in memory only.
     seen: HashMap<Key, Vec<Item>>,
     /// The version of the notes each chat was last given or wrote itself, in memory only.
-    given: HashMap<Key, String>,
+    given: HashMap<Key, Given>,
     /// Chats of another program than Claude Code, whose files Cerberus never looks for.
     others: HashSet<String>,
     /// Tabs whose program can't be given the notes, so the user types them in.
@@ -547,7 +563,7 @@ impl Checklists {
         let key = state.key(tab);
         match self.book(&state, tab).map(|book| book.notes(&key)) {
             Ok(notes) => {
-                state.given.insert(key, notes.version());
+                state.given.insert(key, Given::now(notes.version()));
                 (notes::read(&notes), false)
             }
             Err(e) => (e.for_chat(&List::default()), true),
@@ -566,7 +582,7 @@ impl Checklists {
             }
             Err(e) => return (e.for_chat(&List::default()), true),
         };
-        state.given.insert(key, known);
+        state.given.insert(key, Given::now(known));
         answer
     }
 
@@ -581,12 +597,8 @@ impl Checklists {
     pub fn starts(&self, tab: TabId) {
         let mut state = self.state();
         let key = state.key(tab);
-        let empty = state
-            .book
-            .as_ref()
-            .is_ok_and(|book| book.notes(&key).is_empty());
-        if !empty {
-            state.given.remove(&key);
+        if let Some(given) = state.given.get_mut(&key) {
+            given.again = true;
         }
     }
 
@@ -613,9 +625,20 @@ impl Checklists {
         let mut state = self.state();
         let book = self.book(&state, tab).ok()?;
         let own = Key::Chat(session.to_ascii_lowercase());
-        let here = state.at.get(&tab).and_then(|at| at.chat.as_deref());
+        let on_it = state.tabs_on(&own);
         // With its list and notes both empty the chat has nothing saved, and may still have to hear that.
-        let key = if book.has(&own) || here.is_some_and(|chat| chat.eq_ignore_ascii_case(session)) {
+        let key = if on_it.contains(&tab) {
+            own
+        } else if on_it.iter().any(|other| self.host.known(*other)) {
+            // Another tab's chat; if it was just resumed here too, it is given them once this tab is seen on it.
+            if moment == Moment::Start
+                && let Some(given) = state.given.get_mut(&own)
+            {
+                given.again = true;
+            }
+            return None;
+        } else if book.has(&own) {
+            // Resumed here a moment ago, before the tab was seen on it.
             own
         } else {
             // After `/clear` the tab can still be on the old chat for a moment, whose notes are not this one's.
@@ -633,16 +656,16 @@ impl Checklists {
                 return None;
             }
             let had = state.given.remove(&key)?;
-            let takes_back = moment == Moment::Message && had != notes.version();
+            let takes_back = moment == Moment::Message && had.version != notes.version();
             return takes_back.then(|| notes::EMPTIED.to_owned());
         }
         let version = notes.version();
-        let had = state.given.get(&key);
-        if moment == Moment::Message && had == Some(&version) {
+        let had = state.given.get(&key).filter(|given| !given.again);
+        if moment == Moment::Message && had.is_some_and(|given| given.version == version) {
             return None;
         }
         let changed = moment == Moment::Message && had.is_some();
-        state.given.insert(key, version);
+        state.given.insert(key, Given::now(version));
         Some(notes::given(&notes, changed))
     }
 
