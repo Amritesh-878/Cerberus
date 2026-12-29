@@ -10,6 +10,7 @@ Press Ctrl+Shift+/ (Cmd+/ on a Mac) to see every shortcut.
 | Bring back the last closed tab | Ctrl+Shift+Z | Cmd+Shift+T |
 | Next tab | Ctrl+Tab | Cmd+Shift+] |
 | Previous tab | Ctrl+Shift+Tab | Cmd+Shift+[ |
+| Go to a tab by its number | Ctrl+1 to Ctrl+9 | Cmd+1 to Cmd+9 |
 | Next chat waiting for you | Ctrl+Shift+A | Cmd+Shift+A |
 | Find a tab or a chat | Ctrl+Shift+F | Cmd+Shift+F |
 | Show or hide the right panel | Ctrl+Shift+B | Cmd+Shift+B |
@@ -19,13 +20,15 @@ Press Ctrl+Shift+/ (Cmd+/ on a Mac) to see every shortcut.
 | Rename | F2 | F2 |
 | New line in a message | Shift+Enter | Shift+Enter |
 
+Hold Ctrl (Cmd on a Mac) to see the numbers on the first nine tabs. A folded project's tabs have none.
+
 ## Change one
 
 Click a shortcut in that list and press the new keys. Backspace removes the keys, and **Reset** brings the old ones back.
 
 If another action already has those keys, you can take them with **Use here instead**. Some keys can't be used because Claude Code or your shell needs them, like Ctrl+C. The list tells you why when that happens.
 
-F2, Shift+Enter and the keys that move rows can't be changed.
+F2, Shift+Enter, the tab numbers and the keys that move rows can't be changed. If you give Ctrl with a number to another action, that action wins.
 
 In a text field of Cerberus's own, Ctrl+Shift+Z stays redo.
 

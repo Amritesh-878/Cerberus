@@ -1,5 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
 
 import type { Account } from "./accounts";
 import { createAddDirQueue } from "./addDirQueue";
@@ -34,6 +40,7 @@ import { createTabLaunch } from "./tabLaunch";
 import type { MenuPlace } from "./TabMenu";
 import { createTabs } from "./tabsState";
 import { createTaskFlow } from "./taskFlow";
+import { createNumbersHeld, numberedTabs, tabNumber } from "./tabNumbers";
 import { stepTab, tabOrder, type TabId } from "./tree";
 import { followTyping } from "./typingFocus";
 import { createUpdates } from "./updateState";
@@ -263,11 +270,34 @@ export function createAppModel() {
     newTabIn: launch.newTabIn,
   });
 
+  const numbered = createMemo(() =>
+    numberedTabs(tabs.tree(), sidebar.folded()),
+  );
+  const numbersHeld = createNumbersHeld();
+  const numberOf = (id: TabId) => {
+    const at = numbersHeld() && !layerOpen() ? numbered().indexOf(id) : -1;
+    return at === -1 ? undefined : at + 1;
+  };
+  /** Goes to the tab a press names by its number; a number no tab has stays with the program. */
+  const onNumber = (event: KeyboardEvent) => {
+    const id = numbered()[(tabNumber(event) ?? 0) - 1];
+    if (id === undefined || setup.inSetup()) return;
+    const blocked = layerOpen();
+    if (blocked && !inTerminal(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!blocked) tabs.select(id);
+  };
+
   const onShortcut = (event: KeyboardEvent) => {
     if (keys.waiting()) return;
     if (isRedoKey(event) && inTextField(event.target)) return;
     const shortcut = shortcutFor(event, undefined, keys.bindings());
-    if (!shortcut || setup.profiles() === undefined) return;
+    if (setup.profiles() === undefined) return;
+    if (!shortcut) {
+      onNumber(event);
+      return;
+    }
     // Under a layer the keys stay with it, as a shortcut could stack a second one or close the tab it is about; its own toggle still works.
     const ownToggle =
       (shortcut === "shortcuts" && sheet()) ||
@@ -367,6 +397,8 @@ export function createAppModel() {
     keys,
     updates,
     sidebar,
+    /** The number on a tab's row while the numbers show. */
+    tabNumber: numberOf,
     inputs,
     tabs,
     closing,

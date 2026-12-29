@@ -72,6 +72,8 @@ export function createSidebarState(setup: AppSetup) {
     if (mode() === "drawer") setDrawer((open) => !open);
     else setCollapsed(mode() === "open");
   };
+  // Kept here, as the numbers of the tabs leave out what a folded project hides.
+  const [folded, setFolded] = createSignal<ReadonlySet<ProjectId>>(new Set());
   // Raised on each rail click, so a second click on the same project reveals it again.
   const [revealed, setRevealed] = createSignal<{
     project: ProjectId;
@@ -104,6 +106,8 @@ export function createSidebarState(setup: AppSetup) {
     setCollapsed,
     toggleSidebar,
     revealed,
+    folded,
+    setFolded,
     openProject,
     panelOver,
     railShown,

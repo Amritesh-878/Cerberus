@@ -16,6 +16,7 @@ import {
   terminalAction,
   terminalHandlesKey,
 } from "./keys";
+import { tabNumber } from "./tabNumbers";
 
 function chord(key: string, mods: Partial<KeyChord> = {}): KeyChord {
   return {
@@ -530,7 +531,8 @@ describe("the shortcuts sheet", () => {
         const known =
           shortcutFor(pressed, platform) ??
           terminalAction(pressed, "claude", platform) ??
-          moveStep(pressed);
+          moveStep(pressed) ??
+          tabNumber(pressed, platform);
         expect(known, keys).toBeDefined();
       }
     },

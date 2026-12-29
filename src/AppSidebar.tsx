@@ -37,6 +37,8 @@ export function AppSidebar(props: { app: AppModel; profiles: Profiles }) {
       <Sidebar
         locked={app().setup.inSetup()}
         opened={layout().revealed()}
+        folds={{ folded: layout().folded, set: layout().setFolded }}
+        number={app().tabNumber}
         onCollapse={layout().toggleSidebar}
         tree={tabs().tree()}
         profiles={props.profiles}
