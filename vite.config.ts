@@ -29,6 +29,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: "happy-dom",
     setupFiles: ["src/testSetup.ts"],
+    // Only for a test that hangs; whole-app tests of 2 s take over 5 s while other work fills the computer.
+    testTimeout: 15_000,
     // Vitest blanks CSS imports; the unused-class check reads the stylesheet as text.
     css: { include: [/\.css\?raw$/] },
   },

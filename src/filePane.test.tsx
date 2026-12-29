@@ -1,7 +1,14 @@
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import { changeBetween, languageOf, refusal } from "./FilePane";
 import type { PanelPrefs, Profiles } from "./accounts";
@@ -319,25 +326,28 @@ test("a row that stays keeps its element, and with it the focus", async () => {
 test("the open file is asked for less often behind another window, and not at all minimized", async () => {
   const app = await start({ [APP]: text("one") }, [APP_OUT]);
   app.stamps[APP] = "1-3";
+  // On the test's clock from before the pane sets its timer.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   await openFile(app.root, "app.ts");
-  await settle();
+  await emitEvent("tauri://blur");
   const during = async (ms: number) => {
     const from = app.asked();
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await vi.advanceTimersByTimeAsync(ms);
     return app.asked() - from;
   };
 
-  await emitEvent("tauri://blur");
-  expect(await during(1200)).toBe(0);
+  expect(await during(60_000)).toBe(30);
   await emitEvent("tauri://resize", { width: 0, height: 0 });
-  expect(await during(2300)).toBe(0);
+  expect(await during(60_000)).toBe(0);
 
   const from = app.asked();
   await emitEvent("tauri://resize", { width: 900, height: 700 });
   await emitEvent("tauri://focus");
-  await settle();
   expect(app.asked()).toBeGreaterThan(from);
-  expect(await during(1200)).toBeGreaterThanOrEqual(2);
+  expect(await during(60_000)).toBe(120);
 });
 
 test("a change on disk reloads in place and keeps the scroll place", async () => {
