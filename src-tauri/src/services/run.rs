@@ -66,6 +66,7 @@ impl Inner {
                         shell: s.shell.clone(),
                         start_with_app: s.start_with_app,
                         restart: s.restart,
+                        small: s.small,
                         problem: run.and_then(|r| r.problem.clone()),
                     }
                 })

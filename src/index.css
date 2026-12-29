@@ -443,6 +443,7 @@ button {
 
 /* Where a dragged tab or project would land: a straight line between rows, or a faint outline on the row or header it goes under. */
 .tab-row:is(.drop-before, .drop-after),
+.service-row:is(.drop-before, .drop-after),
 .tree section:is(.drop-before, .drop-after) {
   background-image: linear-gradient(var(--dim), var(--dim));
   background-repeat: no-repeat;
@@ -451,6 +452,7 @@ button {
 }
 
 .tab-row.drop-after,
+.service-row.drop-after,
 .tree section.drop-after {
   background-position: 8px 100%;
 }
@@ -462,6 +464,7 @@ button {
 }
 
 .tab-row.dragging,
+.service-row.dragging,
 section.dragging {
   opacity: 0.5;
 }
@@ -2957,18 +2960,30 @@ button.card-row:focus-visible,
   text-overflow: ellipsis;
 }
 
-.service-more {
+.service-more,
+.service-shrink {
   opacity: 0;
 }
 
-.service-row:hover .service-more,
-.service-more:focus-visible,
+/* The arrow stays on a small row, which has more to show. */
+.service-row:hover :is(.service-more, .service-shrink),
+.service-row.small .service-shrink,
+:is(.service-more, .service-shrink):focus-visible,
 .service-more[aria-expanded="true"] {
   opacity: 1;
 }
 
+.service-shrink svg {
+  transition: transform 120ms ease-out;
+}
+
+.service-row.small .service-shrink svg {
+  transform: rotate(-90deg);
+}
+
 @media (hover: none) {
-  .service-more {
+  .service-more,
+  .service-shrink {
     opacity: 1;
   }
 }

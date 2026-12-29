@@ -158,6 +158,32 @@ pub async fn services_fold(app: AppHandle, folded: bool) -> Result<View, StoreEr
     .await
 }
 
+#[tauri::command]
+pub async fn service_move(
+    app: AppHandle,
+    id: ServiceId,
+    before: Option<ServiceId>,
+) -> Result<View, StoreError> {
+    blocking(move || {
+        let services = app.state::<Services>();
+        services.put_before(id, before)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn service_shrink(
+    app: AppHandle,
+    id: ServiceId,
+    small: bool,
+) -> Result<View, StoreError> {
+    blocking(move || {
+        let services = app.state::<Services>();
+        services.shrink(id, small)
+    })
+    .await
+}
+
 /// The output so far, then each new chunk, on `output` as raw bytes; `None` when the service is gone.
 #[tauri::command]
 pub async fn service_watch(

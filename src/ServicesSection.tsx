@@ -11,6 +11,9 @@ import {
   type ServicesView,
   servicesSummary,
 } from "./services";
+import { moveStep } from "./keys";
+import { createListDrag, type Mark, nudge } from "./listDrag";
+import { type TabDragEvents, tabDrag } from "./tabDrag";
 import { Button, IconButton } from "./ui/Button";
 import { Menu, MenuItem } from "./ui/Menu";
 import { Actions } from "./ui/Ask";
@@ -109,11 +112,16 @@ function ServiceItem(props: {
   service: ServiceRow;
   /** What a chat just did to it, and from which tab. */
   byChat: string | undefined;
+  mark: Mark | undefined;
+  dragging: boolean;
+  drag: TabDragEvents;
   onAct: (action: Action) => void;
   onOutput: () => void;
   onEdit: () => void;
   onOpenUrl: () => void;
+  onShrink: (small: boolean) => void;
 }) {
+  const drag = tabDrag();
   const [menu, setMenu] = createSignal<DOMRect>();
   const [copied, setCopied] = createSignal(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -142,7 +150,17 @@ function ServiceItem(props: {
       .join("\n");
 
   return (
-    <li class="service-row" data-phase={props.service.phase}>
+    <li
+      class="service-row"
+      classList={{
+        small: props.service.small,
+        dragging: props.dragging,
+        "drop-before": props.mark === "before",
+        "drop-after": props.mark === "after",
+      }}
+      data-phase={props.service.phase}
+      data-item={props.service.id}
+    >
       <span
         class={`dot service-dot ${props.service.phase}`}
         role="img"
@@ -152,8 +170,18 @@ function ServiceItem(props: {
         type="button"
         class="service-name"
         title={title()}
+        onPointerDown={drag.onPointerDown}
+        onPointerMove={(event) => {
+          drag.onPointerMove(event, props.drag);
+        }}
+        onPointerUp={(event) => {
+          drag.onPointerUp(event, props.drag);
+        }}
+        onPointerCancel={(event) => {
+          drag.onPointerCancel(event, props.drag);
+        }}
         onClick={() => {
-          props.onOutput();
+          if (!drag.swallowClick()) props.onOutput();
         }}
       >
         {props.service.name}
@@ -170,6 +198,17 @@ function ServiceItem(props: {
         </Chip>
       </Show>
       <IconButton
+        class="service-shrink"
+        label={`${props.service.small ? "Expand" : "Minimize"} ${props.service.name}`}
+        title={props.service.small ? "Expand" : "Minimize"}
+        aria-expanded={!props.service.small}
+        onClick={() => {
+          props.onShrink(!props.service.small);
+        }}
+      >
+        <ChevronIcon />
+      </IconButton>
+      <IconButton
         class="service-more"
         label={`${props.service.name} menu`}
         aria-haspopup="menu"
@@ -180,7 +219,7 @@ function ServiceItem(props: {
       >
         <MoreIcon />
       </IconButton>
-      <Show when={props.service.url}>
+      <Show when={!props.service.small && props.service.url}>
         {(url) => (
           <span class="service-url">
             <Chip
@@ -205,7 +244,7 @@ function ServiceItem(props: {
           </span>
         )}
       </Show>
-      <Show when={props.byChat}>
+      <Show when={!props.service.small && props.byChat}>
         {(words) => (
           <span class="service-by" role="status">
             {words()}
@@ -268,7 +307,18 @@ export function ServicesSection(props: {
   onOutput: (id: number) => void;
   onEdit: (service: ServiceRow) => void;
   onOpenUrl: (id: number) => void;
+  /** Puts a service in front of `before`; `null` is the end. */
+  onMove: (id: number, before: number | null) => void;
+  onShrink: (id: number, small: boolean) => void;
 }) {
+  let list: HTMLUListElement | undefined;
+  const order = createListDrag({
+    rows: () => props.view.services,
+    list: () => list,
+    move: (id, before) => {
+      props.onMove(id, before);
+    },
+  });
   const running = () =>
     props.view.services.filter((s) => s.phase === "running").length;
   return (
@@ -301,7 +351,21 @@ export function ServicesSection(props: {
         </IconButton>
       </div>
       <Show when={!props.view.folded}>
-        <ul class="services-list">
+        <ul
+          class="services-list"
+          ref={(el) => {
+            list = el;
+          }}
+          onKeyDown={(event) => {
+            const step = moveStep(event);
+            const row = event.target.closest<HTMLElement>("[data-item]");
+            if (step === undefined || !row) return;
+            event.preventDefault();
+            const id = Number(row.dataset.item);
+            const before = nudge(props.view.services, id, step);
+            if (before !== undefined) props.onMove(id, before);
+          }}
+        >
           <For
             each={props.view.services}
             fallback={
@@ -314,6 +378,12 @@ export function ServicesSection(props: {
               <ServiceItem
                 service={service}
                 byChat={props.byChat(service.id)}
+                mark={order.markOf(service.id)}
+                dragging={order.dragged() === service.id}
+                drag={order.eventsOf(service.id)}
+                onShrink={(small) => {
+                  props.onShrink(service.id, small);
+                }}
                 onAct={(action) => {
                   props.onAct(service.id, action);
                 }}

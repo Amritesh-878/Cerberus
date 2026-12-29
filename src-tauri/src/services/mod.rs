@@ -72,6 +72,7 @@ pub struct ServiceView {
     pub shell: Option<String>,
     pub start_with_app: bool,
     pub restart: bool,
+    pub small: bool,
     /// Why the last start failed, without the command.
     pub problem: Option<String>,
 }
@@ -486,10 +487,35 @@ impl Services {
     }
 
     pub fn fold(&self, folded: bool) -> Result<View, StoreError> {
+        self.arrange(|saved| {
+            saved.folded = folded;
+            Ok(())
+        })
+    }
+
+    /// Puts a service in front of `before`, or at the end of the list.
+    pub fn put_before(&self, id: ServiceId, before: Option<ServiceId>) -> Result<View, StoreError> {
+        self.arrange(|saved| saved.put_before(id, before))
+    }
+
+    /// Makes a service's row one line, or whole again.
+    pub fn shrink(&self, id: ServiceId, small: bool) -> Result<View, StoreError> {
+        self.arrange(|saved| {
+            let service = saved.services.iter_mut().find(|s| s.id == id);
+            service.ok_or(StoreError::Gone)?.small = small;
+            Ok(())
+        })
+    }
+
+    /// Changes how the list looks and saves it, with nothing that runs touched.
+    fn arrange(
+        &self,
+        change: impl FnOnce(&mut Saved) -> Result<(), StoreError>,
+    ) -> Result<View, StoreError> {
         {
             let mut state = self.inner.state();
             let mut saved = state.saved.clone();
-            saved.folded = folded;
+            change(&mut saved)?;
             self.inner.store.save(&saved)?;
             state.saved = saved;
         }
