@@ -3,9 +3,9 @@
 use std::cmp::Reverse;
 use std::io::{self, Read as _, Seek, SeekFrom};
 
-use memchr::memmem;
 use serde::Deserialize;
 
+use crate::findchat::scan::{Lines, Words, has};
 use crate::sessions::is_project_of;
 
 /// A line longer than this is a paste or an image, not a message worth searching, so it is skipped.
@@ -17,6 +17,8 @@ const SNIPPET_SIDE: usize = 40;
 const FIRST_READ: u64 = 64 * 1024;
 /// A read past this ends the search for a chat's folder.
 const MOST_SEARCHED: usize = 512 * 1024;
+/// No more than this is held of a file's end, however long the lines there are.
+const MOST_AT_END: u64 = 16 * 1024 * 1024;
 
 /// A typed word this long, of ASCII letters and digits, also matches a word one edit away.
 pub const TYPO_FROM: usize = 5;
@@ -122,13 +124,13 @@ fn runs(chars: &[char]) -> impl Iterator<Item = (usize, &[char])> {
 }
 
 /// A word's runs of ASCII letters and digits, which JSON never escapes, for the raw file check.
-fn plain_pieces(word: &str) -> impl Iterator<Item = &str> {
+pub fn plain_pieces(word: &str) -> impl Iterator<Item = &str> {
     word.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|piece| piece.len() >= 2)
 }
 
 // Words with other characters (paths, accents) stay exact, which keeps the raw file check sound.
-fn forgives(word: &str) -> bool {
+pub fn forgives(word: &str) -> bool {
     word.len() >= TYPO_FROM && word.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
@@ -206,15 +208,51 @@ struct BlockIn {
     text: Option<String>,
 }
 
-/// The list fields alone, from each end of the file, read wider only while those ends don't hold them.
-pub fn meta_of(file: &mut (impl io::Read + Seek), len: u64) -> io::Result<Meta> {
-    let head = from_an_end(file, len, End::Start, |bytes, whole| {
-        let (meta, complete) = first_fields(bytes);
-        (complete || whole).then_some(meta)
+/// The list fields alone, from each end of the file, read further only while those ends don't hold them.
+pub fn meta_of(
+    file: &mut (impl io::Read + Seek),
+    len: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<Meta> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut lines = Lines::new(file.by_ref().take(len), MOST_LINE, cancelled);
+    let mut first = First::default();
+    while !first.is_complete()
+        && let Some(line) = lines.next()?
+    {
+        first.see(line);
+    }
+    let mut meta = first.meta();
+    // The newest record is near the end, so the end is read first.
+    meta.last = from_an_end(file, len, |bytes, _| {
+        let mut lines = bytes.rsplit(|&b| b == b'\n').take_while(|_| !cancelled());
+        lines.find_map(time_of)
     })?;
-    let mut meta = head.unwrap_or_default();
-    meta.last = from_an_end(file, len, End::Finish, |bytes, _| newest_time(bytes))?;
+    if meta.last.is_none() && len > MOST_AT_END {
+        meta.last = last_time(file, len, cancelled)?;
+    }
     Ok(meta)
+}
+
+fn time_of(line: &[u8]) -> Option<u64> {
+    record(line)?.timestamp.as_deref().and_then(epoch_ms)
+}
+
+/// The time of the last record that has one, wherever in the file that is.
+fn last_time(
+    file: &mut (impl io::Read + Seek),
+    len: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<Option<u64>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut lines = Lines::new(file.by_ref().take(len), MOST_LINE, cancelled);
+    let mut last = None;
+    while let Some(line) = lines.next()? {
+        if has(line, "\"timestamp\"") {
+            last = time_of(line).or(last);
+        }
+    }
+    Ok(last)
 }
 
 /// The newest folder the chat worked in whose chats are kept in `project`, since a moved chat still begins with its old one.
@@ -225,10 +263,11 @@ pub fn folder_in(
     project: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<Option<String>> {
-    let found = from_an_end(file, len, End::Finish, |bytes, whole| {
+    let found = from_an_end(file, len, |bytes, whole| {
         let folder = bytes
             .rsplit(|&b| b == b'\n')
-            .filter(|line| memmem::find(line, b"\"cwd\"").is_some())
+            .take_while(|_| !cancelled())
+            .filter(|line| has(line, "\"cwd\""))
             .filter_map(|line| record(line)?.cwd)
             .find(|cwd| is_project_of(project, cwd));
         // Answered with "none" to stop the reading there.
@@ -238,143 +277,80 @@ pub fn folder_in(
     Ok(found.flatten())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
-    Start,
-    Finish,
-}
-
-/// Reads whole lines at one end, four times more each round, until `found` answers or the whole file is read.
+/// Reads whole lines at the file's end, four times more each round, until `found` answers or there is no more to hold.
 fn from_an_end<T>(
     file: &mut (impl io::Read + Seek),
     len: u64,
-    end: End,
     mut found: impl FnMut(&[u8], bool) -> Option<T>,
 ) -> io::Result<Option<T>> {
     let mut window = FIRST_READ;
     loop {
         let whole = window >= len;
-        let start = match end {
-            End::Start => 0,
-            End::Finish => len.saturating_sub(window),
-        };
-        file.seek(SeekFrom::Start(start))?;
-        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(len.saturating_sub(window)))?;
+        let mut bytes = Vec::with_capacity(usize::try_from(window.min(len)).unwrap_or_default());
         file.by_ref()
             .take(window.min(len))
             .read_to_end(&mut bytes)?;
         // A line cut off at the edge of the read is not a record.
         if !whole {
-            match end {
-                End::Start => {
-                    let last_break = bytes.iter().rposition(|&b| b == b'\n');
-                    bytes.truncate(last_break.map_or(0, |i| i + 1));
-                }
-                End::Finish => {
-                    let first_break = bytes.iter().position(|&b| b == b'\n');
-                    bytes.drain(..first_break.map_or(bytes.len(), |i| i + 1));
-                }
-            }
+            let first_break = bytes.iter().position(|&b| b == b'\n');
+            bytes.drain(..first_break.map_or(bytes.len(), |i| i + 1));
         }
         if let Some(answer) = found(&bytes, whole) {
             return Ok(Some(answer));
         }
-        if whole {
+        if whole || window >= MOST_AT_END {
             return Ok(None);
         }
         window = window.saturating_mul(4);
     }
 }
 
-/// The title and folder from the first records, and whether they were found before the bytes ran out.
-fn first_fields(bytes: &[u8]) -> (Meta, bool) {
-    let mut meta = Meta::default();
-    let mut complete = false;
-    let mut first_user = None;
-    for record in bytes.split(|&b| b == b'\n').filter_map(record) {
-        if meta.folder.is_none() {
-            meta.folder = record.cwd.clone().filter(|c| !c.is_empty());
+/// What the first records say of a chat.
+#[derive(Default)]
+struct First {
+    title: Option<String>,
+    folder: Option<String>,
+    first_user: Option<String>,
+}
+
+impl First {
+    fn see(&mut self, line: &[u8]) {
+        let Some(record) = record(line) else { return };
+        if self.folder.is_none() {
+            self.folder = record.cwd.filter(|c| !c.is_empty());
         }
         match record.kind.as_deref() {
-            Some("summary") => meta.title = record.summary.as_deref().and_then(one_line),
+            Some("summary") => self.title = record.summary.as_deref().and_then(one_line),
             Some("user")
-                if first_user.is_none()
+                if self.first_user.is_none()
                     && record.sidechain != Some(true)
                     && record.meta != Some(true) =>
             {
-                first_user = texts(record.message)
+                self.first_user = texts(record.message)
                     .iter()
                     .find(|t| !is_command(t))
                     .and_then(|t| one_line(t));
             }
             _ => {}
         }
-        if meta.folder.is_some() && (meta.title.is_some() || first_user.is_some()) {
-            complete = true;
-            break;
+    }
+
+    fn is_complete(&self) -> bool {
+        self.folder.is_some() && (self.title.is_some() || self.first_user.is_some())
+    }
+
+    fn meta(self) -> Meta {
+        Meta {
+            title: self.title.or(self.first_user),
+            folder: self.folder,
+            last: None,
         }
     }
-    if meta.title.is_none() {
-        meta.title = first_user;
-    }
-    (meta, complete)
-}
-
-// The newest record is near the end, so the end is read first.
-fn newest_time(bytes: &[u8]) -> Option<u64> {
-    bytes
-        .rsplit(|&b| b == b'\n')
-        .filter_map(record)
-        .find_map(|r| r.timestamp.as_deref().and_then(epoch_ms))
-}
-
-/// Whether any word could match the raw file or the chat's `folder`, exactly or by one edit. A file where none can is skipped.
-pub fn holds_any(bytes: &[u8], folder: Option<&str>, query: &Query) -> bool {
-    let could = could_match(bytes, folder);
-    query.is_empty() || query.words.iter().any(|word| could(word))
-}
-
-/// Whether every word could match the raw file or the chat's `folder`; a file where one can't is skipped by the all-words search.
-pub fn holds_all(bytes: &[u8], folder: Option<&str>, query: &Query) -> bool {
-    let could = could_match(bytes, folder);
-    query.words.iter().all(|word| could(word))
-}
-
-// A chat moved to another folder may not name it anywhere, so the folder is looked at as well.
-fn could_match(bytes: &[u8], folder: Option<&str>) -> impl Fn(&str) -> bool {
-    let lower = bytes.to_ascii_lowercase();
-    let folder = folder.unwrap_or_default().to_ascii_lowercase();
-    move |word| could_hold(&lower, word) || could_hold(folder.as_bytes(), word)
-}
-
-// A word without a plain piece can't be checked here, so it lets the file through.
-fn could_hold(lower: &[u8], word: &str) -> bool {
-    plain_pieces(word).all(|piece| memmem::find(lower, piece.as_bytes()).is_some())
-        || (forgives(word) && near(lower, word.as_bytes()))
-}
-
-/// Whether `lower` holds a run one edit from `word`, found by the half of it that one edit leaves whole.
-fn near(lower: &[u8], word: &[u8]) -> bool {
-    let half = word.len() / 2;
-    let (left, right) = (&word[..half], &word[half + 1..]);
-    let sizes = word.len() - 1..=word.len() + 1;
-    memmem::find_iter(lower, left).any(|start| {
-        sizes.clone().any(|size| {
-            lower
-                .get(start..start + size)
-                .is_some_and(|run| one_edit(word, run))
-        })
-    }) || memmem::find_iter(lower, right).any(|at| {
-        let end = at + right.len();
-        sizes.clone().any(|size| {
-            end.checked_sub(size)
-                .is_some_and(|start| one_edit(word, &lower[start..end]))
-        })
-    })
 }
 
 /// Equal, or one insert, delete, substitution or swap of two neighbours apart.
-fn one_edit(a: &[u8], b: &[u8]) -> bool {
+pub fn one_edit(a: &[u8], b: &[u8]) -> bool {
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     if long.len() - short.len() > 1 {
         return false;
@@ -424,24 +400,43 @@ fn record(line: &[u8]) -> Option<RecordIn> {
     serde_json::from_slice(line).ok()
 }
 
-/// Reads a whole transcript, asking `cancelled` between lines so a new keystroke stops it soon.
-/// `folder` is the one the list shows; without it the chat's first one counts.
+/// Reads a transcript for `query`, asking `cancelled` between lines so a new keystroke stops it soon.
+/// `folder` is the one the list shows; without it the chat's first one counts. `could` says which words the raw file could hold.
+/// Only an empty query gives all of the list fields: any other parses just the lines that can matter to it, and ends early.
 pub fn read(
-    bytes: &[u8],
+    file: impl io::Read,
     folder: Option<&str>,
     query: &Query,
+    (words, could): (&Words, &[bool]),
     cancelled: &dyn Fn() -> bool,
-) -> Option<Read> {
+) -> io::Result<Option<Read>> {
     let mut meta = Meta::default();
     let mut first_user: Option<String> = None;
     let mut found = vec![Hit::Missing; query.words.len()];
     let mut snippet = None;
-    for line in bytes.split(|&b| b == b'\n') {
-        if cancelled() {
-            return None;
-        }
-        if line.len() > MOST_LINE || line.iter().all(u8::is_ascii_whitespace) {
+    let mut lines = Lines::new(file, MOST_LINE, cancelled);
+    let mut lower = Vec::new();
+    while let Some(line) = lines.next()? {
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
+        }
+        if !query.is_empty() {
+            let open = |at: usize, hit: Hit| hit != Hit::Exact && could.get(at) != Some(&false);
+            if !found.iter().enumerate().any(|(at, &hit)| open(at, hit)) {
+                break;
+            }
+            // Parsing costs far more than this look, and most lines hold none of the words.
+            lower.clear();
+            lower.extend(line.iter().map(u8::to_ascii_lowercase));
+            let matters = first_user.is_none()
+                || has(line, "\"summary\"")
+                || found.iter().enumerate().any(|(at, &hit)| {
+                    open(at, hit) && words.could_be_on(at, &lower, hit == Hit::Missing)
+                })
+                || (folder.is_none() && meta.folder.is_none() && has(line, "\"cwd\""));
+            if !matters {
+                continue;
+            }
         }
         // A line that is not a record, or is cut short, is skipped, and the rest of the chat still reads.
         let Ok(record) = serde_json::from_slice::<RecordIn>(line) else {
@@ -473,6 +468,9 @@ pub fn read(
             _ => {}
         }
     }
+    if cancelled() {
+        return Ok(None);
+    }
     if meta.title.is_none() {
         meta.title = first_user;
     }
@@ -493,12 +491,12 @@ pub fn read(
         words: count(Hit::Typo),
         exact: count(Hit::Exact),
     };
-    Some(Read {
+    Ok(Some(Read {
         matched: query.is_empty() || rank.words > 0,
         rank,
         snippet: snippet.map(|(_, line)| line),
         meta,
-    })
+    }))
 }
 
 fn texts(message: Option<MessageIn>) -> Vec<String> {
@@ -556,13 +554,15 @@ fn see(text: &str, words: &[String], found: &mut [Hit], mut snippet: Option<&mut
 
 /// About `SNIPPET_SIDE` characters each side of the one `before` characters in, on one line.
 fn around(text: &str, before: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let start = before.saturating_sub(SNIPPET_SIDE).min(chars.len());
-    let end = (before + SNIPPET_SIDE * 2).min(chars.len());
-    let cut: String = chars[start..end].iter().collect();
+    let start = before.saturating_sub(SNIPPET_SIDE);
+    let mut left = text.chars().skip(start);
+    let cut: String = left
+        .by_ref()
+        .take(before + SNIPPET_SIDE * 2 - start)
+        .collect();
     let flat = cut.split_whitespace().collect::<Vec<_>>().join(" ");
     let lead = if start > 0 { "…" } else { "" };
-    let tail = if end < chars.len() { "…" } else { "" };
+    let tail = if left.next().is_some() { "…" } else { "" };
     format!("{lead}{flat}{tail}")
 }
 
@@ -643,8 +643,27 @@ pub(crate) mod tests {
         false
     }
 
+    fn read_all(chat: &str, query: &str) -> Read {
+        let query = Query::new(query);
+        let could = vec![true; query.words().len()];
+        let words = (&Words::of(&query), &could[..]);
+        read(chat.as_bytes(), None, &query, words, &never)
+            .unwrap()
+            .unwrap()
+    }
+
     fn read_fake(query: &str) -> Read {
-        read(FAKE_CHAT.as_bytes(), None, &Query::new(query), &never).unwrap()
+        read_all(FAKE_CHAT, query)
+    }
+
+    /// Which words of `query` the raw check says `chat` could hold.
+    fn could(chat: &str, query: &str) -> Vec<bool> {
+        let query = Query::new(query);
+        let words = Words::of(&query);
+        words
+            .could_be_in(chat.as_bytes(), None, &never)
+            .unwrap()
+            .unwrap()
     }
 
     #[test]
@@ -668,7 +687,7 @@ pub(crate) mod tests {
             r#"{"type":"summary","summary":"Login redirect fix","leafUuid":"x"}"#
         );
 
-        let found = read(with_summary.as_bytes(), None, &Query::new(""), &never).unwrap();
+        let found = read_all(&with_summary, "");
 
         assert_eq!(found.meta.title.as_deref(), Some("Login redirect fix"));
     }
@@ -782,10 +801,7 @@ pub(crate) mod tests {
             "a ".repeat(60),
             " b".repeat(60)
         );
-        let cut = read(long.as_bytes(), None, &Query::new("needle"), &never)
-            .unwrap()
-            .snippet
-            .unwrap();
+        let cut = read_all(&long, "needle").snippet.unwrap();
         assert!(
             cut.starts_with('…') && cut.ends_with('…') && cut.contains("needle"),
             "{cut}"
@@ -802,7 +818,7 @@ pub(crate) mod tests {
             )
         );
 
-        let found = read(huge.as_bytes(), None, &Query::new("dashboard"), &never).unwrap();
+        let found = read_all(&huge, "dashboard");
 
         assert!(found.matched);
         assert_eq!(
@@ -837,7 +853,7 @@ pub(crate) mod tests {
             bytes: std::io::Cursor::new(bytes),
             read: 0,
         };
-        let meta = meta_of(&mut file, u64::try_from(bytes.len()).unwrap()).unwrap();
+        let meta = meta_of(&mut file, u64::try_from(bytes.len()).unwrap(), &never).unwrap();
         (meta, file.read)
     }
 
@@ -894,11 +910,61 @@ pub(crate) mod tests {
         );
         assert_eq!(quick.folder.as_deref(), Some(r"C:\code\alpha"));
         assert_eq!(quick.last, epoch_ms("2026-11-02T09:30:00.000Z"));
+        assert_eq!(quick, read_all(&chat, "").meta);
+    }
+
+    #[test]
+    fn a_last_time_before_a_very_long_end_without_one_is_still_found() {
+        let last = r#"{"type":"assistant","message":{"content":"Done."}}"#;
+        let untimed = format!(
+            r#"{{"type":"assistant","message":{{"content":"{}"}}}}"#,
+            "x".repeat(MOST_LINE - 100)
+        );
+        let end = [&untimed[..], &untimed, &untimed, &untimed, &untimed, last].join("\n");
+        let chat = long_chat("Fix the login redirect bug", 3, &end);
+
         assert_eq!(
-            quick,
-            read(chat.as_bytes(), None, &Query::new(""), &never)
-                .unwrap()
-                .meta
+            meta(chat.as_bytes()).last,
+            epoch_ms("2026-11-01T10:00:02.000Z")
+        );
+    }
+
+    #[test]
+    fn a_read_ends_once_no_word_can_match_better() {
+        let last = r#"{"type":"assistant","message":{"content":"The dashboard is done."}}"#;
+        let chat = long_chat("Fix the login redirect bug", 300, last);
+        let read_with = |query: &str, could: &[bool]| {
+            let mut file = Counted {
+                bytes: std::io::Cursor::new(chat.as_bytes()),
+                read: 0,
+            };
+            let query = Query::new(query);
+            let words = Words::of(&query);
+            let found = read(&mut file, None, &query, (&words, could), &never);
+            (found.unwrap().unwrap().rank, file.read)
+        };
+
+        let (one, first_only) = read_with("login giraffe", &[true, false]);
+        let (both, all) = read_with("login dashboard", &[true, true]);
+
+        assert_eq!(one, Rank { words: 1, exact: 1 });
+        assert!(first_only <= 64 * 1024, "{first_only} bytes read");
+        assert_eq!(both, Rank { words: 2, exact: 2 });
+        assert_eq!(all, chat.len());
+    }
+
+    #[test]
+    fn a_letter_that_turns_plain_in_lower_case_is_still_found() {
+        // The file has both words elsewhere, so it is read, and only the one message has them in its text.
+        let tool = r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"istan kelvin"}]}}"#;
+        let said = "{\"type\":\"assistant\",\"message\":{\"content\":\"In \u{130}stanbul at 3 \u{212a}elvin\"}}";
+        let chat = long_chat("Fix the login redirect bug", 1, &format!("{tool}\n{said}"));
+
+        assert_eq!(read_all(&chat, "kelvin").rank, Rank { words: 1, exact: 1 });
+        assert_eq!(read_all(&chat, "in i").rank, Rank { words: 2, exact: 2 });
+        assert_eq!(
+            read_all(&chat, "\u{130}stan").rank,
+            Rank { words: 1, exact: 1 }
         );
     }
 
@@ -963,7 +1029,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_raw_check_lets_through_a_file_that_could_hold_any_word() {
-        let holds = |query: &str| holds_any(FAKE_CHAT.as_bytes(), None, &Query::new(query));
+        let holds = |query: &str| could(FAKE_CHAT, query).contains(&true);
 
         assert!(holds("LOGIN Dashboard"));
         assert!(holds("giraffe login"), "one word is enough");
@@ -979,7 +1045,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_all_words_check_skips_a_file_missing_any_word() {
-        let holds = |query: &str| holds_all(FAKE_CHAT.as_bytes(), None, &Query::new(query));
+        let holds = |query: &str| !could(FAKE_CHAT, query).contains(&false);
 
         assert!(holds("LOGIN Dashboard"));
         assert!(!holds("giraffe login"), "every word is needed");
@@ -1026,20 +1092,23 @@ pub(crate) mod tests {
         ] {
             let chat = format!(r#"{{"type":"user","message":{{"content":"{text}"}}}}"#);
             for typo in &typos {
-                let query = Query::new(typo);
-                let found = read(chat.as_bytes(), None, &query, &never).unwrap();
-                assert!(found.matched, "{typo} in {text}");
-                assert!(holds_any(chat.as_bytes(), None, &query), "{typo} in {text}");
+                assert!(read_all(&chat, typo).matched, "{typo} in {text}");
+                assert_eq!(could(&chat, typo), [true], "{typo} in {text}");
             }
         }
     }
 
     #[test]
     fn a_cancel_stops_the_read() {
-        assert_eq!(
-            read(FAKE_CHAT.as_bytes(), None, &Query::new("login"), &|| true),
-            None
-        );
+        let query = Query::new("login");
+        let words = Words::of(&query);
+        let chat = FAKE_CHAT.as_bytes();
+
+        let raw = words.could_be_in(chat, None, &|| true).unwrap();
+        let found = read(chat, None, &query, (&words, &[true]), &|| true).unwrap();
+
+        assert_eq!(raw, None);
+        assert_eq!(found, None);
     }
 
     #[test]
