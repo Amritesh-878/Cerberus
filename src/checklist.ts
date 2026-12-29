@@ -215,6 +215,10 @@ export function createChecklists() {
   const checkDrafts = new Map<TabId, CheckDraft>();
   const notesEditors = new Map<TabId, NotesEditor>();
   const notesSaves = new Set<Promise<void>>();
+  /** Once every save of notes under way has ended, well or not. */
+  const notesSaved = async (): Promise<void> => {
+    await Promise.all(notesSaves);
+  };
   const notes = (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES;
   const list = (tab: TabId): number => view.lists[tab]?.list ?? 0;
   return {
@@ -238,9 +242,11 @@ export function createChecklists() {
       notesEditors.set(tab, editor);
       return editor;
     },
-    /** Once every save of notes under way has ended, well or not. */
-    notesSaved: async (): Promise<void> => {
-      await Promise.all(notesSaves);
+    notesSaved,
+    /** Saves at once what is typed in every tab's notes. */
+    saveNotes: (): Promise<void> => {
+      for (const editor of notesEditors.values()) editor.save();
+      return notesSaved();
     },
     /** Drops what was typed for a closed tab. */
     forget: (tab: TabId) => {

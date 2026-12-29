@@ -76,11 +76,11 @@ export function createAppModel() {
   const inputs = createChatInputs();
   const tabs = createTabs(setup, sidebar, inputs);
   const { shown, tabById, setAlert } = tabs;
-  const closing = createClosing(tabs);
-  const messaging = createMessaging();
   const checklists = createChecklists();
   tabs.whenClosed(checklists.forget);
   tabs.saveFirst(checklists.notesSaved);
+  const closing = createClosing(tabs, checklists.saveNotes);
+  const messaging = createMessaging();
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
   const reopening = createReopen(setup, tabs);

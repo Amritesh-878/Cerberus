@@ -132,7 +132,11 @@ export function workSummary(work: readonly TabWork[]): string | undefined {
 }
 
 /** Every way to close a tab, a project or the window, and Resume chat: at once when nothing runs, else after one question. */
-export function createClosing(tabs: Tabs) {
+export function createClosing(
+  tabs: Tabs,
+  /** Saves what is typed and not saved yet; never rejects. */
+  saveTyped: () => Promise<void>,
+) {
   const [question, setQuestion] = createSignal<Question>();
   // The tab check whose answer still counts; a second press meanwhile is the same close.
   let looking: symbol | undefined;
@@ -197,9 +201,11 @@ export function createClosing(tabs: Tabs) {
     const listening = listen<Checked>("window-close", ({ payload }) => {
       const { check, work, services } = payload;
       const end = () => {
-        invoke("window_close_now", { check }).catch((error: unknown) => {
-          console.error("could not close the window:", error);
-        });
+        saveTyped()
+          .then(() => invoke("window_close_now", { check }))
+          .catch((error: unknown) => {
+            console.error("could not close the window:", error);
+          });
       };
       void ifCurrent(check, () => {
         if (work?.length === 0 && services.length === 0) end();

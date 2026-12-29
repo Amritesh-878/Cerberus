@@ -1395,6 +1395,28 @@ test("a tab closed right after a word tells the core so once the word is saved",
   expect(order).toEqual(["notes", "tabs"]);
 });
 
+test("a window closed right after a word closes once the word is saved", async () => {
+  const core = checklistCore([]);
+  const closed: number[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    window_close_now: () => {
+      closed.push(core.written.length);
+    },
+  });
+  await open(root, "planner");
+  const done = slow(core);
+  await type(notes(root), "last words");
+
+  await emitEvent("window-close", { check: 1, work: [], services: [] });
+  await settle();
+  expect(closed).toEqual([]);
+  await done();
+
+  expect(core.written).toEqual(["last words"]);
+  expect(closed).toEqual([1]);
+});
+
 test("Claude taking its change back ends the question and saves the user's words", async () => {
   const core = checklistCore([], { notes: "one" });
   const root = await openNotes(core);
