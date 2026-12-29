@@ -79,11 +79,17 @@ function servicesCore() {
       service_restart: record("service_restart"),
       service_remove: record("service_remove"),
       services_fold: record("services_fold", { ...VIEW, folded: true }),
-      service_move: record("service_move"),
-      service_shrink: record("service_shrink", {
-        ...VIEW,
-        services: [{ ...TUNNEL, small: true }, ...VIEW.services.slice(1)],
-      }),
+      service_move: (args: unknown) => {
+        calls.push({ cmd: "service_move", args });
+        const [first, second, third] = VIEW.services;
+        return { ...VIEW, services: [second, first, third] };
+      },
+      service_shrink: (args: unknown) => {
+        calls.push({ cmd: "service_shrink", args });
+        const small = field(args, "small") as boolean;
+        const rest = VIEW.services.slice(1);
+        return { ...VIEW, services: [{ ...TUNNEL, small }, ...rest] };
+      },
       service_command: record("service_command", "npm run dev -- --port 9"),
       service_watch: record("service_watch", 7),
       service_unwatch: record("service_unwatch", null),
@@ -551,6 +557,7 @@ test("a minimized service is one line, and its arrow brings the address back", a
   click(row(root, "tunnel"), "Expand tunnel");
   await settle();
   expect(of("service_shrink")[1]).toEqual({ id: 1, small: false });
+  expect(rows(root)[0]).toContain("fake-words-here");
 });
 
 test("a service is dragged or stepped to another place, and the drop opens nothing", async () => {
@@ -583,6 +590,8 @@ test("a service is dragged or stepped to another place, and the drop opens nothi
   name.click();
   await settle();
   expect(of("service_move")).toEqual([{ id: 1, before: 3 }]);
+  const order = rows(root).map((text) => text.split(" ")[0]);
+  expect(order).toEqual(["api", "tunnel", "docs"]);
   expect(of("service_watch")).toEqual([]);
 
   const step = (key: string) =>
@@ -591,5 +600,8 @@ test("a service is dragged or stepped to another place, and the drop opens nothi
     );
   step("ArrowUp");
   step("ArrowDown");
-  expect(of("service_move").slice(1)).toEqual([{ id: 1, before: 3 }]);
+  expect(of("service_move").slice(1)).toEqual([
+    { id: 1, before: 2 },
+    { id: 1, before: null },
+  ]);
 });
