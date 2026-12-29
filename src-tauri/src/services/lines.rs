@@ -23,6 +23,11 @@ pub struct Plain {
     pub open: bool,
 }
 
+/// Whether `c` is drawn on the character before it and takes no column of its own.
+fn is_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}' | '\u{fe20}'..='\u{fe2f}')
+}
+
 /// A line that has just ended, in case the console only wrapped it.
 struct Ended {
     line: Vec<char>,
@@ -32,10 +37,10 @@ struct Ended {
 
 impl Ended {
     /// Whether it reaches the console's edge, so that the console may have wrapped it. A wide character takes two columns,
-    /// and anything but plain letters counts as one, so rather too many lines do than too few.
+    /// and anything but plain letters and marks counts as one, so rather too many lines do than too few.
     fn fills(&self) -> bool {
         // So many characters are enough to tell, and a line that was joined many times is not counted anew each time.
-        let start = self.line.iter().take(EDGE);
+        let start = self.line.iter().filter(|&&c| !is_mark(c)).take(EDGE);
         start
             .map(|c| if c.is_ascii() { 1 } else { 2 })
             .sum::<usize>()
@@ -49,7 +54,7 @@ impl Ended {
         let end = self.line.len();
         let at = self.line.iter().rposition(|&last| last == c)?;
         let accents = &self.line[at + 1..];
-        (end - at <= 1 + MOST_ACCENTS && accents.iter().all(|a| !a.is_ascii())).then_some(at)
+        (end - at <= 1 + MOST_ACCENTS && accents.iter().all(|&a| is_mark(a))).then_some(at)
     }
 }
 
@@ -60,6 +65,8 @@ struct Screen {
     column: usize,
     places: usize,
     ended: Option<Ended>,
+    /// The marks of a joined line's last character, last first, which the console draws once more after it.
+    again: Vec<char>,
     #[cfg(test)]
     copied: usize,
 }
@@ -68,14 +75,22 @@ impl Screen {
     fn put(&mut self, c: char) {
         if let Some(column) = self.ended.as_ref().and_then(|ended| ended.back_to) {
             match self.ended.take_if(|ended| ended.edge(c).is_some()) {
+                // The character is there already. What comes next goes behind its marks, never over them.
                 Some(ended) => {
-                    self.column = ended.edge(c).unwrap_or(ended.line.len());
+                    let marks = ended.line.iter().rev().take_while(|&&c| is_mark(c));
+                    self.again = marks.copied().collect();
+                    self.column = ended.line.len();
                     self.line = ended.line;
+                    return;
                 }
                 None => self.go(column),
             }
         }
         self.finish();
+        if self.again.pop_if(|mark| *mark == c).is_some() {
+            return;
+        }
+        self.again.clear();
         if self.line.len() <= self.column {
             self.places += self.column + 1 - self.line.len();
             self.line.resize(self.column + 1, ' ');
@@ -90,6 +105,7 @@ impl Screen {
     }
 
     fn end_line(&mut self) {
+        self.again.clear();
         self.finish();
         self.ended = Some(Ended {
             line: std::mem::take(&mut self.line),
@@ -342,6 +358,23 @@ mod tests {
         );
         let accent = plain("xabcdefe\u{301}\r\n\x1b[9;120He end\r\n".as_bytes());
         assert_eq!(accent[0], "xabcdefe\u{301}");
+    }
+
+    #[test]
+    fn a_letter_with_a_mark_at_the_edge_is_never_drawn_over() {
+        // As many letters as could fill the row if each were a wide one, but the row is not full.
+        let half = "\u{e9}".repeat(56);
+        for (line, rest) in [
+            (format!("{half} xabcdefe\u{301}"), "e end"),
+            (format!("{} xabcdef\u{e9}", "z".repeat(111)), "f end"),
+        ] {
+            let read = plain(format!("{line}\r\n\x1b[9;120H{rest}\r\n").as_bytes());
+            assert!(read[0].starts_with(&line), "{read:?}");
+        }
+        // The console's own wrap draws the letter and its marks once more, and they are there once.
+        let line = format!("{}e\u{301}\u{323}", "z".repeat(119));
+        let read = plain(format!("{line}\r\n\x1b[39;120He\u{301}\u{323}f\r\n").as_bytes());
+        assert_eq!(read, [format!("{line}f")]);
     }
 
     #[test]
