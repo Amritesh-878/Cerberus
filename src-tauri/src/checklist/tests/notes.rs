@@ -27,6 +27,7 @@ fn rewrite(text: &str, version: Option<&str>) -> NotesAsk {
         rewrite: Rewrite {
             text: text.to_owned(),
             version: version.map(str::to_owned),
+            session: None,
         },
     }
 }
@@ -405,6 +406,33 @@ fn the_page_hears_once_that_a_program_takes_no_notes() {
     assert_eq!(world.told().len(), 1);
     lists.by_hand(3, false);
     assert!(!by_hand());
+}
+
+#[test]
+fn a_chat_resumed_a_moment_ago_never_rewrites_the_same_notes_of_the_one_before() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3, 4]));
+    lists.follow(3, Some(CHAT));
+    write(&lists, 3, "- the same").unwrap();
+    lists.follow(4, Some(OTHER));
+    let version = write(&lists, 4, "- the same").unwrap();
+    let by = |session: &str| NotesAsk::Rewrite {
+        rewrite: Rewrite {
+            text: "- the other's".to_owned(),
+            version: Some(version.clone()),
+            session: Some(session.to_owned()),
+        },
+    };
+
+    let (said, refused) = lists.notes(3, &by(OTHER));
+    assert!(refused && said.contains("Try again"), "{said}");
+    assert_eq!(text(&lists, 3), "- the same");
+
+    lists.follow(3, Some(OTHER));
+    assert!(!lists.notes(3, &by(&OTHER.to_ascii_uppercase())).1);
+    lists.follow(3, Some(CHAT));
+    assert_eq!(text(&lists, 3), "- the same");
+    assert_eq!(text(&lists, 4), "- the other's");
 }
 
 #[test]

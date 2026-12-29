@@ -573,6 +573,12 @@ impl Checklists {
     fn notes_by_chat(&self, tab: TabId, rewrite: &Rewrite) -> (String, bool) {
         let mut state = self.state();
         let key = state.key(tab);
+        // The version alone can't tell two chats with the same notes apart.
+        if let (Key::Chat(chat), Some(session)) = (&key, &rewrite.session)
+            && !chat.eq_ignore_ascii_case(session)
+        {
+            return (notes::OTHER_CHAT.to_owned(), true);
+        }
         let done = self.rewrite(&mut state, tab, &rewrite.text, rewrite.version.as_deref());
         let (known, answer) = match done {
             Ok(notes) => (notes.version(), (notes::written(&notes), false)),

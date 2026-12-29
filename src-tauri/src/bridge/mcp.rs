@@ -304,6 +304,11 @@ impl Env {
     fn messaging(&self) -> bool {
         self.socket.is_some() && self.child_token.is_some()
     }
+
+    /// The chat the tab is in right now, which its own session file names as soon as a `/resume` or `/clear`.
+    fn session(&self) -> Option<String> {
+        inbox::find_session(self.config_dir.as_deref()?, self.socket.as_deref()?)?.session_id
+    }
 }
 
 /// One ask per connection to the app's bridge.
@@ -414,6 +419,7 @@ fn call_tool(
     call: String,
     name: &str,
     args: &Value,
+    session: impl FnOnce() -> Option<String>,
 ) -> Value {
     if offer == Offer::Notes && !NOTE_TOOLS.contains(&name) {
         return text_result(&format!("There is no tool named {name}."), true);
@@ -422,7 +428,7 @@ fn call_tool(
         return checklist(client, name, args);
     }
     if name == READ_NOTES || name == UPDATE_NOTES {
-        return notes(client, name, args);
+        return notes(client, name, args, session);
     }
     if [READ_SERVICES, CONTROL_SERVICE, ADD_SERVICE].contains(&name) {
         return services(client, call, name, args);
@@ -505,7 +511,12 @@ fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
     told(client, kind)
 }
 
-fn notes(client: Option<&Client>, name: &str, args: &Value) -> Value {
+fn notes(
+    client: Option<&Client>,
+    name: &str,
+    args: &Value,
+    session: impl FnOnce() -> Option<String>,
+) -> Value {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Update {
@@ -535,7 +546,11 @@ fn notes(client: Option<&Client>, name: &str, args: &Value) -> Value {
             true,
         );
     };
-    let rewrite = Rewrite { text, version };
+    let rewrite = Rewrite {
+        text,
+        version,
+        session: session(),
+    };
     let want = NotesAsk::Rewrite { rewrite };
     told(client, AskKind::Notes { want })
 }
@@ -773,10 +788,16 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
                 let key = id.to_string();
                 lock(&cancelled).insert(key.clone(), false);
                 let call = format!("{run_tag}:{key}");
-                let (out, client, cancelled) =
-                    (Arc::clone(&out), client.clone(), Arc::clone(&cancelled));
+                let (out, client, cancelled, env) = (
+                    Arc::clone(&out),
+                    client.clone(),
+                    Arc::clone(&cancelled),
+                    Arc::clone(&env),
+                );
                 thread::spawn(move || {
-                    let result = call_tool(client.as_deref(), offer, call, &name, &args);
+                    let result = call_tool(client.as_deref(), offer, call, &name, &args, || {
+                        env.session()
+                    });
                     // A cancelled request gets no response.
                     if lock(&cancelled).remove(&key) == Some(false) {
                         send(&out, &json!({"jsonrpc": "2.0", "id": id, "result": result}));
@@ -894,6 +915,7 @@ mod tests {
             "1".to_owned(),
             "send_to_tab",
             &json!({"tab": "2", "message": "hi"}),
+            || None,
         );
 
         let text = refused["content"][0]["text"].as_str().unwrap();
@@ -1006,6 +1028,7 @@ mod tests {
             "1".to_owned(),
             "send_to_tab",
             &json!({}),
+            || None,
         );
 
         assert_eq!(result["isError"], true);

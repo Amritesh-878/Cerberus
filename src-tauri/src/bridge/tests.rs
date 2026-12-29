@@ -1888,6 +1888,25 @@ fn a_chats_hooks_give_it_only_its_own_tabs_notes() {
 }
 
 #[test]
+fn a_helper_says_which_chat_it_is_in_so_the_notes_of_the_one_before_stay() {
+    let mut world = World::new("2.1.317");
+    let write = |world: &mut World| {
+        world
+            .helper(1)
+            .call("update_notes", &json!({"text": "- mine"}));
+        world.helper(1).result()
+    };
+
+    // The tab is still seen on the chat before the `/resume`.
+    world.peeks.lists.follow(1, Some("the-one-before"));
+    let (text, refused) = write(&mut world);
+    assert!(refused && text.contains("another chat"), "{text}");
+
+    world.peeks.lists.follow(1, Some("session-acc-a"));
+    assert!(!write(&mut world).1);
+}
+
+#[test]
 fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
     let world = World::new("2.1.317");
     let ticket = world.bridge.register_notes(5).unwrap();

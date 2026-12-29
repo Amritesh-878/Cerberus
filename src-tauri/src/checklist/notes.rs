@@ -69,6 +69,9 @@ pub struct Rewrite {
     pub text: String,
     /// The version it was made on; may be left out while there are none.
     pub version: Option<String>,
+    /// The chat it comes from, when its helper can tell.
+    #[serde(default)]
+    pub session: Option<String>,
 }
 
 impl fmt::Debug for Rewrite {
@@ -119,6 +122,10 @@ pub fn given(notes: &Notes, changed: bool) -> String {
 
 /// What it is told once, after the user took away notes it was given.
 pub const EMPTIED: &str = "The user emptied this chat's session notes in Cerberus. There are none now, and the earlier ones no longer hold.";
+
+/// Why a rewrite didn't happen in the moment between a `/resume` and the tab being seen on that chat.
+pub const OTHER_CHAT: &str =
+    "Nothing was changed: this tab has just gone on to another chat. Try again in a moment.";
 
 pub fn read(notes: &Notes) -> String {
     if notes.is_empty() {
