@@ -44,10 +44,6 @@ impl Notes {
         &self.0
     }
 
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
     /// Names this exact text, so a change made on other words is told apart, also after a restart.
     pub fn version(&self) -> String {
         let mut hasher = DefaultHasher::new();
@@ -144,6 +140,9 @@ pub fn written(notes: &Notes) -> String {
 
 /// Why a rewrite didn't happen, with the words it would have lost.
 pub fn outdated(notes: &Notes) -> String {
+    if notes.is_empty() {
+        return "Nothing was changed: the notes you started from are gone, and this chat has none now. Write only what the user still wants kept, without a version.".to_owned();
+    }
     format!(
         "Nothing was changed: the notes are not the ones you started from, so writing yours would lose words. Put your change into this text and send it with this version.\n{}",
         read(notes)

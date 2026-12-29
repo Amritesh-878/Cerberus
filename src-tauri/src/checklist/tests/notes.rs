@@ -126,6 +126,78 @@ fn a_change_made_on_older_words_is_refused_for_both() {
 }
 
 #[test]
+fn a_version_of_notes_deleted_since_brings_nothing_back() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    let old = write(&lists, 3, "one").unwrap();
+    write(&lists, 3, "").unwrap();
+
+    let late = lists.notes_by_user(3, 0, "one and more", &old);
+    assert!(matches!(late, Err(ChecklistError::OtherNotes)));
+    let (said, failed) = lists.notes(3, &rewrite("one and more", Some(&old)));
+    assert!(failed && said.contains("without a version"), "{said}");
+    assert_eq!(text(&lists, 3), "");
+
+    let (said, _) = lists.notes(3, &rewrite("two", None));
+    assert!(said.starts_with("Done."));
+}
+
+#[test]
+fn a_page_that_was_told_no_version_writes_the_first_notes_only() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+
+    lists.notes_by_user(3, 0, "first", "").unwrap();
+    let again = lists.notes_by_user(3, 0, "second", "");
+
+    assert!(matches!(again, Err(ChecklistError::OtherNotes)));
+    assert_eq!(text(&lists, 3), "first");
+}
+
+#[test]
+fn blanks_are_answered_with_the_version_that_was_kept() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    lists.follow(3, Some(CHAT));
+
+    assert!(!lists.notes(3, &rewrite("\n", None)).1);
+    assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
+    let version = write(&lists, 3, " ").unwrap();
+    assert_eq!(version, lists.view().lists[&3].notes.version);
+
+    // With an item beside them the blanks themselves are kept.
+    by_user(&lists, 3, &add("item")).unwrap();
+    let version = write(&lists, 3, " ").unwrap();
+    assert_eq!(version, lists.view().lists[&3].notes.version);
+    assert_eq!(version, Notes::restored(" ").version());
+}
+
+#[test]
+fn other_tabs_hear_of_joined_notes_that_are_as_long_as_before() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[3, 4, 9]), Arc::clone(&world));
+    lists.follow(3, Some(CHAT));
+    let told = || -> Vec<TabId> { world.told().into_iter().map(|(tab, _)| tab).collect() };
+
+    write(&lists, 3, "foo   ").unwrap();
+    write(&lists, 4, "x").unwrap();
+    told();
+    lists.follow(4, Some(CHAT));
+    assert_eq!(text(&lists, 3), "foo\n\nx");
+    assert!(told().contains(&3));
+
+    write(&lists, 3, "foo   ").unwrap();
+    write(&lists, 9, "y").unwrap();
+    lists.hold(9);
+    world.closed.lock().unwrap().insert(9);
+    told();
+    lists.came_back(9, Some(3));
+    assert_eq!(text(&lists, 3), "foo\n\ny");
+    assert!(told().contains(&3));
+}
+
+#[test]
 fn a_chat_is_given_its_notes_at_a_start_and_once_after_the_user_changed_them() {
     let dir = TestDir::new();
     let lists = open(&dir, &saved(&[3]));

@@ -213,8 +213,8 @@ impl State {
         let old = self.at.get(&tab).and_then(|at| at.chat.clone());
         let (waiting, next) = (Key::Tab(tab), Key::of(tab, chat.as_deref()));
         let before = self.shown(tab);
-        let size = |state: &Self| state.book.as_ref().ok().map(|book| book.size(&next));
-        let there = size(self);
+        let holds = |state: &Self| state.book.as_ref().ok().map(|book| book.holds(&next));
+        let there = holds(self);
         let mut goes_on = true;
         if let Some(old) = old.filter(|old| Some(old) != chat.as_ref()) {
             let left = Key::Chat(old.clone());
@@ -236,7 +236,7 @@ impl State {
             self.last_list += 1;
             at.list = self.last_list;
         }
-        let mut tabs = if size(self) == there {
+        let mut tabs = if holds(self) == there {
             Vec::new()
         } else {
             self.tabs_on(&next)
@@ -413,9 +413,9 @@ impl Checklists {
         state.coming.remove(&closed);
         let Some(tab) = tab else { return };
         state.at.remove(&closed);
-        let size = |state: &State, key: &Key| state.book.as_ref().ok().map(|book| book.size(key));
+        let holds = |state: &State, key: &Key| state.book.as_ref().ok().map(|book| book.holds(key));
         let (left, waits, shows) = (Key::Tab(closed), Key::Tab(tab), state.key(tab));
-        let before = size(&state, &shows);
+        let before = holds(&state, &shows);
         // With the tab first, since a list under a closed tab's number is dropped at the next save of the tabs.
         state.hand_over(&left, &waits);
         if state.book.as_ref().is_ok_and(|book| book.has(&left)) {
@@ -426,7 +426,7 @@ impl Checklists {
             state.hand_over(&waits, &shows);
         }
         self.settle(&mut state);
-        if size(&state, &shows) != before {
+        if holds(&state, &shows) != before {
             for tab in state.tabs_on(&shows) {
                 self.host.changed(tab, &state.shown(tab));
             }
@@ -483,7 +483,7 @@ impl Checklists {
         Ok(())
     }
 
-    /// The notes are the ones named by `version`, or there are none; else nothing is written, so no words are lost.
+    /// The notes must be the ones named by `version`, which only the first ones can do without; else nothing is written, so no words are lost and none come back.
     fn rewrite(
         &self,
         state: &mut State,
@@ -498,13 +498,20 @@ impl Checklists {
         if next == now {
             return Ok(next);
         }
-        if !now.is_empty() && version != Some(&now.version()) {
+        // Empty is what the page names before it was told of any.
+        let fits = match version.filter(|version| !version.is_empty()) {
+            Some(version) => version == now.version(),
+            None => now.is_empty(),
+        };
+        if !fits {
             return Err(ChecklistError::OtherNotes);
         }
         let mut all = book.clone();
-        all.put_notes(key.clone(), next.clone());
+        all.put_notes(key.clone(), next);
+        // Read back, since blanks alone are not kept.
+        let kept = all.notes(&key);
         self.save(state, &key, all)?;
-        Ok(next)
+        Ok(kept)
     }
 
     /// `list` and `version` are what the page showed when the user wrote; the answer is the version there is now.

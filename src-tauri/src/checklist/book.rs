@@ -36,11 +36,6 @@ impl Kept {
     fn is_empty(&self) -> bool {
         self.items.is_empty() && self.notes.is_empty()
     }
-
-    /// Changes whenever something is put to it or taken from it.
-    fn size(&self) -> (usize, usize) {
-        (self.items.len(), self.notes.len())
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -73,8 +68,9 @@ impl Book {
             .map_or_else(Notes::default, |kept| kept.notes.clone())
     }
 
-    pub fn size(&self, key: &Key) -> (usize, usize) {
-        self.lists.get(key).map_or((0, 0), Kept::size)
+    /// Another answer once something was handed over to it: items only ever join, notes can also lose their blanks.
+    pub fn holds(&self, key: &Key) -> (usize, Notes) {
+        (self.items(key).len(), self.notes(key))
     }
 
     pub fn has(&self, key: &Key) -> bool {
