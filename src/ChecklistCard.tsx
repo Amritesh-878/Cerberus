@@ -115,7 +115,6 @@ function ItemRow(props: {
         <EditIcon />
       </IconButton>
       <IconButton
-        flush
         size="small"
         data-control="remove"
         label={`Remove ${props.item.text}`}

@@ -2506,7 +2506,7 @@ button.card-row:focus-visible,
   padding: 0 4px 0 12px;
   /* Out to the card's edges, so the grips and the bar have the empty margins to themselves. */
   margin: 0 -12px;
-  overflow-y: scroll;
+  overflow: hidden scroll;
   list-style: none;
   /* `auto` in place of the page's own, which would switch the rules below off. */
   scrollbar-color: auto;
@@ -2553,7 +2553,7 @@ button.card-row:focus-visible,
 }
 
 .check-item > [data-control="edit"] {
-  right: 22px;
+  right: 18px;
 }
 
 .check-item > [data-control="remove"] {
