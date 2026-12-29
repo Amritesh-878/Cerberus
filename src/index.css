@@ -129,8 +129,33 @@ button {
 }
 
 .tab-icon {
+  position: relative;
   display: grid;
   flex: none;
+}
+
+/* The number takes the icon's place, so no name moves or is covered. */
+.tab-icon:has(.tab-number) > :not(.tab-number) {
+  visibility: hidden;
+}
+
+/* As large on a sub-tab, whose icon is smaller, around the same middle. */
+.tab-number {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: var(--text-tiny);
+  font-weight: 600;
+  color: var(--text);
+  background: #2c2c2c;
+  border: 1px solid #4a4a4a;
+  border-radius: var(--radius-small);
+  translate: -50% -50%;
 }
 
 .icon-claude {

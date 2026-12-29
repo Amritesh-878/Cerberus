@@ -114,6 +114,13 @@ export function Sidebar(props: {
   onSearch?: () => void;
   /** Setup is running, so only its own tabs show and nothing here can leave it. */
   locked: boolean;
+  /** The projects whose tabs are hidden; without it the sidebar keeps them itself. */
+  folds?: {
+    folded: () => ReadonlySet<ProjectId>;
+    set: (folded: ReadonlySet<ProjectId>) => void;
+  };
+  /** The number to show in place of a tab's icon, while the key that goes with it is held. */
+  number?: (id: TabId) => number | undefined;
   /** A project picked on the rail, unfolded and scrolled to; `n` repeats a pick of the same one. */
   opened?: { project: ProjectId; n: number };
   onCollapse?: () => void;
@@ -128,7 +135,14 @@ export function Sidebar(props: {
 }) {
   const keys = useKeys();
   const [renaming, setRenaming] = createSignal<TabId>();
-  const [folded, setFolded] = createSignal<ReadonlySet<ProjectId>>(new Set());
+  const [ownFolds, setOwnFolds] = createSignal<ReadonlySet<ProjectId>>(
+    new Set(),
+  );
+  const folded = () => props.folds?.folded() ?? ownFolds();
+  const setFolded = (next: ReadonlySet<ProjectId>) => {
+    if (props.folds) props.folds.set(next);
+    else setOwnFolds(next);
+  };
   const [menu, setMenu] = createSignal<{
     tab: TreeTab;
     at: MenuPlace;
@@ -237,11 +251,9 @@ export function Sidebar(props: {
       () => props.opened,
       (pick) => {
         if (!pick) return;
-        setFolded((now) => {
-          const next = new Set(now);
-          next.delete(pick.project);
-          return next;
-        });
+        const next = new Set(untrack(folded));
+        next.delete(pick.project);
+        setFolded(next);
         queueMicrotask(() => {
           document
             .querySelector(`[data-project="${String(pick.project)}"]`)
@@ -367,6 +379,7 @@ export function Sidebar(props: {
                       }
                       status={(id) => statusText(props.statuses.get(id))}
                       active={props.active === row.tab.id}
+                      number={props.number?.(row.tab.id)}
                       mark={props.mark(row.tab.id)}
                       ended={props.ended(row.tab.id)}
                       removed={props.removed(row.tab.id)}
@@ -513,6 +526,7 @@ function TabRow(props: {
   color: string | undefined;
   status: (id: AccountId) => string;
   active: boolean;
+  number: number | undefined;
   mark: Mark | undefined;
   ended: boolean;
   removed: boolean;
@@ -560,6 +574,13 @@ function TabRow(props: {
         <span class="badge">
           <ProgramIcon program={program()} size={15} />
         </span>
+      </Show>
+      <Show when={props.number}>
+        {(number) => (
+          <span class="tab-number" aria-hidden="true">
+            {number()}
+          </span>
+        )}
       </Show>
     </TabIcon>
   );

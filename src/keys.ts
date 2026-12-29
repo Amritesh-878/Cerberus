@@ -578,6 +578,10 @@ export function shortcutSheet(
         shortcut,
         keys: chords.filter(([s]) => s === shortcut).map(([, keys]) => keys),
       })),
+      {
+        does: "Go to tab 1 to 9",
+        keys: platform === "mac" ? ["Cmd+1", "Cmd+9"] : ["Ctrl+1", "Ctrl+9"],
+      },
       { does: "Rename the focused tab or project", keys: [RENAME_KEY] },
       { does: "Move the focused tab or project", keys: moveKeys(platform) },
     ],
