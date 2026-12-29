@@ -89,7 +89,7 @@ function CardMenu(props: {
             props.onClose();
           }}
         >
-          Put all cards back
+          Reset card order
         </MenuItem>
       </Show>
     </Menu>
