@@ -275,7 +275,8 @@ export function createAppModel() {
   );
   const numbersHeld = createNumbersHeld();
   const numberOf = (id: TabId) => {
-    const at = numbersHeld() && !layerOpen() ? numbered().indexOf(id) : -1;
+    const shown = numbersHeld() && !layerOpen() && !setup.inSetup();
+    const at = shown ? numbered().indexOf(id) : -1;
     return at === -1 ? undefined : at + 1;
   };
   /** Goes to the tab a press names by its number; a number no tab has stays with the program. */

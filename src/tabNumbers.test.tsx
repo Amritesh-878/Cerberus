@@ -1,8 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import {
+  CHOICES,
   cleanup,
   click,
+  EMPTY,
   open,
   press,
   ptyCore,
@@ -120,6 +122,22 @@ test("a folded project's tabs have no number, and the rest move up", async () =>
   key("keydown", digit(1));
   await settle();
   expect(active(root)).toBe("server");
+});
+
+test("setup's own tab shows no number, as the keys do nothing there", async () => {
+  const root = await renderApp(() => EMPTY, {
+    ...ptyCore().core,
+    list_programs: () =>
+      CHOICES.map((c) => (c.id === "claude" ? { ...c, program: null } : c)),
+  });
+  click(root, "Open in PowerShell");
+  await settle();
+  expect(numbers(root)).toHaveLength(1);
+  vi.useFakeTimers();
+
+  key("keydown", { key: "Control", ctrlKey: true });
+  vi.advanceTimersByTime(HOLD_MS);
+  expect(numbers(root)[0]).toMatch(/ -$/);
 });
 
 test("a shortcut the user gave the same keys wins, and an open dialog keeps them", async () => {
