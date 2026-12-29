@@ -16,17 +16,25 @@ export function sendTypedText(term: Terminal): () => void {
   let unread = 0;
   /** The text that comes next is a key press's, which xterm sends itself. */
   let pressed = false;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const soon = (run: () => void) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      run();
+    }, 0);
+    timers.add(timer);
+  };
   // Text of a composition or a paste does go into the field, and must not stay there.
   const empty = () => {
     if (!composing && unread === 0 && field.value !== "") field.value = "";
   };
   const emptyOnceRead = (read?: () => void) => {
     unread++;
-    setTimeout(() => {
+    soon(() => {
       unread--;
       read?.();
       empty();
-    }, 0);
+    });
   };
   const stop = new AbortController();
   // Capture runs before xterm's own listeners on the field.
@@ -64,7 +72,13 @@ export function sendTypedText(term: Terminal): () => void {
     after,
   );
   // Before the next key, since an input method can lose its place when the field changes under it.
-  element.addEventListener("input", () => setTimeout(empty, 0), before);
+  element.addEventListener(
+    "input",
+    () => {
+      soon(empty);
+    },
+    before,
+  );
   element.addEventListener(
     "compositionstart",
     () => (composing = true),
@@ -89,5 +103,6 @@ export function sendTypedText(term: Terminal): () => void {
   );
   return () => {
     stop.abort();
+    timers.forEach(clearTimeout);
   };
 }
