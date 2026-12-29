@@ -53,8 +53,13 @@ pub fn their_files(cwd: &Path, config_dir: &Path) -> [PathBuf; 3] {
     [
         project.join("settings.local.json"),
         project.join("settings.json"),
-        config_dir.join("settings.json"),
+        account_file(config_dir),
     ]
+}
+
+/// The account's own settings, which are the user's alone.
+pub fn account_file(config_dir: &Path) -> PathBuf {
+    config_dir.join("settings.json")
 }
 
 /// The first of `files` that sets a status line; an unreadable file is skipped, as Claude Code would.

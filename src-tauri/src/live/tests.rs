@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -157,6 +158,28 @@ fn a_status_line_update_reaches_the_tab_card_and_its_accounts_meter() {
     assert_eq!(view.meters[0].account, 2);
     assert_eq!(view.meters[0].five_hour.map(|w| w.used), Some(87.2));
     assert!(view.warnings.is_empty(), "87.2 is below 95");
+}
+
+#[test]
+fn a_shell_tab_takes_the_accounts_status_line_and_never_its_first_folders() {
+    let fx = start(85);
+    let (home, repo) = (fx.dir.path().join("home"), fx.dir.path().join("repo"));
+    fs::create_dir_all(repo.join(".claude")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    let line =
+        |command: &str| format!(r#"{{"statusLine":{{"type":"command","command":"{command}"}}}}"#);
+    fs::write(repo.join(".claude/settings.json"), line("from-the-repo")).unwrap();
+    fs::write(home.join("settings.json"), line("from-the-account")).unwrap();
+    let written = |ticket: &Ticket| {
+        let file = ticket.arg.as_deref().unwrap();
+        fs::read_to_string(file.trim_start_matches("--settings=")).unwrap()
+    };
+
+    let in_shell = written(&fx.live.register_shell(7, 2, &repo, &home).unwrap());
+    let in_tab = written(&fx.live.register(8, 2, &repo, &home).unwrap());
+
+    assert!(!in_shell.contains("from-the-repo"), "{in_shell}");
+    assert!(!in_tab.contains("from-the-account"), "{in_tab}");
 }
 
 #[test]
