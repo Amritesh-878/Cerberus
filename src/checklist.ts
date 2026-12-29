@@ -243,9 +243,9 @@ export function createChecklists() {
       return editor;
     },
     notesSaved,
-    /** Saves at once what is typed in every tab's notes. */
+    /** Saves at once what is typed in every tab's notes, and what is typed meanwhile. */
     saveNotes: (): Promise<void> => {
-      for (const editor of notesEditors.values()) editor.save();
+      for (const editor of notesEditors.values()) editor.saveAll();
       return notesSaved();
     },
     /** Drops what was typed for a closed tab. */

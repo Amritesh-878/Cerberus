@@ -48,6 +48,7 @@ export function createNotesEditor(
   const [other, setOther] = createSignal<Other>();
   let typedAt = 0;
   let saving = false;
+  let underWay: Promise<void> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let field: HTMLTextAreaElement | undefined;
 
@@ -120,11 +121,30 @@ export function createNotesEditor(
     if (untrack(error) === undefined && typed()) later();
   };
   /** Saves what is typed, only ever to the chat it was typed for. */
+  const maySave = () =>
+    !saving && typed() && untrack(other) === undefined && untrack(over) === 0;
+  const start = () => {
+    clearTimeout(timer);
+    underWay = send();
+  };
   const save = () => {
     clearTimeout(timer);
-    if (saving || !typed() || untrack(other) !== undefined || untrack(over) > 0)
-      return;
-    onSave(send());
+    if (!maySave()) return;
+    start();
+    onSave(underWay);
+  };
+  const untilSaved = async () => {
+    clearTimeout(timer);
+    while (saving || maySave()) {
+      if (!saving) start();
+      await underWay;
+      // Another try would only fail again, and this has to end.
+      if (untrack(error) !== undefined) return;
+    }
+  };
+  /** Saves at once, and what is typed meanwhile too: it ends with nothing unsaved, or once a save fails or isn't allowed. */
+  const saveAll = () => {
+    onSave(untilSaved());
   };
 
   return {
@@ -135,6 +155,7 @@ export function createNotesEditor(
     other,
     settle,
     save,
+    saveAll,
     type: (next: string) => {
       typedAt = Date.now();
       setText(next);
@@ -160,7 +181,7 @@ export function createNotesEditor(
     /** Its card leaves the page. */
     left: () => {
       field = undefined;
-      save();
+      saveAll();
     },
   };
 }

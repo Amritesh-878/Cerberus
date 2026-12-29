@@ -1395,6 +1395,31 @@ test("a tab closed right after a word tells the core so once the word is saved",
   expect(order).toEqual(["notes", "tabs"]);
 });
 
+test("a tab closed while a save runs is gone only once the words typed since are saved too", async () => {
+  const core = checklistCore([]);
+  const saves: number[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    tree_save: () => {
+      saves.push(core.written.length);
+    },
+  });
+  await open(root, "planner");
+  saves.length = 0;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settle();
+  await done();
+
+  expect(core.written).toEqual(["a", "a b"]);
+  expect(saves).toEqual([2]);
+});
+
 test("a window closed right after a word closes once the word is saved", async () => {
   const core = checklistCore([]);
   const closed: number[] = [];
