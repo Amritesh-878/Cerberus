@@ -42,6 +42,7 @@ import { dropText } from "./fileDrop";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { promptedFolder } from "./trustPrompt";
+import { emptyTypedText } from "./typedText";
 import { openLink } from "./updates";
 import { attachWheel } from "./wheel";
 
@@ -242,6 +243,7 @@ export function TerminalView(props: {
       session?.write(keys);
     };
     attachWheel(term, () => kind, sendKeys);
+    const stopEmptying = emptyTypedText(term);
     const detachLinks = attachLinks(
       term,
       element,
@@ -546,6 +548,7 @@ export function TerminalView(props: {
       undrop?.();
       unsend?.();
       unfocus?.();
+      stopEmptying();
       detachLinks();
       clearTimeout(noticeTimer);
       observer.disconnect();

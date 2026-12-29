@@ -136,6 +136,16 @@ describe("goesToTerminal", () => {
   });
 });
 
+test("the terminal empties its hidden field at a key, or xterm would send that text again", async () => {
+  const { root } = await app();
+  const input = terminalInput(root);
+  if (!(input instanceof HTMLTextAreaElement)) throw new Error("no field");
+  input.focus();
+  input.value = "HI ";
+  type("Shift");
+  expect(input.value).toBe("");
+});
+
 describe("typing with the focus outside the terminal", () => {
   test("moves the focus to the shown terminal and leaves the key to the browser", async () => {
     const { root } = await app();
