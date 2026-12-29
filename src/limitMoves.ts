@@ -39,7 +39,7 @@ export function createLimitMoves(
   const warnDone = (account: AccountId) => {
     setWarnWaiting((all) => all.filter((w) => w.account !== account));
   };
-  const live = createLiveFeed(
+  const { view: live, rows: liveRows } = createLiveFeed(
     (warning) => {
       waitWarning(warning);
       // The popup is over that tab already, unless the window is behind another.
@@ -274,6 +274,7 @@ export function createLimitMoves(
 
   return {
     live,
+    liveRows,
     waitWarning,
     warnDone,
     warnShown,

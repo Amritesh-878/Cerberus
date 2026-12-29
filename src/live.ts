@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createSignal, onCleanup } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 
 import type { AccountId, Profiles } from "./accounts";
 import { resetText } from "./board";
@@ -247,12 +248,30 @@ export function warningText(
   return `${account} is at ${percentText(warning.used)}, resets ${resetText(warning.resetsAt, locale)}`;
 }
 
+// A copy, as the store keeps what it is given, with an `id` for each row it can match with its last one.
+function withIds(view: LiveView): LiveView {
+  const copy = structuredClone(view);
+  return {
+    ...copy,
+    tabs: copy.tabs.map((tab) => ({
+      ...tab,
+      id: tab.tab,
+      outputs: tab.outputs.map((output) => ({ ...output, id: output.path })),
+    })),
+  };
+}
+
 /** The core's latest view, kept current from its `live` events. */
 export function createLiveFeed(
   onWarning: (warning: LiveWarning) => void,
   onAgyWarning: (warning: LiveWarning) => void,
 ) {
-  const [view, setView] = createSignal<LiveView>(EMPTY_VIEW);
+  const [view, setLatest] = createSignal<LiveView>(EMPTY_VIEW);
+  const [rows, setRows] = createStore<LiveView>(withIds(EMPTY_VIEW));
+  const setView = (next: LiveView) => {
+    setLatest(next);
+    setRows(reconcile(withIds(next), { key: "id" }));
+  };
   let heard = false;
   const changes = listen<LiveView>("live", (event) => {
     heard = true;
@@ -264,15 +283,18 @@ export function createLiveFeed(
   const agyWarnings = listen<LiveWarning>("live-agy-warning", (event) => {
     onAgyWarning(event.payload);
   });
-  invoke<LiveView>("live_view").then(
-    (first) => {
-      // An event that came first is newer than this answer.
-      if (!heard) setView(first);
-    },
-    (error: unknown) => {
-      console.error("could not read the live cards:", error);
-    },
-  );
+  // Asked once the page listens, since the core never sends the same view twice.
+  changes
+    .then(() => invoke<LiveView>("live_view"))
+    .then(
+      (first) => {
+        // An event that came first is newer than this answer.
+        if (!heard) setView(first);
+      },
+      (error: unknown) => {
+        console.error("could not read the live cards:", error);
+      },
+    );
   onCleanup(() => {
     void changes.then((stop) => {
       stop();
@@ -284,7 +306,12 @@ export function createLiveFeed(
       stop();
     });
   });
-  return view;
+  return {
+    /** A new object with each change, for what has to act on one. */
+    view,
+    /** The same view for drawing: a row that stays keeps its element, and with it a hover or the focus. */
+    rows,
+  };
 }
 
 export function dismissWarning(account: AccountId): Promise<void> {

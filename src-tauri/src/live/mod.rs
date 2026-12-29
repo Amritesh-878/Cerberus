@@ -237,6 +237,8 @@ struct Core {
     state: Mutex<State>,
     /// Held while an `agy` report is heard, so none is still on its way once `closed` returns.
     hearing: Mutex<()>,
+    /// The view the page has, held while the next is made and sent, so an older one never lands on a newer.
+    sent: Mutex<Option<View>>,
     /// Held over each save of Antigravity's limits, so an older one never lands on a newer.
     saving: Mutex<()>,
 }
@@ -270,6 +272,7 @@ impl Live {
             }),
             sink: Box::new(sink),
             hearing: Mutex::default(),
+            sent: Mutex::default(),
             saving: Mutex::default(),
         });
         listen(&core)?;
@@ -671,7 +674,18 @@ impl Core {
     }
 
     fn changed(&self) {
-        self.sink.changed(self.view());
+        self.show();
+    }
+
+    /// Sends the view to the page, unless that is the one it has.
+    fn show(&self) -> View {
+        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        let view = self.view();
+        if sent.as_ref() != Some(&view) {
+            self.sink.changed(view.clone());
+            *sent = Some(view.clone());
+        }
+        view
     }
 
     fn receive(&self, line: Line) {
@@ -743,9 +757,8 @@ impl Core {
         if let Some(kept) = kept {
             self.sink.keep(kept);
         }
-        let view = self.view();
-        let warning = warned.and_then(|a| view.warnings.iter().find(|w| w.account == a).cloned());
-        self.sink.changed(view);
+        let view = self.show();
+        let warning = warned.and_then(|a| view.warnings.into_iter().find(|w| w.account == a));
         if let Some(warning) = warning {
             self.sink.warned(warning);
         }
@@ -813,11 +826,8 @@ impl Core {
                 .filter(|&w| current == Some(w))
                 .is_some_and(|w| state.agy_warner.check(AGY, tab, w, limits.at, warn_at));
             drop(state);
-            let view = self.view();
-            let warning = view.agy_warning.clone().filter(|_| warned);
             // Still held, so a chat's end or a new start is never followed by this older view.
-            self.sink.changed(view);
-            warning
+            self.show().agy_warning.filter(|_| warned)
         };
         self.save_agy(worth_keeping);
         if let Some(warning) = warning {

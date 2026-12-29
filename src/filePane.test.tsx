@@ -298,6 +298,24 @@ test("Follow switches to each new file the chat writes", async () => {
   expect(app.reads.map((r) => field(r, "path"))).toEqual([APP, README, APP]);
 });
 
+test("a row that stays keeps its element, and with it the focus", async () => {
+  const app = await start({}, [APP_OUT]);
+  const before = outputRow(app.root, "app.ts");
+  const press = before.querySelector<HTMLButtonElement>(".output-open");
+  press?.focus();
+
+  await emitEvent("live", liveView([README_OUT, APP_OUT]));
+  await settle();
+
+  expect(
+    [...app.root.querySelectorAll(".output-row .row-main")].map(
+      (r) => r.textContent,
+    ),
+  ).toEqual(["readme.md", "app.ts"]);
+  expect(outputRow(app.root, "app.ts")).toBe(before);
+  expect(document.activeElement).toBe(press);
+});
+
 test("the open file is asked for less often behind another window, and not at all minimized", async () => {
   const app = await start({ [APP]: text("one") }, [APP_OUT]);
   app.stamps[APP] = "1-3";

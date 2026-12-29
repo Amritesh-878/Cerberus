@@ -424,6 +424,7 @@ export function createAppModel() {
     limits,
     logins,
     live,
+    liveRows: limits.liveRows,
     tasks,
     cacheHints,
     pillMenu,
