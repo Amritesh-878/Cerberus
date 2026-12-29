@@ -23,10 +23,14 @@ pub struct Plain {
     pub open: bool,
 }
 
-/// Whether `c` is drawn on the character before it, in any script, and takes no column of its own.
+/// So many marks can stand on a character at the console's edge.
+const MOST_MARKS: usize = 3;
+
+/// Whether `c` can be drawn on the character before it, in any script.
 fn is_mark(c: char) -> bool {
-    // The standard library names these only by escaping them, as it does what can't be seen at all.
-    !c.is_ascii() && c.escape_debug().len() > 1
+    // The standard library names these only by escaping them, as it does spaces of other widths and private symbols.
+    let private = matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..);
+    !c.is_ascii() && !c.is_whitespace() && !private && c.escape_debug().len() > 1
 }
 
 /// A line that has just ended, in case the console only wrapped it.
@@ -38,14 +42,11 @@ struct Ended {
 
 impl Ended {
     /// Whether it reaches the console's edge, so that the console may have wrapped it. A wide character takes two columns,
-    /// and anything but plain letters and marks counts as one, so rather too many lines do than too few.
+    /// and anything but plain letters counts as one, so rather too many lines do than too few: a wrap that isn't joined can
+    /// show a secret in two halves, and one line more that is joined loses nothing.
     fn fills(&self) -> bool {
-        // Never more than a few rows' worth, since this is asked at each wrap of a line that may be megabytes long.
-        const MOST: usize = 4 * EDGE;
-        if self.line.len() > MOST {
-            return true;
-        }
-        let start = self.line.iter().filter(|&&c| !is_mark(c));
+        // So many characters are enough to tell, and a line that was joined many times is not counted anew each time.
+        let start = self.line.iter().take(EDGE);
         start
             .map(|c| if c.is_ascii() { 1 } else { 2 })
             .sum::<usize>()
@@ -55,11 +56,10 @@ impl Ended {
     /// Where the line goes on when `c` comes after a jump back to its edge. Once its rows scroll, a Windows console
     /// wraps a line so: a line break, that jump, and the character at the edge once more, with any accent on it.
     fn edge(&self, c: char) -> Option<usize> {
-        const MOST_ACCENTS: usize = 3;
         let end = self.line.len();
         let at = self.line.iter().rposition(|&last| last == c)?;
         let accents = &self.line[at + 1..];
-        (end - at <= 1 + MOST_ACCENTS && accents.iter().all(|&a| is_mark(a))).then_some(at)
+        (end - at <= 1 + MOST_MARKS && accents.iter().all(|&a| is_mark(a))).then_some(at)
     }
 }
 
@@ -82,7 +82,8 @@ impl Screen {
             match self.ended.take_if(|ended| ended.edge(c).is_some()) {
                 // The character is there already. What comes next goes behind its marks, never over them.
                 Some(ended) => {
-                    let marks = ended.line.iter().rev().take_while(|&&c| is_mark(c));
+                    let end = ended.line.iter().rev().take(1 + MOST_MARKS);
+                    let marks = end.take_while(|&&c| is_mark(c));
                     self.again = marks.copied().collect();
                     self.column = ended.line.len();
                     self.line = ended.line;
@@ -397,11 +398,22 @@ mod tests {
             let read = plain(format!("{line}\r\n\x1b[39;120He{mark}f\r\n").as_bytes());
             assert_eq!(read, [format!("{line}f")], "{mark:?}");
         }
-        assert!(
-            !"a\u{e9}\u{65e5}\u{5d0}\u{1f600}\u{2500}"
-                .chars()
-                .any(is_mark)
-        );
+        let drawn = "a\u{e9}\u{65e5}\u{5d0}\u{1f600}\u{2500}\u{a0}\u{202f}\u{3000}\u{e0b0}";
+        assert!(!drawn.chars().any(is_mark));
+    }
+
+    #[test]
+    fn a_wrapped_line_with_spaces_or_symbols_beyond_ascii_is_still_joined() {
+        for odd in [
+            "\u{a0}\u{a0}",
+            "\u{202f}\u{2007}",
+            "\u{e0b0}\u{f121}",
+            "\u{ad}\u{200b}",
+        ] {
+            let line = format!("{}{odd}abcde", "z".repeat(113));
+            let read = plain(format!("{line}\r\n\x1b[39;120Hefgh end\r\n").as_bytes());
+            assert_eq!(read, [format!("{line}fgh end")], "{odd:?}");
+        }
     }
 
     #[test]
