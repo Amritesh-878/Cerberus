@@ -459,6 +459,51 @@ fn a_search_starts_only_when_the_one_before_has_stopped() {
     assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
 }
 
+static FOLDER_ASKED: AtomicBool = AtomicBool::new(false);
+static FOLDER_ANSWERS: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn a_folder_that_does_not_answer_never_holds_up_the_next_search() {
+    let fx = corpus();
+    let away = Source {
+        account: None,
+        config_dir: fx._dir.path().join("away-account"),
+    };
+    put(
+        &away.config_dir,
+        r"Z:\away",
+        FOUR,
+        &chat("On a drive", r"Z:\away", "2026-11-01T10:00:00.000Z", "x"),
+    );
+    let finder = ChatFinder {
+        is_folder: |folder| {
+            if folder == Path::new(r"Z:\away") {
+                FOLDER_ASKED.store(true, Ordering::Release);
+                wait_for("the drive answers", || {
+                    FOLDER_ANSWERS.load(Ordering::Acquire)
+                });
+            }
+            true
+        },
+        ..ChatFinder::default()
+    };
+    let (tx, first) = mpsc::channel();
+    finder.search(places(vec![away]), "", HashMap::new, move |b| {
+        let _ = tx.send(b);
+    });
+    wait_for("the folder is asked for", || {
+        FOLDER_ASKED.load(Ordering::Acquire)
+    });
+
+    let second = search(&finder, vec![fx.work.clone()], "notes", HashMap::new());
+
+    assert_eq!(second.len(), 1);
+    FOLDER_ANSWERS.store(true, Ordering::Release);
+    // It ends without a word, as another search is wanted by then.
+    let ended = first.recv_timeout(Duration::from_secs(10));
+    assert_eq!(ended, Err(mpsc::RecvTimeoutError::Disconnected));
+}
+
 #[test]
 fn only_a_chat_that_could_hold_half_of_the_words_is_read_for_a_close_match() {
     let fx = corpus();

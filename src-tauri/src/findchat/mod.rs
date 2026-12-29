@@ -232,6 +232,7 @@ pub struct ChatFinder {
     /// Held by the search that works, so the ones typed meanwhile never add up in memory or on the disk.
     working: Arc<Mutex<()>>,
     list_agy: agy::Ask,
+    is_folder: fn(&Path) -> bool,
     wait: Duration,
 }
 
@@ -249,6 +250,7 @@ impl ChatFinder {
             listing: Arc::default(),
             working: Arc::default(),
             list_agy: agy::list,
+            is_folder: Path::is_dir,
             wait,
         }
     }
@@ -390,7 +392,7 @@ impl ChatFinder {
         send: &dyn Fn(Batch),
     ) {
         let cancelled = || self.current.load(Ordering::Acquire) != search;
-        let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = take_turn(&self.working);
         let mut files = newest_copies(list(&places.sources, &cancelled));
         if cancelled() {
             return;
@@ -411,7 +413,19 @@ impl ChatFinder {
             query,
             words: Words::of(query),
         };
-        let mut out = Outbox::new(search, self.wait, open, send);
+        let mut out = Outbox {
+            search,
+            cancelled: &cancelled,
+            wait: self.wait,
+            open,
+            send,
+            batch: Vec::new(),
+            sent: Instant::now(),
+            is_folder: self.is_folder,
+            folders: HashMap::new(),
+            working: &self.working,
+            turn: Some(turn),
+        };
         let mut found_any = false;
         let mut later = Vec::new();
         for file in &files {
@@ -525,46 +539,40 @@ impl ChatFinder {
     }
 }
 
+fn take_turn(working: &Mutex<()>) -> MutexGuard<'_, ()> {
+    working.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Collects a search's chats and sends them on in batches.
 struct Outbox<'a> {
     search: u64,
+    cancelled: &'a dyn Fn() -> bool,
     wait: Duration,
     open: &'a dyn Fn() -> HashMap<String, TabId>,
     send: &'a dyn Fn(Batch),
     batch: Vec<Found>,
     sent: Instant,
+    is_folder: fn(&Path) -> bool,
     /// Which folders are still there, each asked once.
     folders: HashMap<String, bool>,
+    working: &'a Mutex<()>,
+    /// This search's hold on `working`, until it ends.
+    turn: Option<MutexGuard<'a, ()>>,
 }
 
-impl<'a> Outbox<'a> {
-    fn new(
-        search: u64,
-        wait: Duration,
-        open: &'a dyn Fn() -> HashMap<String, TabId>,
-        send: &'a dyn Fn(Batch),
-    ) -> Self {
-        Self {
-            search,
-            wait,
-            open,
-            send,
-            batch: Vec::new(),
-            sent: Instant::now(),
-            folders: HashMap::new(),
-        }
-    }
-
+impl Outbox<'_> {
     fn put(&mut self, (path, account, stamp): &Transcript, hit: Matched) {
         let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
             return;
         };
-        let folder_exists = hit.meta.folder.as_ref().is_some_and(|f| {
-            *self
-                .folders
-                .entry(f.clone())
-                .or_insert_with(|| Path::new(f).is_dir())
-        });
+        let folder_exists = match hit.meta.folder.as_deref() {
+            Some(folder) => self.is_there(folder),
+            None => false,
+        };
+        // Asking for the folder may have taken long, and another search may be wanted by now.
+        if (self.cancelled)() {
+            return;
+        }
         self.batch.push(Found {
             id: id.to_owned(),
             cli: Cli::Claude,
@@ -584,6 +592,19 @@ impl<'a> Outbox<'a> {
             self.send_all();
         }
         self.send_if_due();
+    }
+
+    /// Whether the chat can resume in `folder`.
+    fn is_there(&mut self, folder: &str) -> bool {
+        if let Some(&there) = self.folders.get(folder) {
+            return there;
+        }
+        // A network drive that is away takes many seconds to say so, and the next search must not wait for that.
+        self.turn = None;
+        let there = (self.is_folder)(Path::new(folder));
+        self.turn = Some(take_turn(self.working));
+        self.folders.insert(folder.to_owned(), there);
+        there
     }
 
     /// Asked before every file, so a lone early match shows while the rest are still read.
