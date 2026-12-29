@@ -197,8 +197,8 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           }}
           onType={app().typeIntoChat}
           links={app().messaging.snapshot()}
-          windowFocused={tabs().windowFocused()}
-          live={app().live()}
+          windowPlace={tabs().windowPlace}
+          live={app().liveRows}
           openedFile={app().stage.fileShown()?.path}
           onOpenFile={app().stage.openFile}
           onEditEnvironment={() => {

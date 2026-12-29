@@ -353,6 +353,7 @@ export function Stage(props: { app: AppModel; profiles: Profiles }) {
             <FilePane
               tab={file().tab}
               path={file().path}
+              windowPlace={tabs().windowPlace}
               outputs={
                 props.app.live().tabs.find((t) => t.tab === file().tab)
                   ?.outputs ?? []

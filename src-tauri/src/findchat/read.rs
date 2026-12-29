@@ -5,7 +5,7 @@ use std::io::{self, Read as _, Seek, SeekFrom};
 
 use serde::Deserialize;
 
-use crate::findchat::scan::{Lines, Words, has};
+use crate::findchat::scan::{Lines, PIECE, Words, has};
 use crate::sessions::is_project_of;
 
 /// A line longer than this is a paste or an image, not a message worth searching, so it is skipped.
@@ -224,7 +224,7 @@ pub fn meta_of(
     }
     let mut meta = first.meta();
     // The newest record is near the end, so the end is read first.
-    meta.last = from_an_end(file, len, |bytes, _| {
+    meta.last = from_an_end(file, len, cancelled, |bytes, _| {
         let mut lines = bytes.rsplit(|&b| b == b'\n').take_while(|_| !cancelled());
         lines.find_map(time_of)
     })?;
@@ -263,7 +263,7 @@ pub fn folder_in(
     project: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<Option<String>> {
-    let found = from_an_end(file, len, |bytes, whole| {
+    let found = from_an_end(file, len, cancelled, |bytes, whole| {
         let folder = bytes
             .rsplit(|&b| b == b'\n')
             .take_while(|_| !cancelled())
@@ -271,16 +271,17 @@ pub fn folder_in(
             .filter_map(|line| record(line)?.cwd)
             .find(|cwd| is_project_of(project, cwd));
         // Answered with "none" to stop the reading there.
-        let enough = whole || bytes.len() >= MOST_SEARCHED || cancelled();
+        let enough = whole || bytes.len() >= MOST_SEARCHED;
         (folder.is_some() || enough).then_some(folder)
     })?;
     Ok(found.flatten())
 }
 
-/// Reads whole lines at the file's end, four times more each round, until `found` answers or there is no more to hold.
+/// Reads whole lines at the file's end, four times more each round, until `found` answers, there is no more to hold or it is cancelled.
 fn from_an_end<T>(
     file: &mut (impl io::Read + Seek),
     len: u64,
+    cancelled: &dyn Fn() -> bool,
     mut found: impl FnMut(&[u8], bool) -> Option<T>,
 ) -> io::Result<Option<T>> {
     let mut window = FIRST_READ;
@@ -288,9 +289,15 @@ fn from_an_end<T>(
         let whole = window >= len;
         file.seek(SeekFrom::Start(len.saturating_sub(window)))?;
         let mut bytes = Vec::with_capacity(usize::try_from(window.min(len)).unwrap_or_default());
-        file.by_ref()
-            .take(window.min(len))
-            .read_to_end(&mut bytes)?;
+        let mut left = file.by_ref().take(window.min(len));
+        loop {
+            if cancelled() {
+                return Ok(None);
+            }
+            if left.by_ref().take(PIECE as u64).read_to_end(&mut bytes)? == 0 {
+                break;
+            }
+        }
         // A line cut off at the edge of the read is not a record.
         if !whole {
             let first_break = bytes.iter().position(|&b| b == b'\n');
@@ -1096,6 +1103,29 @@ pub(crate) mod tests {
                 assert_eq!(could(&chat, typo), [true], "{typo} in {text}");
             }
         }
+    }
+
+    #[test]
+    fn a_cancel_at_the_files_end_reads_no_larger_window() {
+        // No record has a time, so an end that isn't cancelled is read four times larger each round.
+        let bytes = b"{}\n".repeat(700_000);
+        let len = bytes.len() as u64;
+        let looks = std::cell::Cell::new(0);
+        let read = |stop_after: usize| {
+            looks.set(0);
+            let asked = std::cell::Cell::new(0);
+            let cancelled = || asked.replace(asked.get() + 1) >= stop_after;
+            from_an_end(&mut io::Cursor::new(&bytes), len, &cancelled, |_, _| {
+                looks.set(looks.get() + 1);
+                None::<()>
+            })
+            .unwrap();
+            looks.get()
+        };
+
+        assert!(read(usize::MAX) > 2);
+        assert_eq!(read(2), 1);
+        assert_eq!(read(0), 0);
     }
 
     #[test]

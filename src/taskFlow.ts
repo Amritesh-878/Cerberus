@@ -10,6 +10,7 @@ import { sendWarning } from "./notify";
 import { plannerFor, type Prefills } from "./startTask";
 import { runsChat } from "./tab";
 import type { Tabs } from "./tabsState";
+import { forgetCleared } from "./taskFold";
 import { setHandoff, type TabId } from "./tree";
 
 /** Start a task from a planner, and a coder tab's handoff back to it. */
@@ -26,8 +27,12 @@ export function createTaskFlow(deps: {
 }) {
   const { tabs, prefills, live } = deps;
   const { tree, setTree, tabById, shown } = tabs;
+  // Each tab's newest written file seen, so a live update that wrote nothing new asks nothing.
+  const outputSeen = new Map<TabId, string>();
   tabs.whenClosed((id) => {
     prefills.forget(id);
+    outputSeen.delete(id);
+    forgetCleared(id);
   });
   // The tab whose Start a task dialog is open.
   const [startingTask, setStartingTask] = createSignal<TabId>();
@@ -84,8 +89,6 @@ export function createTaskFlow(deps: {
       },
     );
   };
-  // Each tab's newest written file seen, so a live update that wrote nothing new asks nothing.
-  const outputSeen = new Map<TabId, string>();
   createEffect(
     on(
       () => live().tabs,

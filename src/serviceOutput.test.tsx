@@ -152,8 +152,15 @@ test("a click with a key held opens a link in a service's output", async () => {
 
 const LINES = Array.from({ length: 30 }, (_, n) => `line ${String(n)}\r\n`);
 
+/** Waits until the last row of the output says `text`. */
+const drawn = (root: HTMLElement, text: string) =>
+  vi.waitFor(() => {
+    const rows = [...root.querySelectorAll(".service-view .xterm-rows > div")];
+    expect(rows.at(-1)?.textContent.trim()).toBe(text);
+  });
+
 test("output that comes while the user selects doesn't move the rows under the pointer", async () => {
-  const { clipboard, left, more } = await output(
+  const { root, clipboard, left, more } = await output(
     `${LINES.join("")}${URL_PRINTED} |`,
   );
   const end = URL_PRINTED.length;
@@ -166,7 +173,7 @@ test("output that comes while the user selects doesn't move the rows under the p
   expect(clipboard).toEqual([URL_PRINTED]);
 
   // What came meanwhile is there once the button is up.
-  await new Promise((done) => setTimeout(done, 50));
+  await drawn(root, "last");
   left("mousedown", 0, 23);
   left("mousemove", 4, 23);
   left("mouseup", 4, 23);
@@ -174,11 +181,11 @@ test("output that comes while the user selects doesn't move the rows under the p
 });
 
 test("a button let go outside the window holds nothing back", async () => {
-  const { clipboard, left, mouse, more } = await output(LINES.join(""));
+  const { root, clipboard, left, mouse, more } = await output(LINES.join(""));
   left("mousedown", 0, 5);
   await more("late");
   mouse("mousemove", { buttons: 0 });
-  await new Promise((done) => setTimeout(done, 50));
+  await drawn(root, "late");
 
   left("mousedown", 0, 23);
   left("mousemove", 4, 23);

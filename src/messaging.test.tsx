@@ -1,6 +1,7 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { ARM_MS } from "./arming";
 import {
   activeTitle,
   armed,
@@ -158,93 +159,138 @@ async function gone(): Promise<void> {
   await settle();
 }
 
-test("every delivered message opens or keeps its split, nothing else changes it, and it outlives a project switch", async () => {
-  const replies: unknown[] = [];
-  const pty = ptyCore();
-  const root = await renderApp(() => SAVED, {
-    ...pty.core,
-    tree_load: () => ({ tree: TWO_PROJECTS, notice: null }),
-    bridge_snapshot: () => ({
-      pending: [],
-      notes: [],
-      senderGone: [],
-      services: [],
-    }),
-    bridge_decide: () => replies.shift(),
-    bridge_type_in: () => null,
-    bridge_discard: () => null,
+describe("a message's split", () => {
+  // The popup's wait before it takes clicks still runs, on a clock the test moves.
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
   });
-  await open(root, "planner");
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function start() {
+    const replies: unknown[] = [];
+    const pty = ptyCore();
+    const root = await renderApp(() => SAVED, {
+      ...pty.core,
+      tree_load: () => ({ tree: TWO_PROJECTS, notice: null }),
+      bridge_snapshot: () => ({
+        pending: [],
+        notes: [],
+        senderGone: [],
+        services: [],
+      }),
+      bridge_decide: () => replies.shift(),
+      bridge_type_in: () => null,
+      bridge_discard: () => null,
+    });
+    const decide = async (choice: string, reply: unknown) => {
+      replies.push(reply);
+      await vi.advanceTimersByTimeAsync(ARM_MS);
+      click(root, choice);
+      await settle();
+    };
+    return { root, decide };
+  }
+
+  async function delivered({ decide }: Awaited<ReturnType<typeof start>>) {
+    await arrive(1, 3, 6);
+    await decide("Approve", { how: "delivered", from: 3, to: 6 });
+    await gone();
+  }
+
+  /** Every tab started, on the planner, after the user closed the split a message had opened. */
+  async function closedSplit() {
+    const app = await start();
+    await open(app.root, "planner");
+    await delivered(app);
+    await open(app.root, "other");
+    await open(app.root, "shell");
+    await open(app.root, "planner");
+    click(app.root, "Close split");
+    await settle();
+    expect(splitOf(app.root)).toBe("none");
+    return app;
+  }
+
   // Views in tree order: planner, coder, shell, other; only started tabs have one.
+  test("opens with a delivered message and outlives a tab and a project switch", async () => {
+    const app = await start();
+    const { root } = app;
+    await open(root, "planner");
 
-  replies.push({ how: "delivered", from: 3, to: 6 });
-  await arrive(1, 3, 6);
-  await armed();
-  click(root, "Approve");
-  await settle();
-  await gone();
-  expect(activeTitle(root)).toBe("coder");
-  expect(splitOf(root)).toBe("LR");
+    await delivered(app);
+    expect(activeTitle(root)).toBe("coder");
+    expect(splitOf(root)).toBe("LR");
 
-  await open(root, "other");
-  expect(splitOf(root)).toBe("none");
-  await open(root, "shell");
-  expect(splitOf(root)).toBe("none");
-  await open(root, "planner");
-  expect(splitOf(root)).toBe("LR--");
+    await open(root, "other");
+    expect(splitOf(root)).toBe("none");
+    await open(root, "shell");
+    expect(splitOf(root)).toBe("none");
+    await open(root, "planner");
+    expect(splitOf(root)).toBe("LR--");
+  });
 
-  click(root, "Close split");
-  await settle();
-  replies.push({ how: "rejected" });
-  await arrive(2, 6, 3);
-  await armed();
-  click(root, "Reject");
-  await settle();
-  await gone();
-  expect(splitOf(root)).toBe("none");
+  test("stays closed after a rejected message", async () => {
+    const { root, decide } = await closedSplit();
+    await arrive(2, 6, 3);
+    await decide("Reject", { how: "rejected" });
+    await gone();
+    expect(splitOf(root)).toBe("none");
+  });
 
-  replies.push({ how: "failed", reason: "the tab closed (fake)" });
-  await arrive(3, 3, 6);
-  await armed();
-  click(root, "Approve");
-  await settle();
-  click(root, "Close");
-  await gone();
-  expect(splitOf(root)).toBe("none");
+  test("stays closed after a message that failed", async () => {
+    const { root, decide } = await closedSplit();
+    await arrive(3, 3, 6);
+    await decide("Approve", {
+      how: "failed",
+      reason: "the tab closed (fake)",
+    });
+    click(root, "Close");
+    await gone();
+    expect(splitOf(root)).toBe("none");
+  });
 
-  // Cancelled by the sender: the message just leaves the queue.
-  await arrive(4, 3, 6);
-  await gone();
-  expect(splitOf(root)).toBe("none");
+  test("stays closed after a message its sender cancelled", async () => {
+    const { root } = await closedSplit();
+    // The message just leaves the queue.
+    await arrive(4, 3, 6);
+    await gone();
+    expect(splitOf(root)).toBe("none");
+  });
 
-  // Edited, then typed into the target's input box for Enter.
-  replies.push({ how: "prefilled", from: 3, to: 6 });
-  await arrive(5, 3, 6);
-  const box = root.querySelector<HTMLTextAreaElement>(".approval-text");
-  if (box) box.value = "hello";
-  box?.dispatchEvent(new Event("input", { bubbles: true }));
-  await settle();
-  await armed();
-  click(root, "Approve edited");
-  await settle();
-  click(root, "Close");
-  await gone();
-  expect(splitOf(root)).toBe("LR--");
+  test("opens again with an edited message typed into the target's input box", async () => {
+    const { root, decide } = await closedSplit();
+    await arrive(5, 3, 6);
+    const box = root.querySelector<HTMLTextAreaElement>(".approval-text");
+    if (box) box.value = "hello";
+    box?.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    await decide("Approve edited", { how: "prefilled", from: 3, to: 6 });
+    click(root, "Close");
+    await gone();
+    expect(splitOf(root)).toBe("LR--");
+  });
 
-  // A reply keeps the sides; typed in after the split was closed, it opens again with the sender on the left.
-  replies.push({ how: "unconfirmed", id: 6, from: 6, to: 3 });
-  await arrive(6, 6, 3);
-  await armed();
-  click(root, "Approve");
-  await settle();
-  await gone();
-  expect(activeTitle(root)).toBe("planner");
-  expect(splitOf(root)).toBe("LR--");
-  click(root, "Close split");
-  await settle();
-  click(root, "Type it in instead");
-  await settle();
-  expect(splitOf(root)).toBe("RL--");
+  test("keeps its sides with a reply, and opens the other way round with one typed in after it was closed", async () => {
+    const app = await start();
+    const { root, decide } = app;
+    for (const tab of ["other", "shell", "planner"]) await open(root, tab);
+    await delivered(app);
+    expect(activeTitle(root)).toBe("coder");
+
+    await arrive(6, 6, 3);
+    await decide("Approve", { how: "unconfirmed", id: 6, from: 6, to: 3 });
+    await gone();
+    expect(activeTitle(root)).toBe("planner");
+    expect(splitOf(root)).toBe("LR--");
+
+    click(root, "Close split");
+    await settle();
+    click(root, "Type it in instead");
+    await settle();
+    expect(splitOf(root)).toBe("RL--");
+  });
 });
 
 test("closing the other half ends the split", async () => {
