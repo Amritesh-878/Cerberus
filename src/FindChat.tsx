@@ -96,6 +96,10 @@ export function FindChat(props: {
   const [chats, setChats] = createSignal<FoundChat[]>([]);
   const [done, setDone] = createSignal<number>();
   const [selected, setSelected] = createSignal(0);
+  /** The selected row was chosen with an arrow key or the pointer, not by being first. */
+  const [chosen, setChosen] = createSignal(false);
+  /** The text the listed results are for; the box can be ahead of it. */
+  const [answered, setAnswered] = createSignal<string>();
   const [gone, setGone] = createSignal<FoundChat>();
   /** What came of Antigravity's titles in this search, once known. */
   const [agy, setAgy] =
@@ -109,17 +113,22 @@ export function FindChat(props: {
   let newest = 0;
   let typing: ReturnType<typeof setTimeout> | undefined;
 
-  const startOver = (search: number) => {
+  const select = (at: number, byHand: boolean) => {
+    setSelected(at);
+    setChosen(byHand);
+  };
+  const startOver = (search: number, text: string) => {
     newest = search;
+    setAnswered(text);
     setChats([]);
     setDone(undefined);
     setAgy(undefined);
   };
-  const onBatch = (batch: FindBatch) => {
+  const onBatch = (batch: FindBatch, text: string) => {
     if (batch.search < newest) return;
     if (batch.search > newest) {
-      startOver(batch.search);
-      setSelected(0);
+      startOver(batch.search, text);
+      select(0, false);
     }
     if (batch.kind === "found") add(batch.chats);
     else if (batch.kind === "done") setDone(batch.searched);
@@ -128,14 +137,16 @@ export function FindChat(props: {
   const search = (text: string) => {
     if (!searchesChats(text)) {
       // Only a newer search can replace the list, so the old one is cleared here.
-      startOver(newest + 1);
+      startOver(newest + 1, text);
       return;
     }
-    startFind(text, onBatch).then(
+    startFind(text, (batch) => {
+      onBatch(batch, text);
+    }).then(
       (number) => {
         if (number > newest) {
-          startOver(number);
-          setSelected(0);
+          startOver(number, text);
+          select(0, false);
         }
       },
       (failure: unknown) => setError(`Could not search: ${String(failure)}`),
@@ -178,6 +189,11 @@ export function FindChat(props: {
       : undefined;
   const agySearchAt = () => shownTabs().length + shownChats().length;
   const rowCount = () => agySearchAt() + (agySearchIn() ? 1 : 0);
+  // A chat still on its way would take its place, so it is only the first choice once every result is in.
+  const complete = () =>
+    answered() === query() && done() !== undefined && agy() !== undefined;
+  const current = () =>
+    selected() < agySearchAt() || chosen() || complete() ? selected() : -1;
   const rowKeys = () => [
     ...shownTabs().map((hit) => `tab/${String(hit.tab.id)}`),
     ...shownChats().map(chatKey),
@@ -196,10 +212,11 @@ export function FindChat(props: {
   };
   // Antigravity's chats can land above a row already picked, which then keeps the choice, or hide it.
   const add = (more: FoundChat[]) => {
-    const picked = selected() > 0 ? rowKeys()[selected()] : undefined;
+    const picked = chosen() ? rowKeys()[selected()] : undefined;
     setChats((list) => merged(list, more));
-    if (picked !== undefined)
-      setSelected(Math.max(0, rowKeys().indexOf(picked)));
+    if (picked === undefined) return;
+    const at = rowKeys().indexOf(picked);
+    select(Math.max(0, at), at !== -1);
   };
   // Each pick outdates the one before, as closing the dialog does, so a late answer changes nothing.
   let picks = 0;
@@ -330,7 +347,7 @@ export function FindChat(props: {
   const move = (by: number) => {
     const count = rowCount();
     if (count === 0) return;
-    setSelected((at) => Math.max(0, Math.min(count - 1, at + by)));
+    select(Math.max(0, Math.min(count - 1, current() + by)), true);
     queueMicrotask(() => {
       list
         ?.querySelector<HTMLElement>('[aria-selected="true"]')
@@ -364,7 +381,7 @@ export function FindChat(props: {
         !(event.target instanceof HTMLButtonElement)
       ) {
         event.preventDefault();
-        pick(selected());
+        pick(current());
       } else if (event.key === "Tab" && sheet && keepInside(sheet, event)) {
         event.preventDefault();
       }
@@ -406,13 +423,15 @@ export function FindChat(props: {
               aria-label="Search tabs and chats"
               aria-controls={listId}
               aria-activedescendant={
-                selected() < rowCount() ? rowId(selected()) : undefined
+                current() >= 0 && current() < rowCount()
+                  ? rowId(current())
+                  : undefined
               }
               value={query()}
               onInput={(event) => {
                 const text = event.currentTarget.value;
                 setQuery(text);
-                setSelected(0);
+                select(0, false);
                 setGone(undefined);
                 setAsking(undefined);
                 clearTimeout(typing);
@@ -538,11 +557,13 @@ export function FindChat(props: {
               <li
                 id={rowId(at())}
                 role="option"
-                aria-selected={at() === selected()}
+                aria-selected={at() === current()}
                 class="find-row find-tab"
-                classList={{ selected: at() === selected() }}
+                classList={{ selected: at() === current() }}
                 title={hit.tab.folder ?? undefined}
-                onPointerMove={() => setSelected(at())}
+                onPointerMove={() => {
+                  select(at(), true);
+                }}
                 onClick={() => {
                   goTo(hit);
                 }}
@@ -588,13 +609,15 @@ export function FindChat(props: {
               <li
                 id={rowId(shownTabs().length + index())}
                 role="option"
-                aria-selected={shownTabs().length + index() === selected()}
+                aria-selected={shownTabs().length + index() === current()}
                 class="find-row"
                 classList={{
-                  selected: shownTabs().length + index() === selected(),
+                  selected: shownTabs().length + index() === current(),
                 }}
                 title={chat.folder ?? undefined}
-                onPointerMove={() => setSelected(shownTabs().length + index())}
+                onPointerMove={() => {
+                  select(shownTabs().length + index(), true);
+                }}
                 onClick={() => {
                   open(chat);
                 }}
@@ -663,11 +686,13 @@ export function FindChat(props: {
                 <li
                   id={rowId(agySearchAt())}
                   role="option"
-                  aria-selected={agySearchAt() === selected()}
+                  aria-selected={agySearchAt() === current()}
                   class="find-row"
-                  classList={{ selected: agySearchAt() === selected() }}
+                  classList={{ selected: agySearchAt() === current() }}
                   title={project().folder}
-                  onPointerMove={() => setSelected(agySearchAt())}
+                  onPointerMove={() => {
+                    select(agySearchAt(), true);
+                  }}
                   onClick={searchAgy}
                 >
                   <div class="find-line">
