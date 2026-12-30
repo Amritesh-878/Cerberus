@@ -33,7 +33,7 @@ use crate::saved::{EnvEdit, EnvError, Loaded, Saved, SavedTree, TabId, TreeError
 use crate::sessions::procs::Probes;
 use crate::sessions::shell::{HandChat, Keeper, Report, Shell, watch_shell};
 use crate::sessions::{
-    AGY_CONTINUE, ChatId, Cli, Resume, TabState, Watched, add_dir_args, chat_ended, plan_agy,
+    ChatId, Cli, Resume, TabState, Watched, add_dir_args, agy_continues, chat_ended, plan_agy,
     plan_resume, watch,
 };
 use crate::suggestions::Suggestions;
@@ -103,6 +103,17 @@ pub async fn agy_update() -> Option<&'static str> {
     blocking(|| {
         let agy = Finder::from_env().agy()?;
         (crate::agy::settings(&agy) == Settings::TooOld).then_some(AGY_UPDATE)
+    })
+    .await
+}
+
+/// Whether the installed `agy` can open its own search of what was said in its chats.
+#[tauri::command]
+pub async fn agy_searches() -> bool {
+    blocking(|| {
+        Finder::from_env()
+            .agy()
+            .is_some_and(|agy| crate::agy::searches_chats(&agy))
     })
     .await
 }
@@ -257,7 +268,7 @@ pub async fn pty_spawn(
         let start = match (cli, resume) {
             (None, _) => Start::Shell,
             (Some(_), Resume::Resuming) => Start::Resumed,
-            _ if request.args.iter().any(|a| a == AGY_CONTINUE) => Start::Continued,
+            _ if agy_continues(&request.args) => Start::Continued,
             _ => Start::Fresh,
         };
         let host_id = host.as_ref().map(|host| Arc::clone(&host.id));

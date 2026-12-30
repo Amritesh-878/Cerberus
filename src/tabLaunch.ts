@@ -1,4 +1,5 @@
 import { pickFolder, preselectedAccount } from "./accounts";
+import { searchArgs } from "./agy";
 import type { AppSetup } from "./appSetup";
 import { type FoundChat, projectFor, resumeFound, tabWith } from "./chatSearch";
 import { tabMoveFolder } from "./environment";
@@ -14,6 +15,7 @@ import {
   addProject,
   addTab,
   folderName,
+  type Project,
   type ProjectId,
   removeProject,
   renameTab,
@@ -147,6 +149,19 @@ export function createTabLaunch(
     await opening;
   };
 
+  /** A new Antigravity tab on its own search; a chat picked there becomes the tab's. */
+  const searchAgy = (words: string, project: Project) => {
+    const program = programList()?.find((p) => p.id === "agy");
+    const tab =
+      program && tabFor(program, { account: null, cwd: project.folder });
+    if (!tab) throw new Error("Antigravity CLI is not installed");
+    const place = { projectId: project.id, parentId: null };
+    const [next, id] = addTab(tree(), place, tab);
+    tabs.askFirstStart(id, searchArgs(words));
+    setTree(next);
+    select(id);
+  };
+
   // Beside the project's +, else beside the shown tab's row, else centred when the sidebar is a closed drawer.
   const newTabIn = (projectId: ProjectId) => {
     const view = { width: innerWidth, height: innerHeight };
@@ -226,6 +241,7 @@ export function createTabLaunch(
     launch,
     openFound,
     foundSettled,
+    searchAgy,
     // The last shown tab's project, else the last project: where the start page opens a new tab.
     homeProject: () => {
       const id = tabs.active();

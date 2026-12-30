@@ -20,6 +20,8 @@ import {
   asPaste,
   CLAUDE_COPY,
   holdsText,
+  isReport,
+  movesCursor,
   PLATFORM,
   pasteInput,
   type TabKind,
@@ -39,9 +41,10 @@ import { START_FAIL_MS } from "./chatFile";
 import { attachLinks, type PickedLink } from "./links";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
+import { agyInput, isBlankDraft } from "./agyInput";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
-import { promptedFolder } from "./trustPrompt";
+import { agyAsksTrust, promptedFolder } from "./trustPrompt";
 import { sendTypedText } from "./typedText";
 import { openLink } from "./updates";
 import { attachWheel } from "./wheel";
@@ -58,13 +61,14 @@ const MISSING = "The saved chat is gone. This is a new one.";
 const ENDED = "The chat ended. Resume chat is in the tab's menu.";
 
 /** The rows on screen as text, top to bottom. */
-function visibleLines(term: Terminal): string[] {
+function visibleLines(
+  term: Terminal,
+  top = term.buffer.active.viewportY,
+): string[] {
   const buffer = term.buffer.active;
   const lines: string[] = [];
   for (let row = 0; row < term.rows; row++) {
-    lines.push(
-      buffer.getLine(buffer.viewportY + row)?.translateToString() ?? "",
-    );
+    lines.push(buffer.getLine(top + row)?.translateToString() ?? "");
   }
   return lines;
 }
@@ -167,10 +171,18 @@ export function copySelection(term: Terminal): void {
   });
 }
 
-/** Sends one local command with Enter; only for Claude Code's own `/add-dir`, never a prompt. */
+/** Sends one local command with Enter; only for `/add-dir`, never a prompt. */
 export interface Sender {
   empty: () => boolean;
   send: (command: string) => void;
+  /** Milliseconds since something was last typed into the program, by the user or for them. */
+  quiet: () => number;
+  /** When the user last pressed Enter, in milliseconds. */
+  entered: () => number;
+  /** What Antigravity shows in its input; see `agyInput`. */
+  input: () => string | undefined;
+  /** Sends keys as they are, which `quiet` doesn't count but `empty` does. */
+  keys: (keys: string) => void;
 }
 
 export function TerminalView(props: {
@@ -225,6 +237,8 @@ export function TerminalView(props: {
   trustHeld?: boolean;
   /** Claude Code's trust question about one of `dirs` is on screen; it is only read, never answered. */
   onTrustPrompt?: (folder: string) => void;
+  /** Whether Antigravity's question about the tab's own folder is on screen, told as the screen changes. */
+  onAgyTrustPrompt?: (asks: boolean) => void;
   /** The user typed or pasted text into the program. */
   onTyping?: () => void;
 }) {
@@ -312,9 +326,18 @@ export function TerminalView(props: {
     let failedResumes = 0;
     // An `agy` typed in this shell was stopped, so it never turned its own screen modes off.
     let agyStopped = false;
+    // Whether the running program has drawn: what an earlier one asked can still be on screen.
+    let drawn = false;
     const trustScan = throttle(() => {
+      if (disposed) return;
+      // Not from the scrolled view, or looking back would seem to answer it.
+      const asks =
+        kind === "cli" &&
+        drawn &&
+        agyAsksTrust(visibleLines(term, term.buffer.active.baseY));
+      untrack(() => props.onAgyTrustPrompt)?.(asks);
       const dirs = untrack(() => props.dirs) ?? [];
-      if (disposed || kind !== "claude" || dirs.length === 0) return;
+      if (kind !== "claude" || dirs.length === 0) return;
       const folder = promptedFolder(visibleLines(term), dirs);
       if (folder !== undefined) untrack(() => props.onTrustPrompt)?.(folder);
     }, TRUST_SCAN_MS);
@@ -328,11 +351,17 @@ export function TerminalView(props: {
       ),
     );
     const start = (firstInput: string | null): PtySession => {
+      drawn = false;
       let input = firstInput;
       const startedAt = Date.now();
       let reported = false;
       let exited = false;
       let answered: Resume | undefined;
+      let running = true;
+      const stopped = () => {
+        running = drawn = false;
+        trustScan.call();
+      };
       const size = { cols: term.cols, rows: term.rows };
       resizer.started(size);
       const current = new PtySession(
@@ -343,6 +372,7 @@ export function TerminalView(props: {
             if (!heard(current)) return;
             term.write(bytes, () => {
               current.drawn(bytes.length);
+              drawn = running;
               trustScan.call();
               // After the first draw, so it follows xterm's answer to ConPTY's cursor query.
               if (input) current.write(input);
@@ -351,6 +381,7 @@ export function TerminalView(props: {
           },
           exit: (code, ended) => {
             if (!heard(current)) return;
+            stopped();
             // A resume that failed as it started must not still say it is resuming.
             if (notice() === RESUMING) setNotice(undefined);
             if (ended) {
@@ -397,6 +428,7 @@ export function TerminalView(props: {
           },
           lost: () => {
             if (!heard(current)) return;
+            stopped();
             if (notice() === RESUMING) setNotice(undefined);
             const label = untrack(() => props.restartLabel);
             // Keys reach nothing now; Enter starts the program again, and the core ends the old one first.
@@ -444,6 +476,7 @@ export function TerminalView(props: {
       );
       current.started.catch((error: unknown) => {
         if (!heard(current)) return;
+        stopped();
         down = untrack(() => props.restartLabel) !== undefined;
         const next = down
           ? "\x1b[2mPress Enter to start it again.\x1b[0m\r\n"
@@ -486,6 +519,14 @@ export function TerminalView(props: {
 
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
+    // Antigravity draws spaces as a cursor move alone, so with the cursor back at the start only this tells them from an empty input.
+    let onlySpaces = false;
+    const agyDraft = () => {
+      const shown = agyInput(term.buffer.active);
+      return shown === "" && onlySpaces ? " " : shown;
+    };
+    let lastTyped = -Infinity;
+    let lastEnter = -Infinity;
     // Capture phase, so an image paste never reaches xterm's own text-paste handler.
     const onPaste = (event: ClipboardEvent) => {
       const input =
@@ -496,12 +537,14 @@ export function TerminalView(props: {
       event.stopPropagation();
       // The program reads the image off the clipboard into its input.
       typed = true;
+      lastTyped = Date.now();
       props.onTyping?.();
       session?.write(input);
     };
     element.addEventListener("paste", onPaste, true);
     const untype = props.onTyper?.((text) => {
       typed = true;
+      lastTyped = Date.now();
       session?.write(asPaste(text));
       term.focus();
     });
@@ -509,6 +552,13 @@ export function TerminalView(props: {
       empty: () => !typed,
       send: (command) => {
         session?.write(`${asPaste(command)}\r`);
+      },
+      quiet: () => Date.now() - lastTyped,
+      entered: () => lastEnter,
+      input: agyDraft,
+      keys: (keys) => {
+        typed = holdsText(typed, keys, kind);
+        session?.write(keys);
       },
     });
     // Memos, since both are read from maps of every tab, and another tab's restart or move must not touch this one.
@@ -523,6 +573,7 @@ export function TerminalView(props: {
           paused = pause;
           if (pause) return;
           typed = false;
+          onlySpaces = false;
           down = false;
           term.write(PROGRAM_MODES_OFF);
           session = start(untrack(() => props.input));
@@ -539,6 +590,12 @@ export function TerminalView(props: {
           return;
         }
         typed = holdsText(typed, data, kind);
+        if (!isReport(data)) {
+          // Read before the key moves the cursor, while the spaces still show.
+          onlySpaces = movesCursor(data) && isBlankDraft(agyDraft());
+          lastTyped = Date.now();
+        }
+        if (!typed && data.endsWith("\r")) lastEnter = lastTyped;
         if (typed) untrack(() => props.onTyping)?.();
         session?.write(data);
       }),

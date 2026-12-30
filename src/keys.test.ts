@@ -6,6 +6,7 @@ import {
   isReloadKey,
   type KeyChord,
   keyHelp,
+  movesCursor,
   moveStep,
   type PastedData,
   type Platform,
@@ -77,6 +78,13 @@ test("typed text is one bracketed paste that can never press Enter or end itself
   expect(typed).toBe("\x1b[200~one\ntwo\nthree[201~\nfour\ttab\x1b[201~");
   expect(typed).not.toContain("\r");
   expect(asPaste("/compact")).toBe("\x1b[200~/compact\x1b[201~");
+});
+
+test("only a key that leaves the text as it is counts as moving the cursor", () => {
+  const moves = ["\x1b[D", "\x1bOC", "\x1b[H", "\x1bOF", "\x1b[1;5D", "\x1bb"];
+  expect([...moves, "\x01", "\x05"].filter(movesCursor)).toHaveLength(8);
+  const others = [" ", "b", "\x7f", "\x15", "\r", "\x1b", "\x1b[A", "\x1b[3~"];
+  expect(others.filter(movesCursor)).toEqual([]);
 });
 
 describe("holdsText", () => {

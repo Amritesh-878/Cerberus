@@ -90,6 +90,9 @@ async function dialog(
     resume?: () => unknown;
     active?: string;
     has?: number;
+    searches?: boolean;
+    /** Settles once the core has taken a search up. */
+    taken?: () => Promise<void>;
   } = {},
 ) {
   const pty = ptyCore();
@@ -105,9 +108,14 @@ async function dialog(
       saves.push(args);
       return null;
     },
-    chat_find: (args: unknown) => finds.push(args),
+    chat_find: async (args: unknown) => {
+      finds.push(args);
+      await options.taken?.();
+      return finds.length;
+    },
     chat_find_close: () => null,
     chat_tab: () => options.has ?? null,
+    agy_searches: () => options.searches ?? false,
     chat_resume: (args: unknown) => {
       resumed.push(args);
       return options.resume?.() ?? null;
@@ -374,6 +382,248 @@ test("the first row is picked at once when Antigravity's hide the picked one", a
   press("Enter");
   await settle();
   expect(root.querySelector(".find-ask")).not.toBeNull();
+});
+
+function type(root: HTMLElement, words: string): void {
+  const box = root.querySelector<HTMLInputElement>(".find-chat input");
+  if (!box) throw new Error("no search box");
+  box.value = words;
+  box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+}
+async function look(root: HTMLElement, words: string): Promise<void> {
+  type(root, words);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await settle();
+}
+
+test("the last row opens Antigravity's own search, the words as one argument", async () => {
+  const { root, pty, saves, send } = await dialog({
+    searches: true,
+    active: "agy notes",
+  });
+  expect(rows(root), "nothing to look for yet").toEqual([]);
+  const words = ` -say "hi" & %PATH%`;
+  await look(root, words);
+  await send(
+    { kind: "found", search: 2, chats: [CLAUDES] },
+    { kind: "done", search: 2, searched: 4 },
+  );
+  expect(rows(root)).toEqual(["Fix the api tests", "Search in Antigravity"]);
+  expect(text(root, ".find-status")).toContain("1 of 4 chats");
+
+  press("ArrowDown");
+  await send(
+    { kind: "found", search: 2, chats: [AGYS] },
+    { kind: "antigravity", search: 2, searched: 3, state: "listed" },
+  );
+  expect(text(root, SELECTED), "a chat that came in between").toBe(
+    "Search in Antigravity",
+  );
+  press("Enter");
+  await settle();
+
+  expect(root.querySelector(".find-chat")).toBeNull();
+  const request = field(pty.spawned.at(-1), "request");
+  expect(field(request, "program")).toBe(AGY.program);
+  expect(field(request, "args")).toEqual(["agentview", "--", words.trim()]);
+  expect(field(request, "cwd")).toBe(BETA);
+  expect(activeTitle(root)).toBe("Antigravity CLI");
+  expect(JSON.stringify(saves), "words are never saved").not.toContain("say");
+
+  const { length } = pty.spawned;
+  sendOn(pty.spawned.at(-1), "events", { exitCode: 0 });
+  await settle();
+  click(root.querySelector(".exit-bar") ?? root, "Start again");
+  await settle();
+  expect(pty.spawned).toHaveLength(length + 1);
+  expect(field(field(pty.spawned.at(-1), "request"), "args")).toEqual([]);
+});
+
+const SELECTED = '.find-row[aria-selected="true"] .find-title';
+
+test("Enter starts no search of Antigravity's own while results are still coming", async () => {
+  const { root, pty, send } = await dialog({
+    searches: true,
+    active: "agy notes",
+  });
+  const { length } = pty.spawned;
+  await look(root, "garden");
+  expect(rows(root)).toEqual(["Search in Antigravity"]);
+  expect(text(root, SELECTED)).toBe("");
+  press("Enter");
+  await send({ kind: "done", search: 2, searched: 4 });
+  expect(text(root, SELECTED), "Antigravity's list is still out").toBe("");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length);
+
+  await send({ kind: "found", search: 2, chats: [AGYS] });
+  expect(text(root, SELECTED)).toBe("Plan the garden");
+  press("Enter");
+  await settle();
+  expect(root.querySelector(".find-ask")).not.toBeNull();
+  expect(pty.spawned).toHaveLength(length);
+});
+
+test("with every result in and none found, Enter opens Antigravity's own search, but not for newer words", async () => {
+  const { root, pty, send } = await dialog({
+    searches: true,
+    active: "agy notes",
+  });
+  const { length } = pty.spawned;
+  await look(root, "garden");
+  await send(
+    { kind: "done", search: 2, searched: 4 },
+    { kind: "antigravity", search: 2, searched: 3, state: "listed" },
+  );
+  expect(text(root, SELECTED)).toBe("Search in Antigravity");
+
+  type(root, "gardens");
+  await settle();
+  expect(text(root, SELECTED), "the results are the old words'").toBe("");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length);
+
+  type(root, "garden");
+  await settle();
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length + 1);
+});
+
+test("the core gets one search at a time, and only the newest that waits", async () => {
+  const waiting: (() => void)[] = [];
+  const { root, finds } = await dialog({
+    taken: () =>
+      new Promise((resolve) => {
+        waiting.push(resolve);
+      }),
+  });
+  const asked = () => finds.map((find) => (find as { query: string }).query);
+  await look(root, "gar");
+  await look(root, "garden");
+  expect(asked()).toEqual([""]);
+
+  waiting.shift()?.();
+  await settle();
+  expect(asked()).toEqual(["", "garden"]);
+
+  await look(root, "gardens");
+  press("Escape");
+  waiting.shift()?.();
+  await settle();
+  expect(asked(), "closed meanwhile").toEqual(["", "garden"]);
+});
+
+test("a pause on one letter doesn't keep the next search from being complete", async () => {
+  const { root, pty, finds, send } = await dialog({
+    searches: true,
+    active: "agy notes",
+  });
+  const { length } = pty.spawned;
+  await send(found(CLAUDES), DONE);
+  await look(root, "ga");
+  await look(root, "g");
+  await send({ kind: "found", search: 2, chats: [AGYS] });
+  expect(rows(root), "the search before the one letter").toEqual([]);
+  await look(root, "garden");
+  expect(finds).toHaveLength(3);
+  await send(
+    { kind: "done", search: 3, searched: 4 },
+    { kind: "antigravity", search: 3, searched: 3, state: "listed" },
+  );
+
+  expect(text(root, SELECTED)).toBe("Search in Antigravity");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length + 1);
+});
+
+test("an arrow key or the pointer chooses Antigravity's own search before the results are in", async () => {
+  const { root, pty } = await dialog({ searches: true, active: "agy notes" });
+  const { length } = pty.spawned;
+  await look(root, "garden");
+  root
+    .querySelector(".find-row")
+    ?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+  expect(text(root, SELECTED)).toBe("Search in Antigravity");
+  type(root, "gardens");
+  expect(text(root, SELECTED), "new words, nothing chosen").toBe("");
+
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length + 1);
+});
+
+const chatTab = (id: number): SavedTab => ({
+  ...tab(id, 2, "Antigravity CLI"),
+  program: "agy",
+  account: null,
+});
+
+test("a chosen tab keeps the choice when rows move and gives it to none when it goes", async () => {
+  const { root, pty, send } = await dialog({
+    // Only a tab with its default name shows its chat's title.
+    tree: { ...TREE, tabs: [chatTab(4), chatTab(5)] },
+    searches: true,
+  });
+  press("Escape");
+  for (const row of root.querySelectorAll<HTMLElement>(".tab-select")) {
+    row.click();
+    await settle();
+  }
+  press("F", { ctrlKey: true, shiftKey: true });
+  await settle();
+  const [first, second] = pty.spawned;
+  const { length } = pty.spawned;
+  const titled = async (at: unknown, title: string) => {
+    sendOn(at, "events", { agy: "up", title });
+    await settle();
+  };
+  const tabTitles = () =>
+    [...root.querySelectorAll(".find-tab .find-title")].map(
+      (t) => t.textContent,
+    );
+  await titled(second, "Plan the garden");
+  await look(root, "garden");
+  expect(tabTitles()).toEqual(["Plan the garden"]);
+  root
+    .querySelector(".find-tab")
+    ?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+
+  await titled(first, "garden");
+  expect(tabTitles(), "a better match lands above").toEqual([
+    "garden",
+    "Plan the garden",
+  ]);
+  expect(text(root, SELECTED)).toBe("Plan the garden");
+
+  await titled(first, "other");
+  await titled(second, "unrelated");
+  expect(rows(root)).toEqual(["Search in Antigravity"]);
+  expect(tabTitles()).toEqual([]);
+  expect(text(root, SELECTED)).toBe("");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length);
+
+  await send({ kind: "found", search: 2, chats: [AGYS] });
+  expect(text(root, SELECTED)).toBe("Plan the garden");
+});
+
+test("Antigravity's own search is not offered by an agy without it or for one letter", async () => {
+  const old = await dialog();
+  await look(old.root, "garden");
+  expect(rows(old.root)).toEqual([]);
+  await cleanup();
+
+  const { root } = await dialog({ searches: true });
+  await look(root, "g");
+  expect(rows(root)).toEqual([]);
+  await look(root, "garden");
+  expect(rows(root)).toEqual(["Search in Antigravity"]);
 });
 
 test("the helpers: a wall clock time and the shown project first", () => {

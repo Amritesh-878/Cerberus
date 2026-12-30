@@ -21,7 +21,7 @@ export interface SavedTab {
   program: string;
   cwd: string | null;
   account: AccountId | null;
-  /** Folders beside `cwd`, passed to Claude Code as `--add-dir` on each start; the core always sends it. */
+  /** Folders beside `cwd`, passed to the chat's program as `--add-dir` on each start; the core always sends it. */
   dirs?: string[];
   /** Only a coder tab's; the core reads a missing one as none. */
   handoff?: TabHandoff | null;

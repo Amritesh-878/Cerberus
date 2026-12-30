@@ -23,6 +23,16 @@ export function agyServers(folder: string | null): Promise<AgyServer[]> {
   return invoke<AgyServer[]>("panel_agy_servers", { folder });
 }
 
+/** Whether the installed Antigravity CLI can open its own search of what was said. */
+export function agySearches(): Promise<boolean> {
+  return invoke<boolean>("agy_searches");
+}
+
+/** Arguments that open Antigravity's own search; the words stay one argument, and none is read as a flag. */
+export function searchArgs(words: string): string[] {
+  return ["agentview", "--", words.replace(/\p{Cc}+/gu, " ").trim()];
+}
+
 /** Hides Antigravity's low-limit warning until its next 5-hour window. */
 export function dismissAgyWarning(): Promise<void> {
   return invoke("live_dismiss_agy");

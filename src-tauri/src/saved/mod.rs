@@ -115,7 +115,7 @@ pub struct SavedTab {
     pub program: String,
     pub cwd: Option<String>,
     pub account: Option<AccountId>,
-    /// Folders beside `cwd` that a Claude Code chat is started with, as `--add-dir`.
+    /// Folders beside `cwd` that a chat is started with, as `--add-dir`.
     #[serde(default)]
     pub dirs: Vec<String>,
     /// The task a coder tab opened by Start a task is doing, and where its handoff goes.

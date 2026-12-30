@@ -47,6 +47,18 @@ export function promptedFolder(
   return wrapped.length === 1 ? wrapped[0] : undefined;
 }
 
+/** Whether Antigravity's question about the tab's own folder is on screen; it never asks about an extra one. */
+export function agyAsksTrust(lines: readonly string[]): boolean {
+  const screen = lines.map(bare).join("");
+  return (
+    screen.includes("doyoutrustthecontentsofthisproject?") &&
+    screen.includes("yes,itrustthisfolder")
+  );
+}
+
+export const AGY_TRUST_HINT =
+  "Antigravity asks this once for each folder and remembers a Yes. A folder inside a trusted one counts as a new one.";
+
 /** The line under the tab that says how to stop the question. */
 export function trustHint(account: string): string {
   return `${account} hasn't trusted this folder yet. Open a ${account} tab in it once and accept trust to stop this question.`;
