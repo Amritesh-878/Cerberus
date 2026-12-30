@@ -25,6 +25,7 @@ impl Gemini {
             .runs(&world.tabs[&2].ticket.token.clone(), Some("c"));
         let (ticket, helper) = open(&world, GEMINI);
         world.bridge.shows(GEMINI, Some("g"));
+        world.peeks.lists.follow(GEMINI, Some("g"));
         Self {
             world,
             ticket,

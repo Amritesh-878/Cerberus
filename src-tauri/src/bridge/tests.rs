@@ -2124,7 +2124,7 @@ fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
 #[test]
 fn a_chat_that_the_tab_leaves_while_it_asks_reaches_nothing_of_the_next_one() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     let mut say = |chat: Option<&str>, tool: &str, args: &Value| {
         helper.call_from(chat, tool, args);
