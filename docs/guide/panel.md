@@ -1,8 +1,8 @@
 # The right panel
 
-Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The panel follows you from tab to tab. **Context**, how full the chat is, always stays on top.
+Press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to see details about the open tab. The panel follows you from tab to tab.
 
-Below it are two tabs. **Project** has what holds for the project and your accounts, and **Session** has what belongs to this one chat. While **Project** is open, a dot on **Session** means that this chat has notes or open items there. Press Alt+1 or Alt+2 (Cmd+Option+1 or 2 on a Mac) to go to one of them.
+At the top are two tabs. **Project** has what holds for the project and your accounts, and **Session** has what belongs to this one chat. **Context**, how full the chat is, is always the first card in both. While **Project** is open, a dot on **Session** means that this chat has notes or open items there. Press Alt+1 or Alt+2 (Cmd+Option+1 or 2 on a Mac) to go to one of them.
 
 | Tab | Card | What it shows |
 |---|---|---|
