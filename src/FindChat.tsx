@@ -36,6 +36,9 @@ import { Select } from "./ui/Form";
 // Long enough to skip the searches between quick keystrokes, short enough to feel live.
 const TYPING_MS = 120;
 
+const tabKey = (id: TabId) => `tab/${String(id)}`;
+const AGY_SEARCH = "agy search";
+
 /** One letter filters the open tabs; chats are searched from two on, where a match means something. */
 function searchesChats(text: string): boolean {
   return text.trim().length !== 1;
@@ -95,9 +98,8 @@ export function FindChat(props: {
   const [query, setQuery] = createSignal("");
   const [chats, setChats] = createSignal<FoundChat[]>([]);
   const [done, setDone] = createSignal<number>();
-  const [selected, setSelected] = createSignal(0);
-  /** The selected row was chosen with an arrow key or the pointer, not by being first. */
-  const [chosen, setChosen] = createSignal(false);
+  /** The key of the row chosen with an arrow key or the pointer, since rows come, go and move under an index. */
+  const [chosen, setChosen] = createSignal<string>();
   /** The text the listed results are for; the box can be ahead of it. */
   const [answered, setAnswered] = createSignal<string>();
   const [gone, setGone] = createSignal<FoundChat>();
@@ -115,10 +117,6 @@ export function FindChat(props: {
   let newest = 0;
   let typing: ReturnType<typeof setTimeout> | undefined;
 
-  const select = (at: number, byHand: boolean) => {
-    setSelected(at);
-    setChosen(byHand);
-  };
   const startOver = (search: number, text: string) => {
     newest = search;
     setAnswered(text);
@@ -130,7 +128,7 @@ export function FindChat(props: {
   const heard = (search: number, text: string) => {
     if (search <= newest) return;
     startOver(search, text);
-    select(0, false);
+    setChosen(undefined);
   };
   const onBatch = (batch: FindBatch, search: number, text: string) => {
     heard(search, text);
@@ -196,13 +194,16 @@ export function FindChat(props: {
   // A chat still on its way would take its place, so it is only the first choice once every result is in.
   const complete = () =>
     answered() === query() && done() !== undefined && agy() !== undefined;
-  const current = () =>
-    selected() < agySearchAt() || chosen() || complete() ? selected() : -1;
+  const first = () => (agySearchAt() > 0 || complete() ? 0 : -1);
   const rowKeys = () => [
-    ...shownTabs().map((hit) => `tab/${String(hit.tab.id)}`),
+    ...shownTabs().map((hit) => tabKey(hit.tab.id)),
     ...shownChats().map(chatKey),
-    ...(agySearchIn() ? ["agy search"] : []),
+    ...(agySearchIn() ? [AGY_SEARCH] : []),
   ];
+  const current = createMemo(() => {
+    const at = rowKeys().findIndex((key) => key === chosen());
+    return at === -1 ? first() : at;
+  });
   const searchAgy = () => {
     const project = agySearchIn();
     if (!project || opening()) return;
@@ -214,13 +215,8 @@ export function FindChat(props: {
       setError(`Could not open the search: ${String(failure)}`);
     }
   };
-  // Antigravity's chats can land above a row already picked, which then keeps the choice, or hide it.
   const add = (more: FoundChat[]) => {
-    const picked = chosen() ? rowKeys()[selected()] : undefined;
     setChats((list) => merged(list, more));
-    if (picked === undefined) return;
-    const at = rowKeys().indexOf(picked);
-    select(Math.max(0, at), at !== -1);
   };
   // Each pick outdates the one before, as closing the dialog does, so a late answer changes nothing.
   let picks = 0;
@@ -351,7 +347,7 @@ export function FindChat(props: {
   const move = (by: number) => {
     const count = rowCount();
     if (count === 0) return;
-    select(Math.max(0, Math.min(count - 1, current() + by)), true);
+    setChosen(rowKeys()[Math.max(0, Math.min(count - 1, current() + by))]);
     queueMicrotask(() => {
       list
         ?.querySelector<HTMLElement>('[aria-selected="true"]')
@@ -435,7 +431,7 @@ export function FindChat(props: {
               onInput={(event) => {
                 const text = event.currentTarget.value;
                 setQuery(text);
-                select(0, false);
+                setChosen(undefined);
                 setGone(undefined);
                 setAsking(undefined);
                 clearTimeout(typing);
@@ -566,7 +562,7 @@ export function FindChat(props: {
                 classList={{ selected: at() === current() }}
                 title={hit.tab.folder ?? undefined}
                 onPointerMove={() => {
-                  select(at(), true);
+                  setChosen(tabKey(hit.tab.id));
                 }}
                 onClick={() => {
                   goTo(hit);
@@ -620,7 +616,7 @@ export function FindChat(props: {
                 }}
                 title={chat.folder ?? undefined}
                 onPointerMove={() => {
-                  select(shownTabs().length + index(), true);
+                  setChosen(chatKey(chat));
                 }}
                 onClick={() => {
                   open(chat);
@@ -695,7 +691,7 @@ export function FindChat(props: {
                   classList={{ selected: agySearchAt() === current() }}
                   title={project().folder}
                   onPointerMove={() => {
-                    select(agySearchAt(), true);
+                    setChosen(AGY_SEARCH);
                   }}
                   onClick={searchAgy}
                 >

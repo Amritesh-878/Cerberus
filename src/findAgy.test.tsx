@@ -527,6 +527,62 @@ test("an arrow key or the pointer chooses Antigravity's own search before the re
   expect(pty.spawned).toHaveLength(length + 1);
 });
 
+const chatTab = (id: number): SavedTab => ({
+  ...tab(id, 2, "Antigravity CLI"),
+  program: "agy",
+  account: null,
+});
+
+test("a chosen tab keeps the choice when rows move and gives it to none when it goes", async () => {
+  const { root, pty, send } = await dialog({
+    // Only a tab with its default name shows its chat's title.
+    tree: { ...TREE, tabs: [chatTab(4), chatTab(5)] },
+    searches: true,
+  });
+  press("Escape");
+  for (const row of root.querySelectorAll<HTMLElement>(".tab-select")) {
+    row.click();
+    await settle();
+  }
+  press("F", { ctrlKey: true, shiftKey: true });
+  await settle();
+  const [first, second] = pty.spawned;
+  const { length } = pty.spawned;
+  const titled = async (at: unknown, title: string) => {
+    sendOn(at, "events", { agy: "up", title });
+    await settle();
+  };
+  const tabTitles = () =>
+    [...root.querySelectorAll(".find-tab .find-title")].map(
+      (t) => t.textContent,
+    );
+  await titled(second, "Plan the garden");
+  await look(root, "garden");
+  expect(tabTitles()).toEqual(["Plan the garden"]);
+  root
+    .querySelector(".find-tab")
+    ?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+
+  await titled(first, "garden");
+  expect(tabTitles(), "a better match lands above").toEqual([
+    "garden",
+    "Plan the garden",
+  ]);
+  expect(text(root, SELECTED)).toBe("Plan the garden");
+
+  await titled(first, "other");
+  await titled(second, "unrelated");
+  expect(rows(root)).toEqual(["Search in Antigravity"]);
+  expect(tabTitles()).toEqual([]);
+  expect(text(root, SELECTED)).toBe("");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length);
+
+  await send({ kind: "found", search: 2, chats: [AGYS] });
+  expect(text(root, SELECTED)).toBe("Plan the garden");
+});
+
 test("Antigravity's own search is not offered by an agy without it or for one letter", async () => {
   const old = await dialog();
   await look(old.root, "garden");
