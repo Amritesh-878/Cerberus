@@ -14,7 +14,7 @@ import {
   SAVED,
   settle,
 } from "./harness";
-import { bigChatNote, resumeFailedText } from "./chatFile";
+import { resumeFailedText } from "./chatFile";
 import type { ProgramChoice } from "./pty";
 import type { SavedTree } from "./saved";
 
@@ -228,8 +228,6 @@ test('an exit with no code says so, never "undefined"', async () => {
 async function resumingApp(size: number | null) {
   const pty = ptyCore();
   const calls: string[] = [];
-  // The chat the core reports for the tab; a test changes it as a new chat would.
-  const chat = { id: "11111111-1111-4111-8111-111111111111" };
   const root = await renderApp(() => SAVED, {
     ...pty.core,
     pty_spawn: (args: unknown) => ({
@@ -239,14 +237,13 @@ async function resumingApp(size: number | null) {
     list_programs: () => [...CHOICES, AGY],
     tree_load: () => ({ tree: TREE, notice: null }),
     tree_save: () => null,
-    tab_chat_size: () =>
-      size === null ? null : { chat: chat.id, bytes: size },
+    tab_chat_size: () => size,
     tab_new_chat: (args: unknown) => {
       calls.push(`new chat ${String(field(args, "tab"))}`);
       return null;
     },
   });
-  return { root, spawned: pty.spawned, calls, chat };
+  return { root, spawned: pty.spawned, calls };
 }
 
 const MB = 1024 * 1024;
@@ -639,35 +636,18 @@ test("closing a tab with no account checks every account, since it ran in the de
   expect(new Set(checked)).toEqual(new Set([0, 1]));
 });
 
-test("a chat past 100 MB gets a note once at the end of a turn, and a new chat in the tab its own", async () => {
-  const { root, spawned, chat } = await resumingApp(120 * MB);
+test("a chat of any size ends its turn with no note", async () => {
+  const { root, spawned } = await resumingApp(400 * MB);
   await open(root, "chat");
-  const alert = () => root.querySelector(".tab-alert span")?.textContent;
-  const NOTE =
-    "This chat is 120 MB. Compact it or start a new one soon; very large chats can fail to resume.";
-
-  emit(spawned, 0, { state: "idle" });
-  await settle();
-  await settle();
-  expect(alert()).toBe(NOTE);
-  click(root.querySelector(".tab-alert") as HTMLElement, "Dismiss");
-  await settle();
 
   emit(spawned, 0, { state: "working" }, { state: "idle" });
   await settle();
   await settle();
-  expect(alert(), "the same chat is told once").toBeUndefined();
 
-  chat.id = "22222222-2222-4222-8222-222222222222";
-  emit(spawned, 0, { state: "working" }, { state: "idle" });
-  await settle();
-  await settle();
-  expect(alert()).toBe(NOTE);
+  expect(root.querySelector(".tab-alert")).toBeNull();
 });
 
 test("the size words: none below 100 MB, rounded megabytes above", () => {
-  expect(bigChatNote(null)).toBeUndefined();
-  expect(bigChatNote(99 * MB)).toBeUndefined();
   expect(resumeFailedText(99 * MB)).toBe(
     "Claude Code couldn't resume this chat.",
   );

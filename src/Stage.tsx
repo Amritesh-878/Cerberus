@@ -137,10 +137,7 @@ function TabPane(props: {
           chatSize(at).then(
             (size) => {
               if (tabs().resumeFailure(at) !== undefined)
-                tabs().markResumeFailed(
-                  at,
-                  resumeFailedText(size?.bytes ?? null, program),
-                );
+                tabs().markResumeFailed(at, resumeFailedText(size, program));
             },
             (error: unknown) => {
               console.error("chat size not read:", error);

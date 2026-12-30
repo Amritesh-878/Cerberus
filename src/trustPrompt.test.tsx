@@ -96,17 +96,25 @@ test("the trust question shows one hint, whose button opens a tab there and answ
 
 test("a hint held back by another note shows once that note is dismissed, with no new output", async () => {
   const pty = ptyCore();
-  const root = await renderApp(() => SAVED, {
-    ...pty.core,
-    tab_chat_size: () => ({ chat: "a", bytes: 900_000_000 }),
-    tree_load: () => ({ tree: TREE, notice: null }),
-    tree_save: () => null,
-  });
+  const root = await renderApp(
+    () => ({ ...SAVED, panel: { ...SAVED.panel, open: true } }),
+    {
+      ...pty.core,
+      panel_changes: () => ({ kind: "notRepo" }),
+      panel_prs: () => [],
+      panel_connectors: () => ({ servers: [], unreadable: [] }),
+      panel_skills: () => [],
+      tree_load: () => ({ tree: TREE, notice: null }),
+      tree_save: () => null,
+    },
+  );
   await open(root, "chat");
   const hint = () => root.querySelector<HTMLElement>(".tab-alert");
-  emit(pty.spawned, 0, { state: "idle" });
+  emit(pty.spawned, 0, { state: "asking" });
   await settle();
-  expect(hint()).not.toBeNull();
+  click(root, "Compact");
+  await settle();
+  expect(hint()?.textContent).toContain("Answer the chat's question first.");
   emit(pty.spawned, 0, [
     ...new TextEncoder().encode(`${PLANS}\r\n${ASKS}\r\n`),
   ]);

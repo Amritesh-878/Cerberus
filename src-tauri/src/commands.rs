@@ -1047,16 +1047,9 @@ pub async fn tab_new_chat(app: AppHandle, tab: TabId) {
     blocking(move || app.state::<Saved>().forget_session(tab)).await;
 }
 
-/// A tab's chat and the size of its file, for a note that is told once per chat.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ChatSize {
-    chat: String,
-    bytes: u64,
-}
-
-/// The tab's chat and its file's size, or `None` when it has none on its account.
+/// The size of the tab's chat file in bytes, or `None` when it has none on its account.
 #[tauri::command]
-pub async fn tab_chat_size(app: AppHandle, tab: TabId) -> Option<ChatSize> {
+pub async fn tab_chat_size(app: AppHandle, tab: TabId) -> Option<u64> {
     blocking(move || {
         let saved = app.state::<Saved>();
         let accounts = app.state::<Accounts>();
@@ -1066,11 +1059,7 @@ pub async fn tab_chat_size(app: AppHandle, tab: TabId) -> Option<ChatSize> {
         let cwd = saved_tab
             .cwd
             .unwrap_or_else(|| accounts.home().to_string_lossy().into_owned());
-        let bytes = crate::sessions::chat_size(&home, &cwd, &session)?;
-        Some(ChatSize {
-            chat: session,
-            bytes,
-        })
+        crate::sessions::chat_size(&home, &cwd, &session)
     })
     .await
 }
