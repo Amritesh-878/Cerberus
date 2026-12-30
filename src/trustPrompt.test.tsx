@@ -141,3 +141,28 @@ test("a second folder's question replaces the first one's hint, so its button op
 
   expect(field(field(pty.spawned[1], "request"), "cwd")).toBe(OTHER);
 });
+
+test("the trust question is read in a hidden tab too", async () => {
+  const pty = ptyCore();
+  const [chat] = TREE.tabs;
+  if (!chat) throw new Error("no chat");
+  const other = { ...chat, id: 3, title: "other", dirs: [] };
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    tree_load: () => ({
+      tree: { ...TREE, tabs: [chat, other], nextId: 4 },
+      notice: null,
+    }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  await open(root, "other");
+  emit(pty.spawned, 0, [
+    ...new TextEncoder().encode(`${PLANS}\r\n${ASKS}\r\n`),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(root.querySelector(".tab-alert")).toBeNull();
+
+  await open(root, "chat");
+  expect(root.querySelector(".tab-alert")).not.toBeNull();
+});

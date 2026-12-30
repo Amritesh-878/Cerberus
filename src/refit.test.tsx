@@ -34,15 +34,19 @@ vi.mock("@xterm/addon-fit", () => ({
 }));
 
 // Fired by hand, as a browser fires it when an observed element changes size.
-const observers: (() => void)[] = [];
+let observers: (() => void)[] = [];
+let watched: { target: Element; changed: () => void }[] = [];
 class FakeResizeObserver {
-  constructor(private readonly changed: () => void) {}
-  observe() {
-    observers.push(this.changed);
+  constructor(private readonly changed: () => void) {
+    observers.push(changed);
+  }
+  observe(target: Element) {
+    watched.push({ target, changed: this.changed });
   }
   unobserve() {}
   disconnect() {
-    observers.splice(observers.indexOf(this.changed), 1);
+    observers = observers.filter((changed) => changed !== this.changed);
+    watched = watched.filter(({ changed }) => changed !== this.changed);
   }
 }
 
@@ -100,7 +104,8 @@ test("folding the sidebar refits the terminal and resizes its program", async ()
   expect(resized[0]).toMatchObject({ id: 1, cols: 132, rows: 41 });
 });
 
-test("a hidden tab refits once when shown, not on every resize while hidden", async () => {
+/** Two shells, the second one shown. */
+async function twoShells() {
   const pty = ptyCore();
   const resized: unknown[] = [];
   const shells = (title: string, id: number) => ({
@@ -130,6 +135,11 @@ test("a hidden tab refits once when shown, not on every resize while hidden", as
   await open(root, "one");
   await open(root, "two");
   expect(pty.spawned).toHaveLength(2);
+  return { root, resized };
+}
+
+test("a hidden tab refits once when shown, not on every resize while hidden", async () => {
+  const { root, resized } = await twoShells();
 
   for (const cols of [110, 120, 130]) {
     Object.assign(pane, { cols, rows: 30 });
@@ -157,4 +167,32 @@ test("a hidden tab refits once when shown, not on every resize while hidden", as
     cols: 130,
     rows: 30,
   });
+});
+
+test("a hidden tab's new size is seen though a browser reports none of what is in it", async () => {
+  const { root, resized } = await twoShells();
+  Object.assign(pane, { cols: 90, rows: 24 });
+  watched
+    .filter(
+      ({ target }) => !target.parentElement?.closest(".tab-view:not(.shown)"),
+    )
+    .forEach(({ changed }) => {
+      changed();
+    });
+  await vi.waitFor(
+    () => {
+      expect(resized).toHaveLength(1);
+    },
+    { timeout: 2000 },
+  );
+  expect(resized[0]).toMatchObject({ id: 2, cols: 90, rows: 24 });
+
+  await open(root, "one");
+  await vi.waitFor(
+    () => {
+      expect(resized).toHaveLength(2);
+    },
+    { timeout: 2000 },
+  );
+  expect(resized[1]).toMatchObject({ id: 1, cols: 90, rows: 24 });
 });

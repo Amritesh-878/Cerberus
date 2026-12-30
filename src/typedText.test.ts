@@ -211,3 +211,18 @@ test("overlapping keys are sent once each, whichever comes first, key or text", 
   expect(taken()).toBe("jk");
   expect(field().value).toBe("");
 });
+
+test("once stopped it leaves the field alone, also what it was about to empty", async () => {
+  input("after input", "t");
+  stop();
+  await later();
+  expect(field().value).toBe("after input");
+
+  stop = sendTypedText(term);
+  field().value = "";
+  press("keydown", "Process", TAKEN);
+  field().value = "after a taken key";
+  stop();
+  await later();
+  expect(field().value).toBe("after a taken key");
+});
