@@ -311,7 +311,7 @@ pub async fn pty_spawn(
                 // Without its status line the chat isn't known, and so neither are its notes.
                 let notes = linked
                     .as_ref()
-                    .and_then(|_| link_agy_notes(&app, &mut request, tab));
+                    .and_then(|_| link_agy_notes(&app, &accounts, &mut request, tab));
                 if let (None, Some(token)) = (&notes, &linked) {
                     live.untold(token);
                 }
@@ -458,7 +458,11 @@ pub async fn pty_spawn(
                 others,
             };
             let running_app = app.clone();
+            let (running_bridge, running_token) = (bridge.clone(), token.clone());
             let on_running = move |chat: &str| {
+                if let Some(token) = &running_token {
+                    running_bridge.runs(token, Some(chat));
+                }
                 running_app.state::<PtyManager>().runs(id, Some(chat));
                 if let Some(tab) = tab {
                     running_app.state::<Arc<Checklists>>().runs(tab, chat);
@@ -738,6 +742,9 @@ impl Report for TabReport {
             self.app.state::<Arc<Checklists>>(),
         );
         manager.runs(self.id, id);
+        if let Some((bridge, token)) = &self.link {
+            bridge.runs(token, id);
+        }
         if let Some(id) = id {
             let_go(&manager, &saved, self.tab, &ChatId::new(Cli::Claude, id));
             lists.runs(self.tab, id);
@@ -959,14 +966,22 @@ fn hearing_notes(follower: &Arc<Follower>, lists: Arc<Checklists>, tab: TabId) -
 }
 
 /// Gives the tab's `agy` what its chat gets its notes and tools by; `None` leaves the notes for the user to type in.
-fn link_agy_notes(app: &AppHandle, request: &mut SpawnRequest, tab: TabId) -> Option<String> {
+fn link_agy_notes(
+    app: &AppHandle,
+    accounts: &Accounts,
+    request: &mut SpawnRequest,
+    tab: TabId,
+) -> Option<String> {
     if !crate::agy::takes_folder(std::path::Path::new(&request.program)) {
         return None;
     }
     let folder = app
         .state::<Live>()
         .agy_folder(app.state::<Server>().helper()?)?;
-    let ticket = app.state::<Bridge>().register_antigravity(tab)?;
+    // An unreadable profiles file is reported elsewhere; the tab starts without messages.
+    let messages = accounts.load().is_ok_and(|p| p.messages);
+    let bridge = app.state::<Bridge>();
+    let ticket = bridge.register_antigravity(tab, messages)?;
     request
         .args
         .splice(0..0, ["--add-dir".to_owned(), folder.display().to_string()]);

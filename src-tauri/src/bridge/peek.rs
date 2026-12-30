@@ -1,15 +1,24 @@
-//! `wait_for_tab` and `read_tab`: a chat looks at another account's tab, and nothing is typed or sent.
+//! `wait_for_tab` and `read_tab`: a chat looks at another account's tab, and nothing is typed or sent there.
+//! What an Antigravity chat reads goes to Google, so it needs a message the user approved first.
 
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::bridge::readers::Reading;
+use crate::bridge::serve::{Caller, SILENT};
 use crate::bridge::wire::{MOST_READ, MOST_WAIT_S};
 use crate::bridge::{Core, State};
+use crate::checklist::chat::LEFT;
+use crate::live::FinishedReply;
 use crate::saved::TabId;
 
 const POLL: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 250 });
 /// A message written to an inbox starts its turn within this, so until then an idle tab has not begun.
 const START_GRACE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
+/// A finished reply is reported by a program of its own, which can come after the tab is seen idle.
+const REPLY_GRACE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2_000 });
+
+const NO_ANSWER: &str = "It has finished no reply since the user approved your message. The message may still be in its input box, waiting for the user to press Enter there, or live cards are off in Cerberus's settings.";
 
 /// A tab `list_tabs` would show the caller: linked, and on another account.
 fn reachable(state: &State, token: &str, to: &str) -> Result<TabId, String> {
@@ -26,6 +35,48 @@ fn reachable(state: &State, token: &str, to: &str) -> Result<TabId, String> {
     }
 }
 
+/// What the caller may read of the tab: anything for a Claude chat, and for an Antigravity one what its approved message allows, or why not.
+fn allowed(state: &State, by: Caller, tab: TabId) -> Result<Option<Reading>, String> {
+    let Some(link) = state.links.get(by.token).filter(|l| l.antigravity) else {
+        return Ok(None);
+    };
+    if link.is_left(by.chat) {
+        return Err(LEFT.to_owned());
+    }
+    if state.silent {
+        return Err(SILENT.to_owned());
+    }
+    let of = state.by_tab(tab).and_then(|l| l.shows.as_deref());
+    by.chat
+        .or(link.shows.as_deref())
+        .and_then(|chat| state.readers.find((link.tab, chat), tab))
+        .filter(|r| of.is_some_and(|of| of.eq_ignore_ascii_case(&r.of.chat)))
+        .cloned()
+        .map(Some)
+        .ok_or_else(|| {
+            format!("this chat can wait for tab \"{tab}\" and read it only once the user has approved a message to it from send_to_tab, and only until either tab goes on to another chat.")
+        })
+}
+
+/// The tab's last finished reply, as far as the caller may have it.
+fn reply(core: &Core, tab: TabId, allowed: Option<&Reading>) -> Option<FinishedReply> {
+    // Held against the chat the reply came from, since the tab is seen on its next one a moment late.
+    let fits = |reply: &FinishedReply| {
+        allowed.is_none_or(|r| {
+            let chat = reply.chat.as_deref();
+            reply.at >= r.since && chat.is_some_and(|it| it.eq_ignore_ascii_case(&r.of.chat))
+        })
+    };
+    core.hooks.last_reply(tab).filter(fits)
+}
+
+fn named(core: &Core, tab: TabId, antigravity: bool) -> String {
+    format!(
+        "Tab \"{tab}\" ({})",
+        core.hooks.label(tab).told(antigravity)
+    )
+}
+
 /// Idle at its prompt, and not about to start the turn a delivered message begins.
 fn settled(state: &State, tab: TabId) -> Option<bool> {
     let link = state.by_tab(tab)?;
@@ -35,37 +86,54 @@ fn settled(state: &State, tab: TabId) -> Option<bool> {
     Some(!link.busy && !starting)
 }
 
-pub(super) fn wait(core: &Core, token: &str, to: &str, timeout_s: u64) -> (String, bool) {
+pub(super) fn wait(core: &Core, by: Caller, to: &str, timeout_s: u64) -> (String, bool) {
     let timeout_s = timeout_s.clamp(1, MOST_WAIT_S);
     let until = Instant::now() + Duration::from_secs(timeout_s);
-    let tab = match reachable(&core.state(), token, to) {
-        Ok(tab) => tab,
-        Err(reason) => return (reason, true),
-    };
-    let name = || format!("Tab \"{tab}\" ({})", core.hooks.label(tab).text());
-    loop {
+    let (tab, antigravity) = {
+        let state = core.state();
+        match reachable(&state, by.token, to)
+            .and_then(|tab| allowed(&state, by, tab).map(|may| (tab, may.is_some())))
         {
+            Ok(found) => found,
+            Err(reason) => return (reason, true),
+        }
+    };
+    let mut idle_since = None;
+    let name = || named(core, tab, antigravity);
+    loop {
+        let (idle, may) = {
             let state = core.state();
-            if !state.links.contains_key(token) {
+            if !state.links.contains_key(by.token) {
                 return ("Stopped waiting: this chat's tab closed.".to_owned(), true);
             }
-            match settled(&state, tab) {
-                None => {
-                    drop(state);
-                    return (format!("{} closed while you waited.", name()), true);
-                }
-                Some(true) => {
-                    drop(state);
-                    return (
-                        format!(
-                            "{} is idle at its prompt. read_tab gives its last reply.",
-                            name()
-                        ),
-                        false,
-                    );
-                }
-                Some(false) => {}
+            let Some(idle) = settled(&state, tab) else {
+                drop(state);
+                return (format!("{} closed while you waited.", name()), true);
+            };
+            match allowed(&state, by, tab) {
+                Ok(may) => (idle, may),
+                Err(why) => return (format!("Stopped waiting: {why}"), true),
             }
+        };
+        if idle {
+            let since = *idle_since.get_or_insert_with(Instant::now);
+            if may.is_none() || reply(core, tab, may.as_ref()).is_some() {
+                return (
+                    format!(
+                        "{} is idle at its prompt. read_tab gives its last reply.",
+                        name()
+                    ),
+                    false,
+                );
+            }
+            if since.elapsed() >= REPLY_GRACE {
+                return (
+                    format!("{} is idle at its prompt. {NO_ANSWER}", name()),
+                    false,
+                );
+            }
+        } else {
+            idle_since = None;
         }
         if Instant::now() >= until {
             return (
@@ -77,20 +145,25 @@ pub(super) fn wait(core: &Core, token: &str, to: &str, timeout_s: u64) -> (Strin
     }
 }
 
-pub(super) fn read(core: &Core, token: &str, to: &str) -> (String, bool) {
-    let (tab, reader, busy) = {
+pub(super) fn read(core: &Core, by: Caller, to: &str) -> (String, bool) {
+    let (tab, reader, busy, may) = {
         let state = core.state();
-        let tab = match reachable(&state, token, to) {
-            Ok(tab) => tab,
+        let found = reachable(&state, by.token, to)
+            .and_then(|tab| allowed(&state, by, tab).map(|may| (tab, may)));
+        let (tab, may) = match found {
+            Ok(found) => found,
             Err(reason) => return (reason, true),
         };
-        let Some(reader) = state.links.get(token).map(|l| l.tab) else {
+        let Some(reader) = state.links.get(by.token).map(|l| l.tab) else {
             return ("this chat's tab is not linked.".to_owned(), true);
         };
-        (tab, reader, settled(&state, tab) == Some(false))
+        (tab, reader, settled(&state, tab) == Some(false), may)
     };
-    let name = format!("Tab \"{tab}\" ({})", core.hooks.label(tab).text());
-    let Some(reply) = core.hooks.last_reply(tab) else {
+    let name = named(core, tab, may.is_some());
+    let Some(reply) = reply(core, tab, may.as_ref()) else {
+        if may.is_some() {
+            return (format!("{name}: {NO_ANSWER}"), false);
+        }
         return (
             format!(
                 "{name} has no finished reply yet. Live cards must be on for it to report one."

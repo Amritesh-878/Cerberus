@@ -185,7 +185,7 @@ fn a_cancel_takes_the_request_away_with_messages_off_and_on() {
 #[test]
 fn a_request_goes_when_the_tab_leaves_the_antigravity_chat_that_made_it() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     world.bridge.shows(5, Some("a"));
     helper.call_from(Some("a"), "add_service", &site());

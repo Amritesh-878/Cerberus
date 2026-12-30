@@ -69,7 +69,8 @@ struct UserLine<'a> {
     kind: &'a str,
     message: Content,
     priority: &'a str,
-    from: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
     session_id: &'a str,
 }
 
@@ -81,7 +82,8 @@ struct Content {
 
 /// One message, already approved, for the inbox at `to`.
 pub struct Letter<'a> {
-    pub from_pipe: &'a str,
+    /// The sender's own inbox; an Antigravity chat has none.
+    pub from_pipe: Option<&'a str>,
     pub from_name: &'a str,
     pub body: &'a str,
     pub session_id: &'a str,
@@ -97,14 +99,18 @@ pub fn is_address(pipe: &str) -> bool {
         && pipe.chars().all(is_plain)
 }
 
-/// The auth line, then one `user` line, each ending in a newline; an error for a sender without a real address.
+/// The auth line, then one `user` line, each ending in a newline; an error for a sender whose address isn't one.
 pub fn frame(letter: &Letter<'_>, token: &str, msg_id: &str) -> io::Result<Vec<u8>> {
-    if !is_address(letter.from_pipe) {
+    if letter.from_pipe.is_some_and(|pipe| !is_address(pipe)) {
         return Err(io::Error::other("the sender's address is not an inbox"));
     }
-    let from = format!("uds:{}", letter.from_pipe);
+    let from = letter.from_pipe.map(|pipe| format!("uds:{pipe}"));
+    let address = from
+        .as_ref()
+        .map(|from| format!(" from=\"{from}\""))
+        .unwrap_or_default();
     let content = format!(
-        "<{WRAPPER} from=\"{from}\" from-name=\"{}\">\n{}\n</{WRAPPER}>",
+        "<{WRAPPER}{address} from-name=\"{}\">\n{}\n</{WRAPPER}>",
         attribute(letter.from_name),
         defused(letter.body)
     );
@@ -197,7 +203,7 @@ mod tests {
 
     fn letter(body: &str) -> Letter<'_> {
         Letter {
-            from_pipe: r"\\.\pipe\LOCAL\cc-msg-aa",
+            from_pipe: Some(r"\\.\pipe\LOCAL\cc-msg-aa"),
             from_name: "Work · Plans / planner",
             body,
             session_id: "5b6f0c1e-0000-4000-8000-000000000001",
@@ -212,6 +218,22 @@ mod tests {
             r#"{"type":"auth","token":"0123abcd"}"#,
             "\n",
             r#"{"msgV":1,"msg_id":"m-1","type":"user","message":{"role":"user","content":"<cross-session-message from=\"uds:\\\\.\\pipe\\LOCAL\\cc-msg-aa\" from-name=\"Work · Plans / planner\">\nwhat is 2+2?\n</cross-session-message>"},"priority":"next","from":"uds:\\\\.\\pipe\\LOCAL\\cc-msg-aa","session_id":"5b6f0c1e-0000-4000-8000-000000000001"}"#,
+            "\n"
+        );
+        assert_eq!(String::from_utf8(bytes).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_sender_without_an_inbox_gives_no_address() {
+        let mut sent = letter("what is 2+2?");
+        sent.from_pipe = None;
+
+        let bytes = frame(&sent, "0123abcd", "m-1").unwrap();
+
+        let expected = concat!(
+            r#"{"type":"auth","token":"0123abcd"}"#,
+            "\n",
+            r#"{"msgV":1,"msg_id":"m-1","type":"user","message":{"role":"user","content":"<cross-session-message from-name=\"Work · Plans / planner\">\nwhat is 2+2?\n</cross-session-message>"},"priority":"next","session_id":"5b6f0c1e-0000-4000-8000-000000000001"}"#,
             "\n"
         );
         assert_eq!(String::from_utf8(bytes).unwrap(), expected);
@@ -236,7 +258,7 @@ mod tests {
         ] {
             assert!(!is_address(pipe), "{pipe:?}");
             let mut sent = letter("hi");
-            sent.from_pipe = pipe;
+            sent.from_pipe = Some(pipe);
             assert!(frame(&sent, "t", "m").is_err(), "{pipe:?}");
         }
     }

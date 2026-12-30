@@ -38,6 +38,7 @@ use crate::services::folders::TabFolders;
 use crate::services::store::{Draft, ServiceId, StoreError};
 use crate::services::{Services, Sink, View};
 
+mod gemini;
 mod services;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -217,6 +218,17 @@ struct Helper {
 
 impl Helper {
     fn start(ticket: &Ticket, socket: Option<&str>, config_dir: Option<&Path>) -> Self {
+        let on = ticket.env.iter().any(|(name, _)| *name == MESSAGES_VAR);
+        let offer = if on { Offer::Messages } else { Offer::Own };
+        Self::start_as(offer, ticket, socket, config_dir)
+    }
+
+    fn start_as(
+        offer: Offer,
+        ticket: &Ticket,
+        socket: Option<&str>,
+        config_dir: Option<&Path>,
+    ) -> Self {
         let env_of = |name: &str| {
             ticket
                 .env
@@ -230,11 +242,7 @@ impl Helper {
             socket: socket.map(str::to_owned),
             child_token: socket.map(|_| format!("child-{}", &ticket.token[..6])),
             config_dir: config_dir.map(Path::to_path_buf),
-            offer: if env_of("CERBERUS_MESSAGES").is_some() {
-                Offer::Messages
-            } else {
-                Offer::Own
-            },
+            offer,
         };
         let (stdin_r, stdin) = io::pipe().unwrap();
         let (stdout_r, stdout_w) = io::pipe().unwrap();
@@ -453,7 +461,7 @@ fn an_approved_message_reaches_the_other_accounts_inbox_byte_for_byte() {
     let text = String::from_utf8(bytes.clone()).unwrap();
     let user: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
     let letter = Letter {
-        from_pipe: &world.tabs[&1].socket,
+        from_pipe: Some(&world.tabs[&1].socket),
         from_name: "A · p / t1",
         body: &body("what is 2+2?"),
         session_id: "session-acc-b",
@@ -1943,7 +1951,7 @@ fn a_helper_says_which_chat_it_is_in_so_the_notes_of_the_one_before_stay() {
 #[test]
 fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let service = 1;
     let to = || "1".to_owned();
     let elsewhere = json!({"name": "x", "command": "y", "folder": "not-there"});
@@ -1999,23 +2007,23 @@ fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
             },
             false,
         ),
-        (AskKind::List, false),
+        (AskKind::List, true),
         (
             AskKind::Send {
                 call: to(),
                 to: to(),
                 message: to(),
             },
-            false,
+            true,
         ),
         (
             AskKind::Wait {
                 to: to(),
                 timeout_s: 1,
             },
-            false,
+            true,
         ),
-        (AskKind::Read { to: to() }, false),
+        (AskKind::Read { to: to() }, true),
         (
             AskKind::Delivered {
                 id: 1,
@@ -2035,7 +2043,7 @@ fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
 #[test]
 fn an_antigravity_chat_is_given_its_notes() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     helper.call("update_notes", &json!({"text": "- by Gemini"}));
     assert!(!helper.result().1);
@@ -2075,7 +2083,7 @@ fn an_antigravity_chat_is_given_its_notes() {
 #[test]
 fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     let mut say = |chat: Option<&str>, tool: &str, args: Value| {
         helper.call_from(chat, tool, &args);

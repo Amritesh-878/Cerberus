@@ -1,7 +1,7 @@
 //! The app's side of messages between accounts: naming tabs, telling the webview, and its commands.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -193,11 +193,16 @@ pub fn bridge_discard(bridge: State<'_, Bridge>, id: u64) {
     bridge.discard(id);
 }
 
+/// Held from the save to the bridge, so of two quick clicks the later one counts in both.
+static SWITCHING: Mutex<()> = Mutex::new(());
+
 #[tauri::command]
 pub async fn set_messages(app: AppHandle, on: bool) -> Result<Profiles, AccountsError> {
     blocking(move || {
-        let accounts = app.state::<Accounts>();
-        accounts.set_messages(on)
+        let _switching = SWITCHING.lock().unwrap_or_else(PoisonError::into_inner);
+        let profiles = app.state::<Accounts>().set_messages(on)?;
+        app.state::<Bridge>().messages(profiles.messages);
+        Ok(profiles)
     })
     .await
 }

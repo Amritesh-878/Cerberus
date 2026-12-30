@@ -13,6 +13,8 @@ pub struct Pending<T> {
     /// The sender's MCP request id, so its cancel finds this entry.
     pub call: String,
     pub text: String,
+    /// The Antigravity chat that wrote it; `None` from a Claude chat or the user.
+    pub gemini: Option<String>,
     /// Told the outcome once the user decides.
     pub waiter: T,
 }
@@ -25,6 +27,8 @@ pub struct PendingView {
     pub from: TabId,
     pub to: TabId,
     pub text: String,
+    /// Written by the tab's Antigravity chat, which can read the target's answers once this is approved.
+    pub antigravity: bool,
 }
 
 /// The helper run a call id came from: helpers send `<run>:<id>`.
@@ -48,6 +52,18 @@ impl<T> Default for Queue<T> {
 
 impl<T> Queue<T> {
     pub fn push(&mut self, from: TabId, to: TabId, call: String, text: String, waiter: T) -> u64 {
+        self.push_by(None, (from, to), call, text, waiter)
+    }
+
+    /// The same, for a message that the Antigravity chat `gemini` wrote.
+    pub fn push_by(
+        &mut self,
+        gemini: Option<String>,
+        (from, to): (TabId, TabId),
+        call: String,
+        text: String,
+        waiter: T,
+    ) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         self.items.push_back(Pending {
@@ -56,6 +72,7 @@ impl<T> Queue<T> {
             to,
             call,
             text,
+            gemini,
             waiter,
         });
         id
@@ -78,34 +95,36 @@ impl<T> Queue<T> {
         self.items.remove(at)
     }
 
-    /// Takes out every message from or to a tab that closed.
-    pub fn drop_tab(&mut self, tab: TabId) -> Vec<Pending<T>> {
-        let (gone, kept) = self
-            .items
-            .drain(..)
-            .partition(|p| p.from == tab || p.to == tab);
+    fn drop_where(&mut self, goes: impl Fn(&Pending<T>) -> bool) -> Vec<Pending<T>> {
+        let (gone, kept) = self.items.drain(..).partition(goes);
         self.items = kept;
         gone.into()
+    }
+
+    /// Takes out every message from or to a tab that closed.
+    pub fn drop_tab(&mut self, tab: TabId) -> Vec<Pending<T>> {
+        self.drop_where(|p| p.from == tab || p.to == tab)
+    }
+
+    /// Takes out what an Antigravity tab's chats wrote before it went on to `now`.
+    pub fn drop_left(&mut self, tab: TabId, now: Option<&str>) -> Vec<Pending<T>> {
+        let other = |chat: &str| !now.is_some_and(|now| now.eq_ignore_ascii_case(chat));
+        self.drop_where(|p| p.from == tab && p.gemini.as_deref().is_some_and(other))
+    }
+
+    /// Takes out every message an Antigravity chat wrote.
+    pub fn drop_gemini(&mut self) -> Vec<Pending<T>> {
+        self.drop_where(|p| p.gemini.is_some())
     }
 
     /// Takes out every message a tab's earlier helper runs sent, leaving run `run`'s and those sent to it.
     pub fn drop_from(&mut self, tab: TabId, run: &str) -> Vec<Pending<T>> {
-        let (gone, kept) = self
-            .items
-            .drain(..)
-            .partition(|p| p.from == tab && run_of(&p.call) != Some(run));
-        self.items = kept;
-        gone.into()
+        self.drop_where(|p| p.from == tab && run_of(&p.call) != Some(run))
     }
 
     /// Takes out every message helper run `run` of a tab sent, since nobody is left to hear the outcome.
     pub fn drop_run(&mut self, tab: TabId, run: &str) -> Vec<Pending<T>> {
-        let (gone, kept) = self
-            .items
-            .drain(..)
-            .partition(|p| p.from == tab && run_of(&p.call) == Some(run));
-        self.items = kept;
-        gone.into()
+        self.drop_where(|p| p.from == tab && run_of(&p.call) == Some(run))
     }
 
     pub fn views(&self) -> Vec<PendingView> {
@@ -116,6 +135,7 @@ impl<T> Queue<T> {
                 from: p.from,
                 to: p.to,
                 text: p.text.clone(),
+                antigravity: p.gemini.is_some(),
             })
             .collect()
     }
