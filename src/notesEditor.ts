@@ -31,6 +31,8 @@ interface LeftWords {
   notes: Notes;
   /** The tab had gone on to another chat than theirs. */
   moved: boolean;
+  /** The choice still open, without which words equal to those notes would count as saved. */
+  other: Other | undefined;
 }
 
 /** No list's number, so words from another chat are never taken for this one's. */
@@ -189,6 +191,7 @@ export function createNotesEditor(
             text: untrack(text),
             notes: { ...from.notes },
             moved: untrack(shown).list !== from.list,
+            other: untrack(other),
           }
         : undefined,
     /** This tab is the closed one again, so its words are saved, or offered beside the notes there are now. */
@@ -199,6 +202,7 @@ export function createNotesEditor(
         notes: words.notes,
       };
       setText(words.text);
+      setOther(words.other);
       settle();
       if (typed()) later();
     },

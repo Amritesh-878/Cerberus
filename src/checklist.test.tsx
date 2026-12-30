@@ -1427,7 +1427,14 @@ test("a tab closed while a save runs is gone only once the words typed since are
 
 test("a tab reopened after it closed with notes that couldn't be saved has them again", async () => {
   const long = "x".repeat(4001);
-  for (const why of ["too long", "a failed save", "a choice", "another chat"]) {
+  for (const why of [
+    "too long",
+    "a failed save",
+    "a choice",
+    "a choice about the words it started from",
+    "another chat",
+  ]) {
+    const choice = why.startsWith("a choice");
     const core = checklistCore([], { notes: "one" });
     const root = await renderApp(() => PROFILES, {
       ...core.core,
@@ -1438,7 +1445,7 @@ test("a tab reopened after it closed with notes that couldn't be saved has them 
           tab: 8,
           list: 1,
           items: [],
-          notes: noted(why === "a choice" ? "Claude's" : "one"),
+          notes: noted(choice ? "Claude's" : "one"),
         });
         return { kind: "here", ended: false };
       },
@@ -1446,9 +1453,13 @@ test("a tab reopened after it closed with notes that couldn't be saved has them 
     await open(root, "planner");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     if (why === "a failed save") core.refuse("This could not be saved.");
-    const words = why === "too long" ? long : "one and mine";
+    let words = why === "too long" ? long : "one and mine";
     await type(notes(root), words);
-    if (why === "a choice") await core.notesByClaude("Claude's");
+    if (choice) await core.notesByClaude("Claude's");
+    if (why === "a choice about the words it started from") {
+      words = "one";
+      await type(notes(root), words);
+    }
     // With the same notes, so only the chat tells them apart.
     if (why === "another chat") await core.otherChat([], true, "one");
     press("W", { ctrlKey: true, shiftKey: true });
@@ -1461,7 +1472,7 @@ test("a tab reopened after it closed with notes that couldn't be saved has them 
 
     expect(notes(root).value, why).toBe(words);
     expect(offered(root), why).toBe(
-      { "a choice": "Claude's", "another chat": "one" }[why],
+      choice ? "Claude's" : why === "another chat" ? "one" : undefined,
     );
     await saved();
     expect(core.written, why).toEqual(why === "a failed save" ? [words] : []);
