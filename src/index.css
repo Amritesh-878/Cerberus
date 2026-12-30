@@ -565,14 +565,20 @@ section.dragging {
   max-width: max(120px, 25vw);
   gap: var(--space-1-half);
   align-items: center;
+  justify-content: center;
   height: var(--height-small);
-  padding: 0 var(--space-3) 0 var(--space-2);
+  padding: 0 var(--space-3);
   color: var(--dim);
   white-space: nowrap;
   cursor: pointer;
   background: #222;
   border: 1px solid transparent;
   border-radius: var(--radius-round);
+}
+
+/* An icon needs less space beside it than a name; with one account there is none. */
+.account-pill > .account-tag {
+  margin-left: calc(-1 * var(--space-1));
 }
 
 .account-name {
@@ -1862,6 +1868,59 @@ pre {
   touch-action: none;
 }
 
+.panel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1);
+}
+
+.panel-tab {
+  position: relative;
+  justify-content: center;
+  color: var(--dim);
+}
+
+.panel-tab[aria-selected="true"] {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--selected);
+}
+
+.panel-tab.drop-into {
+  color: var(--text);
+  outline: 2px solid var(--dim);
+  outline-offset: -2px;
+}
+
+.panel-tab-name {
+  position: relative;
+}
+
+/* Out of the line, so the name stays where it is when the dot comes or goes. */
+.panel-dot {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: calc(100% + 2 * var(--space-1-half));
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: var(--radius-round);
+}
+
+/* Always in view. It scrolls with the cards rather than above them, so a scrollbar leaves both the same width. */
+.panel-top {
+  position: sticky;
+  top: calc(-1 * var(--space-2));
+  z-index: 4;
+  display: grid;
+  flex: none;
+  gap: var(--space-2);
+  order: -1;
+  padding: var(--space-2) 0;
+  margin: calc(-1 * var(--space-2)) 0;
+  background: var(--side);
+}
+
 .panel-cards {
   display: flex;
   flex: 1;
@@ -1870,6 +1929,10 @@ pre {
   min-height: 0;
   padding: var(--space-2);
   overflow-y: auto;
+}
+
+.panel-cards .card[hidden] {
+  display: none;
 }
 
 .panel-cards .card-head {
@@ -1980,7 +2043,7 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin-top: var(--space-2);
+  margin-top: var(--space-2-half);
 }
 
 .card-row {
@@ -2438,21 +2501,14 @@ button.card-row:focus-visible,
 
 .check-filters {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-1-half);
   margin: 0 0 var(--space-2);
 }
 
-.check-filters > div {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  justify-items: start;
-}
-
-/* What the line is about, on the middle of its first row. */
-.check-by {
+/* All three fit in the panel at its narrowest. */
+.check-filters .chip {
+  padding: 0 var(--space-2);
   font-size: var(--text-small);
-  line-height: calc(var(--height-small) + 2px);
-  color: var(--dim);
 }
 
 /* Wraps when the labels are many, and never scrolls. */
@@ -2462,19 +2518,19 @@ button.card-row:focus-visible,
   gap: var(--space-1-half);
 }
 
-/* A tab's checklist: only the list scrolls, so the field to add one stays in view. */
+/* A long list scrolls by itself, so the notes below it stay near. */
 .check-list {
-  max-height: min(52vh, 440px);
-  padding: 0 4px 0 0;
-  /* Out to the dialog's edge, so the bar has the empty margin to itself. A Mac would draw it over the rows' buttons. */
-  margin: var(--space-1) -20px 0 -8px;
-  overflow-y: scroll;
+  max-height: min(46vh, 420px);
+  padding: 0 4px 0 12px;
+  /* Out to the card's edges, so the grips and the bar have the empty margins to themselves. */
+  margin: 0 -12px;
+  overflow: hidden scroll;
   list-style: none;
   /* `auto` in place of the page's own, which would switch the rules below off. */
   scrollbar-color: auto;
 }
 
-/* Styled bars take room on every system, always this much, so the rows end at the same place with and without one. */
+/* Always this much room, so the rows end at the same place with and without a bar. */
 .check-list::-webkit-scrollbar {
   width: 8px;
 }
@@ -2493,15 +2549,54 @@ button.card-row:focus-visible,
 .check-item {
   position: relative;
   display: flex;
-  gap: var(--space-1);
   align-items: flex-start;
-  /* As far as the X at its end reaches out, or the list would scroll sideways. */
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
+  padding: var(--space-half) 0;
 }
 
-.check-item:not(.editing):hover {
-  background: #262626;
+/* Its buttons lie over the end of the words, and only while the item is pointed at or has the keyboard. */
+.check-item > .icon-button {
+  position: absolute;
+  top: 2px;
+  z-index: 1;
+  background: #1b1b1b;
+  opacity: 0;
+}
+
+.check-item > .icon-button:hover {
+  background: var(--control-hover);
+}
+
+.check-item:is(:hover, :focus-within) > .icon-button {
+  opacity: 1;
+}
+
+.check-item > [data-control="edit"] {
+  right: 18px;
+}
+
+.check-item > [data-control="remove"] {
+  right: -4px;
+}
+
+/* A finger needs more room than a mouse, and Remove asks nothing, so the two stand apart. */
+@media (hover: none) {
+  .check-item:not(.editing) {
+    min-height: 32px;
+    padding-right: 68px;
+  }
+
+  .check-item > .icon-button {
+    opacity: 1;
+  }
+
+  .check-item > :is([data-control="edit"], [data-control="remove"]) {
+    width: 28px;
+    height: 28px;
+  }
+
+  .check-item > [data-control="edit"] {
+    right: 32px;
+  }
 }
 
 .check-item.dragging {
@@ -2539,15 +2634,22 @@ button.card-row:focus-visible,
 }
 
 .check-edit-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1-half);
   align-items: center;
+  justify-content: flex-end;
 }
 
-/* The dots start at the title's edge. */
-.check-grip {
-  margin-left: -8px;
+.check-edit-foot .input {
+  flex: 1 1 130px;
+}
+
+/* In the card's margin, so the boxes stand under the title. */
+.check-item > .check-grip {
+  left: -13px;
+  width: 12px;
+  padding: 0;
   color: var(--faint);
   cursor: grab;
   touch-action: none;
@@ -2556,17 +2658,17 @@ button.card-row:focus-visible,
 .check-label {
   display: flex;
   flex: 1;
-  gap: var(--space-2);
+  gap: var(--space-2-half);
   align-items: flex-start;
   min-width: 0;
   padding: var(--space-half) 0;
-  line-height: 18px;
+  line-height: 20px;
   cursor: pointer;
 }
 
 .check-label input {
   flex: none;
-  margin: var(--space-half) 0 0;
+  margin: 3px 0 0;
 }
 
 .check-text {
@@ -2594,27 +2696,75 @@ button.card-row:focus-visible,
 }
 
 .check-add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   gap: var(--space-1-half);
+}
+
+.check-add .input {
+  flex: 1;
+}
+
+/* The same step between the filters, the list, the field and what is said below it. */
+.checklist > * + * {
   margin-top: var(--space-2-half);
 }
 
-.checklist .error {
+.checklist .note {
+  margin-bottom: 0;
+}
+
+.checklist > .check-clear {
+  display: block;
+  margin: var(--space-1) 0 calc(-1 * var(--space-1)) auto;
+}
+
+/* It grows with its words up to half the window, then scrolls. */
+.input.notes-field {
+  display: block;
+  min-height: 132px;
+  max-height: 50vh;
+  padding: var(--space-2) var(--space-2-half);
+  field-sizing: content;
+  line-height: 20px;
+  resize: vertical;
+}
+
+.notes .error {
   margin: var(--space-2) 0 0;
 }
 
-.check-foot {
+/* What to do about notes the program isn't given, with its button at the end. */
+.notes-type {
   display: flex;
   gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  min-height: var(--height-small);
+  margin-top: var(--space-2);
+}
+
+.notes-type .note {
+  margin: 0;
+}
+
+.notes-type .button {
+  flex: none;
+}
+
+.notes-other {
   margin-top: var(--space-2-half);
 }
 
-.check-foot .note {
-  margin: 0;
+.notes-other pre {
+  max-height: 160px;
+  padding: var(--space-2) var(--space-2-half);
+  margin: var(--space-1-half) 0 var(--space-2);
+  overflow-y: auto;
+  font: inherit;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: var(--control);
+  border-radius: var(--radius);
 }
 
 .notice-popup p {

@@ -1,8 +1,8 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { Profiles } from "./accounts";
-import type { CheckChange, CheckItem } from "./checklist";
+import type { CheckChange, CheckItem, Notes } from "./checklist";
 import {
   button,
   cleanup,
@@ -17,7 +17,10 @@ import {
 } from "./harness";
 import type { SavedTab, SavedTree } from "./saved";
 
-afterEach(cleanup);
+afterEach(async () => {
+  vi.useRealTimers();
+  await cleanup();
+});
 
 const FOLDER = String.raw`C:\code\alpha`;
 
@@ -47,8 +50,11 @@ const TREE: SavedTree = {
 
 const PROFILES: Profiles = {
   ...SAVED,
-  panel: { ...SAVED.panel, open: true },
+  panel: { ...SAVED.panel, open: true, tab: "session" },
 };
+
+/** Stands in for the core's own way to name a text. */
+const noted = (text: string): Notes => ({ text, version: `v:${text}` });
 
 const item = (id: number, text: string, done = false): CheckItem => ({
   id,
@@ -56,13 +62,22 @@ const item = (id: number, text: string, done = false): CheckItem => ({
   done,
 });
 
+/** An item with a label, since a short list without any has no filters. */
+const tagged = (id: number, text: string, done = false): CheckItem => ({
+  ...item(id, text, done),
+  label: "x",
+});
+
 /** A core that keeps tab 3's list as the real one does, and lets a test change it as Claude would. */
 function checklistCore(
   first: CheckItem[],
-  view: { notice?: string; off?: string } = {},
+  view: { notice?: string; off?: string; notes?: string } = {},
 ) {
   let items = structuredClone(first);
   let list = 1;
+  let notes = noted(view.notes ?? "");
+  const written: string[] = [];
+  let revision = PROFILES.revision;
   const changes: { tab: unknown; change: CheckChange }[] = [];
   const refused: CheckChange[] = [];
   let refuse: string | undefined;
@@ -74,6 +89,7 @@ function checklistCore(
       tab: id,
       list: id === 3 ? list : 1,
       items: structuredClone(next),
+      notes: id === 3 ? { ...notes } : noted(""),
     });
   };
   const byClaude = async (next: CheckItem[], id = 3) => {
@@ -84,10 +100,18 @@ function checklistCore(
     changes,
     refused,
     byClaude,
+    /** The notes the core took from the page, in order. */
+    written,
+    /** Claude rewrites the notes. */
+    notesByClaude: async (text: string) => {
+      notes = noted(text);
+      await byClaude(items);
+    },
     /** The tab moves on to another chat, as after `/clear` or `/resume`; `heard: false` is before the page knows. */
-    otherChat: async (next: CheckItem[], heard = true) => {
+    otherChat: async (next: CheckItem[], heard = true, text = "") => {
       list += 1;
       items = next;
+      notes = noted(text);
       if (heard) await byClaude(next);
     },
     refuse: (why: string | undefined) => {
@@ -100,14 +124,39 @@ function checklistCore(
     core: {
       ...ptyCore().core,
       tree_load: () => ({ tree: TREE, notice: null }),
+      set_panel: (args: unknown) => ({
+        ...PROFILES,
+        panel: field(args, "panel") as Profiles["panel"],
+        revision: (revision += 1),
+      }),
       panel_changes: () => ({ kind: "notRepo" }),
       panel_skills: () => [],
       panel_connectors: () => ({ servers: [], unreadable: [] }),
       checklists_view: () => ({
-        lists: { 3: { list: 1, items: structuredClone(first) } },
+        lists: {
+          3: { list, items: structuredClone(items), notes: { ...notes } },
+        },
         notice: view.notice ?? null,
         off: view.off ?? null,
       }),
+      notes_change: async (args: unknown) => {
+        if (
+          field(args, "version") !== notes.version ||
+          field(args, "list") !== list
+        )
+          throw new Error("The notes were changed meanwhile.");
+        const asked = list;
+        await held;
+        if (refuse !== undefined) throw new Error(refuse);
+        const next = noted(String(field(args, "text")));
+        written.push(next.text);
+        // The answer can come after the tab went on to another chat, whose notes these are not.
+        if (list === asked) {
+          notes = next;
+          await tell(items);
+        }
+        return next.version;
+      },
       checklist_change: async (args: unknown) => {
         const change = field(args, "change") as CheckChange;
         if (field(args, "list") !== list) {
@@ -160,15 +209,17 @@ function applied(items: CheckItem[], change: CheckChange): CheckItem[] {
   }
 }
 
-function checkRow(root: HTMLElement): HTMLButtonElement | undefined {
-  return [...root.querySelectorAll<HTMLButtonElement>("button.card-row")].find(
-    (b) => b.querySelector(".row-main")?.textContent === "Checklist",
-  );
+function cardOf(root: HTMLElement, id: string): HTMLElement | null {
+  return root.querySelector<HTMLElement>(`.panel [data-card="${id}"]`);
 }
+
+/** What the card says at its end. */
+const count = (root: HTMLElement) =>
+  cardOf(root, "checklist")?.querySelector(".card-meta")?.textContent;
 
 /** The words on the filters, each pressed one in brackets. */
 const filters = (root: HTMLElement) =>
-  [...popup(root).querySelectorAll(".check-filters button")].map((chip) =>
+  [...list(root).querySelectorAll(".check-filters button")].map((chip) =>
     chip.getAttribute("aria-pressed") === "true"
       ? `[${chip.textContent}]`
       : chip.textContent,
@@ -176,7 +227,7 @@ const filters = (root: HTMLElement) =>
 
 /** Presses the filter with this name, whatever its count. */
 async function pick(root: HTMLElement, name: string): Promise<void> {
-  const chips = popup(root).querySelectorAll<HTMLButtonElement>(
+  const chips = list(root).querySelectorAll<HTMLButtonElement>(
     ".check-filters button",
   );
   const chip = [...chips].find((c) =>
@@ -188,30 +239,35 @@ async function pick(root: HTMLElement, name: string): Promise<void> {
   await settle();
 }
 
+/** The same for All, To do and Done alone. */
+const shows = (root: HTMLElement) =>
+  filters(root).filter((name) => /^\[?(All|To do|Done) /.test(name));
+
 const box = (root: HTMLElement, id: number) =>
-  popup(root).querySelector<HTMLInputElement>(
+  list(root).querySelector<HTMLInputElement>(
     `[data-item='${String(id)}'] input`,
   );
 
 async function addItem(root: HTMLElement, text: string): Promise<void> {
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
   await type(add, text);
   add.form?.requestSubmit();
   await settle();
 }
 
-const rowSays = (root: HTMLElement) =>
-  checkRow(root)?.querySelector(".row-meta")?.textContent;
-
-function popup(root: HTMLElement): HTMLElement {
-  const found = root.querySelector<HTMLElement>(".checklist[role=dialog]");
-  if (!found) throw new Error("the checklist is not open");
+function list(root: HTMLElement): HTMLElement {
+  const found = cardOf(root, "checklist");
+  if (!found) throw new Error("no checklist");
   return found;
 }
 
 const texts = (root: HTMLElement) =>
-  [...popup(root).querySelectorAll(".check-text")].map((t) => t.textContent);
+  [...list(root).querySelectorAll(".check-words")].map((t) => t.textContent);
+
+/** The words of each item with its label. */
+const labelled = (root: HTMLElement) =>
+  [...list(root).querySelectorAll(".check-text")].map((t) => t.textContent);
 
 async function type(
   el: HTMLInputElement | HTMLTextAreaElement,
@@ -239,8 +295,9 @@ async function key(
   await settle();
 }
 
+/** The field of the item being edited. */
 function editor(root: HTMLElement): HTMLTextAreaElement {
-  const found = popup(root).querySelector("textarea");
+  const found = list(root).querySelector("textarea");
   if (!found) throw new Error("nothing is being edited");
   return found;
 }
@@ -250,27 +307,27 @@ const THREE = [item(1, "one"), item(2, "two", true), item(3, "three")];
 async function openList(core: ReturnType<typeof checklistCore>) {
   const root = await renderApp(() => PROFILES, core.core);
   await open(root, "planner");
-  checkRow(root)?.click();
-  await settle();
   return root;
 }
 
-test("a Claude tab's row counts its own list, and other programs show none", async () => {
+test("a Claude tab's card counts its own list, and other programs show none", async () => {
   const core = checklistCore(THREE);
   const root = await renderApp(() => PROFILES, core.core);
 
   await open(root, "planner");
-  expect(rowSays(root)).toBe("1 of 3");
+  expect(count(root)).toBe("1 of 3");
   await open(root, "coder");
-  expect(rowSays(root)).toBe("Empty");
-  for (const other of ["gravity", "codex", "shell"]) {
+  expect(count(root)).toBeUndefined();
+  expect(cardOf(root, "checklist")).not.toBeNull();
+  for (const other of ["codex", "shell"]) {
     await open(root, other);
     expect(root.querySelector(".panel .card")).not.toBeNull();
-    expect(checkRow(root)).toBeUndefined();
+    expect(cardOf(root, "checklist")).toBeNull();
+    expect(cardOf(root, "notes")).toBeNull();
   }
 });
 
-test("a change by Claude shows at once in the row and the open popup", async () => {
+test("a change by Claude shows at once", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
 
@@ -278,7 +335,7 @@ test("a change by Claude shows at once in the row and the open popup", async () 
     ...THREE.map((i) => ({ ...i, done: true })),
     item(4, "four"),
   ]);
-  expect(rowSays(root)).toBe("3 of 4");
+  expect(count(root)).toBe("3 of 4");
   expect(texts(root)).toEqual(["one", "two", "three", "four"]);
 
   await core.byClaude([item(1, "another tab's")], 4);
@@ -288,19 +345,20 @@ test("a change by Claude shows at once in the row and the open popup", async () 
 test("the user adds, ticks, removes and clears, one small change at a time", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
-  expect(document.activeElement).toBe(add);
+  // The keyboard stays where it was until the user goes there.
+  expect(document.activeElement).not.toBe(add);
 
   await type(add, "four");
   add.form?.requestSubmit();
   await settle();
   expect(add.value).toBe("");
-  popup(root).querySelector<HTMLInputElement>("[data-item='1'] input")?.click();
+  list(root).querySelector<HTMLInputElement>("[data-item='1'] input")?.click();
   await settle();
-  click(popup(root), "Remove three");
+  click(list(root), "Remove three");
   await settle();
-  click(popup(root), "Clear 2 ticked");
+  click(list(root), "Clear 2 ticked");
   await settle();
 
   expect(core.changes).toEqual([
@@ -315,7 +373,7 @@ test("the user adds, ticks, removes and clears, one small change at a time", asy
 test("Alt+Up and Alt+Down move an item, and the focus stays with it", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  const grip = () => button(popup(root), "Move three");
+  const grip = () => button(list(root), "Move three");
   grip().focus();
 
   await key(grip(), "ArrowUp", { altKey: true });
@@ -335,11 +393,11 @@ test("Alt+Up and Alt+Down move an item, and the focus stays with it", async () =
 test("an item dragged by its grip lands where the line showed", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  const rows = [...popup(root).querySelectorAll<HTMLElement>("[data-item]")];
+  const rows = [...list(root).querySelectorAll<HTMLElement>("[data-item]")];
   rows.forEach((row, i) => {
     row.getBoundingClientRect = () => new DOMRect(0, i * 20, 100, 20);
   });
-  const grip = button(popup(root), "Move one");
+  const grip = button(list(root), "Move one");
   grip.setPointerCapture = () => {};
   grip.releasePointerCapture = () => {};
   const at = (type: string, y: number) => {
@@ -370,7 +428,7 @@ test("an item dragged by its grip lands where the line showed", async () => {
 test("what the user types stays, whatever Claude does to that item meanwhile", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  click(popup(root), "Edit three");
+  click(list(root), "Edit three");
   await settle();
   const typing = editor(root);
   expect(document.activeElement).toBe(typing);
@@ -384,13 +442,13 @@ test("what the user types stays, whatever Claude does to that item meanwhile", a
   expect(editor(root)).toBe(typing);
   expect(typing.value).toBe("my words");
   expect(document.activeElement).toBe(typing);
-  expect(popup(root).textContent).toContain("changed meanwhile");
+  expect(list(root).textContent).toContain("changed meanwhile");
 
   await core.byClaude([item(4, "new")]);
   expect(editor(root)).toBe(typing);
   expect(typing.value).toBe("my words");
   expect(document.activeElement).toBe(typing);
-  expect(popup(root).textContent).toContain("Save adds it again");
+  expect(list(root).textContent).toContain("Save adds it again");
 
   await key(typing, "Enter");
   expect(core.changes.map((c) => c.change)).toEqual([
@@ -402,9 +460,10 @@ test("what the user types stays, whatever Claude does to that item meanwhile", a
 test("a new item being typed stays while Claude changes the list", async () => {
   const core = checklistCore([]);
   const root = await openList(core);
-  expect(popup(root).textContent).toContain("Nothing here yet");
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  expect(list(root).textContent).toContain("Nothing here yet");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
+  add.focus();
   await type(add, "half a tho");
 
   await core.byClaude(THREE);
@@ -414,17 +473,17 @@ test("a new item being typed stays while Claude changes the list", async () => {
   expect(document.activeElement).toBe(add);
 });
 
-test("Enter saves an edit and Escape drops it, with the popup still open", async () => {
+test("Enter saves an edit and Escape drops it", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  click(popup(root), "Edit one");
+  click(list(root), "Edit one");
   await settle();
   await type(editor(root), "uno");
   await key(editor(root), "Enter");
   expect(texts(root)[0]).toBe("uno");
-  expect(document.activeElement).toBe(button(popup(root), "Edit uno"));
+  expect(document.activeElement).toBe(button(list(root), "Edit uno"));
 
-  click(popup(root), "Edit two");
+  click(list(root), "Edit two");
   await settle();
   await type(editor(root), "dos");
   await key(editor(root), "Escape");
@@ -435,7 +494,7 @@ test("Enter saves an edit and Escape drops it, with the popup still open", async
 test("what is typed while an edit is being saved stays in the field", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  click(popup(root), "Edit three");
+  click(list(root), "Edit three");
   await settle();
   const typing = editor(root);
   await type(typing, "three a");
@@ -453,7 +512,7 @@ test("what is typed while an edit is being saved stays in the field", async () =
   await settle();
   expect(editor(root)).toBe(typing);
   expect(typing.value).toBe("three a b");
-  expect(popup(root).textContent).not.toContain("meanwhile");
+  expect(list(root).textContent).not.toContain("meanwhile");
 
   await key(typing, "Enter");
   await settle();
@@ -468,18 +527,18 @@ test("a refused change says why, keeps the text and puts the tick back", async (
   const core = checklistCore(THREE);
   const root = await openList(core);
   core.refuse("An item is at most 200 characters, and this one has 201.");
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
 
   await type(add, "long");
   add.form?.requestSubmit();
   await settle();
-  expect(popup(root).querySelector("[role=alert]")?.textContent).toContain(
+  expect(list(root).querySelector("[role=alert]")?.textContent).toContain(
     "at most 200",
   );
   expect(add.value).toBe("long");
 
-  const box = popup(root).querySelector<HTMLInputElement>(
+  const box = list(root).querySelector<HTMLInputElement>(
     "[data-item='1'] input",
   );
   box?.click();
@@ -487,23 +546,124 @@ test("a refused change says why, keeps the text and puts the tick back", async (
   expect(box?.checked).toBe(false);
 });
 
-test("Escape asks before it drops typed text, and else closes and gives the focus back", async () => {
+test("what was typed and not added or saved is there again after another tab, the other cards and a closed panel", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const field = () =>
+    list(root).querySelector<HTMLInputElement>(".check-add input");
+  if (!field()) throw new Error("no field");
+  await type(field() as HTMLInputElement, "half a tho");
+  click(list(root), "Edit two");
+  await settle();
+  await type(editor(root), "two and");
+
+  await open(root, "coder");
+  expect(field()?.value).toBe("");
+  expect(list(root).querySelector("textarea")).toBeNull();
+  await open(root, "planner");
+  expect(field()?.value).toBe("half a tho");
+  expect(editor(root).value).toBe("two and");
+
+  click(root, "Project");
+  await settle();
+  click(root, "Session");
+  await settle();
+  expect(editor(root).value).toBe("two and");
+
+  press("B", { ctrlKey: true, shiftKey: true });
+  await settle();
+  press("B", { ctrlKey: true, shiftKey: true });
+  await settle();
+  expect(field()?.value).toBe("half a tho");
+  await key(editor(root), "Enter");
+  expect(core.changes.at(-1)?.change).toEqual({
+    kind: "edit",
+    id: 2,
+    text: "two and",
+  });
+});
+
+test("an item saved while another tab is shown is not in the field again, and what was typed since is", async () => {
+  for (const back of ["before", "after"]) {
+    const core = checklistCore(THREE);
+    const root = await openList(core);
+    const done = slow(core);
+    await addItem(root, "four");
+    await open(root, "coder");
+    if (back === "after") await done();
+    await open(root, "planner");
+    const add = list(root).querySelector<HTMLInputElement>(".check-add input");
+    if (back === "before") {
+      // Pressed once more, as nothing has happened yet.
+      add?.form?.requestSubmit();
+      await done();
+    }
+
+    expect(add?.value, back).toBe("");
+    expect(core.changes, back).toHaveLength(1);
+    expect(texts(root), back).toEqual(["one", "two", "three", "four"]);
+    await cleanup();
+  }
+
+  const core = checklistCore([]);
+  const root = await openList(core);
+  const done = slow(core);
+  await addItem(root, "one");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
-  await type(add, "unsaved");
+  await type(add, "one more");
+  await open(root, "coder");
+  await done();
+  await open(root, "planner");
+  expect(
+    list(root).querySelector<HTMLInputElement>(".check-add input")?.value,
+  ).toBe("one more");
+});
 
-  press("Escape");
+test("an edit saved while another tab is shown is over when the user is back", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  click(list(root), "Edit one");
   await settle();
-  click(popup(root), "Keep editing");
-  await settle();
-  expect(add.value).toBe("unsaved");
+  await type(editor(root), "still wanted");
+  // Saving it adds the item again, so a second save would make two.
+  await core.byClaude(THREE.slice(1));
+  const done = slow(core);
+  await key(editor(root), "Enter");
 
-  await type(add, "");
-  press("Escape");
+  await open(root, "coder");
+  await done();
+  await open(root, "planner");
+
+  expect(list(root).querySelector("textarea")).toBeNull();
+  expect(texts(root)).toEqual(["two", "three", "still wanted"]);
+});
+
+test("a change by Claude never takes the keyboard from somewhere else", async () => {
+  const core = checklistCore(THREE);
+  const root = await openList(core);
+  box(root, 3)?.focus();
+  box(root, 3)?.blur();
   await settle();
-  expect(root.querySelector(".checklist")).toBeNull();
+
+  await core.byClaude([item(1, "one")]);
+
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("a short list without labels has no filters, and a choice made elsewhere hides nothing in it", async () => {
+  const eleven = Array.from({ length: 11 }, (_, i) =>
+    item(i + 1, `item ${String(i + 1)}`, i === 0),
+  );
+  const core = checklistCore(eleven);
+  const root = await openList(core);
+  await pick(root, "Done");
+  expect(texts(root)).toEqual(["item 1"]);
+
+  await core.byClaude(eleven.slice(0, 10));
+
+  expect(list(root).querySelector(".check-filters")).toBeNull();
+  expect(texts(root)).toHaveLength(10);
 });
 
 test("markup in an item is only text", async () => {
@@ -511,46 +671,46 @@ test("markup in an item is only text", async () => {
   const root = await openList(checklistCore([item(1, text)]));
 
   expect(texts(root)).toEqual([text]);
-  expect(popup(root).querySelector("img, b")).toBeNull();
+  expect(list(root).querySelector("img, b")).toBeNull();
 });
 
-test("with checklists off the row and the popup say so, and nothing can be typed", async () => {
+test("with checklists off the card says so, and nothing can be typed", async () => {
   const off =
     "A newer Cerberus saved the checklists. Update Cerberus to use them.";
   const root = await openList(checklistCore([], { off }));
 
-  expect(rowSays(root)).toBe("Off");
-  expect(popup(root).textContent).toContain(off);
-  expect(popup(root).querySelector("input, textarea")).toBeNull();
+  expect(count(root)).toBe("Off");
+  expect(list(root).textContent).toContain(off);
+  expect(list(root).querySelector("input, textarea")).toBeNull();
 });
 
-test("a file set aside is told in the popup", async () => {
+test("a file set aside is told in the card", async () => {
   const notice =
     "The saved checklists could not be read, so they start empty. The old file is kept as checklists.json.bad.";
   const root = await openList(checklistCore([], { notice }));
 
-  expect(popup(root).textContent).toContain(notice);
+  expect(list(root).textContent).toContain(notice);
 });
 
-test("the row and the open popup change to the tab's new chat, without a half-typed edit", async () => {
+test("the card changes to the tab's new chat, without a half-typed edit", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
   await type(add, "for whichever chat");
-  click(popup(root), "Edit one");
+  click(list(root), "Edit one");
   await settle();
   await type(editor(root), "the old chat's words");
 
   await core.otherChat([item(1, "the new chat's")]);
 
-  expect(rowSays(root)).toBe("0 of 1");
+  expect(count(root)).toBe("0 of 1");
   expect(texts(root)).toEqual(["the new chat's"]);
-  expect(popup(root).querySelector("textarea")).toBeNull();
+  expect(list(root).querySelector("textarea")).toBeNull();
   expect(add.value).toBe("for whichever chat");
-  expect(popup(root).contains(document.activeElement)).toBe(true);
+  expect(list(root).contains(document.activeElement)).toBe(true);
 
-  click(popup(root), "Edit the new chat's");
+  click(list(root), "Edit the new chat's");
   await settle();
   expect(editor(root).value).toBe("the new chat's");
   await type(editor(root), "mine");
@@ -563,7 +723,7 @@ test("the row and the open popup change to the tab's new chat, without a half-ty
 test("a change sent as the chat changes is refused, says so and keeps the text", async () => {
   const core = checklistCore(THREE);
   const root = await openList(core);
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
   await type(add, "late");
   await core.otherChat([], false);
@@ -574,7 +734,7 @@ test("a change sent as the chat changes is refused, says so and keeps the text",
   expect(core.refused).toEqual([{ kind: "add", text: "late" }]);
   expect(core.changes).toEqual([]);
   expect(add.value).toBe("late");
-  expect(popup(root).querySelector("[role=alert]")?.textContent).toContain(
+  expect(list(root).querySelector("[role=alert]")?.textContent).toContain(
     "another chat",
   );
 });
@@ -589,7 +749,7 @@ test("an edit of the old chat's item that fails late says nothing on the new cha
     });
   core.hold(slow());
   core.refuse("The checklist could not be saved.");
-  click(popup(root), "Edit one");
+  click(list(root), "Edit one");
   await settle();
   await type(editor(root), "old words");
   await key(editor(root), "Enter");
@@ -599,9 +759,9 @@ test("an edit of the old chat's item that fails late says nothing on the new cha
   await settle();
 
   expect(core.changes).toHaveLength(1);
-  expect(popup(root).querySelector("[role=alert]")).toBeNull();
+  expect(list(root).querySelector("[role=alert]")).toBeNull();
 
-  const add = popup(root).querySelector<HTMLInputElement>(".check-add input");
+  const add = list(root).querySelector<HTMLInputElement>(".check-add input");
   if (!add) throw new Error("no field");
   core.hold(slow());
   await type(add, "for any chat");
@@ -611,7 +771,7 @@ test("an edit of the old chat's item that fails late says nothing on the new cha
   await settle();
 
   expect(add.value).toBe("for any chat");
-  expect(popup(root).querySelector("[role=alert]")?.textContent).toContain(
+  expect(list(root).querySelector("[role=alert]")?.textContent).toContain(
     "could not be saved",
   );
 });
@@ -626,7 +786,7 @@ test("an edit that adds its removed item again fails without a word on another c
     }),
   );
   core.refuse("The checklist could not be saved.");
-  click(popup(root), "Edit one");
+  click(list(root), "Edit one");
   await settle();
   await type(editor(root), "still wanted");
   await core.byClaude(THREE.slice(1));
@@ -639,7 +799,7 @@ test("an edit that adds its removed item again fails without a word on another c
   answer();
   await settle();
 
-  expect(popup(root).querySelector("[role=alert]")).toBeNull();
+  expect(list(root).querySelector("[role=alert]")).toBeNull();
 });
 
 /** Two open and two ticked, with two labels among them. */
@@ -650,49 +810,44 @@ const MIXED: CheckItem[] = [
   { ...item(4, "four", true), label: "bug" },
 ];
 
-test("All, To do and Done show their items, and the row still counts the whole list", async () => {
+test("All, To do and Done show their items, and the card still counts the whole list", async () => {
   const root = await openList(
-    checklistCore([item(1, "a"), item(2, "b", true)]),
+    checklistCore([tagged(1, "a"), tagged(2, "b", true)]),
   );
-  expect(filters(root)).toEqual(["[All 2]", "To do 1", "Done 1"]);
+  expect(shows(root)).toEqual(["[All 2]", "To do 1", "Done 1"]);
 
   await pick(root, "To do");
-  expect(filters(root)).toEqual(["All 2", "[To do 1]", "Done 1"]);
+  expect(shows(root)).toEqual(["All 2", "[To do 1]", "Done 1"]);
   expect(texts(root)).toEqual(["a"]);
   await pick(root, "Done");
   expect(texts(root)).toEqual(["b"]);
 
-  expect(rowSays(root)).toBe("1 of 2");
-  expect(popup(root).textContent).toContain("1 of 2 ticked");
-  const group = popup(root).querySelector("[role=group]");
+  expect(count(root)).toBe("1 of 2");
+  const group = list(root).querySelector("[role=group]");
   expect(group?.getAttribute("aria-label")).toBe("Show");
 });
 
 test("the choice stays for every list while Cerberus runs, and an empty list shows none", async () => {
-  const core = checklistCore([item(1, "a"), item(2, "b", true)]);
+  const core = checklistCore([tagged(1, "a"), tagged(2, "b", true)]);
   const root = await openList(core);
   await pick(root, "Done");
-  press("Escape");
-  await settle();
 
   await open(root, "coder");
-  checkRow(root)?.click();
-  await settle();
-  expect(popup(root).querySelector(".check-filters")).toBeNull();
-  await core.byClaude([item(7, "open"), item(8, "ticked", true)], 4);
+  expect(list(root).querySelector(".check-filters")).toBeNull();
+  await core.byClaude([tagged(7, "open"), tagged(8, "ticked", true)], 4);
 
-  expect(filters(root)).toEqual(["All 2", "To do 1", "[Done 1]"]);
+  expect(shows(root)).toEqual(["All 2", "To do 1", "[Done 1]"]);
   expect(texts(root)).toEqual(["ticked"]);
 });
 
 test("with nothing to show it says so with the other count", async () => {
-  const core = checklistCore([item(1, "a", true), item(2, "b", true)]);
+  const core = checklistCore([tagged(1, "a", true), tagged(2, "b", true)]);
   const root = await openList(core);
   await pick(root, "To do");
-  const said = () => popup(root).querySelector(".note")?.textContent;
+  const said = () => list(root).querySelector(".note")?.textContent;
   expect(said()).toBe("Nothing left to do. 2 done.");
 
-  await core.byClaude([{ ...item(1, "a"), label: "bug" }, item(2, "b")]);
+  await core.byClaude([{ ...item(1, "a"), label: "bug" }, tagged(2, "b")]);
   await pick(root, "Done");
   expect(said()).toBe("Nothing done yet. 2 to do.");
   await pick(root, "bug");
@@ -700,7 +855,7 @@ test("with nothing to show it says so with the other count", async () => {
 });
 
 test("an item ticked under To do goes at once, and the focus to the next one", async () => {
-  const core = checklistCore([item(1, "a"), item(2, "b"), item(3, "c")]);
+  const core = checklistCore([tagged(1, "a"), tagged(2, "b"), tagged(3, "c")]);
   const root = await openList(core);
   await pick(root, "To do");
 
@@ -716,20 +871,20 @@ test("an item ticked under To do goes at once, and the focus to the next one", a
   box(root, 1)?.click();
   await settle();
   expect(document.activeElement).toBe(
-    popup(root).querySelector(".check-add input"),
+    list(root).querySelector(".check-add input"),
   );
 });
 
 test("an item being edited stays while Claude ticks it, until the edit ends", async () => {
-  const core = checklistCore([item(1, "a"), item(2, "b"), item(3, "c")]);
+  const core = checklistCore([tagged(1, "a"), tagged(2, "b"), tagged(3, "c")]);
   const root = await openList(core);
   await pick(root, "To do");
-  click(popup(root), "Edit b");
+  click(list(root), "Edit b");
   await settle();
   const typing = editor(root);
   await type(typing, "b!");
 
-  await core.byClaude([item(1, "a"), item(2, "b", true), item(3, "c")]);
+  await core.byClaude([tagged(1, "a"), tagged(2, "b", true), tagged(3, "c")]);
   expect(editor(root)).toBe(typing);
   expect(document.activeElement).toBe(typing);
 
@@ -740,41 +895,41 @@ test("an item being edited stays while Claude ticks it, until the edit ends", as
     text: "b!",
   });
   expect(texts(root)).toEqual(["a", "c"]);
-  expect(document.activeElement).toBe(button(popup(root), "Edit c"));
+  expect(document.activeElement).toBe(button(list(root), "Edit c"));
 });
 
 test("an item added under Done is seen under To do", async () => {
-  const core = checklistCore([item(1, "a", true)]);
+  const core = checklistCore([tagged(1, "a", true)]);
   const root = await openList(core);
   await pick(root, "Done");
   core.refuse("not saved");
   await addItem(root, "new");
-  expect(filters(root)).toContain("[Done 1]");
+  expect(shows(root)).toContain("[Done 1]");
 
   core.refuse(undefined);
   await addItem(root, "new");
-  expect(filters(root)).toEqual(["All 2", "[To do 1]", "Done 1"]);
+  expect(shows(root)).toEqual(["All 2", "[To do 1]", "Done 1"]);
   expect(texts(root)).toEqual(["new"]);
 
   await pick(root, "All");
   await addItem(root, "more");
-  expect(filters(root)).toContain("[All 3]");
+  expect(shows(root)).toContain("[All 3]");
 });
 
 test("a move while filtered keeps the hidden items in their order", async () => {
-  const hidden = (id: number) => item(id, `hidden ${String(id)}`, true);
+  const hidden = (id: number) => tagged(id, `hidden ${String(id)}`, true);
   const core = checklistCore([
     hidden(1),
-    item(2, "a"),
+    tagged(2, "a"),
     hidden(3),
-    item(4, "b"),
+    tagged(4, "b"),
     hidden(5),
-    item(6, "c"),
+    tagged(6, "c"),
     hidden(7),
   ]);
   const root = await openList(core);
   await pick(root, "To do");
-  const grip = (name: string) => button(popup(root), `Move ${name}`);
+  const grip = (name: string) => button(list(root), `Move ${name}`);
   const alt = { altKey: true };
 
   await key(grip("c"), "ArrowUp", alt);
@@ -805,7 +960,7 @@ test("clearing says how many and takes the ticked ones that are out of view too"
   const root = await openList(core);
   await pick(root, "To do");
 
-  click(popup(root), "Clear 2 ticked");
+  click(list(root), "Clear 2 ticked");
   await settle();
 
   expect(core.changes.at(-1)?.change).toEqual({ kind: "clear", ids: [2, 4] });
@@ -814,7 +969,12 @@ test("clearing says how many and takes the ticked ones that are out of view too"
 test("labels in use are filters of their own, one at a time and together with the others", async () => {
   const core = checklistCore(MIXED);
   const root = await openList(core);
-  expect(texts(root)).toEqual(["one bug", "two", "three to test", "four bug"]);
+  expect(labelled(root)).toEqual([
+    "one bug",
+    "two",
+    "three to test",
+    "four bug",
+  ]);
   expect(filters(root)).toEqual([
     "[All 4]",
     "To do 2",
@@ -824,9 +984,9 @@ test("labels in use are filters of their own, one at a time and together with th
   ]);
 
   await pick(root, "bug");
-  expect(texts(root)).toEqual(["one bug", "four bug"]);
+  expect(labelled(root)).toEqual(["one bug", "four bug"]);
   await pick(root, "To do");
-  expect(texts(root)).toEqual(["one bug"]);
+  expect(labelled(root)).toEqual(["one bug"]);
   // Each number is what a press would show.
   expect(filters(root)).toEqual([
     "All 2",
@@ -836,9 +996,9 @@ test("labels in use are filters of their own, one at a time and together with th
     "to test 1",
   ]);
   await pick(root, "to test");
-  expect(texts(root)).toEqual(["three to test"]);
+  expect(labelled(root)).toEqual(["three to test"]);
   await pick(root, "to test");
-  expect(texts(root)).toEqual(["one bug", "three to test"]);
+  expect(labelled(root)).toEqual(["one bug", "three to test"]);
 });
 
 test("a chosen label goes to what is added, and is dropped with its last item", async () => {
@@ -871,9 +1031,9 @@ test("a label is given, changed and taken off where the item is edited", async (
   const core = checklistCore(MIXED);
   const root = await openList(core);
   const edit = async (name: string, label: string, text?: string) => {
-    click(popup(root), `Edit ${name}`);
+    click(list(root), `Edit ${name}`);
     await settle();
-    const input = popup(root).querySelector<HTMLInputElement>(
+    const input = list(root).querySelector<HTMLInputElement>(
       "input[aria-label=Label]",
     );
     if (!input) throw new Error("no label field");
@@ -894,7 +1054,7 @@ test("a label is given, changed and taken off where the item is edited", async (
     text: "uno",
     label: "",
   });
-  expect(texts(root)).toEqual([
+  expect(labelled(root)).toEqual([
     "uno",
     "two question",
     "three to test",
@@ -906,19 +1066,14 @@ test("a label is given, changed and taken off where the item is edited", async (
 test("with only the label edited, words Claude wrote meanwhile stay", async () => {
   const core = checklistCore([item(1, "a")]);
   const root = await openList(core);
-  click(popup(root), "Edit a");
+  click(list(root), "Edit a");
   await settle();
-  const input = popup(root).querySelector<HTMLInputElement>(
+  const input = list(root).querySelector<HTMLInputElement>(
     "input[aria-label=Label]",
   );
   if (!input) throw new Error("no label field");
   await type(input, "bug");
   await core.byClaude([item(1, "Claude's words")]);
-  press("Escape");
-  await settle();
-  // A touched label is typed text too, so closing asks first.
-  click(popup(root), "Keep editing");
-  await settle();
 
   await key(input, "Enter");
 
@@ -929,7 +1084,7 @@ test("with only the label edited, words Claude wrote meanwhile stay", async () =
 
 test("an item that is saved late leaves a filter chosen since, and another chat's list, as they are", async () => {
   for (const other of [false, true]) {
-    const core = checklistCore([item(1, "a", true)]);
+    const core = checklistCore([tagged(1, "a", true)]);
     const root = await openList(core);
     let written: () => void = () => undefined;
     core.hold(
@@ -939,16 +1094,520 @@ test("an item that is saved late leaves a filter chosen since, and another chat'
     );
     await pick(root, other ? "Done" : "All");
     await addItem(root, "new");
-    if (other) await core.otherChat([item(5, "b", true)]);
+    if (other) await core.otherChat([tagged(5, "b", true)]);
     else await pick(root, "Done");
 
     written();
     await settle();
     await settle();
 
-    const chosen = filters(root).find((f) => f.startsWith("["));
+    const chosen = shows(root).find((f) => f.startsWith("["));
     expect(chosen, `another chat: ${String(other)}`).toContain("Done");
     await pick(root, "All");
     await cleanup();
   }
+});
+
+function notes(root: HTMLElement): HTMLTextAreaElement {
+  const found = cardOf(root, "notes")?.querySelector("textarea");
+  if (!found) throw new Error("no notes field");
+  return found;
+}
+
+/** Closing or reopening a tab takes several calls to the core. */
+async function settleAll(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await settle();
+}
+
+/** Opens the planner on a clock that only `saved` moves on. */
+async function openNotes(core: ReturnType<typeof checklistCore>) {
+  const root = await openList(core);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  return root;
+}
+
+/** Past the pause after which typed notes are saved. */
+async function saved(): Promise<void> {
+  vi.advanceTimersByTime(450);
+  await settle();
+}
+
+/** A slow save, and what ends it. */
+function slow(core: ReturnType<typeof checklistCore>): () => Promise<void> {
+  let done: () => void = () => undefined;
+  core.hold(
+    new Promise((resolve) => {
+      done = resolve;
+    }),
+  );
+  return async () => {
+    done();
+    await settle();
+  };
+}
+
+/** The words of the newer notes on offer. */
+const offered = (root: HTMLElement) =>
+  cardOf(root, "notes")?.querySelector("pre")?.textContent;
+
+test("notes are saved while they are typed, once the typing pauses", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  expect(notes(root).placeholder).toBe(
+    "Notes for this chat. Claude gets them again after each compaction.",
+  );
+
+  await type(notes(root), "- cents");
+  await type(notes(root), "- cents everywhere");
+  expect(core.written).toEqual([]);
+  await saved();
+  await type(notes(root), "- cents everywhere\n- no");
+  await saved();
+
+  expect(core.written).toEqual([
+    "- cents everywhere",
+    "- cents everywhere\n- no",
+  ]);
+  expect(offered(root)).toBeUndefined();
+});
+
+test("Claude's notes show at once while the user isn't typing there", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  expect(notes(root).value).toBe("one");
+
+  await core.notesByClaude("one\ntwo");
+
+  expect(notes(root).value).toBe("one\ntwo");
+  expect(offered(root)).toBeUndefined();
+});
+
+test("while the user types, Claude's notes are offered and nobody's words go", async () => {
+  for (const mine of [true, false]) {
+    const core = checklistCore([], { notes: "one" });
+    const root = await openNotes(core);
+    notes(root).focus();
+    await type(notes(root), "one and mine");
+
+    await core.notesByClaude("one and Claude's");
+    await saved();
+
+    expect(notes(root).value).toBe("one and mine");
+    expect(offered(root)).toBe("one and Claude's");
+    expect(core.written).toEqual([]);
+
+    click(root, mine ? "Keep mine" : "Use these");
+    await settle();
+    const left = mine ? "one and mine" : "one and Claude's";
+    expect(notes(root).value).toBe(left);
+    expect(core.written).toEqual(mine ? [left] : []);
+    expect(offered(root)).toBeUndefined();
+    vi.useRealTimers();
+    await cleanup();
+  }
+});
+
+test("what is typed while notes are being saved is saved next, and is no clash", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+  await done();
+  expect(offered(root)).toBeUndefined();
+  await saved();
+
+  expect(core.written).toEqual(["a", "a b"]);
+  expect(notes(root).value).toBe("a b");
+});
+
+test("leaving the tab saves the notes at once, and what can't be saved is there again", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  await type(notes(root), "quick");
+  await open(root, "coder");
+  expect(core.written).toEqual(["quick"]);
+  expect(notes(root).value).toBe("");
+
+  await open(root, "planner");
+  core.refuse("This could not be saved: disk full.");
+  await type(notes(root), "quick and lost?");
+  await open(root, "coder");
+  await open(root, "planner");
+  expect(notes(root).value).toBe("quick and lost?");
+  await saved();
+  expect(cardOf(root, "notes")?.textContent).toContain("disk full");
+
+  core.refuse(undefined);
+  notes(root).dispatchEvent(new Event("blur"));
+  await settle();
+  expect(core.written).toEqual(["quick", "quick and lost?"]);
+  expect(cardOf(root, "notes")?.querySelector("[role=alert]")).toBeNull();
+});
+
+test("notes that are too long say by how much and wait in the field", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+
+  await type(notes(root), "é".repeat(4003));
+  await saved();
+  expect(core.written).toEqual([]);
+  expect(cardOf(root, "notes")?.textContent).toContain("3 too many");
+
+  await type(notes(root), "é".repeat(4000));
+  await saved();
+  expect(core.written).toHaveLength(1);
+});
+
+test("after /clear the field shows the new chat's notes, and typed words are not lost to it", async () => {
+  const core = checklistCore([], { notes: "old" });
+  const root = await openNotes(core);
+  await core.otherChat([]);
+  expect(notes(root).value).toBe("");
+
+  await type(notes(root), "for the new one");
+  await core.otherChat([], true, "a third chat's");
+  expect(notes(root).value).toBe("for the new one");
+  expect(offered(root)).toBe("a third chat's");
+});
+
+test("words typed for a chat the tab has left are saved to no other one unless the user says so", async () => {
+  for (const mine of [true, false]) {
+    const core = checklistCore([]);
+    const root = await openNotes(core);
+    await type(notes(root), "for the first chat");
+    // Both have no notes, so nothing but the list tells them apart.
+    await core.otherChat([]);
+    await saved();
+    await open(root, "coder");
+    await open(root, "planner");
+    await saved();
+
+    expect(core.written).toEqual([]);
+    expect(notes(root).value).toBe("for the first chat");
+    expect(cardOf(root, "notes")?.textContent).toContain(
+      "went on to another chat before your text was saved",
+    );
+    expect(offered(root)).toBe("(empty)");
+
+    click(root, mine ? "Keep mine" : "Use these");
+    await settle();
+    expect(core.written).toEqual(mine ? ["for the first chat"] : []);
+    expect(notes(root).value).toBe(mine ? "for the first chat" : "");
+    expect(offered(root)).toBeUndefined();
+    vi.useRealTimers();
+    await cleanup();
+  }
+});
+
+test("a chat that changes while its notes are being saved leaves them with the first one", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+  await core.otherChat([], true, "the second's");
+  await done();
+  await saved();
+
+  expect(core.written).toEqual(["a"]);
+  expect(notes(root).value).toBe("a b");
+  expect(offered(root)).toBe("the second's");
+});
+
+test("a save that ends after the card is gone and back is no clash, and what was typed since follows", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+  await open(root, "coder");
+  await open(root, "planner");
+  expect(notes(root).value).toBe("a b");
+  await done();
+  expect(offered(root)).toBeUndefined();
+  await saved();
+
+  expect(core.written).toEqual(["a", "a b"]);
+  expect(notes(root).value).toBe("a b");
+});
+
+test("a choice not made yet is asked again after another tab, and nothing is saved before it", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  await core.notesByClaude("");
+  // Back to the words it started from, which are not saved any more.
+  await type(notes(root), "one");
+
+  await open(root, "coder");
+  await open(root, "planner");
+  expect(offered(root)).toBe("(empty)");
+  await saved();
+  expect(notes(root).value).toBe("one");
+  expect(core.written).toEqual([]);
+
+  click(root, "Keep mine");
+  await settle();
+  expect(core.written).toEqual(["one"]);
+  expect(offered(root)).toBeUndefined();
+});
+
+test("Keep mine saves the user's words also when they are the ones from before Claude's", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  await core.notesByClaude("Claude's");
+  await type(notes(root), "one");
+
+  click(root, "Keep mine");
+  await settle();
+
+  expect(core.written).toEqual(["one"]);
+  expect(notes(root).value).toBe("one");
+});
+
+test("a tab closed right after a word tells the core so once the word is saved", async () => {
+  const core = checklistCore([]);
+  const order: string[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    notes_change: async (args: unknown) => {
+      const version = await core.core.notes_change(args);
+      order.push("notes");
+      return version;
+    },
+    tree_save: () => {
+      order.push("tabs");
+    },
+  });
+  await open(root, "planner");
+  order.length = 0;
+  const done = slow(core);
+  await type(notes(root), "last words");
+
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settle();
+  await settle();
+  expect(cardOf(root, "notes")?.textContent).not.toContain("last words");
+  expect(order).toEqual([]);
+  await done();
+
+  expect(core.written).toEqual(["last words"]);
+  expect(order).toEqual(["notes", "tabs"]);
+});
+
+test("a tab closed while a save runs is gone only once the words typed since are saved too", async () => {
+  const core = checklistCore([]);
+  const saves: number[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    tree_save: () => {
+      saves.push(core.written.length);
+    },
+  });
+  await open(root, "planner");
+  saves.length = 0;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  const done = slow(core);
+  await type(notes(root), "a");
+  await saved();
+  await type(notes(root), "a b");
+
+  press("W", { ctrlKey: true, shiftKey: true });
+  await settle();
+  await done();
+
+  expect(core.written).toEqual(["a", "a b"]);
+  expect(saves).toEqual([2]);
+});
+
+test("a tab reopened after it closed with notes that couldn't be saved has them again", async () => {
+  const long = "x".repeat(4001);
+  for (const why of [
+    "too long",
+    "a failed save",
+    "a choice",
+    "a choice about the words it started from",
+    "another chat",
+  ]) {
+    const choice = why.startsWith("a choice");
+    const core = checklistCore([], { notes: "one" });
+    const root = await renderApp(() => PROFILES, {
+      ...core.core,
+      closed_tab_open_in: () => null,
+      tab_bring_back: async () => {
+        // The chat goes along, so its notes are the new tab's.
+        await emitEvent("checklist", {
+          tab: 8,
+          list: 1,
+          items: [],
+          notes: noted(choice ? "Claude's" : "one"),
+        });
+        return { kind: "here", ended: false };
+      },
+    });
+    await open(root, "planner");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    if (why === "a failed save") core.refuse("This could not be saved.");
+    let words = why === "too long" ? long : "one and mine";
+    await type(notes(root), words);
+    if (choice) await core.notesByClaude("Claude's");
+    if (why === "a choice about the words it started from") {
+      words = "one";
+      await type(notes(root), words);
+    }
+    // With the same notes, so only the chat tells them apart.
+    if (why === "another chat") await core.otherChat([], true, "one");
+    press("W", { ctrlKey: true, shiftKey: true });
+    await settleAll();
+    expect(core.written, why).toEqual([]);
+
+    core.refuse(undefined);
+    press("Z", { ctrlKey: true, shiftKey: true });
+    await settleAll();
+
+    expect(notes(root).value, why).toBe(words);
+    expect(offered(root), why).toBe(
+      choice ? "Claude's" : why === "another chat" ? "one" : undefined,
+    );
+    await saved();
+    expect(core.written, why).toEqual(why === "a failed save" ? [words] : []);
+    vi.useRealTimers();
+    await cleanup();
+  }
+});
+
+test("the core hears that what is typed is saved, so it can end the app", async () => {
+  const core = checklistCore([]);
+  const answers: unknown[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    typed_saved: (args: unknown) => {
+      answers.push([args, core.written.length]);
+    },
+  });
+  await open(root, "planner");
+  const done = slow(core);
+  await type(notes(root), "last words");
+
+  await emitEvent("save-typed", 7);
+  await settle();
+  expect(answers).toEqual([]);
+  await type(notes(root), "last words, and more");
+  await done();
+
+  expect(core.written).toEqual(["last words", "last words, and more"]);
+  expect(answers).toEqual([[{ save: 7 }, 2]]);
+});
+
+test("Claude taking its change back ends the question and saves the user's words", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  await core.notesByClaude("two");
+  await saved();
+  expect(offered(root)).toBe("two");
+
+  await core.notesByClaude("one");
+  expect(offered(root)).toBeUndefined();
+  await saved();
+
+  expect(core.written).toEqual(["mine"]);
+});
+
+test("the first word of a tab's core is no change of its empty notes", async () => {
+  const core = checklistCore([]);
+  const root = await openNotes(core);
+  await open(root, "coder");
+  await type(notes(root), "early");
+
+  await emitEvent("checklist", {
+    tab: 4,
+    list: 0,
+    items: [item(9, "an item")],
+    notes: noted(""),
+  });
+  await settle();
+
+  expect(list(root).textContent).toContain("an item");
+  expect(offered(root)).toBeUndefined();
+});
+
+test("with Project open, Session has a dot while the chat has notes or something left to do there", async () => {
+  const core = checklistCore([item(1, "one", true)]);
+  const root = await openList(core);
+  const dot = () => root.querySelector(".panel-dot");
+  click(root, "Project");
+  expect(dot()).toBeNull();
+
+  await core.byClaude([item(1, "one")]);
+  expect(dot()).not.toBeNull();
+  await core.byClaude([]);
+  expect(dot()).toBeNull();
+  await core.notesByClaude("- cents");
+  expect(dot()).not.toBeNull();
+});
+
+test("the dot on Session is told where it is pointed at, and goes while Session is open", async () => {
+  const root = await openList(checklistCore([item(1, "one")]));
+  const session = root.querySelector<HTMLElement>('[data-panel-tab="session"]');
+  const dot = () => session?.querySelector(".panel-dot");
+  expect(session?.getAttribute("aria-selected")).toBe("true");
+  expect(dot()).toBeNull();
+  expect(session?.title).toBe("What belongs to this chat (Alt+2)");
+
+  click(root, "Project");
+  const says = "This chat has notes or open items";
+  expect(dot()?.getAttribute("aria-label")).toBe(says);
+  expect(session?.title).toBe(`${says} (Alt+2)`);
+
+  session?.click();
+  expect(dot()).toBeNull();
+});
+
+test("with checklists off the notes say so too", async () => {
+  const root = await openList(checklistCore([], { off: "Off for a reason." }));
+
+  expect(cardOf(root, "notes")?.textContent).toContain("Off for a reason.");
+  expect(cardOf(root, "notes")?.querySelector("textarea")).toBeNull();
+});
+
+test("an Antigravity tab has both cards, and types notes its chat isn't given for the user to send", async () => {
+  const core = checklistCore([]);
+  const writes: string[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...core.core,
+    pty_write: (args: unknown) => {
+      writes.push(String(field(args, "data")));
+    },
+  });
+  await open(root, "gravity");
+  expect(notes(root).placeholder).toContain("Gemini gets them again");
+  expect(list(root).textContent).not.toContain("Claude");
+
+  const shown = { list: 1, items: [], notes: noted("- cents\n- euros") };
+  await emitEvent("checklist", { tab: 5, ...shown, byHand: false });
+  await settle();
+  expect(cardOf(root, "notes")?.textContent).not.toContain("Type into chat");
+  await emitEvent("checklist", { tab: 5, ...shown, byHand: true });
+  await settle();
+
+  expect(cardOf(root, "notes")?.textContent).toContain(
+    "Gemini doesn't get these by itself here.",
+  );
+  click(root, "Type into chat");
+  await settle();
+  expect(writes).toEqual([
+    "\x1b[200~Notes for this chat:\n- cents\n- euros\x1b[201~",
+  ]);
+
+  // What the field shows, also while it is still being saved.
+  await type(notes(root), "- pounds");
+  click(root, "Type into chat");
+  await settle();
+  expect(writes.at(-1)).toContain("\n- pounds\x1b[201~");
 });

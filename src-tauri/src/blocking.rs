@@ -59,7 +59,7 @@ mod tests {
         "set_menu_keys",
         "task_default_prompt",
         "task_worktree_defaults",
-        "window_close_now",
+        "typed_saved",
         "window_close_shown",
         "wrapper_failure",
     ];

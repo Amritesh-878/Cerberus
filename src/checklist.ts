@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
+import { createNotesEditor, type NotesEditor } from "./notesEditor";
 import type { TabId } from "./tree";
 
 export interface CheckItem {
@@ -13,7 +14,7 @@ export interface CheckItem {
   label?: string;
 }
 
-/** Which items the popup shows: all, the open ones or the ticked ones. */
+/** Which items the list shows: all, the open ones or the ticked ones. */
 export type CheckShow = "all" | "todo" | "done";
 
 /** One change about the items it names, never the whole list, so nothing Claude does meanwhile is lost. */
@@ -28,12 +29,54 @@ export type CheckChange =
   /** The items seen ticked. */
   | { kind: "clear"; ids: number[] };
 
-/** The list a tab shows. */
+export interface Notes {
+  text: string;
+  /** Names this exact text, for a change to say what it was made on. */
+  version: string;
+}
+
+const NO_NOTES: Notes = { text: "", version: "" };
+
+/** What a tab's chat has: its checklist and its notes. */
 interface ShownList {
-  /** Another number once the tab shows another chat's list. */
+  /** Another number once the tab shows another chat's. */
   list: number;
   items: CheckItem[];
+  notes?: Notes;
+  /** The chat doesn't get the notes by itself, so the user types them in. */
+  byHand?: boolean;
 }
+
+/** What is typed in one tab's checklist. It outlives the card, so a change under way ends in the fields it came from. */
+function createCheckDraft() {
+  const [adding, setAdding] = createSignal("");
+  const [editing, setEditing] = createSignal<{
+    item: CheckItem;
+    was: string;
+    wasLabel: string;
+  }>();
+  const [draft, setDraft] = createSignal("");
+  const [labelDraft, setLabelDraft] = createSignal("");
+  const [error, setError] = createSignal<string>();
+  return {
+    /** The list that `editing` is about. */
+    list: 0,
+    /** An add or an edit is on its way to the core. */
+    saving: false,
+    adding,
+    setAdding,
+    editing,
+    setEditing,
+    draft,
+    setDraft,
+    labelDraft,
+    setLabelDraft,
+    error,
+    setError,
+  };
+}
+
+export type CheckDraft = ReturnType<typeof createCheckDraft>;
 
 interface ChecklistsView {
   lists: Record<TabId, ShownList>;
@@ -52,9 +95,8 @@ export function changeChecklist(
   return invoke("checklist_change", { tab, list, change });
 }
 
-/** What the panel's row says at its end: "3 of 7". */
+/** What the card says at its end: "3 of 7". */
 export function checkCount(items: readonly CheckItem[]): string {
-  if (items.length === 0) return "Empty";
   const done = items.filter((item) => item.done).length;
   return `${String(done)} of ${String(items.length)}`;
 }
@@ -101,7 +143,7 @@ export function checkAfter(
   return at === -1 ? null : (rest[at + 1]?.id ?? null);
 }
 
-/** The checklist of each tab's chat, kept current from the core's `checklist` event. */
+/** The checklist and the notes of each tab's chat, kept current from the core's `checklist` event. */
 export function createChecklists() {
   const [view, setView] = createStore<ChecklistsView>({
     lists: {},
@@ -122,7 +164,8 @@ export function createChecklists() {
       return next;
     });
   };
-  const put = (tab: TabId, { list, items }: ShownList) => {
+  const put = (tab: TabId, shown: ShownList) => {
+    const { list, items, notes = NO_NOTES, byHand = false } = shown;
     const chosen = untrack(labels).get(tab);
     // Dropped for good, so it doesn't hide items again when the label comes back.
     if (
@@ -131,9 +174,13 @@ export function createChecklists() {
     )
       setLabel(tab, undefined);
     if (untrack(() => view.lists[tab]?.list) === list)
-      // By id, so a row and what is typed in it stay when another item changes.
-      setView("lists", tab, "items", reconcile(items, { key: "id" }));
-    else setView("lists", tab, { list, items });
+      batch(() => {
+        // By id, so a row and what is typed in it stay when another item changes.
+        setView("lists", tab, "items", reconcile(items, { key: "id" }));
+        setView("lists", tab, "notes", notes);
+        setView("lists", tab, "byHand", byHand);
+      });
+    else setView("lists", tab, { list, items, notes, byHand });
   };
   onMount(() => {
     // An event that lands first is newer than the view asked for, so it wins.
@@ -165,10 +212,63 @@ export function createChecklists() {
       });
     });
   });
+  const checkDrafts = new Map<TabId, CheckDraft>();
+  const notesEditors = new Map<TabId, NotesEditor>();
+  /** Those that a tab closed with words not saved, for when it is reopened. */
+  const closedEditors = new Map<TabId, NotesEditor>();
+  const notesSaves = new Set<Promise<void>>();
+  /** Once every save of notes under way has ended, well or not. */
+  const notesSaved = async (): Promise<void> => {
+    await Promise.all(notesSaves);
+  };
+  const notes = (tab: TabId): Notes => view.lists[tab]?.notes ?? NO_NOTES;
+  const list = (tab: TabId): number => view.lists[tab]?.list ?? 0;
+  const notesEditor = (tab: TabId): NotesEditor => {
+    const editor =
+      notesEditors.get(tab) ??
+      createNotesEditor(
+        tab,
+        // Read out here, since the store changes the notes it holds rather than giving new ones.
+        () => ({ list: list(tab), notes: { ...notes(tab) } }),
+        (saving) => {
+          notesSaves.add(saving);
+          void saving.then(() => notesSaves.delete(saving));
+        },
+      );
+    notesEditors.set(tab, editor);
+    return editor;
+  };
   return {
+    checkDraft: (tab: TabId): CheckDraft => {
+      const draft = checkDrafts.get(tab) ?? createCheckDraft();
+      checkDrafts.set(tab, draft);
+      return draft;
+    },
+    notesEditor,
+    notesSaved,
+    /** Saves at once what is typed in every tab's notes, and what is typed meanwhile. */
+    saveNotes: (): Promise<void> => {
+      for (const editor of notesEditors.values()) editor.saveAll();
+      return notesSaved();
+    },
+    /** Drops what was typed for a closed tab, but for notes that aren't saved. */
+    forget: (tab: TabId) => {
+      const editor = notesEditors.get(tab);
+      if (editor?.leftWords()) closedEditors.set(tab, editor);
+      checkDrafts.delete(tab);
+      notesEditors.delete(tab);
+    },
+    /** The closed tab is back as `tab`, and so are the notes it couldn't save. */
+    cameBack: (closed: TabId, tab: TabId) => {
+      const words = closedEditors.get(closed)?.leftWords();
+      closedEditors.delete(closed);
+      if (words) notesEditor(tab).bringBack(words);
+    },
+    notes,
+    byHand: (tab: TabId): boolean => view.lists[tab]?.byHand === true,
     items: (tab: TabId): readonly CheckItem[] => view.lists[tab]?.items ?? [],
     /** Which list that is, for a change to name; 0 is a new tab's first. */
-    list: (tab: TabId): number => view.lists[tab]?.list ?? 0,
+    list,
     show,
     setShow,
     label: (tab: TabId) => labels().get(tab)?.label,

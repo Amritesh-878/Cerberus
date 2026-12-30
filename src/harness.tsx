@@ -99,8 +99,11 @@ export const SAVED: Profiles = {
   revision: 0,
 };
 
+// Taken before a test fakes the clock, so waiting for the page still works under one.
+const tick = setTimeout;
+
 export async function settled(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => tick(resolve, 0));
 }
 
 export async function renderApp(

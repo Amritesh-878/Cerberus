@@ -18,6 +18,7 @@ use crate::bridge::wire::{
     Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
 };
 use crate::checklist::list::{MOST_ITEMS, MOST_LABEL, MOST_LABELS, MOST_TEXT};
+use crate::checklist::notes::{MOST_NOTES, NotesAsk, Rewrite};
 use crate::services::chat::{Action, MOST_LINES, Wanted};
 use crate::services::store::ServiceId;
 
@@ -28,29 +29,51 @@ const DEFAULT_WAIT_S: u64 = 600;
 
 pub const READ_CHECKLIST: &str = "read_checklist";
 pub const UPDATE_CHECKLIST: &str = "update_checklist";
+const READ_NOTES: &str = "read_notes";
+const UPDATE_NOTES: &str = "update_notes";
+pub const NOTE_TOOLS: [&str; 2] = [READ_NOTES, UPDATE_NOTES];
+/// The helper's argument in an Antigravity chat, which has nothing of Cerberus's but its notes.
+pub const NOTES_ONLY: &str = "--notes";
 const READ_SERVICES: &str = "read_services";
 const CONTROL_SERVICE: &str = "control_service";
 const ADD_SERVICE: &str = "add_service";
 
 const CHECKLIST: &str = "Cerberus runs this chat in a tab, and this chat has a checklist that the user can open beside it and edit too. It stays with this chat, also after a restart or in another tab. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
 
+const NOTES: &str = "The chat has session notes, a short text that the user can write too. You get them again after each compaction and when the chat is resumed, so they are the place for what must not be forgotten: rules the user sets for this chat, decisions, how to run something here. Write one down with update_notes when the user asks, or when you learn something the rest of the chat depends on.";
+
 const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
 
-fn instructions(messages: bool) -> String {
-    if messages {
-        format!("{CHECKLIST} {MESSAGES}")
-    } else {
-        CHECKLIST.to_owned()
+/// What a chat has of Cerberus.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Offer {
+    Notes,
+    /// Its checklist, notes and services.
+    #[default]
+    Own,
+    /// Those, and messages to other tabs.
+    Messages,
+}
+
+fn instructions(offer: Offer) -> String {
+    match offer {
+        Offer::Notes => format!("Cerberus runs this chat in a tab. {NOTES}"),
+        Offer::Own => format!("{CHECKLIST} {NOTES}"),
+        Offer::Messages => format!("{CHECKLIST} {NOTES} {MESSAGES}"),
     }
 }
 
-fn tools(messages: bool) -> Vec<Value> {
-    let mut tools = if messages {
+fn tools(offer: Offer) -> Vec<Value> {
+    if offer == Offer::Notes {
+        return note_tools();
+    }
+    let mut tools = if offer == Offer::Messages {
         message_tools()
     } else {
         Vec::new()
     };
     tools.extend(checklist_tools());
+    tools.extend(note_tools());
     tools.extend(service_tools());
     tools
 }
@@ -111,6 +134,31 @@ fn checklist_tools() -> Vec<Value> {
                     },
                     "remove": numbers("take off the list")
                 },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        }),
+    ]
+}
+
+fn note_tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": READ_NOTES,
+            "description": "Read this chat's session notes and their version. You get them without asking after a compaction, at a resume and when the user changed them, so call this mainly before an update.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true }
+        }),
+        json!({
+            "name": UPDATE_NOTES,
+            "description": "Rewrite this chat's session notes: what has to outlive a compaction, such as a rule the user set for this chat, a decision or a command that works here. Keep them short, a line each, and never copy files or logs into them. The text replaces all of them, so keep what still holds, the user's words above all.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "description": format!("All of the notes, at most {MOST_NOTES} characters. Empty clears them.") },
+                    "version": { "type": "string", "description": "The version of the notes you started from. Leave it out only while there are none." }
+                },
+                "required": ["text"],
                 "additionalProperties": false
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
@@ -229,8 +277,7 @@ pub struct Env {
     pub socket: Option<String>,
     pub child_token: Option<String>,
     pub config_dir: Option<PathBuf>,
-    /// Without it the chat gets only its checklist and services.
-    pub messages: bool,
+    pub offer: Offer,
 }
 
 impl Env {
@@ -244,19 +291,30 @@ impl Env {
             config_dir: var("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
                 .or_else(|| dirs::home_dir().map(|home| home.join(".claude"))),
-            messages: var(MESSAGES_VAR).is_some(),
+            offer: if std::env::args().any(|arg| arg == NOTES_ONLY) {
+                Offer::Notes
+            } else if var(MESSAGES_VAR).is_some() {
+                Offer::Messages
+            } else {
+                Offer::Own
+            },
         }
     }
 
     fn messaging(&self) -> bool {
         self.socket.is_some() && self.child_token.is_some()
     }
+
+    /// The chat the tab is in right now, which its own session file names as soon as a `/resume` or `/clear`.
+    fn session(&self) -> Option<String> {
+        inbox::find_session(self.config_dir.as_deref()?, self.socket.as_deref()?)?.session_id
+    }
 }
 
 /// One ask per connection to the app's bridge.
-struct Client {
-    name: String,
-    token: String,
+pub struct Client {
+    pub name: String,
+    pub token: String,
 }
 
 impl Client {
@@ -277,7 +335,7 @@ impl Client {
         out.flush()
     }
 
-    fn ask(&self, kind: AskKind) -> io::Result<Reply> {
+    pub fn ask(&self, kind: AskKind) -> io::Result<Reply> {
         let stream = self.connect()?;
         self.write_ask(&stream, kind)?;
         let mut line = String::new();
@@ -310,7 +368,7 @@ enum Step {
     Nothing,
 }
 
-fn step(message: &Value, messages: bool) -> Step {
+fn step(message: &Value, offer: Offer) -> Step {
     let id = message.get("id").cloned();
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let result = |id: Value, result: Value| {
@@ -325,12 +383,12 @@ fn step(message: &Value, messages: bool) -> Step {
                     "protocolVersion": asked.unwrap_or(PROTOCOL),
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "cerberus", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": instructions(messages)
+                    "instructions": instructions(offer)
                 }),
             )
         }
         (Some("ping"), Some(id)) => result(id, json!({})),
-        (Some("tools/list"), Some(id)) => result(id, json!({ "tools": tools(messages) })),
+        (Some("tools/list"), Some(id)) => result(id, json!({ "tools": tools(offer) })),
         (Some("tools/call"), Some(id)) => Step::Call {
             id,
             name: params
@@ -357,18 +415,25 @@ fn text_result(text: &str, is_error: bool) -> Value {
 
 fn call_tool(
     client: Option<&Client>,
-    messages: bool,
+    offer: Offer,
     call: String,
     name: &str,
     args: &Value,
+    session: impl FnOnce() -> Option<String>,
 ) -> Value {
+    if offer == Offer::Notes && !NOTE_TOOLS.contains(&name) {
+        return text_result(&format!("There is no tool named {name}."), true);
+    }
     if name == READ_CHECKLIST || name == UPDATE_CHECKLIST {
         return checklist(client, name, args);
+    }
+    if name == READ_NOTES || name == UPDATE_NOTES {
+        return notes(client, name, args, session);
     }
     if [READ_SERVICES, CONTROL_SERVICE, ADD_SERVICE].contains(&name) {
         return services(client, call, name, args);
     }
-    let client = client.filter(|_| messages);
+    let client = client.filter(|_| offer == Offer::Messages);
     let Some(client) = client else {
         return text_result(
             "Cerberus messages are off in this tab: it was not started by Cerberus with messages on.",
@@ -444,6 +509,50 @@ fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
         AskKind::UpdateChecklist { changes }
     };
     told(client, kind)
+}
+
+fn notes(
+    client: Option<&Client>,
+    name: &str,
+    args: &Value,
+    session: impl FnOnce() -> Option<String>,
+) -> Value {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Update {
+        text: String,
+        version: Option<String>,
+    }
+    let Some(client) = client else {
+        return text_result(
+            "This chat was not started by Cerberus, so it has no session notes.",
+            true,
+        );
+    };
+    if name == READ_NOTES {
+        let want = NotesAsk::Read;
+        return told(client, AskKind::Notes { want });
+    }
+    if args.to_string().len() > MOST_MESSAGE {
+        let reason = format!(
+            "That is too much. Nothing was changed. Notes are at most {MOST_NOTES} characters."
+        );
+        return text_result(&reason, true);
+    }
+    // Not the reader's own error, which would quote the text.
+    let Ok(Update { text, version }) = serde_json::from_value(args.clone()) else {
+        return text_result(
+            "update_notes could not read that. Nothing was changed. It takes text (all of the notes) and version (the one you started from).",
+            true,
+        );
+    };
+    let rewrite = Rewrite {
+        text,
+        version,
+        session: session(),
+    };
+    let want = NotesAsk::Rewrite { rewrite };
+    told(client, AskKind::Notes { want })
 }
 
 fn told(client: &Client, kind: AskKind) -> Value {
@@ -650,9 +759,9 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
     let env = Arc::new(env);
     // Call ids start over in each run, so the bridge sees them under this run's own tag.
     let run_tag = link::random_hex(8).unwrap_or_else(|_| std::process::id().to_string());
-    let messages = env.messages;
+    let offer = env.offer;
     // Without messages the app has no orders for this tab.
-    if let Some(client) = client.as_ref().filter(|_| messages) {
+    if let Some(client) = client.as_ref().filter(|_| offer == Offer::Messages) {
         let (client, env, run) = (Arc::clone(client), Arc::clone(&env), run_tag.clone());
         thread::spawn(move || {
             if let Err(e) = follow_orders(&client, &env, run) {
@@ -673,16 +782,22 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
             );
             continue;
         };
-        match step(&message, messages) {
+        match step(&message, offer) {
             Step::Reply(reply) => send(&out, &reply),
             Step::Call { id, name, args } => {
                 let key = id.to_string();
                 lock(&cancelled).insert(key.clone(), false);
                 let call = format!("{run_tag}:{key}");
-                let (out, client, cancelled) =
-                    (Arc::clone(&out), client.clone(), Arc::clone(&cancelled));
+                let (out, client, cancelled, env) = (
+                    Arc::clone(&out),
+                    client.clone(),
+                    Arc::clone(&cancelled),
+                    Arc::clone(&env),
+                );
                 thread::spawn(move || {
-                    let result = call_tool(client.as_deref(), messages, call, &name, &args);
+                    let result = call_tool(client.as_deref(), offer, call, &name, &args, || {
+                        env.session()
+                    });
                     // A cancelled request gets no response.
                     if lock(&cancelled).remove(&key) == Some(false) {
                         send(&out, &json!({"jsonrpc": "2.0", "id": id, "result": result}));
@@ -716,7 +831,7 @@ mod tests {
                 "jsonrpc": "2.0", "id": 0, "method": "initialize",
                 "params": { "protocolVersion": "2025-03-26", "capabilities": {} }
             }),
-            true,
+            Offer::Messages,
         ) else {
             panic!("no reply");
         };
@@ -734,7 +849,7 @@ mod tests {
     fn the_tools_are_the_message_ones_the_checklist_and_the_services() {
         let Step::Reply(reply) = step(
             &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
-            true,
+            Offer::Messages,
         ) else {
             panic!("no reply");
         };
@@ -754,6 +869,8 @@ mod tests {
                 "read_tab",
                 "read_checklist",
                 "update_checklist",
+                "read_notes",
+                "update_notes",
                 "read_services",
                 "control_service",
                 "add_service"
@@ -763,18 +880,29 @@ mod tests {
 
     #[test]
     fn with_messages_off_no_message_tool_is_offered_or_mentioned() {
-        let names: Vec<_> = tools(false).iter().map(|t| t["name"].clone()).collect();
+        let names: Vec<_> = tools(Offer::Own)
+            .iter()
+            .map(|t| t["name"].clone())
+            .collect();
         assert_eq!(
             names,
             [
                 "read_checklist",
                 "update_checklist",
+                "read_notes",
+                "update_notes",
                 "read_services",
                 "control_service",
                 "add_service"
             ]
         );
-        let said = instructions(false);
+        let notes: Vec<_> = tools(Offer::Notes)
+            .iter()
+            .map(|t| t["name"].clone())
+            .collect();
+        assert_eq!(notes, NOTE_TOOLS);
+        assert!(!instructions(Offer::Notes).contains("checklist"));
+        let said = instructions(Offer::Own);
         assert!(said.contains("read_checklist") && !said.contains("send_to_tab"));
         let client = Client {
             name: link::name_for("nobody-listens"),
@@ -783,10 +911,11 @@ mod tests {
 
         let refused = call_tool(
             Some(&client),
-            false,
+            Offer::Own,
             "1".to_owned(),
             "send_to_tab",
             &json!({"tab": "2", "message": "hi"}),
+            || None,
         );
 
         let text = refused["content"][0]["text"].as_str().unwrap();
@@ -795,7 +924,7 @@ mod tests {
 
     #[test]
     fn no_tool_for_the_tabs_own_things_takes_a_tab() {
-        for tool in tools(false) {
+        for tool in tools(Offer::Own) {
             assert!(tool["inputSchema"]["properties"].get("tab").is_none());
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
         }
@@ -860,7 +989,7 @@ mod tests {
             step(
                 &json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                 "params": {"name": "send_to_tab", "arguments": {"tab": "2", "message": "hi"}}}),
-                true
+                Offer::Messages
             ),
             Step::Call {
                 id: json!(4),
@@ -871,20 +1000,20 @@ mod tests {
         assert_eq!(
             step(
                 &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 4}}),
-                true
+                Offer::Messages
             ),
             Step::Cancel("4".to_owned())
         );
         assert_eq!(
             step(
                 &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-                true
+                Offer::Messages
             ),
             Step::Nothing
         );
         let Step::Reply(reply) = step(
             &json!({"jsonrpc": "2.0", "id": 9, "method": "resources/list"}),
-            true,
+            Offer::Messages,
         ) else {
             panic!("no reply");
         };
@@ -893,7 +1022,14 @@ mod tests {
 
     #[test]
     fn a_tab_not_started_by_cerberus_says_messages_are_off() {
-        let result = call_tool(None, true, "1".to_owned(), "send_to_tab", &json!({}));
+        let result = call_tool(
+            None,
+            Offer::Messages,
+            "1".to_owned(),
+            "send_to_tab",
+            &json!({}),
+            || None,
+        );
 
         assert_eq!(result["isError"], true);
         assert!(

@@ -1,16 +1,18 @@
 //! Live cards: each Claude tab's status line reports context and limits to the app over a pipe.
 
 pub mod agy;
+mod agy_notes;
 pub mod event;
 pub mod files;
 pub mod helper;
 mod hooks;
 mod meters;
+mod notes;
 #[cfg(test)]
 mod replay;
 pub mod settings;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod work;
 
 use std::collections::{BTreeMap, HashMap};
@@ -332,7 +334,10 @@ impl Live {
         );
         let hook = settings::hook_command(&core.helper, core.shell);
         let file = core.dir.join(format!("tab-{tab}.json"));
-        let written = settings::settings(command.as_deref(), &hook, theirs.as_ref());
+        let mut written = settings::settings(command.as_deref(), &hook, theirs.as_ref());
+        if let Some(hooks) = written["hooks"].as_object_mut() {
+            notes::add(hooks, &core.helper, core.shell);
+        }
         if let Err(e) = settings::write(&file, &written) {
             eprintln!("live: could not write tab {tab}'s settings: {e}");
             return None;
@@ -414,6 +419,32 @@ impl Live {
             && let Some(link) = core.state().links.get_mut(token)
         {
             link.agy = Some(hear);
+        }
+    }
+
+    /// `--settings=<file>` for a `claude` with live cards off, which still gets its notes.
+    pub fn notes_arg(&self) -> Option<String> {
+        let core = self.core.as_ref()?;
+        let file = core.dir.join("notes.json");
+        match settings::write(&file, &settings::notes_only(&core.helper, core.shell)) {
+            Ok(()) => Some(format!("--settings={}", file.display())),
+            Err(e) => {
+                eprintln!("live: could not write the settings for notes: {e}");
+                None
+            }
+        }
+    }
+
+    /// The folder an `agy` is started with to get its chat's notes; `None` when it can't be written.
+    pub fn agy_folder(&self, mcp: &Path) -> Option<PathBuf> {
+        let core = self.core.as_ref()?;
+        let folder = core.dir.join("antigravity");
+        match agy_notes::prepare(&folder, &core.helper, mcp) {
+            Ok(folder) => Some(folder),
+            Err(e) => {
+                eprintln!("live: could not write Antigravity's folder: {e}");
+                None
+            }
         }
     }
 

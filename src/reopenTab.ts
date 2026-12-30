@@ -20,7 +20,12 @@ type Reopened =
   | { kind: "openIn"; tab: TabId };
 
 /** Brings closed tabs back, the last one first. */
-export function createReopen(setup: AppSetup, tabs: Tabs) {
+export function createReopen(
+  setup: AppSetup,
+  tabs: Tabs,
+  /** Hears of a closed tab that is `tab` now, once the core gave it its chat. */
+  cameBack: (closed: TabId, tab: TabId) => void,
+) {
   const { tree, setTree, closedTabs } = tabs;
   const [failed, setFailed] = createSignal<string>();
 
@@ -97,6 +102,7 @@ export function createReopen(setup: AppSetup, tabs: Tabs) {
         tabs.markEnded(added, done.ended);
         tabs.letStart(added);
       });
+      cameBack(old, added);
     } catch (error) {
       if (id !== undefined) {
         undo(id, before);

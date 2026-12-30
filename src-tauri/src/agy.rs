@@ -12,8 +12,9 @@ const HELP_TIMEOUT: Duration = Duration::from_secs(3);
 /// A first start can wait on a virus scan or a cold disk, so one that said nothing is asked once more for this long.
 const SLOW_TIMEOUT: Duration = Duration::from_secs(12);
 
-/// Answers by file and modification time, since the help check starts the program.
-static HELP: Mutex<Option<HashMap<PathBuf, (SystemTime, String)>>> = Mutex::new(None);
+/// Answers by file, flag and modification time, since each check starts the program.
+static SAID: Mutex<Option<Said>> = Mutex::new(None);
+type Said = HashMap<(PathBuf, &'static str), (SystemTime, String)>;
 
 /// A folder whose name says it holds Antigravity's `agy`.
 pub fn names_it(dir: &Path) -> bool {
@@ -64,6 +65,26 @@ fn settings_within(agy: &Path, waits: [Duration; 2]) -> Settings {
     }
 }
 
+/// Before this, another folder could take the place of the tab's own as the one the chat works in.
+const FOLDERS_KEEP_THEIR_PLACE: [u32; 3] = [1, 5, 32];
+
+/// Whether it can be started with a folder of Cerberus's own beside the tab's.
+pub fn takes_folder(agy: &Path) -> bool {
+    said(agy, "--version", HELP_TIMEOUT)
+        .and_then(|text| version(&text))
+        .is_some_and(|version| version >= FOLDERS_KEEP_THEIR_PLACE)
+}
+
+/// `1.6.4` as numbers; anything else is unknown.
+fn version(text: &str) -> Option<[u32; 3]> {
+    let parts: Vec<u32> = text
+        .trim()
+        .split('.')
+        .map(|part| part.parse().ok())
+        .collect::<Option<_>>()?;
+    parts.try_into().ok()
+}
+
 /// Whether it has `conversations list`; one that did not answer counts as not.
 pub fn lists_chats(agy: &Path) -> bool {
     help(agy, HELP_TIMEOUT).is_some_and(|help| {
@@ -72,25 +93,46 @@ pub fn lists_chats(agy: &Path) -> bool {
     })
 }
 
-/// Its help text, asked for once per version of the file; `None` when it did not answer.
 fn help(agy: &Path, wait: Duration) -> Option<String> {
+    said(agy, "--help", wait)
+}
+
+/// What it says to `flag`, asked for once per version of the file; `None` when it did not answer.
+fn said(agy: &Path, flag: &'static str, wait: Duration) -> Option<String> {
     let modified = agy.metadata().and_then(|m| m.modified()).ok()?;
-    let mut known = HELP.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut known = SAID.lock().unwrap_or_else(PoisonError::into_inner);
     let known = known.get_or_insert_with(HashMap::new);
-    if let Some((at, help)) = known.get(agy)
+    if let Some((at, text)) = known.get(&(agy.to_path_buf(), flag))
         && *at == modified
     {
-        return Some(help.clone());
+        return Some(text.clone());
     }
     let mut command = crate::user_env::command(agy);
-    command.arg("--help");
+    command.arg(flag);
     let ran = crate::run::run_joined(command, wait).ok()?;
-    let help = String::from_utf8_lossy(&ran.stdout).into_owned();
-    if help.trim().is_empty() {
+    let text = String::from_utf8_lossy(&ran.stdout).into_owned();
+    if text.trim().is_empty() {
         return None;
     }
-    known.insert(agy.to_path_buf(), (modified, help.clone()));
-    Some(help)
+    known.insert((agy.to_path_buf(), flag), (modified, text.clone()));
+    Some(text)
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_given_from_the_version_that_keeps_the_tabs_own_first() {
+        let takes = |text: &str| version(text).is_some_and(|v| v >= FOLDERS_KEEP_THEIR_PLACE);
+
+        for new in ["1.5.32", "1.6.4\r\n", "2.0.0"] {
+            assert!(takes(new), "{new}");
+        }
+        for old in ["1.5.31", "1.4.99", "", "agy 1.6.4", "1.6"] {
+            assert!(!takes(old), "{old}");
+        }
+    }
 }
 
 #[cfg(test)]

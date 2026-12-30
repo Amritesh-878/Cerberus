@@ -108,6 +108,22 @@ describe("keys that are refused", () => {
     expect(shortcutFor({ ...q, ...ALT_GR }, "other", bound)).toBeUndefined();
   });
 
+  test("Alt with the number pad types a character on Windows, and is no shortcut there", () => {
+    const pad = press("Alt+1", { code: "Numpad1" });
+    expect(why(pad)).toContain("number pad");
+    expect(shortcutFor(pad, "other")).toBeUndefined();
+    expect(shortcutFor(press("Alt+1", { code: "Digit1" }), "other")).toBe(
+      "projectCards",
+    );
+    expect(shortcutFor(pad, "linux")).toBe("projectCards");
+  });
+
+  test("on a Mac, Option with a digit still types, and Cmd with it opens a tab of the panel", () => {
+    const at = { code: "Digit2" };
+    expect(shortcutFor(press("Option+@", at), "mac")).toBeUndefined();
+    expect(shortcutFor(press("Cmd+Option+@", at), "mac")).toBe("sessionCards");
+  });
+
   test("a modifier alone keeps waiting, and an unknown key is refused", () => {
     for (const key of ["Control", "Shift", "Alt", "AltGraph", "Meta"]) {
       expect(recordKeys(press(key), "other")).toEqual({ kind: "waiting" });
@@ -123,7 +139,10 @@ describe("keys that are refused", () => {
         // Saved as a change, it stays; a refused or doubled one would leave another action without keys.
         expect(holders(usual, b.keys, platform)).toEqual([b]);
         const mods = b.keys.split("+");
-        const got = recordKeys(press([...mods].join("+")), platform);
+        const digit = /^\d$/.exec(mods.at(-1) ?? "")?.[0];
+        // A Mac tells a digit held with Option only by its place.
+        const place = digit === undefined ? {} : { code: `Digit${digit}` };
+        const got = recordKeys(press([...mods].join("+"), place), platform);
         expect(got, b.keys).toMatchObject({ kind: "keys", keys: b.keys });
       }
     },

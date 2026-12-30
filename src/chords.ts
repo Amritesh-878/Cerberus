@@ -76,6 +76,16 @@ export function altGr(chord: KeyChord, platform: Platform): boolean {
   return platform !== "mac" && chord.getModifierState?.("AltGraph") === true;
 }
 
+/** Windows types a character by its number with Alt held, such as Alt+0150. */
+export function altCode(chord: KeyChord, platform: Platform): boolean {
+  return (
+    platform === "other" &&
+    chord.altKey &&
+    !chord.ctrlKey &&
+    chord.code?.startsWith("Numpad") === true
+  );
+}
+
 // Not for a letter whose capital is another key's, such as the Turkish dotless i.
 function capital(key: string): string {
   const upper = key.toUpperCase();

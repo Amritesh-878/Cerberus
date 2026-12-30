@@ -29,7 +29,7 @@ fn unlocked_uri(path: &Path) -> String {
 }
 
 // Forward only: a merged step is never edited, and each one runs once, in order.
-const MIGRATIONS: [&str; 7] = [
+const MIGRATIONS: [&str; 8] = [
     "
     CREATE TABLE projects (
         id INTEGER PRIMARY KEY,
@@ -76,6 +76,8 @@ const MIGRATIONS: [&str; 7] = [
         CHECK ((chat IS NULL) <> (tab IS NULL))
     );
 ",
+    // A chat's notes, beside its checklist since both are kept and let go together.
+    "ALTER TABLE checklists ADD COLUMN notes TEXT NOT NULL DEFAULT '';",
 ];
 
 /// A JSON column; a broken one makes the file corrupt, so it is set aside rather than half read.

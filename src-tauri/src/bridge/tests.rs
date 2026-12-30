@@ -17,7 +17,7 @@ use crate::bridge::adding::{AskedView, Verdict};
 use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
-use crate::bridge::mcp::{self, Env};
+use crate::bridge::mcp::{self, Env, Offer};
 #[cfg(windows)]
 use crate::bridge::wire::Written;
 use crate::bridge::wire::{
@@ -29,8 +29,10 @@ use crate::bridge::{
 };
 use crate::checklist::chat::Changes;
 use crate::checklist::list::{Change, Raw};
+use crate::checklist::notes::NotesAsk;
 use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
+use crate::live::helper;
 use crate::programs::ProgramChoice;
 use crate::saved::{Saved, TabId};
 use crate::services::chat::{Action, Added, Did, Told, Wanted};
@@ -142,6 +144,10 @@ impl Hooks for TestHooks {
         self.1.lists.changed_by_chat(tab, changes)
     }
 
+    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool) {
+        self.1.lists.notes(tab, ask)
+    }
+
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {
         self.1
             .services
@@ -201,7 +207,11 @@ impl Helper {
             socket: socket.map(str::to_owned),
             child_token: socket.map(|_| format!("child-{}", &ticket.token[..6])),
             config_dir: config_dir.map(Path::to_path_buf),
-            messages: env_of("CERBERUS_MESSAGES").is_some(),
+            offer: if env_of("CERBERUS_MESSAGES").is_some() {
+                Offer::Messages
+            } else {
+                Offer::Own
+            },
         };
         let (stdin_r, stdin) = io::pipe().unwrap();
         let (stdout_r, stdout_w) = io::pipe().unwrap();
@@ -1614,7 +1624,11 @@ fn bridge_test_helper() {
     let env = Env {
         bridge: var(BRIDGE_VAR),
         token: var(TOKEN_VAR),
-        messages: var(MESSAGES_VAR).is_some(),
+        offer: if var(MESSAGES_VAR).is_some() {
+            Offer::Messages
+        } else {
+            Offer::Own
+        },
         ..Env::default()
     };
     mcp::run(io::stdin().lock(), io::stdout(), env);
@@ -1714,6 +1728,10 @@ impl Hooks for HeldHooks {
         (String::new(), false)
     }
 
+    fn notes(&self, _tab: TabId, _ask: &NotesAsk) -> (String, bool) {
+        (String::new(), false)
+    }
+
     fn read_services(&self, _: TabId, _: Option<ServiceId>, _: Option<u32>) -> Told {
         (String::new(), false)
     }
@@ -1803,6 +1821,152 @@ fn a_chat_reads_and_changes_only_its_own_tabs_checklist() {
     world.helper(2).call("read_checklist", &json!({}));
     let (text, _) = world.helper(2).result();
     assert!(text.ends_with("1 [ ] FAKE-SECRET of tab 2"), "{text}");
+}
+
+/// What Claude Code gets from the hook of this tab's `claude`, started with or without its argument.
+fn hooked(ticket: &Ticket, args: &[&str], event: &str) -> String {
+    let input = json!({"hook_event_name": event, "session_id": "a-new-chat", "prompt": "hi"});
+    ran(ticket, args, &input)
+}
+
+/// What the live helper prints for this input in the tab.
+fn ran(ticket: &Ticket, args: &[&str], input: &Value) -> String {
+    let var = |name: &str| {
+        let found = ticket.env.iter().find(|(n, _)| *n == name);
+        found.map(|(_, value)| value.clone())
+    };
+    let env = helper::Env {
+        pipe: None,
+        token: None,
+        messages: false,
+        bridge: var(BRIDGE_VAR),
+        bridge_token: var(TOKEN_VAR),
+    };
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    let mut out = Vec::new();
+    helper::run(&args, input.to_string().as_bytes(), &mut out, &env);
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn a_chats_hooks_give_it_only_its_own_tabs_notes() {
+    let mut world = World::new("2.1.317");
+    world
+        .helper(2)
+        .call("update_notes", &json!({"text": "FAKE-SECRET of tab 2"}));
+    assert!(world.helper(2).result().0.starts_with("Done."));
+    assert_eq!(
+        hooked(&world.tabs[&1].ticket, &["notes"], "SessionStart"),
+        ""
+    );
+
+    world
+        .helper(1)
+        .call("update_notes", &json!({"text": "- mine"}));
+    assert!(!world.helper(1).result().1);
+    for args in [&["notes"][..], &[]] {
+        let out = hooked(&world.tabs[&1].ticket, args, "SessionStart");
+        let out: Value = serde_json::from_str(&out).unwrap();
+        let given = &out["hookSpecificOutput"];
+        assert_eq!(given["hookEventName"], "SessionStart");
+        let text = given["additionalContext"].as_str().unwrap();
+        assert!(text.ends_with("\n- mine"), "{text}");
+    }
+    // It wrote them itself, so its next message brings nothing new.
+    let ticket = &world.tabs[&1].ticket;
+    assert_eq!(hooked(ticket, &["notes"], "UserPromptSubmit"), "");
+    assert_eq!(hooked(ticket, &["notes"], "Stop"), "");
+
+    // The call names a tab as another chat might try to, or leaves the version out.
+    for args in [json!({"text": "x", "tab": 2}), json!({"text": "x"})] {
+        world.helper(1).call("update_notes", &args);
+        assert!(world.helper(1).result().1);
+    }
+    world.helper(1).call("read_notes", &json!({}));
+    let (text, _) = world.helper(1).result();
+    assert!(text.contains("- mine") && !text.contains("FAKE"), "{text}");
+}
+
+#[test]
+fn a_helper_says_which_chat_it_is_in_so_the_notes_of_the_one_before_stay() {
+    let mut world = World::new("2.1.317");
+    let write = |world: &mut World| {
+        world
+            .helper(1)
+            .call("update_notes", &json!({"text": "- mine"}));
+        world.helper(1).result()
+    };
+
+    // The tab is still seen on the chat before the `/resume`.
+    world.peeks.lists.follow(1, Some("the-one-before"));
+    let (text, refused) = write(&mut world);
+    assert!(refused && text.contains("another chat"), "{text}");
+
+    world.peeks.lists.follow(1, Some("session-acc-a"));
+    assert!(!write(&mut world).1);
+}
+
+#[test]
+fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
+    let world = World::new("2.1.317");
+    let ticket = world.bridge.register_notes(5).unwrap();
+    let mut helper = Helper::start(&ticket, None, None);
+    helper.call("update_notes", &json!({"text": "- by Gemini"}));
+    assert!(!helper.result().1);
+    // Past what the helper offers, as any program the chat starts could.
+    for tool in ["update_checklist", "read_services"] {
+        helper.call(tool, &json!({}));
+        assert!(helper.result().1, "{tool}");
+    }
+
+    let ask = |more: Value| {
+        let mut input = json!({"conversationId": "a-new-chat", "hookEventName": "PreInvocation"});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let out = ran(&ticket, &["agy-notes"], &input);
+        let out: Value = serde_json::from_str(&out).unwrap();
+        out["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    assert_eq!(ask(json!({})), None, "it wrote them itself");
+    assert_eq!(ask(json!({"lastUserInput": "/compact"})), None);
+    let again = ask(json!({"lastUserInput": "go on"})).unwrap();
+    assert!(again.ends_with("\n- by Gemini"), "{again}");
+    assert_eq!(ask(json!({})), None);
+
+    world.peeks.lists.lost(5);
+    assert!(ask(json!({})).is_some(), "after a compaction by itself");
+
+    let now = &world.peeks.lists.view().lists[&5];
+    let (list, version) = (now.list, now.notes.version.clone());
+    world
+        .peeks
+        .lists
+        .notes_by_user(5, list, "", &version)
+        .unwrap();
+    assert!(ask(json!({})).unwrap().contains("no longer hold"));
+    assert_eq!(ask(json!({})), None);
+}
+
+#[test]
+fn a_hook_with_no_cerberus_to_ask_says_nothing() {
+    let nobody = Ticket {
+        token: String::new(),
+        env: vec![
+            (BRIDGE_VAR, link::name_for("nobody-listens").into()),
+            (TOKEN_VAR, "x".into()),
+        ],
+    };
+
+    assert_eq!(hooked(&nobody, &["notes"], "SessionStart"), "");
+    let without = Ticket {
+        token: String::new(),
+        env: Vec::new(),
+    };
+    assert_eq!(hooked(&without, &["notes"], "SessionStart"), "");
 }
 
 #[test]

@@ -1,4 +1,5 @@
 import {
+  altCode,
   altGr,
   isFunctionKey,
   type KeyChord,
@@ -99,6 +100,8 @@ export type Shortcut =
   | "reopenTab"
   | "nextWaiting"
   | "panel"
+  | "projectCards"
+  | "sessionCards"
   | "findChat"
   | "sidebar"
   | "settings"
@@ -119,6 +122,9 @@ const OTHER_CHORDS: Chords = [
   ["reopenTab", "Ctrl+Shift+Z"],
   // Ctrl+B is Claude Code's background-task key, so the panel takes it only with Shift.
   ["panel", "Ctrl+Shift+B"],
+  // Claude Code has no use for these; shells take them as a repeat count.
+  ["projectCards", "Alt+1"],
+  ["sessionCards", "Alt+2"],
   // Ctrl+F stays with the terminal; the search takes it only with Shift.
   ["findChat", "Ctrl+Shift+F"],
   // Ctrl+E is the end of the line in Claude Code's input, so the sidebar takes it only with Shift.
@@ -141,6 +147,9 @@ const MAC_CHORDS: Chords = [
   ["closeTab", "Cmd+W"],
   ["reopenTab", "Cmd+Shift+T"],
   ["panel", "Cmd+Shift+B"],
+  // Not Option alone, which types @ and | with these digits on Spanish and Nordic keyboards.
+  ["projectCards", "Cmd+Option+1"],
+  ["sessionCards", "Cmd+Option+2"],
   ["findChat", "Cmd+Shift+F"],
   ["sidebar", "Cmd+Shift+E"],
   ["settings", "Cmd+,"],
@@ -174,6 +183,27 @@ export function moveStep(
   if (matches(chord, MOVE_UP, platform)) return -1;
   if (matches(chord, MOVE_DOWN, platform)) return 1;
   return undefined;
+}
+
+/** Alt+Left or Alt+Right (Option on macOS) on a focused card of the right panel takes it to the other tab. */
+export function sideStep(
+  chord: KeyChord,
+  platform: Platform = PLATFORM,
+): 1 | -1 | undefined {
+  if (matches(chord, "Alt+ArrowLeft", platform)) return -1;
+  if (matches(chord, "Alt+ArrowRight", platform)) return 1;
+  return undefined;
+}
+
+/** Those keys and the ones of `moveStep`, as a menu names them. */
+export function cardKeys(platform: Platform = PLATFORM) {
+  const alt = platform === "mac" ? "Option" : "Alt";
+  return {
+    up: `${alt}+Up`,
+    down: `${alt}+Down`,
+    left: `${alt}+Left`,
+    right: `${alt}+Right`,
+  };
 }
 
 function moveKeys(platform: Platform): readonly string[] {
@@ -402,6 +432,10 @@ export function recordKeys(
   if (altGr(chord, platform)) {
     return { kind: "refused", why: "AltGr is for typing characters." };
   }
+  if (altCode(chord, platform)) {
+    const why = "Alt with the number pad is for typing characters.";
+    return { kind: "refused", why };
+  }
   const key = keyName(chord, platform);
   if (!key) return { kind: "refused", why: "Cerberus can't read that key." };
   const keys: Keys = {
@@ -507,7 +541,7 @@ export function shortcutFor(
   platform: Platform = PLATFORM,
   bindings: readonly Binding[] = bindingsFor(undefined, platform),
 ): Shortcut | undefined {
-  if (altGr(chord, platform)) return undefined;
+  if (altGr(chord, platform) || altCode(chord, platform)) return undefined;
   const hits = bindings.filter((b) => matches(chord, b.keys, platform));
   return (hits.find((b) => b.keys !== b.usual) ?? hits[0])?.shortcut;
 }
@@ -559,6 +593,8 @@ const SHEET_ROWS: readonly (readonly [Shortcut, string])[] = [
   ["reopenTab", "Reopen closed tab"],
   ["nextWaiting", "Next chat waiting on you"],
   ["panel", "Right panel"],
+  ["projectCards", "Right panel: Project"],
+  ["sessionCards", "Right panel: Session"],
   ["findChat", "Search tabs and chats"],
   ["sidebar", "Sidebar"],
   ["settings", "Settings"],
@@ -583,7 +619,10 @@ export function shortcutSheet(
         keys: platform === "mac" ? ["Cmd+1", "Cmd+9"] : ["Ctrl+1", "Ctrl+9"],
       },
       { does: "Rename the focused tab or project", keys: [RENAME_KEY] },
-      { does: "Move the focused tab or project", keys: moveKeys(platform) },
+      {
+        does: "Move the focused tab, project or card",
+        keys: moveKeys(platform),
+      },
     ],
   };
   const claude: SheetSection = {

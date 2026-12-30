@@ -1,4 +1,4 @@
-//! The app's side of checklists: where they start, which chat each tab is on, what the page hears, and its commands.
+//! The app's side of checklists and notes: where they start, which chat each tab is on, what the page hears, and its commands.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -37,7 +37,10 @@ impl Host for AppHost {
     }
 
     fn saved_chats(&self) -> HashSet<String> {
-        self.saved.open_sessions(Cli::Claude).into_keys().collect()
+        [Cli::Claude, Cli::Agy]
+            .into_iter()
+            .flat_map(|cli| self.saved.open_sessions(cli).into_keys())
+            .collect()
     }
 
     fn has_file(&self, chat: &str) -> bool {
@@ -84,11 +87,17 @@ pub(super) fn start(
                 .tree
                 .tabs
                 .iter()
-                .map(|t| (t.id, saved.session_of(t.id, Cli::Claude)))
+                .map(|t| {
+                    let of = |cli| saved.session_of(t.id, cli);
+                    (t.id, of(Cli::Claude).or_else(|| of(Cli::Agy)))
+                })
                 .collect(),
         ),
     };
     let lists = Arc::new(Checklists::open(saved, old_file, &tabs, host));
+    for chat in saved.open_sessions(Cli::Agy).keys() {
+        lists.of_other(chat);
+    }
     // Weak, since the lists hold the saved tabs too and neither would ever close.
     let kept = Arc::downgrade(&lists);
     saved.when_on_disk(move |tabs| {
@@ -99,8 +108,10 @@ pub(super) fn start(
     let followed = Arc::downgrade(&lists);
     saved.when_chat_saved(move |tab, chat| {
         if let Some(lists) = followed.upgrade() {
-            let claude = chat.filter(|chat| chat.cli == Cli::Claude);
-            lists.follow(tab, claude.map(|chat| chat.id.as_str()));
+            if let Some(chat) = chat.filter(|chat| chat.cli != Cli::Claude) {
+                lists.of_other(&chat.id);
+            }
+            lists.follow(tab, chat.map(|chat| chat.id.as_str()));
         }
     });
     lists
@@ -109,6 +120,22 @@ pub(super) fn start(
 #[tauri::command]
 pub async fn checklists_view(app: AppHandle) -> View {
     blocking(move || app.state::<Arc<Checklists>>().view()).await
+}
+
+/// The version the notes have after it.
+#[tauri::command]
+pub async fn notes_change(
+    app: AppHandle,
+    tab: TabId,
+    list: ListNo,
+    text: String,
+    version: String,
+) -> Result<String, ChecklistError> {
+    blocking(move || {
+        app.state::<Arc<Checklists>>()
+            .notes_by_user(tab, list, &text, &version)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -610,3 +610,18 @@ fn a_stand_in_claude_typed_into_a_shell_tabs_terminal_is_matched() {
         ]
     );
 }
+
+#[test]
+fn only_a_wrapped_claude_in_a_linked_shell_gets_its_notes_by_itself() {
+    let started = |cli, wrapped| HandChat::Started {
+        cwd: None,
+        wrapped,
+        cli,
+    };
+
+    assert_eq!(started(Cli::Claude, true).gets_notes(true), Some(true));
+    assert_eq!(started(Cli::Claude, true).gets_notes(false), Some(false));
+    assert_eq!(started(Cli::Claude, false).gets_notes(true), Some(false));
+    assert_eq!(started(Cli::Agy, true).gets_notes(true), Some(false));
+    assert_eq!(HandChat::Kept.gets_notes(true), None);
+}

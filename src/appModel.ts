@@ -12,10 +12,11 @@ import { createAddDirQueue } from "./addDirQueue";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
+import { cardMenuOpen } from "./Cards";
 import { chatNamed } from "./chatNames";
 import { bigChatNote, chatSize } from "./chatFile";
 import { createChatInputs } from "./chatInput";
-import { checkCount, createChecklists } from "./checklist";
+import { createChecklists } from "./checklist";
 import { takeChat } from "./carry";
 import { createClosing } from "./closing";
 import type { Elsewhere } from "./chatSearch";
@@ -75,12 +76,14 @@ export function createAppModel() {
   const inputs = createChatInputs();
   const tabs = createTabs(setup, sidebar, inputs);
   const { shown, tabById, setAlert } = tabs;
-  const closing = createClosing(tabs);
-  const messaging = createMessaging();
   const checklists = createChecklists();
+  tabs.whenClosed(checklists.forget);
+  tabs.saveFirst(checklists.notesSaved);
+  const closing = createClosing(tabs, checklists.saveNotes);
+  const messaging = createMessaging();
   const stage = createStageState(setup, sidebar, tabs);
   const launch = createTabLaunch(setup, sidebar, tabs);
-  const reopening = createReopen(setup, tabs);
+  const reopening = createReopen(setup, tabs, checklists.cameBack);
   // A started task's prompt, typed once its chat is ready.
   const prefills = new Prefills();
   const limits = createLimitMoves(setup, tabs, prefills);
@@ -149,15 +152,14 @@ export function createAppModel() {
   const [sidebarMenu, setSidebarMenu] = createSignal(false);
   const [finding, setFinding] = createSignal(false);
 
-  // Only a saved Claude tab has a checklist: another program's chat can't reach it, and a setup tab's would be lost.
+  // Only a saved tab has a checklist and notes, since a setup tab's would be lost, and only one whose chat Cerberus follows.
   const hasChecklist = (id: TabId | undefined) => {
     const tab = id === undefined ? undefined : tabById(id);
-    return tab?.launch.program === "claude" && tab.projectId !== null;
+    const program = tab?.launch.program;
+    return (
+      (program === "claude" || program === "agy") && tab?.projectId != null
+    );
   };
-  const [checklistTab, setChecklistTab] = createSignal<TabId>();
-  // Gone with its tab.
-  const checklistOpen = () =>
-    hasChecklist(checklistTab()) ? checklistTab() : undefined;
 
   // The tab whose Edit environment dialog is open, and the tabs whose change is still being applied.
   const [editing, setEditing] = createSignal<TabId>();
@@ -191,7 +193,6 @@ export function createAppModel() {
   // One the user opened, or that asks something; the notice of a failed reopen waits for these.
   const dialogOpen = () =>
     editing() !== undefined ||
-    checklistOpen() !== undefined ||
     tasks.startingTask() !== undefined ||
     limits.moveFailed() !== undefined ||
     tasks.handoffFailed() !== undefined ||
@@ -204,6 +205,7 @@ export function createAppModel() {
   const menuOpen = () =>
     pillMenu() !== undefined ||
     linkMenu() !== undefined ||
+    cardMenuOpen() ||
     sidebarMenu() ||
     tabs.opening() !== undefined;
   // Only after the key that closed the last one is over, or that Escape would close the notice too.
@@ -316,6 +318,9 @@ export function createAppModel() {
       settingsActions.settings();
     } else if (shortcut === "panel") {
       if (!inSetup) setup.panel.toggle();
+    } else if (shortcut === "projectCards" || shortcut === "sessionCards") {
+      const tab = shortcut === "projectCards" ? "project" : "session";
+      if (!inSetup) setup.panel.showTab(tab);
     } else if (shortcut === "findChat") {
       if (!inSetup) setFinding((open) => !open);
     } else if (shortcut === "sidebar") {
@@ -405,15 +410,12 @@ export function createAppModel() {
     closing,
     messaging,
     checklists,
-    checklistOpen,
-    setChecklistOpen: setChecklistTab,
-    /** What the shown tab's Checklist row says at its end; none for a tab without one. */
-    checklistRow: () => {
+    /** Whether the shown tab's chat has a checklist and notes. */
+    listed: (): "no" | "coming" | "yes" => {
       const id = shown();
-      if (id === undefined || !hasChecklist(id)) return undefined;
-      return checklists.off() === null
-        ? checkCount(checklists.items(id))
-        : "Off";
+      if (id === undefined || !hasChecklist(id)) return "no";
+      // Words added before a closed tab's own arrive could leave those no room.
+      return tabs.comingBack().has(id) ? "coming" : "yes";
     },
     stage,
     launch,

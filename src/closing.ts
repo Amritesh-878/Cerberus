@@ -132,7 +132,11 @@ export function workSummary(work: readonly TabWork[]): string | undefined {
 }
 
 /** Every way to close a tab, a project or the window, and Resume chat: at once when nothing runs, else after one question. */
-export function createClosing(tabs: Tabs) {
+export function createClosing(
+  tabs: Tabs,
+  /** Saves what is typed and not saved yet; never rejects. */
+  saveTyped: () => Promise<void>,
+) {
   const [question, setQuestion] = createSignal<Question>();
   // The tab check whose answer still counts; a second press meanwhile is the same close.
   let looking: symbol | undefined;
@@ -209,10 +213,19 @@ export function createClosing(tabs: Tabs) {
         }
       });
     });
+    // The core asks before anything that ends the app, and goes on without an answer after a moment.
+    const saving = listen<number>("save-typed", ({ payload: save }) => {
+      saveTyped()
+        .then(() => invoke("typed_saved", { save }))
+        .catch((error: unknown) => {
+          console.error("could not say that what was typed is saved:", error);
+        });
+    });
     onCleanup(() => {
-      void listening.then((stop) => {
-        stop();
-      });
+      for (const heard of [listening, saving])
+        void heard.then((stop) => {
+          stop();
+        });
     });
   });
 

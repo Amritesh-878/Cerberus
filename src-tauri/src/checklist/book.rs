@@ -1,9 +1,10 @@
-//! Every checklist, by the chat it belongs to or the tab it waits with.
+//! Every checklist with its notes, by the chat it belongs to or the tab it waits with.
 
 use std::collections::{BTreeMap, HashSet};
 
 use crate::checklist::days::{Clock, Day};
 use crate::checklist::list::{Item, ItemId, List, MOST_ITEMS};
+use crate::checklist::notes::Notes;
 use crate::saved::TabId;
 
 /// How long the list of a chat that no tab has open is kept.
@@ -23,11 +24,18 @@ impl Key {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Kept {
     pub items: Vec<Item>,
+    pub notes: Notes,
     /// The days counted since no tab has the chat open; none while one has.
     pub closed: Option<u32>,
+}
+
+impl Kept {
+    fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.notes.is_empty()
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -54,6 +62,17 @@ impl Book {
         self.lists.get(key).map_or(&[], |kept| &kept.items)
     }
 
+    pub fn notes(&self, key: &Key) -> Notes {
+        self.lists
+            .get(key)
+            .map_or_else(Notes::default, |kept| kept.notes.clone())
+    }
+
+    /// Another answer once something was handed over to it: items only ever join, notes can also lose their blanks.
+    pub fn holds(&self, key: &Key) -> (usize, Notes) {
+        (self.items(key).len(), self.notes(key))
+    }
+
     pub fn has(&self, key: &Key) -> bool {
         self.lists.contains_key(key)
     }
@@ -75,20 +94,31 @@ impl Book {
 
     pub fn put(&mut self, key: Key, list: List) {
         self.next_id = list.next_id;
-        if list.items.is_empty() {
+        let notes = self.notes(&key);
+        self.keep(key, list.items, notes);
+    }
+
+    pub fn put_notes(&mut self, key: Key, notes: Notes) {
+        let items = self.items(&key).to_vec();
+        self.keep(key, items, notes);
+    }
+
+    fn keep(&mut self, key: Key, items: Vec<Item>, notes: Notes) {
+        let kept = Kept {
+            items,
+            notes,
+            closed: None,
+        };
+        if kept.is_empty() {
             self.lists.remove(&key);
         } else {
-            let kept = Kept {
-                items: list.items,
-                closed: None,
-            };
             self.lists.insert(key, kept);
         }
     }
 
-    /// Gives `from`'s list to `to`; whether `to` had none, so the list goes on as it was.
+    /// Gives what `from` has to `to`; whether `to` had nothing, so it goes on as it was.
     pub fn hand_over(&mut self, from: &Key, to: &Key) -> bool {
-        let Some(moving) = self.lists.remove(from) else {
+        let Some(mut moving) = self.lists.remove(from) else {
             return !self.has(to);
         };
         let Some(there) = self.lists.get_mut(to) else {
@@ -99,16 +129,21 @@ impl Book {
             next_id: self.next_id,
             items: there.items.clone(),
         };
-        if there.items.len() + moving.items.len() > MOST_ITEMS {
-            // Both stay whole, and these wait for a chat with room.
-            self.lists.insert(from.clone(), moving);
-            return false;
+        // What doesn't fit stays whole and waits for a chat with room, the items and the notes each for themselves.
+        if there.items.len() + moving.items.len() <= MOST_ITEMS {
+            for item in std::mem::take(&mut moving.items) {
+                let id = self.next_id;
+                self.next_id += 1;
+                let label = item.label.map(|label| known.spelled(label));
+                there.items.push(Item { id, label, ..item });
+            }
         }
-        for item in moving.items {
-            let id = self.next_id;
-            self.next_id += 1;
-            let label = item.label.map(|label| known.spelled(label));
-            there.items.push(Item { id, label, ..item });
+        if let Some(joined) = there.notes.joined(&moving.notes) {
+            there.notes = joined;
+            moving.notes = Notes::default();
+        }
+        if !moving.is_empty() {
+            self.lists.insert(from.clone(), moving);
         }
         false
     }

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 pub const SEND_TOOL: &str = "mcp__cerberus__send_to_tab";
-/// Run without Claude Code's question: they read, touch only the list the user sees, or ask in Cerberus's own popup. Never the whole server.
-const ALLOWED_TOOLS: &str = "mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_services,mcp__cerberus__add_service";
+/// Run without Claude Code's question: they read, touch only the list and the notes the user sees, or ask in Cerberus's own popup. Never the whole server.
+const ALLOWED_TOOLS: &str = "mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_notes,mcp__cerberus__update_notes,mcp__cerberus__read_services,mcp__cerberus__add_service";
 const CONFIG_FILE: &str = "mcp.json";
 // Claude Code caps a server's call timeout at the largest 32-bit millisecond count, ~24 days.
 const CALL_TIMEOUT_MS: u64 = 2_147_483_647;
@@ -17,6 +17,7 @@ const CALL_TIMEOUT_MS: u64 = 2_147_483_647;
 #[derive(Debug, Clone, Default)]
 pub struct Server {
     config: Option<PathBuf>,
+    helper: Option<PathBuf>,
 }
 
 impl Server {
@@ -24,19 +25,25 @@ impl Server {
     pub fn prepare(data_dir: &Path) -> Self {
         let Some(helper) = helper_path() else {
             eprintln!(
-                "bridge: the cerberus-mcp helper is missing, so chats have no messages, checklist or services tools"
+                "bridge: the cerberus-mcp helper is missing, so chats have no tools for messages, the checklist, notes and services"
             );
             return Self::default();
         };
         match write_config(data_dir, &helper) {
             Ok(config) => Self {
                 config: Some(config),
+                helper: Some(helper),
             },
             Err(e) => {
                 eprintln!("bridge: could not write the MCP config: {e}");
                 Self::default()
             }
         }
+    }
+
+    /// The program behind it, for a CLI that takes it another way.
+    pub fn helper(&self) -> Option<&Path> {
+        self.helper.as_deref()
     }
 
     pub fn ready(&self) -> bool {
@@ -95,6 +102,7 @@ mod tests {
     fn with_messages_on_the_server_and_its_send_tool_come_first() {
         let server = Server {
             config: Some(PathBuf::from("/data/mcp.json")),
+            helper: None,
         };
         let user = ["--model".to_owned(), "opus".to_owned()];
 
@@ -104,7 +112,7 @@ mod tests {
             args,
             [
                 "--mcp-config=/data/mcp.json",
-                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_services,mcp__cerberus__add_service,mcp__cerberus__send_to_tab",
+                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_notes,mcp__cerberus__update_notes,mcp__cerberus__read_services,mcp__cerberus__add_service,mcp__cerberus__send_to_tab",
                 "--model",
                 "opus"
             ]
@@ -116,6 +124,7 @@ mod tests {
     fn with_messages_off_the_server_still_comes_and_sending_does_not() {
         let server = Server {
             config: Some(PathBuf::from("/data/mcp.json")),
+            helper: None,
         };
 
         let args = server.args(&["--continue".to_owned()], false);
@@ -124,7 +133,7 @@ mod tests {
             args,
             [
                 "--mcp-config=/data/mcp.json",
-                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_services,mcp__cerberus__add_service",
+                "--allowedTools=mcp__cerberus__read_checklist,mcp__cerberus__update_checklist,mcp__cerberus__read_notes,mcp__cerberus__update_notes,mcp__cerberus__read_services,mcp__cerberus__add_service",
                 "--continue"
             ]
         );

@@ -33,7 +33,7 @@ const MOST_DISMISSED: usize = 500;
 /// The left chat's share of a split, in thousandths, so neither side can be dragged shut.
 const SPLIT_SHARES: std::ops::RangeInclusive<u32> = 200..=800;
 /// The right panel's cards that can be collapsed; a name not here is dropped when saved.
-const PANEL_CARDS: [&str; 8] = [
+const PANEL_CARDS: [&str; 10] = [
     "environment",
     "context",
     "usage",
@@ -42,7 +42,10 @@ const PANEL_CARDS: [&str; 8] = [
     "changes",
     "connectors",
     "skills",
+    "checklist",
+    "notes",
 ];
+const PANEL_TABS: [&str; 2] = ["project", "session"];
 /// Sections inside a card that fold and are saved like cards, but are never ordered.
 const PANEL_SECTIONS: [&str; 1] = ["tokens"];
 /// Cards and sections that start folded, so for these the saved list is the ones the user opened.
@@ -178,6 +181,10 @@ pub struct PanelPrefs {
     pub dismissed: BTreeMap<String, String>,
     /// The cards in the order the user dragged them to; empty keeps the built-in order.
     pub order: Vec<String>,
+    /// The cards the user took to the other tab than their first one.
+    pub moved: Vec<String>,
+    /// The tab that was open last; `None` is the first one.
+    pub tab: Option<String>,
 }
 
 /// A walkthrough step, saved so a restart part way through setup reopens it there.
@@ -625,12 +632,18 @@ impl Accounts {
         };
         let collapsed = known(&prefs.collapsed, false);
         let expanded = known(&prefs.expanded, true);
-        let mut order: Vec<String> = Vec::new();
-        for card in prefs.order {
-            if PANEL_CARDS.contains(&card.as_str()) && !order.contains(&card) {
-                order.push(card);
+        let cards_once = |cards: Vec<String>| {
+            let mut kept: Vec<String> = Vec::new();
+            for card in cards {
+                if PANEL_CARDS.contains(&card.as_str()) && !kept.contains(&card) {
+                    kept.push(card);
+                }
             }
-        }
+            kept
+        };
+        let order = cards_once(prefs.order);
+        let moved = cards_once(prefs.moved);
+        let tab = prefs.tab.filter(|tab| PANEL_TABS.contains(&tab.as_str()));
         let plain = |text: &str, most: usize| {
             !text.is_empty() && text.len() <= most && !text.chars().any(char::is_control)
         };
@@ -663,6 +676,8 @@ impl Accounts {
                 favourites,
                 dismissed,
                 order,
+                moved,
+                tab,
             };
             Ok(())
         })
@@ -1454,6 +1469,8 @@ mod tests {
                 order: ["usage", "bogus", "tokens", "context", "usage"]
                     .map(String::from)
                     .to_vec(),
+                moved: ["notes", "bogus", "notes"].map(String::from).to_vec(),
+                tab: Some("session".to_owned()),
             })
             .unwrap();
 
@@ -1465,6 +1482,8 @@ mod tests {
             favourites: BTreeMap::new(),
             dismissed: BTreeMap::new(),
             order: vec!["usage".to_owned(), "context".to_owned()],
+            moved: vec!["notes".to_owned()],
+            tab: Some("session".to_owned()),
         };
         assert_eq!(saved.panel, expected);
         assert_eq!(accounts.load().unwrap().panel, expected);

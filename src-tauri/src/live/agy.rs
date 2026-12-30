@@ -45,6 +45,24 @@ pub struct Report {
     pub weekly: Option<Window>,
 }
 
+/// A chat's context only falls by itself when it is compacted, and then by far more than this share.
+const COMPACTED: f64 = 10.0;
+
+/// How full a tab's chat was last, since `agy` never says that it compacted one.
+#[derive(Default)]
+pub struct Fill(Option<(String, f64)>);
+
+impl Fill {
+    /// Whether the chat was compacted since its last line.
+    pub fn compacted(&mut self, report: &Report) -> bool {
+        let (Some(chat), Some(used)) = (&report.chat, report.context) else {
+            return false;
+        };
+        let before = self.0.replace((chat.clone(), used));
+        before.is_some_and(|(of, before)| of == *chat && before - used >= COMPACTED)
+    }
+}
+
 // Only these names are read; serde skips every other field without keeping it.
 #[derive(Deserialize)]
 struct Input {
@@ -282,6 +300,27 @@ pub mod tests {
 
     /// Each status line of one short real chat in order, scrubbed: started, first message, titled, done, `/clear`.
     pub const REPLAY: &str = include_str!("fixtures/agy-1.6.3.jsonl");
+
+    #[test]
+    fn a_chat_that_is_suddenly_emptier_was_compacted_and_another_chat_was_not() {
+        let mut fill = Fill::default();
+        let mut seen = |chat: &str, context: Option<f64>| {
+            fill.compacted(&Report {
+                chat: Some(chat.to_owned()),
+                context,
+                ..Report::default()
+            })
+        };
+
+        assert!(!seen("a", Some(60.0)));
+        assert!(!seen("a", Some(95.0)));
+        assert!(!seen("a", None), "no reading says nothing");
+        assert!(!seen("a", Some(93.0)), "a count that is a little off");
+        assert!(seen("a", Some(12.0)));
+        assert!(!seen("a", Some(12.0)), "once");
+        assert!(!seen("a", Some(80.0)));
+        assert!(!seen("b", Some(3.0)), "after /clear");
+    }
 
     #[test]
     fn a_real_chats_lines_give_its_id_title_and_state_and_never_the_account() {

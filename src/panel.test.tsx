@@ -1,7 +1,7 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test } from "vitest";
 
-import type { PanelPrefs, Profiles } from "./accounts";
+import type { PanelPrefs, PanelTab, Profiles } from "./accounts";
 import {
   activeTitle,
   button,
@@ -17,7 +17,7 @@ import {
   settle,
 } from "./harness";
 import { type Changes, type Skill, skillCommand } from "./panelData";
-import { fullOrder, movedCard } from "./panelPrefs";
+import { CARD_ORDER, fullOrder, movedCard, tabOfCard } from "./panelPrefs";
 import type { SavedTree } from "./saved";
 
 afterEach(cleanup);
@@ -153,6 +153,221 @@ function card(root: HTMLElement, title: string): HTMLElement {
   if (!found) throw new Error(`no ${title} card`);
   return found;
 }
+
+/** The titles of the cards on screen, from the top. */
+function shownCards(root: HTMLElement): (string | null | undefined)[] {
+  // Context has no order of its own: it stands above the others.
+  const place = (c: HTMLElement) => Number(c.style.order || -1);
+  return [...root.querySelectorAll<HTMLElement>(".panel .card:not([hidden])")]
+    .sort((a, b) => place(a) - place(b))
+    .map((c) => c.querySelector(".card-title")?.textContent);
+}
+
+/** The panel's tabs, the open one in brackets; none when it has only one kind of card. */
+function panelTabs(root: HTMLElement): string[] {
+  return [...root.querySelectorAll("[data-panel-tab]")].map((tab) =>
+    tab.getAttribute("aria-selected") === "true"
+      ? `[${tab.textContent}]`
+      : tab.textContent,
+  );
+}
+
+test("the panel's two tabs keep Context on top of both, and the open one is there after a restart", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  expect(panelTabs(root)).toEqual(["[Project]", "Session"]);
+
+  click(root, "Session");
+  await settle();
+
+  expect(shownCards(root)).toEqual([
+    "Context",
+    "Checklist",
+    "Notes",
+    "Outputs",
+    "Background tasks",
+  ]);
+  expect(core.saved.at(-1)?.tab).toBe("session");
+
+  await cleanup();
+  const again = await renderApp(core.profiles, core.core);
+  await open(again, "planner");
+  expect(panelTabs(again)).toEqual(["Project", "[Session]"]);
+});
+
+test("a tab with cards of one kind only has no tabs in its panel, whichever was open", async () => {
+  const core = panelCore(withPanel({ open: true, tab: "session" }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "notes shell");
+
+  expect(panelTabs(root)).toEqual([]);
+  expect(shownCards(root)).toEqual([
+    "Environment",
+    "Usage",
+    "Changes",
+    "Skills",
+    "Connectors",
+  ]);
+});
+
+/** happy-dom reports AltGr whenever Alt is held, which a real press of Alt doesn't. */
+function altPress(key: string): void {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    code: `Digit${key}`,
+    altKey: true,
+    bubbles: true,
+  });
+  event.getModifierState = (name) => name === "Alt";
+  window.dispatchEvent(event);
+}
+
+test("Alt+1 and Alt+2 switch the panel's tabs and open it when it is closed", async () => {
+  const core = panelCore(withPanel({}));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+
+  altPress("2");
+  await settle();
+  expect(panelTabs(root)).toEqual(["Project", "[Session]"]);
+  expect(core.saved.at(-1)).toMatchObject({ open: true, tab: "session" });
+
+  altPress("1");
+  await settle();
+  expect(panelTabs(root)).toEqual(["[Project]", "Session"]);
+  const saves = core.saved.length;
+  altPress("1");
+  await settle();
+  expect(core.saved.length).toBe(saves);
+});
+
+test("a card dropped on the other tab's name moves there for good, and Reset brings it back", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  const name = button(root, "Session");
+  name.getBoundingClientRect = () => new DOMRect(150, 0, 150, 30);
+  const head = card(root, "Changes").querySelector<HTMLElement>(".card-head");
+  const at = (type: string, x: number, y: number) =>
+    head?.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: 1,
+      }),
+    );
+
+  at("pointerdown", 200, 300);
+  at("pointermove", 200, 15);
+  await settle();
+  expect(name.classList.contains("drop-into")).toBe(true);
+  expect(root.querySelector(".drop-before, .drop-after")).toBeNull();
+  at("pointerup", 200, 15);
+  await settle();
+
+  expect(core.saved.at(-1)?.moved).toEqual(["changes"]);
+  expect(panelTabs(root)).toEqual(["[Project]", "Session"]);
+  expect(shownCards(root)).not.toContain("Changes");
+  click(root, "Session");
+  await settle();
+  expect(shownCards(root)).toContain("Changes");
+
+  click(root, "Reset card order");
+  await settle();
+  expect(core.saved.at(-1)?.moved).toEqual([]);
+  expect(shownCards(root)).not.toContain("Changes");
+});
+
+test("Alt and the arrows move a card without a mouse, and its menu does the same", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  const title = () =>
+    card(root, "Usage").querySelector<HTMLButtonElement>(".card-title");
+  const key = async (name: string) => {
+    title()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, altKey: true, bubbles: true }),
+    );
+    await settle();
+  };
+  title()?.focus();
+
+  await key("ArrowDown");
+  expect(shownCards(root).slice(1, 4)).toEqual([
+    "Environment",
+    "Changes",
+    "Usage",
+  ]);
+  await key("ArrowUp");
+  await key("ArrowUp");
+  await key("ArrowUp");
+  expect(shownCards(root)[1]).toBe("Usage");
+  expect(document.activeElement).toBe(title());
+
+  // To the other tab, which opens with the keyboard still on the card.
+  await key("ArrowRight");
+  expect(panelTabs(root)).toEqual(["Project", "[Session]"]);
+  expect(shownCards(root)).toContain("Usage");
+  expect(document.activeElement).toBe(title());
+
+  title()?.dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+  );
+  await settle();
+  click(root, "Move to ProjectAlt+Left");
+  await settle();
+  expect(panelTabs(root)).toEqual(["[Project]", "Session"]);
+  expect(shownCards(root)).toContain("Usage");
+  expect(core.saved.at(-1)?.moved).toEqual([]);
+});
+
+/** Right-clicks a card's title. */
+async function cardMenu(root: HTMLElement, title: string): Promise<void> {
+  card(root, title)
+    .querySelector(".card-title")
+    ?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  await settle();
+}
+
+test("under a card's open menu the shortcuts wait, so it is never hidden with its card", async () => {
+  const core = panelCore(withPanel({ open: true }));
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  await cardMenu(root, "Usage");
+
+  altPress("2");
+  await settle();
+  expect(panelTabs(root)).toEqual(["[Project]", "Session"]);
+  expect(root.querySelector(".panel [role=menu]")).not.toBeNull();
+
+  press("Escape");
+  await settle();
+  altPress("2");
+  await settle();
+  expect(panelTabs(root)).toEqual(["Project", "[Session]"]);
+});
+
+test("a card that Reset takes to the other tab leaves the keyboard on the open tab's name", async () => {
+  const core = panelCore(
+    withPanel({ open: true, tab: "session", moved: ["usage"] }),
+  );
+  const root = await renderApp(core.profiles, core.core);
+  await open(root, "planner");
+  await cardMenu(root, "Usage");
+  const menu = root.querySelector(".panel [role=menu]");
+  if (!menu) throw new Error("no menu");
+
+  click(menu, "Reset card order");
+  await settle();
+
+  expect(shownCards(root)).not.toContain("Usage");
+  expect(document.activeElement).toBe(button(root, "Session"));
+});
 
 test("a closed panel reads nothing, and its button opens it and saves that", async () => {
   const core = panelCore(withPanel({}));
@@ -427,14 +642,9 @@ test("Connectors sits below Skills, folded until opened, and opening it is kept"
   const root = await renderApp(core.profiles, core.core);
   await open(root, "planner");
 
-  const titles = [...root.querySelectorAll(".card-title")].map(
-    (t) => t.textContent,
-  );
-  expect(titles).toEqual([
-    "Environment",
+  expect(shownCards(root)).toEqual([
     "Context",
-    "Outputs",
-    "Background tasks",
+    "Environment",
     "Usage",
     "Changes",
     "Skills",
@@ -647,18 +857,42 @@ test("a bridge report re-reads the shown tab's connectors, so cerberus comes and
 
 test("a dragged order keeps every card once, and a move lands in front of the card asked for", () => {
   expect(fullOrder(["usage", "context", "usage"]).slice(0, 3)).toEqual([
-    "usage",
-    "context",
     "environment",
+    "usage",
+    "changes",
   ]);
-  expect(fullOrder([]).length).toBe(8);
+  expect(fullOrder([])).toEqual(CARD_ORDER);
+  expect(new Set(CARD_ORDER).size).toBe(9);
   const order = fullOrder([]);
-  expect(movedCard(order, "usage", "context").slice(0, 3)).toEqual([
+  expect(movedCard(order, "skills", "usage").slice(0, 3)).toEqual([
     "environment",
+    "skills",
     "usage",
-    "context",
   ]);
   expect(movedCard(order, "environment", undefined).at(-1)).toBe("environment");
+});
+
+test("an order from before the two tabs is kept in each, with the new cards on top of Session", () => {
+  const order = fullOrder([
+    "tasks",
+    "changes",
+    "context",
+    "outputs",
+    "usage",
+    "environment",
+    "skills",
+    "connectors",
+  ]);
+  const inTab = (tab: PanelTab) =>
+    order.filter((card) => tabOfCard(card, []) === tab);
+  expect(inTab("project")).toEqual([
+    "changes",
+    "usage",
+    "environment",
+    "skills",
+    "connectors",
+  ]);
+  expect(inTab("session")).toEqual(["checklist", "notes", "tasks", "outputs"]);
 });
 
 test("dragging a card's header moves it, saves the order, and Reset card order puts it back", async () => {
@@ -672,7 +906,9 @@ test("dragging a card's header moves it, saves the order, and Reset card order p
     const top = 100 * Number(section.style.order);
     section.getBoundingClientRect = () => new DOMRect(0, top, 300, 100);
   }
-  const head = card(root, "Usage").querySelector<HTMLElement>(".card-head");
+  const head = card(root, "Connectors").querySelector<HTMLElement>(
+    ".card-head",
+  );
   if (!head) throw new Error("no head");
   const at = (type: string, y: number) => {
     head.dispatchEvent(
@@ -688,24 +924,26 @@ test("dragging a card's header moves it, saves the order, and Reset card order p
   at("pointerdown", 450);
   at("pointermove", 140);
   await settle();
-  expect(card(root, "Context").classList.contains("drop-before")).toBe(true);
+  expect(card(root, "Usage").classList.contains("drop-before")).toBe(true);
   at("pointerup", 140);
-  card(root, "Usage").querySelector<HTMLButtonElement>(".card-title")?.click();
+  card(root, "Connectors")
+    .querySelector<HTMLButtonElement>(".card-title")
+    ?.click();
   await settle();
 
   expect(core.saved.at(-1)?.order?.slice(0, 3)).toEqual([
     "environment",
+    "connectors",
     "usage",
-    "context",
   ]);
-  expect(card(root, "Usage").style.order).toBe("1");
-  // The click that ended the drag didn't fold the card.
-  expect(card(root, "Usage").classList.contains("folded")).toBe(false);
+  expect(card(root, "Connectors").style.order).toBe("1");
+  // The click that ended the drag didn't open the folded card.
+  expect(card(root, "Connectors").classList.contains("folded")).toBe(true);
 
   click(root, "Reset card order");
   await settle();
   expect(core.saved.at(-1)?.order).toEqual([]);
-  expect(card(root, "Usage").style.order).toBe("4");
+  expect(card(root, "Connectors").style.order).toBe("4");
   expect(root.querySelector(".panel-reset")).toBeNull();
 });
 
@@ -738,7 +976,7 @@ test("a card drag released outside the window ends at the next move and moves no
 
   expect(root.querySelector(".card.drop-before, .card.dragging")).toBeNull();
   expect(core.saved.length).toBe(saves);
-  expect(card(root, "Usage").style.order).toBe("4");
+  expect(card(root, "Usage").style.order).toBe("1");
 });
 
 test("after a drag ends without a click on its title, the title's next Enter folds the card", async () => {
@@ -804,18 +1042,17 @@ test("a card dragged while other cards leave the panel still lands where it was 
       buttons: 1,
     }),
   );
-  at("pointermove", 140, 1);
+  at("pointermove", 40, 1);
   await settle();
 
-  // A shell tab has no skills, so those cards leave while Usage is still held.
+  // A shell tab has no chat, so its cards leave while Usage is still held.
   await open(root, "notes shell");
-  at("pointerup", 140, 0);
+  at("pointerup", 40, 0);
   await settle();
 
-  expect(core.saved.at(-1)?.order?.slice(0, 3)).toEqual([
-    "environment",
+  expect(core.saved.at(-1)?.order?.slice(0, 2)).toEqual([
     "usage",
-    "context",
+    "environment",
   ]);
 });
 
@@ -851,7 +1088,11 @@ test("a card's drag selects nothing, keeps the grabbing hand, and marks the end 
 
   expect(page.className).toBe("");
   expect(root.querySelector(".drop-before, .drop-after")).toBeNull();
-  expect(core.saved.at(-1)?.order?.at(-1)).toBe("usage");
+  // The end of what is shown; the other tab's cards have their own order.
+  const project = core.saved
+    .at(-1)
+    ?.order?.filter((c) => tabOfCard(c, []) === "project");
+  expect(project?.at(-1)).toBe("usage");
 });
 
 test("folding Skills keeps the starred ones in view, with a count for the rest, and is saved", async () => {

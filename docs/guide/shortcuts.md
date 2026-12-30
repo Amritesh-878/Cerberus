@@ -14,6 +14,7 @@ Press Ctrl+Shift+/ (Cmd+/ on a Mac) to see every shortcut.
 | Next chat waiting for you | Ctrl+Shift+A | Cmd+Shift+A |
 | Find a tab or a chat | Ctrl+Shift+F | Cmd+Shift+F |
 | Show or hide the right panel | Ctrl+Shift+B | Cmd+Shift+B |
+| The panel's **Project** or **Session** tab | Alt+1 or Alt+2 | Cmd+Option+1 or Cmd+Option+2 |
 | Fold the sidebar | Ctrl+Shift+E | Cmd+Shift+E |
 | Settings | Ctrl+, | Cmd+, |
 | All shortcuts | Ctrl+Shift+/ | Cmd+/ |

@@ -8,6 +8,7 @@ use crate::accounts::testdir::TestDir;
 use crate::checklist::list::{MOST_ITEMS, MOST_TEXT, Raw};
 
 mod follow;
+mod notes;
 
 /// The rest of the app as a test sets it: which tabs and chats there are, what is on disk, and the day.
 #[derive(Default)]

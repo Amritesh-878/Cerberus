@@ -11,6 +11,7 @@ use crate::bridge::adding::Verdict;
 use crate::bridge::{Bridge, BridgeError, Decided, Decision, Hooks, Label, Snapshot};
 use crate::checklist::Checklists;
 use crate::checklist::chat::Changes;
+use crate::checklist::notes::NotesAsk;
 use crate::live::Live;
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
@@ -66,6 +67,10 @@ impl Hooks for AppHooks {
         self.0
             .state::<Arc<Checklists>>()
             .changed_by_chat(tab, changes)
+    }
+
+    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool) {
+        self.0.state::<Arc<Checklists>>().notes(tab, ask)
     }
 
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {

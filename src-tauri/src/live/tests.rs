@@ -55,8 +55,8 @@ impl Sink for FakeSink {
     }
 }
 
-pub(super) struct Fixture {
-    pub(super) live: Live,
+pub(crate) struct Fixture {
+    pub(crate) live: Live,
     pub(super) views: Receiver<View>,
     warnings: Arc<Mutex<Vec<Warning>>>,
     kept: Arc<Mutex<Vec<KeptUsage>>>,
@@ -66,7 +66,7 @@ pub(super) struct Fixture {
     pub(super) dir: TestDir,
 }
 
-pub(super) fn start(warn_at: u8) -> Fixture {
+pub(crate) fn start(warn_at: u8) -> Fixture {
     start_in(warn_at, Shell::Posix)
 }
 
@@ -116,7 +116,23 @@ pub(super) fn env_of(ticket: &Ticket) -> Env {
         pipe: get(PIPE_VAR),
         token: get(TOKEN_VAR),
         messages: false,
+        bridge: None,
+        bridge_token: None,
     }
+}
+
+#[test]
+fn with_live_cards_off_a_tab_still_gets_the_hooks_for_its_notes_and_no_others() {
+    let fx = start(85);
+
+    let arg = fx.live.notes_arg().unwrap();
+
+    let file = arg.strip_prefix("--settings=").unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let hooks: Vec<_> = written["hooks"].as_object().unwrap().keys().collect();
+    assert_eq!(hooks, ["SessionStart", "UserPromptSubmit"]);
+    assert_eq!(written.as_object().unwrap().len(), 1);
+    assert_eq!(Live::off().notes_arg(), None);
 }
 
 #[test]
@@ -336,6 +352,8 @@ fn without_the_pipe_the_helper_still_passes_his_input_on() {
         pipe: Some(link::name_for("nobody-listens").into()),
         token: Some("x".into()),
         messages: false,
+        bridge: None,
+        bridge_token: None,
     };
 
     assert_eq!(status_line(&env, FAKE_INPUT, true), FAKE_INPUT.as_bytes());
@@ -477,6 +495,11 @@ fn hooks_fill_the_tabs_outputs_and_tasks_with_no_dropped_field_anywhere() {
         settings["hooks"]["Stop"][0]["hooks"][0]["command"],
         "'/app/cerberus-live' hook"
     );
+    for event in ["SessionStart", "UserPromptSubmit"] {
+        let hook = &settings["hooks"][event][0]["hooks"][0];
+        assert_eq!(hook["command"], "/app/cerberus-live");
+        assert_eq!(hook["args"][0], "notes");
+    }
     assert!(settings.get("statusLine").is_some());
 }
 

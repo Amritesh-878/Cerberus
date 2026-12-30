@@ -5,6 +5,7 @@ import {
   type PanelCard,
   type PanelFold,
   type PanelPrefs,
+  type PanelTab,
   type Profiles,
   setPanel,
 } from "./accounts";
@@ -22,24 +23,48 @@ const CLOSED: PanelPrefs = {
 /** Cards and sections that start folded until the user opens them; the core keeps the same list. */
 export const FOLDED_AT_FIRST: readonly PanelFold[] = ["connectors", "tokens"];
 
+/** Where each card is until the user moves it. Context isn't here: it stays above the others in both tabs. */
+const FIRST_PLACES: Readonly<Record<PanelTab, readonly PanelCard[]>> = {
+  project: ["environment", "usage", "changes", "skills", "connectors"],
+  session: ["checklist", "notes", "outputs", "tasks"],
+};
+
 /** The panel's built-in order, which a dragged order replaces until Reset. */
 export const CARD_ORDER: readonly PanelCard[] = [
-  "environment",
-  "context",
-  "outputs",
-  "tasks",
-  "usage",
-  "changes",
-  "skills",
-  "connectors",
+  ...FIRST_PLACES.project,
+  ...FIRST_PLACES.session,
 ];
 
-/** `saved` first, then any card it leaves out in the built-in order. */
+export const OTHER_TAB: Readonly<Record<PanelTab, PanelTab>> = {
+  project: "session",
+  session: "project",
+};
+
+/** `saved`, with each card it leaves out in front of the one that follows it in the built-in order. */
 export function fullOrder(saved: readonly PanelCard[]): PanelCard[] {
-  const known = saved.filter(
+  const order = saved.filter(
     (card, i) => CARD_ORDER.includes(card) && saved.indexOf(card) === i,
   );
-  return [...known, ...CARD_ORDER.filter((card) => !known.includes(card))];
+  for (const cards of Object.values(FIRST_PLACES)) {
+    for (const card of [...cards].reverse()) {
+      if (order.includes(card)) continue;
+      const next = cards
+        .slice(cards.indexOf(card) + 1)
+        .map((c) => order.indexOf(c));
+      const at = next.length > 0 ? Math.min(...next) : -1;
+      order.splice(at < 0 ? order.length : at, 0, card);
+    }
+  }
+  return order;
+}
+
+/** The tab a card is in, given the cards the user moved to the other one. */
+export function tabOfCard(
+  card: PanelCard,
+  moved: readonly PanelCard[],
+): PanelTab {
+  const first = FIRST_PLACES.session.includes(card) ? "session" : "project";
+  return moved.includes(card) ? OTHER_TAB[first] : first;
 }
 
 /** The order after `card` moves in front of `before`, or to the end. */
@@ -74,10 +99,16 @@ export interface PanelState {
   toggleFavourite: (account: AccountId, skill: string) => void;
   /** The card's place in the panel, for its CSS order. */
   orderOf: (card: PanelCard) => number;
-  /** The user dragged the cards out of the built-in order. */
+  /** The user moved cards out of their first places. */
   reordered: () => boolean;
   moveCard: (card: PanelCard, before: PanelCard | undefined) => void;
+  /** Back to each card's first tab and place. */
   resetOrder: () => void;
+  tab: () => PanelTab;
+  showTab: (tab: PanelTab) => void;
+  tabOf: (card: PanelCard) => PanelTab;
+  /** To the other tab, which opens with `follow`. */
+  sendCard: (card: PanelCard, to: PanelTab, follow?: boolean) => void;
   /** While dragging; `save` when the drag ends. */
   drag: (width: number) => void;
   save: () => void;
@@ -170,7 +201,8 @@ export function createPanelState(
       change({ ...now, favourites });
     },
     orderOf: (card) => fullOrder(prefs().order ?? []).indexOf(card),
-    reordered: () => (prefs().order ?? []).length > 0,
+    reordered: () =>
+      (prefs().order ?? []).length > 0 || (prefs().moved ?? []).length > 0,
     moveCard: (card, before) => {
       const now = untrack(prefs);
       const next = movedCard(fullOrder(now.order ?? []), card, before);
@@ -178,7 +210,24 @@ export function createPanelState(
       change({ ...now, order: same ? [] : next });
     },
     resetOrder: () => {
-      change({ ...untrack(prefs), order: [] });
+      change({ ...untrack(prefs), order: [], moved: [] });
+    },
+    tab: () => prefs().tab ?? "project",
+    showTab: (tab) => {
+      const now = untrack(prefs);
+      if (now.open && (now.tab ?? "project") === tab) return;
+      change({ ...now, open: true, tab });
+    },
+    tabOf: (card) => tabOfCard(card, prefs().moved ?? []),
+    sendCard: (card, to, follow = false) => {
+      const now = untrack(prefs);
+      const moved = now.moved ?? [];
+      if (tabOfCard(card, moved) === to) return;
+      change({
+        ...now,
+        moved: toggled(moved, card),
+        ...(follow ? { tab: to } : {}),
+      });
     },
     drag: (width) => {
       edit({ ...untrack(prefs), width });

@@ -32,6 +32,7 @@ use crate::bridge::deliver::{Landed, land, prefill_into};
 use crate::bridge::queue::{Pending, PendingView, Queue};
 use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
 use crate::checklist::chat::Changes;
+use crate::checklist::notes::NotesAsk;
 use crate::hidden::one_line;
 use crate::pty::SessionId;
 use crate::saved::TabId;
@@ -108,6 +109,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error.
     fn read_checklist(&self, tab: TabId) -> (String, bool);
     fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
+    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool);
     /// The services of the tab's own folders, or the last lines of one.
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told;
     /// Answers once a start came to something, or some seconds have passed.
@@ -229,6 +231,8 @@ struct TabLink {
     waits: bool,
     /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
     messages: bool,
+    /// Not even those: only its notes.
+    notes_only: bool,
 }
 
 impl TabLink {
@@ -411,6 +415,14 @@ impl Bridge {
         self.link(tab, home, true, messages)
     }
 
+    /// Links an Antigravity tab, whose chat can ask for its notes and nothing else.
+    pub fn register_notes(&self, tab: TabId) -> Option<Ticket> {
+        let ticket = self.link(tab, Path::new(""), false, false)?;
+        let mut state = self.0.as_ref()?.state();
+        state.links.get_mut(&ticket.token)?.notes_only = true;
+        Some(ticket)
+    }
+
     fn link(&self, tab: TabId, home: &Path, waits: bool, messages: bool) -> Option<Ticket> {
         let core = self.0.as_ref()?;
         let token = match link::random_hex(32) {
@@ -437,6 +449,7 @@ impl Bridge {
                 sender: None,
                 waits,
                 messages,
+                notes_only: false,
             },
         );
         let weak = Arc::downgrade(core);

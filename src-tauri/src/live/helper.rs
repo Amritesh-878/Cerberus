@@ -4,10 +4,12 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::bridge::link;
+use crate::bridge::{link, wire};
 use crate::live::agy;
+use crate::live::agy_notes;
 use crate::live::event::{Event, Line, PIPE_VAR, TOKEN_VAR, status_from};
 use crate::live::hooks::hook_from;
+use crate::live::notes;
 
 pub const STATUS: &str = "status";
 pub const HOOK: &str = "hook";
@@ -20,6 +22,9 @@ pub struct Env {
     pub token: Option<OsString>,
     /// The tab has messages on, so another tab's chat may read its replies.
     pub messages: bool,
+    /// Where the notes are asked for.
+    pub bridge: Option<OsString>,
+    pub bridge_token: Option<OsString>,
 }
 
 impl Env {
@@ -31,15 +36,17 @@ impl Env {
         Self {
             pipe: var(PIPE_VAR),
             token: var(TOKEN_VAR),
-            messages: var(crate::bridge::wire::MESSAGES_VAR).is_some_and(|v| !v.is_empty()),
+            messages: var(wire::MESSAGES_VAR).is_some_and(|v| !v.is_empty()),
+            bridge: var(wire::BRIDGE_VAR),
+            bridge_token: var(wire::TOKEN_VAR),
         }
     }
 }
 
 /// Never fails the status line or the hook: a problem only means the app misses this one update.
 pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env) {
-    let mode = args.first().map(String::as_str);
-    if ![Some(STATUS), Some(HOOK), Some(agy::MODE)].contains(&mode) {
+    let mode = args.first().map_or(notes::MODE, String::as_str);
+    if ![STATUS, HOOK, agy::MODE, notes::MODE, agy_notes::MODE].contains(&mode) {
         return;
     }
     let mut stdin = stdin;
@@ -48,7 +55,21 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
     if stdin.read_to_end(&mut input).is_err() {
         return;
     }
-    if mode == Some(STATUS) && args.iter().any(|a| a == PASS) {
+    if mode == notes::MODE || mode == agy_notes::MODE {
+        let text = |var: &Option<OsString>| var.as_ref()?.to_str().map(str::to_owned);
+        let (bridge, token) = (text(&env.bridge), text(&env.bridge_token));
+        let (bridge, token) = (bridge.as_deref(), token.as_deref());
+        let answer = if mode == notes::MODE {
+            notes::answer(&input, bridge, token)
+        } else {
+            Some(agy_notes::answer(&input, bridge, token))
+        };
+        if let Some(answer) = answer {
+            let _ = pass_on(&mut stdout, answer.as_bytes());
+        }
+        return;
+    }
+    if mode == STATUS && args.iter().any(|a| a == PASS) {
         // His command reads it first, so the app's send never delays his line.
         let _ = pass_on(&mut stdout, &input);
     }
@@ -57,9 +78,9 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
         .ok()
         .and_then(|d| u64::try_from(d.as_millis()).ok())
         .unwrap_or(0);
-    let event = if mode == Some(HOOK) {
+    let event = if mode == HOOK {
         hook_from(&input, at, env.messages)
-    } else if mode == Some(agy::MODE) {
+    } else if mode == agy::MODE {
         agy::read(&input, at).map(|(report, line)| {
             let _ = pass_on(&mut stdout, line.as_bytes());
             Event::Agy(report)
@@ -106,9 +127,9 @@ mod tests {
         let messages = |set: &[&str]| {
             Env::read(|name| set.contains(&name).then(|| OsString::from("1"))).messages
         };
-        let token = crate::bridge::wire::TOKEN_VAR;
+        let token = wire::TOKEN_VAR;
 
         assert!(!messages(&[PIPE_VAR, TOKEN_VAR, token]));
-        assert!(messages(&[token, crate::bridge::wire::MESSAGES_VAR]));
+        assert!(messages(&[token, wire::MESSAGES_VAR]));
     }
 }
