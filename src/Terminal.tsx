@@ -60,13 +60,14 @@ const MISSING = "The saved chat is gone. This is a new one.";
 const ENDED = "The chat ended. Resume chat is in the tab's menu.";
 
 /** The rows on screen as text, top to bottom. */
-function visibleLines(term: Terminal): string[] {
+function visibleLines(
+  term: Terminal,
+  top = term.buffer.active.viewportY,
+): string[] {
   const buffer = term.buffer.active;
   const lines: string[] = [];
   for (let row = 0; row < term.rows; row++) {
-    lines.push(
-      buffer.getLine(buffer.viewportY + row)?.translateToString() ?? "",
-    );
+    lines.push(buffer.getLine(top + row)?.translateToString() ?? "");
   }
   return lines;
 }
@@ -233,8 +234,8 @@ export function TerminalView(props: {
   trustHeld?: boolean;
   /** Claude Code's trust question about one of `dirs` is on screen; it is only read, never answered. */
   onTrustPrompt?: (folder: string) => void;
-  /** The same for Antigravity's question about the tab's own folder. */
-  onAgyTrustPrompt?: () => void;
+  /** Whether Antigravity's question about the tab's own folder is on screen, told as the screen changes. */
+  onAgyTrustPrompt?: (asks: boolean) => void;
   /** The user typed or pasted text into the program. */
   onTyping?: () => void;
 }) {
@@ -322,11 +323,18 @@ export function TerminalView(props: {
     let failedResumes = 0;
     // An `agy` typed in this shell was stopped, so it never turned its own screen modes off.
     let agyStopped = false;
+    // Whether the running program has drawn: what an earlier one asked can still be on screen.
+    let drawn = false;
     const trustScan = throttle(() => {
-      if (!disposed && kind === "cli" && agyAsksTrust(visibleLines(term)))
-        untrack(() => props.onAgyTrustPrompt)?.();
+      if (disposed) return;
+      // Not from the scrolled view, or looking back would seem to answer it.
+      const asks =
+        kind === "cli" &&
+        drawn &&
+        agyAsksTrust(visibleLines(term, term.buffer.active.baseY));
+      untrack(() => props.onAgyTrustPrompt)?.(asks);
       const dirs = untrack(() => props.dirs) ?? [];
-      if (disposed || kind !== "claude" || dirs.length === 0) return;
+      if (kind !== "claude" || dirs.length === 0) return;
       const folder = promptedFolder(visibleLines(term), dirs);
       if (folder !== undefined) untrack(() => props.onTrustPrompt)?.(folder);
     }, TRUST_SCAN_MS);
@@ -340,11 +348,17 @@ export function TerminalView(props: {
       ),
     );
     const start = (firstInput: string | null): PtySession => {
+      drawn = false;
       let input = firstInput;
       const startedAt = Date.now();
       let reported = false;
       let exited = false;
       let answered: Resume | undefined;
+      let running = true;
+      const stopped = () => {
+        running = drawn = false;
+        trustScan.call();
+      };
       const size = { cols: term.cols, rows: term.rows };
       resizer.started(size);
       const current = new PtySession(
@@ -355,6 +369,7 @@ export function TerminalView(props: {
             if (!heard(current)) return;
             term.write(bytes, () => {
               current.drawn(bytes.length);
+              drawn = running;
               trustScan.call();
               // After the first draw, so it follows xterm's answer to ConPTY's cursor query.
               if (input) current.write(input);
@@ -363,6 +378,7 @@ export function TerminalView(props: {
           },
           exit: (code, ended) => {
             if (!heard(current)) return;
+            stopped();
             // A resume that failed as it started must not still say it is resuming.
             if (notice() === RESUMING) setNotice(undefined);
             if (ended) {
@@ -409,6 +425,7 @@ export function TerminalView(props: {
           },
           lost: () => {
             if (!heard(current)) return;
+            stopped();
             if (notice() === RESUMING) setNotice(undefined);
             const label = untrack(() => props.restartLabel);
             // Keys reach nothing now; Enter starts the program again, and the core ends the old one first.
@@ -456,6 +473,7 @@ export function TerminalView(props: {
       );
       current.started.catch((error: unknown) => {
         if (!heard(current)) return;
+        stopped();
         down = untrack(() => props.restartLabel) !== undefined;
         const next = down
           ? "\x1b[2mPress Enter to start it again.\x1b[0m\r\n"

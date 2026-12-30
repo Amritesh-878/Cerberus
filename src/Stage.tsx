@@ -61,17 +61,22 @@ function TabPane(props: {
     };
     tabs().setAlert(id(), hint);
   };
-  // Once per pane, and gone once the question is answered, which the chat's first state says.
+  // Kept while its question is on screen, so a dismissed hint stays gone.
   let agyHint: TabAlert | undefined;
-  const hintAgyTrust = () => {
+  const agyTrustAnswered = () => {
+    if (agyHint && tabs().alerts().get(id()) === agyHint)
+      tabs().setAlert(id(), undefined);
+  };
+  const hintAgyTrust = (asks: boolean) => {
+    if (!asks) {
+      agyTrustAnswered();
+      agyHint = undefined;
+      return;
+    }
     if (props.tab.launch.program !== "agy" || agyHint) return;
     if (tabs().alerts().has(id())) return;
     agyHint = { text: AGY_TRUST_HINT };
     tabs().setAlert(id(), agyHint);
-  };
-  const agyTrustAnswered = () => {
-    if (agyHint && tabs().alerts().get(id()) === agyHint)
-      tabs().setAlert(id(), undefined);
   };
   return (
     <Show

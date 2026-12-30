@@ -200,7 +200,8 @@ test("Antigravity's question is known by its text and its answer, also in a narr
   );
 });
 
-test("Antigravity's trust question shows a hint that goes once the chat is up", async () => {
+/** A tab whose Antigravity is started, what it draws, and the note over it. */
+async function agyTab() {
   const pty = ptyCore();
   const writes: unknown[] = [];
   const [chat] = TREE.tabs;
@@ -213,13 +214,57 @@ test("Antigravity's trust question shows a hint that goes once the chat is up", 
     tree_save: () => null,
   });
   await open(root, "chat");
+  const draw = (text: string) => {
+    const at = pty.spawned.length - 1;
+    emit(pty.spawned, at, [...new TextEncoder().encode(text)]);
+  };
+  const ask = () => {
+    draw(`\x1b[2J\x1b[H${AGY_ASKS.join("\r\n")}`);
+  };
   const hint = () => root.querySelector<HTMLElement>(".tab-alert");
-  emit(pty.spawned, 0, [...new TextEncoder().encode(AGY_ASKS.join("\r\n"))]);
-  await expect.poll(() => hint()?.textContent).toContain(AGY_TRUST_HINT);
+  const text = () => hint()?.textContent ?? "";
+  return { root, pty, writes, draw, ask, hint, text };
+}
 
-  emit(pty.spawned, 0, { state: "idle" });
+test("Antigravity's trust question shows a hint that goes once the chat is up", async () => {
+  const agy = await agyTab();
+  agy.ask();
+  await expect.poll(agy.text).toContain(AGY_TRUST_HINT);
+
+  emit(agy.pty.spawned, 0, { state: "idle" });
   await settle();
 
-  expect(hint()).toBeNull();
-  expect(writes).toEqual([]);
+  expect(agy.hint()).toBeNull();
+  expect(agy.writes).toEqual([]);
+});
+
+test("the hint goes with the question when the chat reports no state, and a dismissed one stays away", async () => {
+  const agy = await agyTab();
+  agy.ask();
+  await expect.poll(agy.text).toContain(AGY_TRUST_HINT);
+  agy.draw("\x1b[2J\x1b[HWelcome");
+  await expect.poll(agy.text).toBe("");
+
+  agy.ask();
+  await expect.poll(agy.text).toContain(AGY_TRUST_HINT);
+  click(agy.hint() ?? agy.root, "Dismiss");
+  agy.draw("\x1b[8;1H");
+  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  expect(agy.hint()).toBeNull();
+});
+
+test("the hint goes when No closes Antigravity, and comes back with the next start's question", async () => {
+  const agy = await agyTab();
+  agy.ask();
+  await expect.poll(agy.text).toContain(AGY_TRUST_HINT);
+
+  emit(agy.pty.spawned, 0, { exitCode: 0 });
+  await expect.poll(agy.text).toBe("");
+  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  expect(agy.hint(), "the question is still drawn").toBeNull();
+
+  click(agy.root.querySelector(".exit-bar") ?? agy.root, "Start again");
+  await settle();
+  agy.ask();
+  await expect.poll(agy.text).toContain(AGY_TRUST_HINT);
 });
