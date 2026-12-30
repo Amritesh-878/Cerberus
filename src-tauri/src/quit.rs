@@ -218,11 +218,6 @@ impl Quit {
         check > self.checks().kept
     }
 
-    /// Whether neither Keep open nor a newer question came since `check` started.
-    fn is_current(&self, check: CheckId) -> bool {
-        !self.checks().is_stale(check)
-    }
-
     /// Has the page save what is typed; returns once it did, at `limit`, or at once when `ask` can't reach it.
     fn save(&self, limit: Duration, ask: impl FnOnce(SaveId) -> bool) {
         let save = {
@@ -241,6 +236,18 @@ impl Quit {
         let mut checks = self.checks();
         checks.saved = checks.saved.max(save);
         self.answered.notify_all();
+    }
+
+    /// The window's check once what is typed is saved, in that order so a turn that starts during the save is found.
+    fn saved_check(
+        &self,
+        check: CheckId,
+        limit: Duration,
+        ask: impl FnOnce(SaveId) -> bool,
+        look: impl FnOnce() -> Option<Ends>,
+    ) -> Verdict {
+        self.save(limit, ask);
+        self.window_check(check, look)
     }
 
     /// Whether the app may end once what is typed is saved; `may` is asked again then, as Keep open can come meanwhile.
@@ -263,7 +270,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let app = window.app_handle();
-    let check = match app.state::<Quit>().request(Instant::now()) {
+    let quit = app.state::<Quit>();
+    let check = match quit.request(Instant::now()) {
         Request::Through => return,
         Request::Wait => {
             api.prevent_close();
@@ -271,27 +279,32 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         Request::AskAnyway(check) => {
             api.prevent_close();
-            close_or_ask(app, check, || None);
+            close_or_ask(app, check, quit.window_check(check, || None));
             return;
         }
         Request::Look(check) => check,
     };
     api.prevent_close();
     let looking = app.clone();
-    // Off the main thread, since looking for running commands walks processes.
+    // Off the main thread, which passes on the page's answer; looking for running commands walks processes too.
     let started = thread::Builder::new().spawn(move || {
-        close_or_ask(&looking, check, || Some(Ends::now(&looking)));
+        let verdict = looking.state::<Quit>().saved_check(
+            check,
+            SAVE_LIMIT,
+            |save| ask_page(&looking, save),
+            || Some(Ends::now(&looking)),
+        );
+        close_or_ask(&looking, check, verdict);
     });
     if started.is_err() {
-        close_or_ask(app, check, || None);
+        close_or_ask(app, check, quit.window_check(check, || None));
     }
 }
 
-fn close_or_ask(app: &AppHandle, check: CheckId, look: impl FnOnce() -> Option<Ends>) {
-    let quit = app.state::<Quit>();
-    let checked = match quit.window_check(check, look) {
+fn close_or_ask(app: &AppHandle, check: CheckId, verdict: Verdict) {
+    let checked = match verdict {
         Verdict::Drop => return,
-        Verdict::Close => return end(app, |quit| quit.is_current(check)),
+        Verdict::Close => return close(app),
         Verdict::Page(checked) => checked,
     };
     if app.emit(ASK, checked).is_err() {
@@ -327,9 +340,12 @@ pub fn save_typed_soon(app: &AppHandle) {
 /// Ends the app while `may` says so, once what is typed is saved.
 fn end(app: &AppHandle, may: impl Fn(&Quit) -> bool) {
     let quit = app.state::<Quit>();
-    if !quit.ends(SAVE_LIMIT, |save| ask_page(app, save), may) {
-        return;
+    if quit.ends(SAVE_LIMIT, |save| ask_page(app, save), may) {
+        close(app);
     }
+}
+
+fn close(app: &AppHandle) {
     let closed = app
         .get_webview_window("main")
         .is_some_and(|window| window.destroy().is_ok());
@@ -486,27 +502,29 @@ mod tests {
     /// Long enough that only an answer ends the wait within a test.
     const LONG: Duration = Duration::from_secs(60);
 
-    /// An idle window's check that has just found nothing running.
-    fn idle(quit: &Quit) -> CheckId {
+    fn looked_into(quit: &Quit) -> CheckId {
         let Request::Look(check) = quit.request(Instant::now()) else {
             panic!("a first close is looked into");
         };
-        let nothing = Ends {
-            work: Vec::new(),
-            services: Vec::new(),
-        };
-        assert_eq!(quit.window_check(check, || Some(nothing)), Verdict::Close);
         check
+    }
+
+    fn found(work: Vec<Work>) -> Option<Ends> {
+        Some(Ends {
+            work,
+            services: Vec::new(),
+        })
     }
 
     #[test]
     fn an_idle_close_ends_as_soon_as_the_page_has_saved_and_a_second_press_only_waits() {
         let quit = Quit::default();
-        let check = idle(&quit);
+        let check = looked_into(&quit);
         let from = Instant::now();
 
-        let ends = thread::scope(|scope| {
-            quit.ends(
+        let verdict = thread::scope(|scope| {
+            quit.saved_check(
+                check,
                 LONG,
                 |save| {
                     assert_eq!(quit.request(Instant::now()), Request::Wait);
@@ -514,33 +532,61 @@ mod tests {
                     scope.spawn(move || quit.saved(save));
                     true
                 },
-                |quit| quit.is_current(check),
+                || found(Vec::new()),
             )
         });
 
-        assert!(ends);
+        assert_eq!(verdict, Verdict::Close);
         assert!(from.elapsed() < LONG);
         assert_eq!(quit.checks().save, 1, "the page was asked, and once");
     }
 
     #[test]
+    fn a_turn_that_starts_while_the_page_saves_is_asked_about() {
+        let quit = Quit::default();
+        let check = looked_into(&quit);
+        let turn = Mutex::new(Vec::new());
+
+        let verdict = quit.saved_check(
+            check,
+            LONG,
+            |save| {
+                turn.lock().unwrap().push(work::working(1));
+                quit.saved(save);
+                true
+            },
+            || found(turn.lock().unwrap().clone()),
+        );
+
+        assert_eq!(
+            verdict,
+            Verdict::Page(Checked {
+                check,
+                work: Some(vec![work::working(1)]),
+                services: Vec::new(),
+            })
+        );
+    }
+
+    #[test]
     fn a_page_that_does_not_answer_holds_the_close_up_only_until_the_limit() {
         let quit = Quit::default();
-        let check = idle(&quit);
         let limit = Duration::from_millis(50);
         // An answer to an earlier save says nothing about this one.
         quit.save(limit, |save| save == 1);
+        let check = looked_into(&quit);
 
         let from = Instant::now();
-        let ends = quit.ends(
+        let verdict = quit.saved_check(
+            check,
             limit,
             |save| {
                 quit.saved(save - 1);
                 true
             },
-            |quit| quit.is_current(check),
+            || found(Vec::new()),
         );
-        assert!(ends);
+        assert_eq!(verdict, Verdict::Close);
         assert!(from.elapsed() >= limit, "it waited for the answer");
 
         // With no page to ask there is nothing to wait for.
@@ -553,8 +599,9 @@ mod tests {
     fn keep_open_or_a_newer_question_during_the_save_calls_an_idle_close_off() {
         for by_question in [false, true] {
             let quit = Quit::default();
-            let check = idle(&quit);
-            let ends = quit.ends(
+            let check = looked_into(&quit);
+            let verdict = quit.saved_check(
+                check,
                 LONG,
                 |save| {
                     if by_question {
@@ -566,10 +613,30 @@ mod tests {
                     quit.saved(save);
                     true
                 },
-                |quit| quit.is_current(check),
+                || found(Vec::new()),
             );
-            assert!(!ends);
+            assert_eq!(verdict, Verdict::Drop);
             assert!(matches!(quit.request(Instant::now()), Request::Look(_)));
+        }
+    }
+
+    #[test]
+    fn keep_open_during_the_save_calls_off_a_close_the_page_asked_for() {
+        for kept in [false, true] {
+            let quit = Quit::default();
+            let check = asked(&quit);
+            let ends = quit.ends(
+                LONG,
+                |save| {
+                    if kept {
+                        quit.keep();
+                    }
+                    quit.saved(save);
+                    true
+                },
+                |quit| quit.may_end(check),
+            );
+            assert_eq!(ends, !kept);
         }
     }
 
