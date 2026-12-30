@@ -18,10 +18,8 @@ use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
 use crate::bridge::mcp::{self, Env, Offer};
-#[cfg(windows)]
-use crate::bridge::wire::Written;
 use crate::bridge::wire::{
-    Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR,
+    Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR, Written,
 };
 use crate::bridge::{
     Bridge, BridgeError, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote,
