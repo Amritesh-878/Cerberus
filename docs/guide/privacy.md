@@ -69,10 +69,12 @@ Antigravity gets a folder of Cerberus's own for this, `live/antigravity`. It hol
 
 Through this folder, `agy` starts the small program before each step of Gemini, when a turn ends, and after Gemini wrote a file, ran a command or started a subagent. The program gets your message, the file's text, the command and its output from `agy`, and drops them. Cerberus only hears these things, and keeps them in memory until you close it:
 
-- when a turn starts and ends
+- before each step, that it starts and whether it is the first of its turn
+- when a turn ends, and whether something it started still runs
 - the path of a written file
-- for a background command, Gemini's short summary of it, its exit code and how long it ran
-- a subagent's name and the id of its chat
+- for a background command, once it ends: the id of its tool call, Gemini's short summary of it, its exit code and how long it ran
+- for a subagent that starts, its name and the id of its chat
+- with each of these, the time, the id of the tab's chat, and the id of the subagent's own chat if it comes from one
 
 If `tree.db` is damaged, Cerberus starts without tabs, lists or notes and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists and notes off until the next start.
 

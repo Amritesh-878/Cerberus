@@ -43,9 +43,9 @@ For this, Cerberus starts `agy` with a small folder of its own beside yours. Gem
 
 **Outputs** lists the files that Gemini and its subagents wrote with Antigravity's own tools. A file that a shell command wrote isn't listed.
 
-**Background tasks** shows the commands that Gemini left running, and its subagents. While a command runs, Antigravity only says that there is one, so the card calls it "Background task". Once it ends, you see Gemini's short summary of it, and its exit code if that isn't 0. One that was stopped can go away without a line.
+**Background tasks** shows the commands that Gemini left running, and its subagents. While a command runs, Antigravity only says that there is one, so the card calls it "Background task". Once it ends, you see Gemini's short summary of it, if Antigravity gives one, and its exit code if that isn't 0. One that was stopped can go away without a line.
 
-This works through the same small folder as the notes, with Antigravity CLI 1.5.32 or newer. With an older one, both cards say that they are told nothing. An `agy` that you type in a shell tab doesn't have them.
+This works through the same small folder as the notes, with Antigravity CLI 1.5.32 or newer. With an older one, **Outputs** says that it is told nothing, and **Background tasks** can only show how many commands run now. An `agy` that you type in a shell tab doesn't have them.
 
 ## When the program exits
 
