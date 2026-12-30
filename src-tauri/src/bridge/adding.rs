@@ -20,6 +20,7 @@ pub(super) struct Asked {
     token: String,
     /// The chat that asks, where its program names it.
     chat: Option<String>,
+    antigravity: bool,
     /// The helper's call, so its cancel finds this entry.
     call: String,
     draft: Draft,
@@ -50,6 +51,8 @@ pub(super) struct Asks {
 pub struct AskedView {
     pub id: u64,
     pub tab: TabId,
+    /// Asked by the tab's Antigravity chat; a shell in the same tab can run Claude Code.
+    pub antigravity: bool,
     pub draft: Draft,
     pub busy: bool,
 }
@@ -71,6 +74,7 @@ impl Asks {
             .map(|a| AskedView {
                 id: a.id,
                 tab: a.tab,
+                antigravity: a.antigravity,
                 draft: a.draft.clone(),
                 busy: a.busy,
             })
@@ -141,7 +145,9 @@ pub(super) fn ask(
     let (waiter, decided) = sync_channel(1);
     let id = {
         let mut state = core.state();
-        let ended = state.links.get(token).is_none_or(|link| {
+        let link = state.links.get(token);
+        let antigravity = link.is_some_and(|link| link.antigravity);
+        let ended = link.is_none_or(|link| {
             link.is_left(chat.as_deref())
                 || run_of(&call).is_some_and(|run| link.ended.iter().any(|r| r == run))
         });
@@ -163,6 +169,7 @@ pub(super) fn ask(
             tab,
             token: token.to_owned(),
             chat,
+            antigravity,
             call,
             draft: draft.clone(),
             waiter,

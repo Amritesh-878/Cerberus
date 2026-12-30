@@ -468,7 +468,7 @@ test("a task's start and end are read out once each, and never its time or what 
   expect(again?.textContent).toBe("");
 });
 
-test("a service that Gemini asks for says so, and names the tab without an account", async () => {
+test("a service that Gemini asks for says so, and one from a Claude in the same tab's shell doesn't", async () => {
   const draft = {
     name: "site",
     command: "npm run dev",
@@ -477,7 +477,13 @@ test("a service that Gemini asks for says so, and names the tab without an accou
     startWithApp: false,
     restart: true,
   };
-  const asks = [2, 3].map((tab) => ({ id: tab, tab, draft, busy: false }));
+  const asks = [true, false].map((antigravity, at) => ({
+    id: at + 1,
+    tab: 2,
+    antigravity,
+    draft,
+    busy: false,
+  }));
   const quiet = { pending: [], notes: [], senderGone: [] };
   const { root } = await app({}, true, {
     bridge_snapshot: () => ({ ...quiet, services: asks }),
@@ -496,5 +502,5 @@ test("a service that Gemini asks for says so, and names the tab without an accou
   expect(popup()?.querySelector("h2")?.textContent).toBe(
     "New service from a chat",
   );
-  expect(popup()?.textContent).not.toContain("Antigravity");
+  expect(from).not.toBe(popup()?.querySelector(".approval-tab")?.textContent);
 });

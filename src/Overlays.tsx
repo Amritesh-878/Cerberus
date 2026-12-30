@@ -385,9 +385,6 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
                     saving={app().messaging.services().at(0)?.busy ?? false}
                     waiting={app().messaging.services().length}
                     name={tabs().tabName(first.tab)}
-                    byGemini={
-                      tabs().tabById(first.tab)?.launch.program === "agy"
-                    }
                     shells={shells()}
                     usualShell={usualShell()}
                     decide={(verdict) => decideService(id, verdict)}

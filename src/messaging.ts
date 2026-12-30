@@ -38,6 +38,8 @@ export interface BridgeSnapshot {
 export interface ServiceAsk {
   id: number;
   tab: number;
+  /** Asked by the tab's Antigravity chat. */
+  antigravity: boolean;
   draft: Draft;
   /** Approved, and being saved. */
   busy: boolean;

@@ -432,6 +432,14 @@ impl Bridge {
         Some(ticket)
     }
 
+    /// Whether the tab's program is an Antigravity chat, not one of its shell.
+    pub fn runs_antigravity(&self, tab: TabId) -> bool {
+        self.0.as_ref().is_some_and(|core| {
+            let state = core.state();
+            state.links.values().any(|l| l.tab == tab && l.antigravity)
+        })
+    }
+
     /// The tab's `agy` is on this chat now; `None` for one that another tab has.
     pub fn shows(&self, tab: TabId, chat: Option<&str>) {
         let Some(core) = &self.0 else { return };

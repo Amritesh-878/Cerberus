@@ -18,8 +18,6 @@ export function ServiceApproval(props: {
   /** How many wait, this one among them. */
   waiting: number;
   name: TabName;
-  /** The asking tab runs Antigravity. */
-  byGemini: boolean;
   shells: ProgramChoice[];
   usualShell: string | undefined;
   decide: (verdict: Verdict) => Promise<void>;
@@ -39,6 +37,11 @@ export function ServiceApproval(props: {
       onShown(false);
     });
   });
+  // One Google login per computer, so there is no account to name.
+  const from = (): TabName =>
+    props.ask.antigravity
+      ? { ...props.name, accountId: undefined, account: "Antigravity" }
+      : props.name;
   const edited = () => JSON.stringify(draft()) !== JSON.stringify(asked);
   const incomplete = () =>
     draft().name.trim() === "" || draft().command.trim() === "";
@@ -59,7 +62,7 @@ export function ServiceApproval(props: {
     >
       <header class="approval-head">
         <h2 id="service-approval-title">
-          {props.byGemini
+          {props.ask.antigravity
             ? "New service from Gemini"
             : "New service from a chat"}
         </h2>
@@ -67,7 +70,7 @@ export function ServiceApproval(props: {
           <span class="approval-count">1 of {props.waiting}</span>
         </Show>
       </header>
-      <TabLine label="From" name={props.name} />
+      <TabLine label="From" name={from()} />
       <div class="service-fields">
         <ServiceFields
           whole
