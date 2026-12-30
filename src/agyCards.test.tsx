@@ -1,5 +1,5 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { PanelPrefs } from "./accounts";
 import {
@@ -15,7 +15,7 @@ import {
   SAVED,
   settle,
 } from "./harness";
-import { EMPTY_VIEW, type LiveView, type Segment } from "./live";
+import { EMPTY_VIEW, type LiveView, type Segment, type TabLive } from "./live";
 import type { ProgramChoice } from "./pty";
 import type { SavedTab, SavedTree } from "./saved";
 
@@ -82,6 +82,7 @@ const VIEW: LiveView = {
       cacheExpiresAt: null,
       model: "Gemini",
       keptTheirs: false,
+      untold: false,
       outputs: [],
       tasks: [],
       done: [],
@@ -290,4 +291,94 @@ test("Antigravity's low limit shows a bar with Dismiss and no move", async () =>
   click(bar as HTMLElement, "Dismiss");
   await settle();
   expect(calls).toEqual(["dismiss"]);
+});
+
+const PATH = String.raw`C:\work\notes\plan.md`;
+function working(set: Partial<TabLive>): LiveView {
+  return { ...VIEW, tabs: VIEW.tabs.map((tab) => ({ ...tab, ...set })) };
+}
+
+test("an Antigravity chat's files open in the file pane, and its tasks say what is known", async () => {
+  const opened: string[] = [];
+  const { root } = await app({}, true, {
+    live_read_output: (args) => {
+      opened.push(String(field(args, "path")));
+      return { kind: "text", text: "made up", base: null };
+    },
+    live_output_stamp: () => null,
+  });
+  await open(root, "gemini");
+  const at = Date.now() - 62_000;
+  await emitEvent(
+    "live",
+    working({
+      outputs: [{ name: "plan.md", folder: "notes", path: PATH, at }],
+      tasks: [
+        {
+          id: "counted-1",
+          kind: "unnamed",
+          label: "shell",
+          description: null,
+          since: Date.now(),
+          ended: null,
+          exit: null,
+        },
+      ],
+      done: [
+        {
+          id: "t1",
+          kind: "shell",
+          label: "shell",
+          description: "npm test",
+          since: at,
+          ended: at + 4_000,
+          exit: 3,
+        },
+        {
+          id: "t0",
+          kind: "subagent",
+          label: "research",
+          description: null,
+          since: at,
+          ended: at + 1_000,
+          exit: null,
+        },
+      ],
+      finished: 2,
+    }),
+  );
+  await settle();
+
+  const tasks = card(root, "Background tasks");
+  expect(tasks.querySelector(".task-row")?.textContent).toMatch(
+    /^Background taskrunning\ds$/,
+  );
+  click(tasks, "2 finished");
+  await settle();
+  const rows = [...tasks.querySelectorAll(".task-row.done")];
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "npm testshell · exit code 34s",
+    "researchsubagent · research · done1s",
+  ]);
+
+  click(card(root, "Outputs"), "plan.mdnotes");
+  // The pane is loaded only now.
+  await vi.waitFor(() => {
+    expect(root.querySelector(".file-name")).not.toBeNull();
+    expect(opened).toContain(PATH);
+  });
+});
+
+test("an agy that tells nothing of its work is said to, and restarting isn't offered", async () => {
+  const { root } = await app();
+  await open(root, "gemini");
+  await emitEvent("live", working({ untold: true }));
+  await settle();
+
+  expect(card(root, "Outputs").textContent).toContain(
+    "This Antigravity CLI doesn't tell Cerberus its files",
+  );
+  expect(card(root, "Background tasks").textContent).toContain(
+    "This Antigravity CLI doesn't tell Cerberus its tasks",
+  );
 });

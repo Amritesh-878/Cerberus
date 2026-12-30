@@ -81,6 +81,7 @@ function view(tokens: number, cacheExpiresAt: number | null = null): LiveView {
         cacheExpiresAt,
         model: "Opus 5.5",
         keptTheirs: false,
+        untold: false,
         outputs: [],
         tasks: [],
         done: [],

@@ -34,6 +34,8 @@ function createSecondClock() {
 /** The files the shown chat wrote, newest first; a click shows one in the file pane. */
 export function OutputsCard(props: {
   live: TabLive | undefined;
+  /** An `agy` runs in the tab. */
+  runsAgy: boolean;
   liveOn: boolean;
   state: PanelState;
   /** The file the pane shows, marked in the list. */
@@ -64,8 +66,11 @@ export function OutputsCard(props: {
         fallback={<Note>Live cards are off in Settings</Note>}
       >
         <Show
-          when={props.live}
-          fallback={<Note>Restart the chat to list its files</Note>}
+          when={
+            silence(props.live, props.runsAgy, "files") === undefined &&
+            props.live
+          }
+          fallback={<Note>{silence(props.live, props.runsAgy, "files")}</Note>}
         >
           {(live) => (
             <For
@@ -119,6 +124,43 @@ export function OutputsCard(props: {
   );
 }
 
+function taskName(task: RunningTask): string {
+  return task.kind === "unnamed"
+    ? "Background task"
+    : (task.description ?? task.label);
+}
+
+function taskState(task: RunningTask): string {
+  if (task.ended === null) return "running";
+  return task.exit === null || task.exit === 0
+    ? "done"
+    : `exit code ${String(task.exit)}`;
+}
+
+/** `subagent · Explore · running`; a task with no name yet says only that it runs. */
+function taskDetail(task: RunningTask): string {
+  const kind =
+    task.kind === "subagent" && task.label !== "subagent"
+      ? ["subagent", task.label]
+      : task.kind === "unnamed"
+        ? []
+        : [task.label];
+  return [...kind, taskState(task)].join(" · ");
+}
+
+/** What a card says when the tab's program reports nothing to it, now or ever. */
+function silence(
+  live: TabLive | undefined,
+  runsAgy: boolean,
+  things: string,
+): string | undefined {
+  // Restarting changes nothing for an `agy` that already runs and can't be linked.
+  if (live?.untold || (!live && runsAgy)) {
+    return `This Antigravity CLI doesn't tell Cerberus its ${things}`;
+  }
+  return live ? undefined : `Restart the chat to list its ${things}`;
+}
+
 /** One background task: what it is, whether it runs, and how long it ran. */
 function TaskRow(props: {
   task: RunningTask;
@@ -146,13 +188,8 @@ function TaskRow(props: {
         <StatusMark kind={task().ended === null ? "working" : "idle"} />
       </span>
       <span class="row-text">
-        <span class="row-main">{task().description ?? task().label}</span>
-        <span class="row-detail">
-          {task().kind === "subagent" && task().label !== "subagent"
-            ? `subagent · ${task().label}`
-            : task().label}
-          {task().ended === null ? " · running" : " · done"}
-        </span>
+        <span class="row-main">{taskName(task())}</span>
+        <span class="row-detail">{taskDetail(task())}</span>
       </span>
       <span class="row-meta">
         {elapsedText((task().ended ?? props.now) - task().since)}
@@ -166,6 +203,8 @@ export function TasksCard(props: {
   /** The shown tab, which a Clear finished belongs to. */
   tab: TabId | undefined;
   live: TabLive | undefined;
+  /** An `agy` runs in the tab. */
+  runsAgy: boolean;
   liveOn: boolean;
   state: PanelState;
   /** The shown chat can be typed into, so a row can offer Claude Code's own `/tasks` view. */
@@ -196,8 +235,11 @@ export function TasksCard(props: {
         fallback={<Note>Live cards are off in Settings</Note>}
       >
         <Show
-          when={props.live}
-          fallback={<Note>Restart the chat to list its tasks</Note>}
+          when={
+            silence(props.live, props.runsAgy, "tasks") === undefined &&
+            props.live
+          }
+          fallback={<Note>{silence(props.live, props.runsAgy, "tasks")}</Note>}
         >
           <Show
             when={running().length > 0 || finished().count > 0}

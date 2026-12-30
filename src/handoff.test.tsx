@@ -190,6 +190,7 @@ test("a coder tab started by hand sends a handoff it chooses, starting at the ne
         context: null,
         model: null,
         keptTheirs: false,
+        untold: false,
         outputs: [
           {
             name: "a.ts",

@@ -133,6 +133,7 @@ const VIEW: LiveView = {
       cacheExpiresAt: null,
       model: "Opus 5.5",
       keptTheirs: false,
+      untold: false,
       outputs: [],
       tasks: [],
       done: [],
@@ -687,6 +688,7 @@ test("the tasks card lists running then finished tasks by description, and a cli
             description: "Run the dev server",
             since,
             ended: null,
+            exit: null,
           },
           {
             id: "a1",
@@ -695,6 +697,7 @@ test("the tasks card lists running then finished tasks by description, and a cli
             description: null,
             since,
             ended: null,
+            exit: null,
           },
         ],
         done: [
@@ -705,6 +708,7 @@ test("the tasks card lists running then finished tasks by description, and a cli
             description: "Build the app",
             since: 1_000,
             ended: 63_000,
+            exit: null,
           },
         ],
         finished: 3,
@@ -758,6 +762,7 @@ function taskView(done: RunningTask[], finished: number) {
             description: "Watch the tests",
             since: Date.now() - 5_000,
             ended: null,
+            exit: null,
           },
         ],
         done,
@@ -774,6 +779,7 @@ const doneTask = (id: string, ended: number): RunningTask => ({
   description: `Task ${id}`,
   since: ended - 1_000,
   ended,
+  exit: null,
 });
 
 test("Clear finished hides what finished so far, keeps the running one, and shows a task that finishes after", async () => {

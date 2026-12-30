@@ -86,6 +86,7 @@ function liveView(outputs: Output[]): LiveView {
         cacheExpiresAt: null,
         model: null,
         keptTheirs: false,
+        untold: false,
         outputs,
         tasks: [],
         done: [],
