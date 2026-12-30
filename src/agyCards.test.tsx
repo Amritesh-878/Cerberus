@@ -329,7 +329,7 @@ test("an Antigravity chat's files open in the file pane, and its tasks say what 
           id: "t1",
           kind: "shell",
           label: "shell",
-          description: "npm test",
+          description: "Running the tests",
           since: at,
           ended: at + 4_000,
           exit: 3,
@@ -337,14 +337,23 @@ test("an Antigravity chat's files open in the file pane, and its tasks say what 
         {
           id: "t0",
           kind: "subagent",
-          label: "research",
-          description: null,
+          label: "subagent",
+          description: "research",
           since: at,
           ended: at + 1_000,
           exit: null,
         },
+        {
+          id: "t2",
+          kind: "unnamed",
+          label: "shell",
+          description: null,
+          since: at,
+          ended: at + 2_000,
+          exit: 1,
+        },
       ],
-      finished: 2,
+      finished: 3,
     }),
   );
   await settle();
@@ -353,12 +362,13 @@ test("an Antigravity chat's files open in the file pane, and its tasks say what 
   expect(tasks.querySelector(".task-row")?.textContent).toMatch(
     /^Background taskrunning\ds$/,
   );
-  click(tasks, "2 finished");
+  click(tasks, "3 finished");
   await settle();
   const rows = [...tasks.querySelectorAll(".task-row.done")];
   expect(rows.map((row) => row.textContent)).toEqual([
-    "npm testshell · exit code 34s",
-    "researchsubagent · research · done1s",
+    "Running the testsshell · exit code 34s",
+    "researchsubagent · done1s",
+    "Background taskexit code 12s",
   ]);
 
   click(card(root, "Outputs"), "plan.mdnotes");

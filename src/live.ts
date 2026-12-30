@@ -74,11 +74,11 @@ export interface Output {
 
 export interface RunningTask {
   id: string;
-  /** `unnamed` while Antigravity only counts it. */
+  /** `unnamed` while Antigravity only counts it, or when it ended without a summary. */
   kind: "shell" | "subagent" | "unnamed";
   /** `shell`, or the subagent's type. */
   label: string;
-  /** Claude Code's short summary of it, or the command that an Antigravity chat ran. */
+  /** The chat's short summary of it, or the name of an Antigravity subagent; never the command. */
   description: string | null;
   /** Milliseconds since the epoch when Cerberus first saw it. */
   since: number;

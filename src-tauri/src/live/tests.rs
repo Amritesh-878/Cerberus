@@ -1056,14 +1056,14 @@ fn an_agys_hooks_fill_its_cards_and_nothing_else_of_them_reaches_the_app() {
     next_view_where(&fx.views, |v| v.tabs[0].outputs.len() == 1);
     agy_hook(&env, &written(SUB, &two));
     next_view_where(&fx.views, |v| v.tabs[0].outputs.len() == 2);
-    let args = json!({ "CommandLine": "npm test", "WaitMsBeforeAsync": 200, "toolSummary": "FAKE-SECRET" });
+    let args = json!({ "CommandLine": "deploy --token FAKE-SECRET", "WaitMsBeforeAsync": 200, "toolSummary": "Deploying" });
     let result = "Duration: 4s\nCommand exited with code 3.\n\nCommand output:\nFAKE-SECRET";
     agy_hook(&env, &tool(CHAT, "run_command", &args, result, ""));
     let view = next_view_where(&fx.views, |v| !v.tabs[0].done.is_empty());
 
     let shown = &view.tabs[0];
     assert_eq!(shown.outputs[0].path, two, "a subagent's file too");
-    assert_eq!(shown.done[0].description.as_deref(), Some("npm test"));
+    assert_eq!(shown.done[0].description.as_deref(), Some("Deploying"));
     assert_eq!(shown.done[0].exit, Some(3));
     assert!(
         !serde_json::to_string(&view)

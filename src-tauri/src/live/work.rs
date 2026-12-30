@@ -255,10 +255,10 @@ impl Work {
             }),
             What::Ran {
                 id,
-                command,
+                summary,
                 exit,
                 ms,
-            } => self.ran(id, command.as_deref(), *exit, (at, *ms)),
+            } => self.ran(id, summary.as_deref(), *exit, (at, *ms)),
             What::Called { id, name } => self.called(id, name.as_deref(), at),
             What::Began { first } => {
                 if let (true, Some(id)) = (*first, &said.by) {
@@ -283,7 +283,7 @@ impl Work {
     pub fn ran(
         &mut self,
         id: &str,
-        command: Option<&str>,
+        summary: Option<&str>,
         exit: Option<i32>,
         (at, ms): (u64, Option<u64>),
     ) {
@@ -294,9 +294,9 @@ impl Work {
         let seen = self.counted.ended(since, at);
         let row = Running {
             id: id.to_owned(),
-            kind: TaskKind::Shell,
+            kind: summary.map_or(TaskKind::Unnamed, |_| TaskKind::Shell),
             label: "shell".to_owned(),
-            description: command.map(str::to_owned),
+            description: summary.map(str::to_owned),
             since: since.or(seen).unwrap_or(at),
             ended: None,
             exit,
@@ -323,7 +323,7 @@ impl Work {
         }
         let recent = self.recent.iter_mut().find(|row| row.id == id);
         if let (Some(row), Some(name)) = (self.running.get_mut(id).or(recent), name) {
-            name.clone_into(&mut row.label);
+            row.description = Some(name.to_owned());
         }
     }
 
@@ -545,13 +545,21 @@ mod tests {
         assert_eq!(rows(&work.running()), ["shell 10000-", "shell 20000-"]);
         assert_eq!(work.running()[0].kind, TaskKind::Unnamed);
 
-        work.ran("t1", Some("npm test"), Some(3), (25_000, Some(5_000)));
+        work.ran(
+            "t1",
+            Some("Running the tests"),
+            Some(3),
+            (25_000, Some(5_000)),
+        );
         assert_eq!(
             rows(&work.running()),
             ["shell 10000-"],
             "the one that ran 5 s"
         );
-        assert_eq!(rows(&work.recent()), ["npm test 20000-25000 exit 3"]);
+        assert_eq!(
+            rows(&work.recent()),
+            ["Running the tests 20000-25000 exit 3"]
+        );
         work.counted(2, 25_400);
         assert_eq!(
             rows(&work.running()),
@@ -567,7 +575,7 @@ mod tests {
             "stopped, and no hook said what it was"
         );
         assert_eq!(work.finished(), 1);
-        work.ran("t1", Some("npm test"), Some(3), (41_000, None));
+        work.ran("t1", Some("Running the tests"), Some(3), (41_000, None));
         assert_eq!(work.finished(), 1, "told once");
     }
 
@@ -583,6 +591,11 @@ mod tests {
         work.counted(1, 15_000);
         assert_eq!(rows(&work.running()), ["shell 15000-"]);
         assert_eq!(rows(&work.recent()), ["shell 10000-12000 exit 0"]);
+        assert_eq!(
+            work.recent()[0].kind,
+            TaskKind::Unnamed,
+            "it had no summary"
+        );
     }
 
     #[test]
@@ -596,6 +609,7 @@ mod tests {
         work.called("s3", None, 5_000);
         assert_eq!(rows(&work.running()), ["research 1000-", "subagent 5000-"]);
         assert_eq!(rows(&work.recent()), ["self 1200-1300"]);
+        assert_eq!(work.recent()[0].label, "subagent", "its name is said once");
 
         work.no_subagents(6_500);
         assert_eq!(

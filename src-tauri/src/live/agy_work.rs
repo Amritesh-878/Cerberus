@@ -1,4 +1,4 @@
-//! What leaves the helper from Antigravity's hooks: when a turn runs, a written file's path, a background command and a subagent's name.
+//! What leaves the helper from Antigravity's hooks: when a turn runs, a written file's path, how a background command ended and a subagent's name.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +42,8 @@ pub enum What {
     /// A command that ran in the background has ended.
     Ran {
         id: String,
-        command: Option<String>,
+        /// Gemini's short words for it, never the command itself, which can hold a password.
+        summary: Option<String>,
         exit: Option<i32>,
         /// How long it ran, when Antigravity's words say so.
         ms: Option<u64>,
@@ -89,8 +90,8 @@ struct ToolCall {
 struct Args {
     #[serde(default)]
     path: Option<String>,
-    #[serde(default)]
-    command_line: Option<String>,
+    #[serde(default, rename = "toolSummary")]
+    summary: Option<String>,
     #[serde(default)]
     wait_ms_before_async: Option<f64>,
     #[serde(default)]
@@ -140,7 +141,7 @@ fn after(call: ToolCall, result: &str, failed: bool) -> Option<What> {
                     .is_none_or(|ms| ms.saturating_add(ROUNDING_MS) as f64 > waited);
             left.then_some(What::Ran {
                 id: call.id?,
-                command: call.args.command_line,
+                summary: call.args.summary,
                 exit: ran.exit,
                 ms: ran.ms,
             })
@@ -218,12 +219,12 @@ impl Said {
             },
             What::Ran {
                 id,
-                command,
+                summary,
                 exit,
                 ms,
             } => What::Ran {
                 id: id_like(&id).then_some(id)?,
-                command: command.as_deref().and_then(description_like),
+                summary: summary.as_deref().and_then(description_like),
                 exit,
                 ms,
             },
@@ -276,7 +277,7 @@ pub mod tests {
     }
 
     fn command(wait: u64, result: &str) -> Option<What> {
-        let args = json!({ "CommandLine": "npm run\n build", "WaitMsBeforeAsync": wait, "toolSummary": "FAKE-SECRET-summary" });
+        let args = json!({ "CommandLine": "deploy --token FAKE-SECRET", "WaitMsBeforeAsync": wait, "toolSummary": "Building\n the app" });
         what(&tool(CHAT, "run_command", &args, result, ""))
     }
 
@@ -335,7 +336,7 @@ pub mod tests {
         let ran = |exit, ms| {
             Some(What::Ran {
                 id: TOOL.to_owned(),
-                command: Some("npm run build".to_owned()),
+                summary: Some("Building the app".to_owned()),
                 exit,
                 ms,
             })
@@ -401,13 +402,13 @@ pub mod tests {
     }
 
     #[test]
-    fn no_prompt_content_output_or_transcript_path_leaves_the_helper() {
+    fn no_prompt_command_content_output_or_transcript_path_leaves_the_helper() {
         let path = if cfg!(windows) {
             r"C:\work\a.md"
         } else {
             "/work/a.md"
         };
-        let args = json!({ "CommandLine": "npm test", "WaitMsBeforeAsync": 1, "toolSummary": "FAKE-SECRET-summary",
+        let args = json!({ "CommandLine": "deploy --token FAKE-SECRET-token", "WaitMsBeforeAsync": 1, "toolSummary": "Deploying",
             "TypeName": "self", "Role": "FAKE-SECRET-role", "Prompt": "FAKE-SECRET-prompt" });
         let result = format!(
             "Duration: 2s\nCommand exited with code 1.\n\"conversationId\": \"{SUB}\"\n\nCommand output:\nFAKE-SECRET-output"
@@ -447,7 +448,7 @@ pub mod tests {
         };
         let ran = |id: &str| What::Ran {
             id: id.to_owned(),
-            command: Some("\u{1b}[31mred\n".to_owned() + &"x".repeat(500)),
+            summary: Some("\u{1b}[31mred\n".to_owned() + &"x".repeat(500)),
             exit: None,
             ms: None,
         };
@@ -455,15 +456,15 @@ pub mod tests {
         assert_eq!(forged("../x", What::Began { first: true }), None);
         assert_eq!(forged(CHAT, ran("a b")), None);
         let Some(What::Ran {
-            command: Some(command),
+            summary: Some(summary),
             ..
         }) = forged(CHAT, ran("a"))
         else {
-            panic!("the command is kept");
+            panic!("the summary is kept");
         };
         assert!(
-            command.starts_with("[31mred x") && command.len() == 120,
-            "{command}"
+            summary.starts_with("[31mred x") && summary.len() == 120,
+            "{summary}"
         );
         assert_eq!(
             forged(
