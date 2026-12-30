@@ -19,7 +19,7 @@ import { shellAccount, tabKind } from "./tab";
 import type { TabAlert } from "./tabsState";
 import { TerminalView } from "./Terminal";
 import type { TabId, TreeTab } from "./tree";
-import { trustHint } from "./trustPrompt";
+import { AGY_TRUST_HINT, trustHint } from "./trustPrompt";
 import { Walkthrough } from "./Walkthrough";
 import { Button } from "./ui/Button";
 import { NoteBar } from "./ui/NoteBar";
@@ -60,6 +60,18 @@ function TabPane(props: {
       action: props.tab.projectId === null ? undefined : open,
     };
     tabs().setAlert(id(), hint);
+  };
+  // Once per pane, and gone once the question is answered, which the chat's first state says.
+  let agyHint: TabAlert | undefined;
+  const hintAgyTrust = () => {
+    if (props.tab.launch.program !== "agy" || agyHint) return;
+    if (tabs().alerts().has(id())) return;
+    agyHint = { text: AGY_TRUST_HINT };
+    tabs().setAlert(id(), agyHint);
+  };
+  const agyTrustAnswered = () => {
+    if (agyHint && tabs().alerts().get(id()) === agyHint)
+      tabs().setAlert(id(), undefined);
   };
   return (
     <Show
@@ -111,6 +123,7 @@ function TabPane(props: {
         active={tabs().shown() === id() || tabs().split.has(id())}
         focused={tabs().shown() === id()}
         onState={(state) => {
+          agyTrustAnswered();
           props.app.reportState(id(), state);
         }}
         onExit={() => {
@@ -159,6 +172,7 @@ function TabPane(props: {
         dirs={props.tab.launch.spec.dirs}
         trustHeld={tabs().alerts().has(id())}
         onTrustPrompt={hintTrust}
+        onAgyTrustPrompt={hintAgyTrust}
         onTyper={(type) => props.app.inputs.bindTyper(id(), type)}
         onDropper={(drop) => props.app.inputs.bindDropper(id(), drop)}
         onTyping={() => {

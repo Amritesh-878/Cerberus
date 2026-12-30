@@ -43,7 +43,7 @@ import { dropText } from "./fileDrop";
 import { agyInput } from "./agyInput";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
-import { promptedFolder } from "./trustPrompt";
+import { agyAsksTrust, promptedFolder } from "./trustPrompt";
 import { sendTypedText } from "./typedText";
 import { openLink } from "./updates";
 import { attachWheel } from "./wheel";
@@ -233,6 +233,8 @@ export function TerminalView(props: {
   trustHeld?: boolean;
   /** Claude Code's trust question about one of `dirs` is on screen; it is only read, never answered. */
   onTrustPrompt?: (folder: string) => void;
+  /** The same for Antigravity's question about the tab's own folder. */
+  onAgyTrustPrompt?: () => void;
   /** The user typed or pasted text into the program. */
   onTyping?: () => void;
 }) {
@@ -321,6 +323,8 @@ export function TerminalView(props: {
     // An `agy` typed in this shell was stopped, so it never turned its own screen modes off.
     let agyStopped = false;
     const trustScan = throttle(() => {
+      if (!disposed && kind === "cli" && agyAsksTrust(visibleLines(term)))
+        untrack(() => props.onAgyTrustPrompt)?.();
       const dirs = untrack(() => props.dirs) ?? [];
       if (disposed || kind !== "claude" || dirs.length === 0) return;
       const folder = promptedFolder(visibleLines(term), dirs);

@@ -12,7 +12,12 @@ import {
   settle,
 } from "./harness";
 import type { SavedTree } from "./saved";
-import { promptedFolder, trustHint } from "./trustPrompt";
+import {
+  AGY_TRUST_HINT,
+  agyAsksTrust,
+  promptedFolder,
+  trustHint,
+} from "./trustPrompt";
 
 afterEach(cleanup);
 
@@ -173,4 +178,48 @@ test("the trust question is read in a hidden tab too", async () => {
 
   await open(root, "chat");
   expect(root.querySelector(".tab-alert")).not.toBeNull();
+});
+
+const AGY_ASKS = [
+  "Accessing workspace:",
+  "",
+  String.raw`C:\code\alpha`,
+  "",
+  "Do you trust the contents of this project?",
+  "",
+  "> Yes, I trust this folder",
+  "  No, exit",
+];
+
+test("Antigravity's question is known by its text and its answer, also in a narrow pane", () => {
+  expect(agyAsksTrust(AGY_ASKS)).toBe(true);
+  const narrow = ["Do you trust the contents of  ", "this project?"];
+  expect(agyAsksTrust([...narrow, "> Yes, I trust this folder"])).toBe(true);
+  expect(agyAsksTrust(["Do you trust the contents of this project?"])).toBe(
+    false,
+  );
+});
+
+test("Antigravity's trust question shows a hint that goes once the chat is up", async () => {
+  const pty = ptyCore();
+  const writes: unknown[] = [];
+  const [chat] = TREE.tabs;
+  if (!chat) throw new Error("no chat");
+  const agy = { ...chat, program: "agy", account: null, dirs: [] };
+  const root = await renderApp(() => SAVED, {
+    ...pty.core,
+    pty_write: (args: unknown) => writes.push(args),
+    tree_load: () => ({ tree: { ...TREE, tabs: [agy] }, notice: null }),
+    tree_save: () => null,
+  });
+  await open(root, "chat");
+  const hint = () => root.querySelector<HTMLElement>(".tab-alert");
+  emit(pty.spawned, 0, [...new TextEncoder().encode(AGY_ASKS.join("\r\n"))]);
+  await expect.poll(() => hint()?.textContent).toContain(AGY_TRUST_HINT);
+
+  emit(pty.spawned, 0, { state: "idle" });
+  await settle();
+
+  expect(hint()).toBeNull();
+  expect(writes).toEqual([]);
 });
