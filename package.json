@@ -1,6 +1,6 @@
 {
   "name": "cerberus",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "description": "A fast Windows terminal built around Claude Code",
   "license": "MIT",
