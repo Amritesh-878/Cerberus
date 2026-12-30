@@ -1881,10 +1881,17 @@ pre {
   outline-offset: -2px;
 }
 
+.panel-tab-name {
+  position: relative;
+}
+
+/* Out of the line, so the name stays where it is when the dot comes or goes. */
 .panel-dot {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: calc(100% + 2 * var(--space-1-half));
   width: 6px;
   height: 6px;
-  margin-left: var(--space-1-half);
   background: var(--accent);
   border-radius: var(--radius-round);
 }

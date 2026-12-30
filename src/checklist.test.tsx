@@ -1537,10 +1537,11 @@ test("the first word of a tab's core is no change of its empty notes", async () 
   expect(offered(root)).toBeUndefined();
 });
 
-test("Session has a dot while the chat has notes or something left to do there", async () => {
+test("with Project open, Session has a dot while the chat has notes or something left to do there", async () => {
   const core = checklistCore([item(1, "one", true)]);
   const root = await openList(core);
   const dot = () => root.querySelector(".panel-dot");
+  click(root, "Project");
   expect(dot()).toBeNull();
 
   await core.byClaude([item(1, "one")]);
@@ -1549,6 +1550,23 @@ test("Session has a dot while the chat has notes or something left to do there",
   expect(dot()).toBeNull();
   await core.notesByClaude("- cents");
   expect(dot()).not.toBeNull();
+});
+
+test("the dot on Session is told where it is pointed at, and goes while Session is open", async () => {
+  const root = await openList(checklistCore([item(1, "one")]));
+  const session = root.querySelector<HTMLElement>('[data-panel-tab="session"]');
+  const dot = () => session?.querySelector(".panel-dot");
+  expect(session?.getAttribute("aria-selected")).toBe("true");
+  expect(dot()).toBeNull();
+  expect(session?.title).toBe("What belongs to this chat (Alt+2)");
+
+  click(root, "Project");
+  const says = "This chat has notes or open items";
+  expect(dot()?.getAttribute("aria-label")).toBe(says);
+  expect(session?.title).toBe(`${says} (Alt+2)`);
+
+  session?.click();
+  expect(dot()).toBeNull();
 });
 
 test("with checklists off the notes say so too", async () => {

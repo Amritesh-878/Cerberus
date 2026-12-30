@@ -11,6 +11,8 @@ const TABS = [
   ["session", "Session", "sessionCards"],
 ] as const;
 
+const DOT_SAYS = "This chat has notes or open items";
+
 /** The panel's two tabs, each also where a card is dropped to move there. */
 export function PanelTabBar(props: {
   state: PanelState;
@@ -18,6 +20,14 @@ export function PanelTabBar(props: {
   dot: boolean;
 }) {
   const keys = useKeys();
+  // With Session open its cards say it themselves, and a dot there reads as something unread.
+  const dotted = (tab: PanelTab) =>
+    tab === "session" && props.dot && props.state.tab() !== tab;
+  const about = (tab: PanelTab) => {
+    if (tab === "project")
+      return "What holds for the project and your accounts";
+    return dotted(tab) ? DOT_SAYS : "What belongs to this chat";
+  };
   let bar: HTMLDivElement | undefined;
   const show = (tab: PanelTab, focus: boolean) => {
     props.state.showTab(tab);
@@ -50,20 +60,17 @@ export function PanelTabBar(props: {
             classList={{ "drop-into": dropsInto(tab, props.state) }}
             aria-selected={props.state.tab() === tab}
             tabIndex={props.state.tab() === tab ? 0 : -1}
-            title={keys.hint(
-              tab === "project"
-                ? "What holds for the project and your accounts"
-                : "What belongs to this chat",
-              shortcut,
-            )}
+            title={keys.hint(about(tab), shortcut)}
             onClick={() => {
               show(tab, false);
             }}
           >
-            {name}
-            <Show when={tab === "session" && props.dot}>
-              <span class="panel-dot" role="img" aria-label="Has something" />
-            </Show>
+            <span class="panel-tab-name">
+              {name}
+              <Show when={dotted(tab)}>
+                <span class="panel-dot" role="img" aria-label={DOT_SAYS} />
+              </Show>
+            </span>
           </Button>
         )}
       </For>
