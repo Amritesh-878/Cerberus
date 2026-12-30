@@ -37,7 +37,9 @@ Your home folder, the folders above it and a whole drive hold every project, so 
 
 Claude can't change, rename or remove a service, and it can't set **Start with Cerberus**.
 
-To block any of this, add the tools to `permissions` in Claude Code's `settings.json`. A rule under `ask` makes it ask you, and one under `deny` takes the tool away:
+Gemini can do the same as Claude in an [Antigravity tab](other-programs.md#notes-checklist-and-services-in-an-antigravity-chat), with the same popup for a new service. There Antigravity asks you before each tool, also before Gemini looks at the services, until you choose to always allow it.
+
+To block any of this for Claude, add the tools to `permissions` in Claude Code's `settings.json`. A rule under `ask` makes it ask you, and one under `deny` takes the tool away:
 
 ```json
 {

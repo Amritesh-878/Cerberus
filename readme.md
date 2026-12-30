@@ -78,7 +78,7 @@ Cerberus has no server, no telemetry and no account of its own.
 - **Never read:** `.credentials.json`, which has your login tokens, and `history.jsonl`, which has the
   prompts you've typed.
 - **Read on your computer only:** your chats, to search them and count tokens, and Claude Code's
-  settings, plugins and session files. The only text from a chat it keeps is what you or Claude put on
+  settings, plugins and session files. The only text from a chat it keeps is what you or the chat put on
   a checklist or in its notes, and the services you approve.
 - **Network:** update checks on GitHub when you ask or said yes, and your own `gh` for pull requests.
 

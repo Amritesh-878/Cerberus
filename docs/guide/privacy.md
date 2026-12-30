@@ -55,17 +55,17 @@ When you move a chat, Cerberus copies its file without reading what's in it. The
 
 ## The checklists and notes
 
-A chat's [checklist](panel.md#keep-a-checklist) and [notes](panel.md#write-notes-for-a-chat) are text that Cerberus saves, and only what you or the chat put there. The only other text it saves from a chat is a [service](services.md#ask-claude) that Claude asked for and you approved: its name, command and folder, in `services.json`.
+A chat's [checklist](panel.md#keep-a-checklist) and [notes](panel.md#write-notes-for-a-chat) are text that Cerberus saves, and only what you or the chat put there. The only other text it saves from a chat is a [service](services.md#ask-claude) that the chat asked for and you approved: its name, command and folder, in `services.json`.
 
 - **What it stores:** each item's text and label, its number, its place in the list and whether it's ticked, and the text of the notes, with the chat's id. For a chat that no tab has open, it also stores how many days that has been, and the days it counts from. Before a chat's first message, all of it is stored with the number of its tab instead.
 - **Where:** in `tree.db`, with your tabs, as plain text on this computer. When you remove an item or change the notes, the old text is overwritten in the file. Don't put passwords or keys there.
-- **When it goes:** an item or the notes when you or Claude remove them, and everything of a chat once no tab has had it open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. What was written before a chat's first message goes with its tab, once you can't [bring the closed tab back](tabs.md#bring-a-closed-tab-back) any more.
-- **Where it's sent:** the notes go to Anthropic as part of the chat, by themselves: after a compaction, when you resume the chat, and with your next message once you've changed them. From the checklist, only what Claude reads or writes there goes to Anthropic. Claude Code keeps both in the chat's own file. In an Antigravity tab the notes go to Google the same way, and `agy` keeps them in its chat history. The checklist of such a tab is never sent.
+- **When it goes:** an item or the notes when you or the chat remove them, and everything of a chat once no tab has had it open for at least 30 days. That can be longer if you don't use Cerberus for a while, since a longer break counts as a week. What was written before a chat's first message goes with its tab, once you can't [bring the closed tab back](tabs.md#bring-a-closed-tab-back) any more.
+- **Where it's sent:** the notes go to Anthropic as part of the chat, by themselves: after a compaction, when you resume the chat, and with your next message once you've changed them. The checklist goes there only when Claude reads or changes it, and then the whole list does. Claude Code keeps both in the chat's own file. In an Antigravity tab both go to Google instead, at the same moments, and `agy` keeps them in its chat history.
 - **Who sees it:** only that chat, and programs it starts, can read or change the list and the notes through Cerberus.
 
 To give the notes at the right moment, Claude Code starts a small program of Cerberus's with each message and each time a chat starts, is resumed or was compacted. The program also gets your message from Claude Code, but it doesn't keep it or pass it on. It only asks Cerberus for the notes of that chat.
 
-Antigravity gets a folder of Cerberus's own for this, `live/antigravity`. It holds two settings files and none of your text. `agy` sees the folder as part of the chat's workspace and keeps its path in its own log and chat history.
+Antigravity gets a folder of Cerberus's own for this, and for the checklist and the services: `live/antigravity`. It holds two settings files and none of your text. `agy` sees the folder as part of the chat's workspace and keeps its path in its own log and chat history.
 
 Through this folder, `agy` starts the small program before each step of Gemini, when a turn ends, and after Gemini wrote a file, ran a command or started a subagent. The program gets your message, the file's text, the command and its output from `agy`, and drops them. Cerberus only hears these things, and keeps them in memory until you close it:
 
@@ -86,8 +86,9 @@ A chat can use the [services](services.md#ask-claude) of its own project through
 
 - **What it can read:** each service's number, name, state and address, why its last start failed, and the last lines it printed, up to 200. Of the services in other projects it learns only how many there are, and if it asks for a name that one of them has, it can tell that the name is taken. When it asks for a new one, it also learns which shell yours run in.
 - **What it is never told:** a service's command. Where the output repeats the command, or something in it that looks like a token or a password, Cerberus puts `[hidden]` in its place. That can't catch everything: whatever else a service prints, the chat can read.
-- **Where it goes:** what Claude reads goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file. So does the command of a service that Claude itself asks for.
-- **Who else can ask:** programs that a chat starts can use the tab's key to Cerberus too. They can read, start and stop the same services, without Claude Code asking you. A new service still needs your click.
+- **Where it goes:** what Claude reads goes to Anthropic as part of the chat, and Claude Code keeps it in the chat's own file. So does the command of a service that Claude itself asks for. What Gemini reads or asks for in an Antigravity tab goes to Google, and `agy` keeps it in its chat history. That happens only when Gemini uses one of these tools, and Antigravity asks you first unless you've allowed that tool.
+- **After a start:** whoever starts a service also gets its address, or its last 20 lines if it stopped by itself.
+- **Who else can ask:** programs that a chat starts can use the tab's key to Cerberus too. They can read, start and stop the same services, without Claude Code or Antigravity asking you. A new service still needs your click.
 
 A request that waits for you is kept in memory only.
 
