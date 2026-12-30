@@ -31,23 +31,43 @@ pub const READ_CHECKLIST: &str = "read_checklist";
 pub const UPDATE_CHECKLIST: &str = "update_checklist";
 const READ_NOTES: &str = "read_notes";
 const UPDATE_NOTES: &str = "update_notes";
-pub const NOTE_TOOLS: [&str; 2] = [READ_NOTES, UPDATE_NOTES];
-/// The helper's argument in an Antigravity chat, which has nothing of Cerberus's but its notes.
-pub const NOTES_ONLY: &str = "--notes";
+/// The helper's argument in an Antigravity chat, which has only the tools named in `ANTIGRAVITY_TOOLS`.
+pub const ANTIGRAVITY: &str = "--antigravity";
+/// Where Antigravity names the chat of a call; for a subagent, the chat it works for.
+const CHAT_KEYS: [&str; 2] = [
+    "antigravity.google/root_conversation_id",
+    "antigravity.google/conversation_id",
+];
 const READ_SERVICES: &str = "read_services";
 const CONTROL_SERVICE: &str = "control_service";
 const ADD_SERVICE: &str = "add_service";
+/// Every tool an Antigravity chat has; a new one is not offered there until it is named here.
+pub const ANTIGRAVITY_TOOLS: [&str; 7] = [
+    READ_CHECKLIST,
+    UPDATE_CHECKLIST,
+    READ_NOTES,
+    UPDATE_NOTES,
+    READ_SERVICES,
+    CONTROL_SERVICE,
+    ADD_SERVICE,
+];
 
 const CHECKLIST: &str = "Cerberus runs this chat in a tab, and this chat has a checklist that the user can open beside it and edit too. It stays with this chat, also after a restart or in another tab. It is for what the user wants to keep in sight across the whole chat, such as open questions, things to test and follow-ups. Add to it when the user asks or agrees, and tick an item once it is done. The steps of your current work are not for it; they go in your own to-do list. Nothing tells you when the user edits the list, so call read_checklist before you rely on it.";
 
 const NOTES: &str = "The chat has session notes, a short text that the user can write too. You get them again after each compaction and when the chat is resumed, so they are the place for what must not be forgotten: rules the user sets for this chat, decisions, how to run something here. Write one down with update_notes when the user asks, or when you learn something the rest of the chat depends on.";
+
+/// Antigravity gives its model no server instructions, so what only they say goes with the tool.
+const NOTES_USE: &str =
+    "Do it when the user asks, or when you learn something the rest of the chat depends on.";
+const CHECKLIST_USE: &str = "Add to it when the user asks or agrees, and tick an item once it is done. Nothing tells you when the user edits it, so call read_checklist before you rely on it.";
 
 const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
 
 /// What a chat has of Cerberus.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Offer {
-    Notes,
+    /// The tools in `ANTIGRAVITY_TOOLS`.
+    Antigravity,
     /// Its checklist, notes and services.
     #[default]
     Own,
@@ -57,16 +77,12 @@ pub enum Offer {
 
 fn instructions(offer: Offer) -> String {
     match offer {
-        Offer::Notes => format!("Cerberus runs this chat in a tab. {NOTES}"),
-        Offer::Own => format!("{CHECKLIST} {NOTES}"),
+        Offer::Antigravity | Offer::Own => format!("{CHECKLIST} {NOTES}"),
         Offer::Messages => format!("{CHECKLIST} {NOTES} {MESSAGES}"),
     }
 }
 
 fn tools(offer: Offer) -> Vec<Value> {
-    if offer == Offer::Notes {
-        return note_tools();
-    }
     let mut tools = if offer == Offer::Messages {
         message_tools()
     } else {
@@ -75,7 +91,20 @@ fn tools(offer: Offer) -> Vec<Value> {
     tools.extend(checklist_tools());
     tools.extend(note_tools());
     tools.extend(service_tools());
+    if offer == Offer::Antigravity {
+        tools.retain(|tool| ANTIGRAVITY_TOOLS.iter().any(|name| tool["name"] == *name));
+        say_more(&mut tools, UPDATE_NOTES, NOTES_USE);
+        say_more(&mut tools, UPDATE_CHECKLIST, CHECKLIST_USE);
+    }
     tools
+}
+
+fn say_more(tools: &mut [Value], name: &str, more: &str) {
+    for tool in tools.iter_mut().filter(|tool| tool["name"] == name) {
+        if let Some(says) = tool["description"].as_str() {
+            tool["description"] = json!(format!("{says} {more}"));
+        }
+    }
 }
 
 fn checklist_tools() -> Vec<Value> {
@@ -291,8 +320,8 @@ impl Env {
             config_dir: var("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
                 .or_else(|| dirs::home_dir().map(|home| home.join(".claude"))),
-            offer: if std::env::args().any(|arg| arg == NOTES_ONLY) {
-                Offer::Notes
+            offer: if std::env::args().any(|arg| arg == ANTIGRAVITY) {
+                Offer::Antigravity
             } else if var(MESSAGES_VAR).is_some() {
                 Offer::Messages
             } else {
@@ -312,9 +341,12 @@ impl Env {
 }
 
 /// One ask per connection to the app's bridge.
+#[derive(Clone)]
 pub struct Client {
     pub name: String,
     pub token: String,
+    /// The chat a call came from, where its program says so.
+    pub chat: Option<String>,
 }
 
 impl Client {
@@ -326,6 +358,7 @@ impl Client {
     fn write_ask(&self, stream: &link::Stream, kind: AskKind) -> io::Result<()> {
         let ask = Ask {
             token: self.token.clone(),
+            chat: self.chat.clone(),
             kind,
         };
         let mut line = serde_json::to_vec(&ask)?;
@@ -363,6 +396,7 @@ enum Step {
         id: Value,
         name: String,
         args: Value,
+        chat: Option<String>,
     },
     Cancel(String),
     Nothing,
@@ -397,6 +431,7 @@ fn step(message: &Value, offer: Offer) -> Step {
                 .unwrap_or_default()
                 .to_owned(),
             args: params.get("arguments").cloned().unwrap_or(Value::Null),
+            chat: chat_of(&params),
         },
         (Some("notifications/cancelled"), None) => params
             .get("requestId")
@@ -407,6 +442,12 @@ fn step(message: &Value, offer: Offer) -> Step {
         })),
         _ => Step::Nothing,
     }
+}
+
+fn chat_of(params: &Value) -> Option<String> {
+    let meta = params.get("_meta")?;
+    let named = CHAT_KEYS.iter().find_map(|key| meta.get(key)?.as_str());
+    named.map(str::to_owned)
 }
 
 fn text_result(text: &str, is_error: bool) -> Value {
@@ -421,7 +462,7 @@ fn call_tool(
     args: &Value,
     session: impl FnOnce() -> Option<String>,
 ) -> Value {
-    if offer == Offer::Notes && !NOTE_TOOLS.contains(&name) {
+    if offer == Offer::Antigravity && !ANTIGRAVITY_TOOLS.contains(&name) {
         return text_result(&format!("There is no tool named {name}."), true);
     }
     if name == READ_CHECKLIST || name == UPDATE_CHECKLIST {
@@ -753,6 +794,7 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
         (Some(name), Some(token)) => Some(Arc::new(Client {
             name: name.clone(),
             token: token.clone(),
+            chat: None,
         })),
         _ => None,
     };
@@ -784,20 +826,24 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
         };
         match step(&message, offer) {
             Step::Reply(reply) => send(&out, &reply),
-            Step::Call { id, name, args } => {
+            Step::Call {
+                id,
+                name,
+                args,
+                chat,
+            } => {
                 let key = id.to_string();
                 lock(&cancelled).insert(key.clone(), false);
                 let call = format!("{run_tag}:{key}");
                 let (out, client, cancelled, env) = (
                     Arc::clone(&out),
-                    client.clone(),
+                    client.as_deref().cloned().map(|c| Client { chat, ..c }),
                     Arc::clone(&cancelled),
                     Arc::clone(&env),
                 );
                 thread::spawn(move || {
-                    let result = call_tool(client.as_deref(), offer, call, &name, &args, || {
-                        env.session()
-                    });
+                    let result =
+                        call_tool(client.as_ref(), offer, call, &name, &args, || env.session());
                     // A cancelled request gets no response.
                     if lock(&cancelled).remove(&key) == Some(false) {
                         send(&out, &json!({"jsonrpc": "2.0", "id": id, "result": result}));
@@ -896,17 +942,12 @@ mod tests {
                 "add_service"
             ]
         );
-        let notes: Vec<_> = tools(Offer::Notes)
-            .iter()
-            .map(|t| t["name"].clone())
-            .collect();
-        assert_eq!(notes, NOTE_TOOLS);
-        assert!(!instructions(Offer::Notes).contains("checklist"));
         let said = instructions(Offer::Own);
         assert!(said.contains("read_checklist") && !said.contains("send_to_tab"));
         let client = Client {
             name: link::name_for("nobody-listens"),
             token: "t".to_owned(),
+            chat: None,
         };
 
         let refused = call_tool(
@@ -923,6 +964,41 @@ mod tests {
     }
 
     #[test]
+    fn a_call_is_from_the_chat_antigravity_names_and_a_subagents_from_the_one_it_works_for() {
+        let of = |meta: Value| chat_of(&json!({ "name": "read_notes", "_meta": meta }));
+        let own = "antigravity.google/conversation_id";
+        let root = "antigravity.google/root_conversation_id";
+
+        assert_eq!(of(json!({ own: "a", root: "b" })).as_deref(), Some("b"));
+        assert_eq!(of(json!({ own: "a" })).as_deref(), Some("a"));
+        assert_eq!(of(json!({ "progressToken": 4, root: 7 })), None);
+        assert_eq!(chat_of(&json!({ "name": "read_notes" })), None);
+    }
+
+    #[test]
+    fn antigravity_is_offered_only_the_named_tools_and_reads_of_no_other_program() {
+        let offered = tools(Offer::Antigravity);
+
+        let names: Vec<_> = offered.iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(names, ANTIGRAVITY_TOOLS);
+        let says = |name: &str| {
+            let tool = offered.iter().find(|t| t["name"] == name).unwrap();
+            tool["description"].as_str().unwrap().to_owned()
+        };
+        // Antigravity passes no instructions on, so the tools say it themselves.
+        assert!(says(UPDATE_CHECKLIST).ends_with(CHECKLIST_USE));
+        assert!(says(UPDATE_NOTES).ends_with(NOTES_USE));
+        let said = format!("{offered:?} {}", instructions(Offer::Antigravity));
+        assert!(!said.contains("Claude") && !said.contains("send_to_tab"));
+        for name in ["send_to_tab", "list_tabs", "wait_for_tab", "read_tab", "x"] {
+            let call = "1".to_owned();
+            let refused = call_tool(None, Offer::Antigravity, call, name, &json!({}), || None);
+            let text = refused["content"][0]["text"].as_str().unwrap();
+            assert!(text.starts_with("There is no tool named"), "{text}");
+        }
+    }
+
+    #[test]
     fn no_tool_for_the_tabs_own_things_takes_a_tab() {
         for tool in tools(Offer::Own) {
             assert!(tool["inputSchema"]["properties"].get("tab").is_none());
@@ -935,6 +1011,7 @@ mod tests {
         let client = Client {
             name: link::name_for("nobody-listens"),
             token: "t".to_owned(),
+            chat: None,
         };
         let long = "FAKE-SECRET".repeat(MOST_MESSAGE);
         for args in [
@@ -956,6 +1033,7 @@ mod tests {
         let client = Client {
             name: link::name_for("nobody-listens"),
             token: "t".to_owned(),
+            chat: None,
         };
         let long = "FAKE-SECRET".repeat(MOST_MESSAGE);
         for (name, args) in [
@@ -995,6 +1073,7 @@ mod tests {
                 id: json!(4),
                 name: "send_to_tab".to_owned(),
                 args: json!({"tab": "2", "message": "hi"}),
+                chat: None,
             }
         );
         assert_eq!(
@@ -1045,6 +1124,7 @@ mod tests {
         let client = Client {
             name: link::name_for("nobody-listens"),
             token: "t".to_owned(),
+            chat: None,
         };
         let long = "x".repeat(MOST_MESSAGE + 1);
 

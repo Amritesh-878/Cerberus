@@ -30,6 +30,7 @@ const DRAFT: Draft = {
 const ask = (id: number, change: Partial<Draft> = {}): ServiceAsk => ({
   id,
   tab: 3,
+  antigravity: false,
   draft: { ...DRAFT, ...change },
   busy: false,
 });

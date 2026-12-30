@@ -53,6 +53,7 @@ pub fn answer(input: &[u8], bridge: Option<&str>, token: Option<&str>) -> Option
     let app = Client {
         name: bridge?.to_owned(),
         token: token?.to_owned(),
+        chat: None,
     };
     match app.ask(AskKind::Notes { want }).ok()? {
         Reply::Told { text, error: false } if !text.is_empty() => Some(

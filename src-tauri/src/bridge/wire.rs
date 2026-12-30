@@ -27,6 +27,9 @@ pub const CHILD_TOKEN_VAR: &str = "CLAUDE_CODE_MESSAGING_TOKEN";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
     pub token: String,
+    /// The chat that asks, where its program names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
     #[serde(flatten)]
     pub kind: AskKind,
 }
@@ -232,6 +235,7 @@ mod tests {
     fn an_ask_is_one_flat_object() {
         let ask = Ask {
             token: "t".to_owned(),
+            chat: None,
             kind: AskKind::Send {
                 call: "3".to_owned(),
                 to: "12".to_owned(),

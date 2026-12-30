@@ -260,13 +260,27 @@ function ItemEditor(props: {
 /** A shorter list with no labels is seen at a glance, so it has no filters. */
 const FILTERS_FROM = 11;
 
+export type ListPartner = "Claude" | "Gemini";
+
+const HINTS: Record<ListPartner, string> = {
+  Claude: "What you and Claude keep in sight in this chat",
+  Gemini:
+    "What you and Gemini keep in sight in this chat. Antigravity asks you before Gemini uses it.",
+};
+
+const EMPTY: Record<ListPartner, string> = {
+  Claude: "Nothing here yet. Add something, or ask Claude to.",
+  Gemini:
+    "Nothing here yet. Add something, or ask Gemini to. Antigravity asks you first, for each tool, until you choose to always allow it.",
+};
+
 /** The checklist of a tab's chat, where the user changes it while Claude may be doing the same. */
 export function ChecklistCard(props: {
   tab: TabId;
   lists: Checklists;
   state: PanelState;
-  /** Whether the chat's program can read and change the list too. */
-  shared: boolean;
+  /** Who else reads and changes the list; nobody where the chat's program can't. */
+  shared: ListPartner | undefined;
 }) {
   const items = () => props.lists.items(props.tab);
   const off = () => props.lists.off();
@@ -276,7 +290,7 @@ export function ChecklistCard(props: {
       title="Checklist"
       hint={
         props.shared
-          ? "What you and Claude keep in sight in this chat"
+          ? HINTS[props.shared]
           : "What you keep in sight in this chat"
       }
       meta={
@@ -321,7 +335,7 @@ function ChecklistBody(props: {
   label: string | undefined;
   onLabel: (label: string | undefined) => void;
   typed: CheckDraft;
-  shared: boolean;
+  shared: ListPartner | undefined;
 }) {
   // The card is made anew for each tab, so what it is about is read once.
   const typed = untrack(() => props.typed);
@@ -548,7 +562,7 @@ function ChecklistBody(props: {
           <Note role="status">
             {props.items.length === 0
               ? props.shared
-                ? "Nothing here yet. Add something, or ask Claude to."
+                ? EMPTY[props.shared]
                 : "Nothing here yet."
               : nothingShown(props.items, show(), props.label)}
           </Note>

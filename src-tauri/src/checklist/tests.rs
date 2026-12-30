@@ -164,19 +164,19 @@ fn a_list_is_there_after_a_restart_with_its_numbers() {
 fn a_chat_hears_what_the_user_changed_since_it_looked() {
     let dir = TestDir::new();
     let lists = open(&dir, &saved(&[3]));
-    let (first, error) = lists.changed_by_chat(3, &adds("one"));
+    let (first, error) = lists.changed_by_chat(3, None, &adds("one"));
     assert!(!error);
     assert_eq!(first, "Done. 0 of 1 ticked. Number, tick, text:\n1 [ ] one");
 
     by_user(&lists, 3, &Change::Tick { id: 1, done: true }).unwrap();
     by_user(&lists, 3, &add("two")).unwrap();
 
-    let (read, _) = lists.read_by_chat(3);
+    let (read, _) = lists.read_by_chat(3, None);
     assert_eq!(
         read,
         "Since this chat last looked, the user added 2; ticked 1.\n1 of 2 ticked. Number, tick, text:\n1 [x] one\n2 [ ] two"
     );
-    assert!(lists.read_by_chat(3).0.starts_with("1 of 2 ticked"));
+    assert!(lists.read_by_chat(3, None).0.starts_with("1 of 2 ticked"));
 }
 
 #[test]
@@ -187,6 +187,7 @@ fn a_refused_call_changes_nothing_at_all() {
 
     let (text, error) = lists.changed_by_chat(
         3,
+        None,
         &Changes {
             tick: vec![1, 9],
             ..adds("FAKE-SECRET")
@@ -196,7 +197,7 @@ fn a_refused_call_changes_nothing_at_all() {
     assert!(error && text.contains("no item 9") && !text.contains("FAKE"));
     assert!(!on_disk(&dir, "FAKE"));
     assert_eq!(texts(&lists, 3), ["one"]);
-    assert!(lists.changed_by_chat(3, &Changes::default()).1);
+    assert!(lists.changed_by_chat(3, None, &Changes::default()).1);
 }
 
 #[test]
@@ -214,7 +215,7 @@ fn changes_at_the_same_moment_all_stay_and_are_told_in_order() {
                     if n % 2 == 0 {
                         by_user(&lists, 3, &add(&text)).unwrap();
                     } else {
-                        assert!(!lists.changed_by_chat(3, &adds(&text)).1);
+                        assert!(!lists.changed_by_chat(3, None, &adds(&text)).1);
                     }
                 }
             })
@@ -398,8 +399,10 @@ fn an_old_file_that_cannot_be_read_turns_checklists_off_until_it_can() {
 
     assert!(lists.view().off.is_some());
     assert!(by_user(&lists, 3, &add("x")).is_err());
-    let (for_chat, error) = lists.changed_by_chat(3, &adds("x"));
-    assert!(error && for_chat.contains("Tell the user"));
+    for chat in [None, Some("named")] {
+        let (for_chat, error) = lists.changed_by_chat(3, chat, &adds("x"));
+        assert!(error && for_chat.contains("Tell the user"));
+    }
     assert!(old_file(&dir).is_dir());
 }
 
@@ -448,7 +451,7 @@ fn a_change_that_cannot_be_saved_leaves_the_list_as_it_was() {
     refuse(&lists, "INSERT");
 
     let refused = by_user(&lists, 3, &add("FAKE-SECRET")).unwrap_err();
-    let (for_chat, error) = lists.changed_by_chat(3, &adds("FAKE-SECRET"));
+    let (for_chat, error) = lists.changed_by_chat(3, None, &adds("FAKE-SECRET"));
 
     assert!(matches!(refused, ChecklistError::NotSaved(_)));
     assert!(error && for_chat.contains("Nothing was changed"));
@@ -521,7 +524,7 @@ fn a_late_change_never_brings_a_closed_tabs_list_back() {
     lists.keep(&HashSet::from([4]));
 
     let by_user = by_user(&lists, 3, &add("late"));
-    let (by_chat, error) = lists.changed_by_chat(3, &adds("late"));
+    let (by_chat, error) = lists.changed_by_chat(3, None, &adds("late"));
 
     assert!(matches!(by_user, Err(ChecklistError::NoTab)));
     assert!(error && by_chat.contains("Nothing was changed"));

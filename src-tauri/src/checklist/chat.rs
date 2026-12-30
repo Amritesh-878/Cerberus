@@ -6,6 +6,10 @@ use crate::checklist::list::{
     Item, ItemId, List, ListError, MOST_ITEMS, MOST_LABEL, MOST_LABELS, MOST_TEXT, Raw,
 };
 
+/// What a chat hears that asks in a tab which shows another one by now.
+pub const LEFT: &str =
+    "Nothing was done: this tab has gone on to another chat. Try again in a moment.";
+
 /// What `update_checklist` was called with; all of it is applied or none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

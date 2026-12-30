@@ -44,6 +44,8 @@ Each chat has a checklist for what you want to keep in sight, like open question
 
 Ask Claude to put something on the list, or add it yourself. You can both add, tick, edit and remove items. Claude changes the list without asking you first, and you see each change at once. To be asked, or to block it, add `mcp__cerberus__update_checklist` to `ask` or `deny` in Claude Code's own permission settings.
 
+In an Antigravity tab, Gemini can use the list the same way, but [Antigravity asks you first](other-programs.md#notes-checklist-and-services-in-an-antigravity-chat).
+
 Point at an item for its buttons. Drag it by its dots to move it, or Tab to the item and press Alt+Up or Alt+Down (Option on a Mac). **Clear ticked** removes every ticked item, also those a filter hides.
 
 An item can have a label, like "bug" or "question". Claude can give it one, or click the pencil and type it yourself. Clear the field to take it off.

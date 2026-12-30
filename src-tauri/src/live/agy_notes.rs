@@ -1,4 +1,4 @@
-//! What gives an Antigravity chat its notes and tells of its work: a folder of Cerberus's own that `agy` is started with, holding hooks and an MCP server.
+//! What gives an Antigravity chat its notes and tools and tells of its work: a folder of Cerberus's own that `agy` is started with, holding hooks and an MCP server.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::bridge::mcp::{Client, NOTE_TOOLS, NOTES_ONLY};
+use crate::bridge::mcp::{ANTIGRAVITY, ANTIGRAVITY_TOOLS, Client};
 use crate::bridge::wire::{AskKind, Reply};
 use crate::checklist::notes::{Moment, NotesAsk};
 use crate::live::agy_work;
@@ -17,6 +17,8 @@ use crate::live::settings::{posix_quote, write};
 pub const MODE: &str = "agy-notes";
 /// Antigravity waits for the answer before each call of the model.
 const MOST_WAIT_S: u32 = 5;
+/// How long a call may take; Antigravity would end one after 180 s, while the user may still be deciding in the popup.
+const MOST_CALL_S: u32 = 24 * 60 * 60;
 /// An empty answer in the shape Antigravity asks for.
 pub(super) const NOTHING: &str = "{}";
 
@@ -62,6 +64,7 @@ pub fn answer(input: &[u8], bridge: Option<&str>, token: Option<&str>) -> String
         let app = Client {
             name: bridge?.to_owned(),
             token: token?.to_owned(),
+            chat: None,
         };
         let want = wanted(input)?;
         match app.ask(AskKind::Notes { want }).ok()? {
@@ -95,9 +98,10 @@ fn hooks(helper: &Path) -> Value {
 
 fn servers(helper: &Path) -> Value {
     // In the prompt rather than looked up, so the chat knows what they are for.
-    let eager = NOTE_TOOLS.map(|tool| (tool.to_owned(), json!({ "eager": true })));
+    let eager = ANTIGRAVITY_TOOLS.map(|tool| (tool.to_owned(), json!({ "eager": true })));
     json!({ "mcpServers": { "cerberus": {
-        "command": helper, "args": [NOTES_ONLY], "tools": Value::Object(eager.into_iter().collect())
+        "command": helper, "args": [ANTIGRAVITY], "timeoutSeconds": MOST_CALL_S,
+        "tools": Value::Object(eager.into_iter().collect())
     } } })
 }
 
@@ -140,9 +144,15 @@ mod tests {
         let dir = TestDir::new();
         let (live, mcp) = (Path::new("/a b/live"), Path::new("/a b/mcp"));
 
+        // As an older Cerberus left it.
+        let own = dir.path().join("agy").join(".agents");
+        std::fs::create_dir_all(&own).unwrap();
+        let old = r#"{"mcpServers":{"cerberus":{"args":["--notes"],"env":{"A":"1"}},"gone":{}}}"#;
+        std::fs::write(own.join("mcp_config.json"), old).unwrap();
+
         let folder = prepare(&dir.path().join("agy"), live, mcp).unwrap();
 
-        let own = folder.join(".agents");
+        assert_eq!(own, folder.join(".agents"));
         let mut names: Vec<_> = std::fs::read_dir(&own)
             .unwrap()
             .map(|f| f.unwrap().file_name().into_string().unwrap())
@@ -161,9 +171,14 @@ mod tests {
         let after = &work["PostToolUse"][0];
         assert_eq!(after["hooks"][0]["command"], command);
         assert_eq!(after["matcher"], agy_work::TOOLS);
-        let server = &read("mcp_config.json")["mcpServers"]["cerberus"];
-        assert_eq!(server["args"], json!(["--notes"]));
-        assert_eq!(server["tools"]["update_notes"]["eager"], true);
+        let servers = &read("mcp_config.json")["mcpServers"];
+        assert_eq!(servers.as_object().unwrap().len(), 1);
+        let server = &servers["cerberus"];
+        assert_eq!(server["args"], json!(["--antigravity"]));
+        assert_eq!(server["timeoutSeconds"], 86_400);
+        for tool in ANTIGRAVITY_TOOLS {
+            assert_eq!(server["tools"][tool]["eager"], true, "{tool}");
+        }
         assert_eq!(server.get("env"), None);
     }
 }

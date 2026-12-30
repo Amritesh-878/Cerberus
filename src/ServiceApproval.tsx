@@ -37,6 +37,11 @@ export function ServiceApproval(props: {
       onShown(false);
     });
   });
+  // One Google login per computer, so there is no account to name.
+  const from = (): TabName =>
+    props.ask.antigravity
+      ? { ...props.name, accountId: undefined, account: "Antigravity" }
+      : props.name;
   const edited = () => JSON.stringify(draft()) !== JSON.stringify(asked);
   const incomplete = () =>
     draft().name.trim() === "" || draft().command.trim() === "";
@@ -56,12 +61,16 @@ export function ServiceApproval(props: {
       aria-labelledby="service-approval-title"
     >
       <header class="approval-head">
-        <h2 id="service-approval-title">New service from a chat</h2>
+        <h2 id="service-approval-title">
+          {props.ask.antigravity
+            ? "New service from Gemini"
+            : "New service from a chat"}
+        </h2>
         <Show when={props.waiting > 1}>
           <span class="approval-count">1 of {props.waiting}</span>
         </Show>
       </header>
-      <TabLine label="From" name={props.name} />
+      <TabLine label="From" name={from()} />
       <div class="service-fields">
         <ServiceFields
           whole

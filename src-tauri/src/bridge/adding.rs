@@ -18,6 +18,9 @@ pub(super) struct Asked {
     tab: TabId,
     /// The chat's link, since a tab can hold a newer chat by the time this one's goes.
     token: String,
+    /// The chat that asks, where its program names it.
+    chat: Option<String>,
+    antigravity: bool,
     /// The helper's call, so its cancel finds this entry.
     call: String,
     draft: Draft,
@@ -48,6 +51,8 @@ pub(super) struct Asks {
 pub struct AskedView {
     pub id: u64,
     pub tab: TabId,
+    /// Asked by the tab's Antigravity chat; a shell in the same tab can run Claude Code.
+    pub antigravity: bool,
     pub draft: Draft,
     pub busy: bool,
 }
@@ -69,6 +74,7 @@ impl Asks {
             .map(|a| AskedView {
                 id: a.id,
                 tab: a.tab,
+                antigravity: a.antigravity,
                 draft: a.draft.clone(),
                 busy: a.busy,
             })
@@ -88,6 +94,14 @@ impl Asks {
     /// The chat's program ended, or its tab closed.
     pub(super) fn closed(&mut self, token: &str) {
         self.end(|a| a.token == token);
+    }
+
+    /// The tab shows `now` instead; Antigravity lets the chat before it go on waiting unseen.
+    pub(super) fn chat_left(&mut self, tab: TabId, now: Option<&str>) -> bool {
+        self.end(|a| {
+            let other = |chat: &str| !now.is_some_and(|now| now.eq_ignore_ascii_case(chat));
+            a.tab == tab && a.chat.as_deref().is_some_and(other)
+        })
     }
 
     fn end(&mut self, is: impl Fn(&Asked) -> bool) -> bool {
@@ -118,7 +132,7 @@ impl Asks {
 /// Asks the user to add a service and waits, as long as it takes, for the decision and then the start.
 pub(super) fn ask(
     core: &Arc<Core>,
-    (tab, token): (TabId, &str),
+    (tab, token, chat): (TabId, &str, Option<String>),
     call: String,
     wanted: &Wanted,
     stream: &link::Stream,
@@ -131,8 +145,11 @@ pub(super) fn ask(
     let (waiter, decided) = sync_channel(1);
     let id = {
         let mut state = core.state();
-        let ended = state.links.get(token).is_none_or(|link| {
-            run_of(&call).is_some_and(|run| link.ended.iter().any(|r| r == run))
+        let link = state.links.get(token);
+        let antigravity = link.is_some_and(|link| link.antigravity);
+        let ended = link.is_none_or(|link| {
+            link.is_left(chat.as_deref())
+                || run_of(&call).is_some_and(|run| link.ended.iter().any(|r| r == run))
         });
         if state.early_cancels.remove(&(tab, call.clone())) || ended {
             return not_added("the call was cancelled.");
@@ -151,6 +168,8 @@ pub(super) fn ask(
             id,
             tab,
             token: token.to_owned(),
+            chat,
+            antigravity,
             call,
             draft: draft.clone(),
             waiter,

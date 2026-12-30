@@ -106,10 +106,11 @@ pub trait Hooks: Send + Sync + 'static {
     fn asks(&self, tab: TabId) -> bool;
     /// Another tab's chat read this tab's reply, so the tab can say so.
     fn read_by(&self, tab: TabId, reader: TabId);
-    /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error.
-    fn read_checklist(&self, tab: TabId) -> (String, bool);
-    fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
-    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool);
+    /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error; refused when `chat` names another.
+    fn read_checklist(&self, tab: TabId, chat: Option<&str>) -> (String, bool);
+    fn update_checklist(&self, tab: TabId, chat: Option<&str>, changes: &Changes)
+    -> (String, bool);
+    fn notes(&self, tab: TabId, chat: Option<&str>, ask: &NotesAsk) -> (String, bool);
     /// The services of the tab's own folders, or the last lines of one.
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told;
     /// Answers once a start came to something, or some seconds have passed.
@@ -231,11 +232,20 @@ struct TabLink {
     waits: bool,
     /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
     messages: bool,
-    /// Not even those: only its notes.
-    notes_only: bool,
+    /// An Antigravity tab's, which reaches only what `serve::antigravity_may` names.
+    antigravity: bool,
+    /// The Antigravity chat on screen, by its status line.
+    shows: Option<String>,
 }
 
 impl TabLink {
+    /// Whether the ask is from a chat the tab doesn't show, as one that `/clear` left behind can wake up unseen and call.
+    fn is_left(&self, chat: Option<&str>) -> bool {
+        let shows = self.shows.as_deref();
+        self.antigravity
+            && chat.is_some_and(|chat| !shows.is_some_and(|it| it.eq_ignore_ascii_case(chat)))
+    }
+
     fn note(&self) -> Option<(Note, Option<Why>)> {
         if !self.messages {
             return None;
@@ -415,12 +425,35 @@ impl Bridge {
         self.link(tab, home, true, messages)
     }
 
-    /// Links an Antigravity tab, whose chat can ask for its notes and nothing else.
-    pub fn register_notes(&self, tab: TabId) -> Option<Ticket> {
+    /// Links an Antigravity tab, whose chat has its checklist, notes and services and no messages.
+    pub fn register_antigravity(&self, tab: TabId) -> Option<Ticket> {
         let ticket = self.link(tab, Path::new(""), false, false)?;
         let mut state = self.0.as_ref()?.state();
-        state.links.get_mut(&ticket.token)?.notes_only = true;
+        state.links.get_mut(&ticket.token)?.antigravity = true;
         Some(ticket)
+    }
+
+    /// Whether the tab's program is an Antigravity chat, not one of its shell.
+    pub fn runs_antigravity(&self, tab: TabId) -> bool {
+        self.0.as_ref().is_some_and(|core| {
+            let state = core.state();
+            state.links.values().any(|l| l.tab == tab && l.antigravity)
+        })
+    }
+
+    /// The tab's `agy` is on this chat now; `None` for one that another tab has.
+    pub fn shows(&self, tab: TabId, chat: Option<&str>) {
+        let Some(core) = &self.0 else { return };
+        let gone = {
+            let mut state = core.state();
+            for link in state.links.values_mut().filter(|l| l.tab == tab) {
+                link.shows = chat.map(str::to_owned);
+            }
+            state.asks.chat_left(tab, chat)
+        };
+        if gone {
+            core.changed();
+        }
     }
 
     fn link(&self, tab: TabId, home: &Path, waits: bool, messages: bool) -> Option<Ticket> {
@@ -449,7 +482,8 @@ impl Bridge {
                 sender: None,
                 waits,
                 messages,
-                notes_only: false,
+                antigravity: false,
+                shows: None,
             },
         );
         let weak = Arc::downgrade(core);

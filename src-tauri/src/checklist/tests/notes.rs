@@ -34,7 +34,7 @@ fn rewrite(text: &str, version: Option<&str>) -> NotesAsk {
 
 fn due(lists: &Checklists, tab: TabId, session: &str, moment: Moment) -> String {
     let session = session.to_owned();
-    lists.notes(tab, &NotesAsk::Due { session, moment }).0
+    lists.notes(tab, None, &NotesAsk::Due { session, moment }).0
 }
 
 #[test]
@@ -109,20 +109,20 @@ fn a_change_made_on_older_words_is_refused_for_both() {
     let dir = TestDir::new();
     let lists = open(&dir, &saved(&[3]));
     let first = write(&lists, 3, "one").unwrap();
-    let (_, failed) = lists.notes(3, &rewrite("one\ntwo", Some(&first)));
+    let (_, failed) = lists.notes(3, None, &rewrite("one\ntwo", Some(&first)));
     assert!(!failed);
 
     let late = lists.notes_by_user(3, 0, "ONE", &first).unwrap_err();
     assert!(matches!(late, ChecklistError::OtherNotes));
     for version in [Some(first.as_str()), None] {
-        let (said, failed) = lists.notes(3, &rewrite("mine", version));
+        let (said, failed) = lists.notes(3, None, &rewrite("mine", version));
         assert!(failed && said.contains("one\ntwo") && !said.contains("mine"));
     }
     assert_eq!(text(&lists, 3), "one\ntwo");
 
     // The refusal names the version there is, so the next try can work.
     let now = Notes::restored("one\ntwo").version();
-    let (said, _) = lists.notes(3, &rewrite("one\nthree", Some(&now)));
+    let (said, _) = lists.notes(3, None, &rewrite("one\nthree", Some(&now)));
     assert!(said.starts_with("Done."));
 }
 
@@ -135,11 +135,11 @@ fn a_version_of_notes_deleted_since_brings_nothing_back() {
 
     let late = lists.notes_by_user(3, 0, "one and more", &old);
     assert!(matches!(late, Err(ChecklistError::OtherNotes)));
-    let (said, failed) = lists.notes(3, &rewrite("one and more", Some(&old)));
+    let (said, failed) = lists.notes(3, None, &rewrite("one and more", Some(&old)));
     assert!(failed && said.contains("without a version"), "{said}");
     assert_eq!(text(&lists, 3), "");
 
-    let (said, _) = lists.notes(3, &rewrite("two", None));
+    let (said, _) = lists.notes(3, None, &rewrite("two", None));
     assert!(said.starts_with("Done."));
 }
 
@@ -161,7 +161,7 @@ fn blanks_are_answered_with_the_version_that_was_kept() {
     let lists = open(&dir, &saved(&[3]));
     lists.follow(3, Some(CHAT));
 
-    assert!(!lists.notes(3, &rewrite("\n", None)).1);
+    assert!(!lists.notes(3, None, &rewrite("\n", None)).1);
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
     let version = write(&lists, 3, " ").unwrap();
     assert_eq!(version, lists.view().lists[&3].notes.version);
@@ -293,7 +293,7 @@ fn a_chat_that_emptied_its_notes_or_never_had_any_hears_nothing() {
 
     let version = write(&lists, 3, "- cents").unwrap();
     assert_ne!(due(&lists, 3, CHAT, Moment::Message), "");
-    assert!(!lists.notes(3, &rewrite("", Some(&version))).1);
+    assert!(!lists.notes(3, None, &rewrite("", Some(&version))).1);
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
 }
 
@@ -424,12 +424,12 @@ fn a_chat_resumed_a_moment_ago_never_rewrites_the_same_notes_of_the_one_before()
         },
     };
 
-    let (said, refused) = lists.notes(3, &by(OTHER));
+    let (said, refused) = lists.notes(3, None, &by(OTHER));
     assert!(refused && said.contains("Try again"), "{said}");
     assert_eq!(text(&lists, 3), "- the same");
 
     lists.follow(3, Some(OTHER));
-    assert!(!lists.notes(3, &by(&OTHER.to_ascii_uppercase())).1);
+    assert!(!lists.notes(3, None, &by(&OTHER.to_ascii_uppercase())).1);
     lists.follow(3, Some(CHAT));
     assert_eq!(text(&lists, 3), "- the same");
     assert_eq!(text(&lists, 4), "- the other's");
@@ -439,11 +439,11 @@ fn a_chat_resumed_a_moment_ago_never_rewrites_the_same_notes_of_the_one_before()
 fn a_chat_is_not_told_of_notes_it_wrote_or_read_itself() {
     let dir = TestDir::new();
     let lists = open(&dir, &saved(&[3]));
-    lists.notes(3, &rewrite("by the chat", None));
+    lists.notes(3, None, &rewrite("by the chat", None));
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
 
     write(&lists, 3, "by the user").unwrap();
-    let (said, _) = lists.notes(3, &NotesAsk::Read);
+    let (said, _) = lists.notes(3, None, &NotesAsk::Read);
     assert!(said.contains("by the user"));
     assert_eq!(due(&lists, 3, CHAT, Moment::Message), "");
 }
@@ -481,7 +481,7 @@ fn notes_too_long_for_the_limit_are_refused_and_the_old_ones_stay() {
         "Notes are at most 4000 characters, and these have 4005."
     );
     let now = Notes::restored("short").version();
-    let (said, failed) = lists.notes(3, &rewrite(&long, Some(&now)));
+    let (said, failed) = lists.notes(3, None, &rewrite(&long, Some(&now)));
     assert!(failed && said.contains("Shorten them") && !said.contains("xx"));
     assert_eq!(text(&lists, 3), "short");
 }
