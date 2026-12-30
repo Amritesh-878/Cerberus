@@ -486,6 +486,30 @@ test("with every result in and none found, Enter opens Antigravity's own search,
   expect(pty.spawned).toHaveLength(length + 1);
 });
 
+test("a pause on one letter doesn't keep the next search from being complete", async () => {
+  const { root, pty, finds, send } = await dialog({
+    searches: true,
+    active: "agy notes",
+  });
+  const { length } = pty.spawned;
+  await send(found(CLAUDES), DONE);
+  await look(root, "ga");
+  await look(root, "g");
+  await send({ kind: "found", search: 2, chats: [AGYS] });
+  expect(rows(root), "the search before the one letter").toEqual([]);
+  await look(root, "garden");
+  expect(finds).toHaveLength(3);
+  await send(
+    { kind: "done", search: 3, searched: 4 },
+    { kind: "antigravity", search: 3, searched: 3, state: "listed" },
+  );
+
+  expect(text(root, SELECTED)).toBe("Search in Antigravity");
+  press("Enter");
+  await settle();
+  expect(pty.spawned).toHaveLength(length + 1);
+});
+
 test("an arrow key or the pointer chooses Antigravity's own search before the results are in", async () => {
   const { root, pty } = await dialog({ searches: true, active: "agy notes" });
   const { length } = pty.spawned;

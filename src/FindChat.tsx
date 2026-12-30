@@ -109,6 +109,8 @@ export function FindChat(props: {
   const [into, setInto] = createSignal(0);
   const [error, setError] = createSignal<string>();
   const [opening, setOpening] = createSignal(false);
+  // Counted here, since one letter asks the core for nothing and yet outdates what it was asked before.
+  let searches = 0;
   // The newest search seen; a batch from an older one is dropped, a newer one starts the list over.
   let newest = 0;
   let typing: ReturnType<typeof setTimeout> | undefined;
@@ -124,30 +126,32 @@ export function FindChat(props: {
     setDone(undefined);
     setAgy(undefined);
   };
-  const onBatch = (batch: FindBatch, text: string) => {
-    if (batch.search < newest) return;
-    if (batch.search > newest) {
-      startOver(batch.search, text);
-      select(0, false);
-    }
+  /** The core took up this search or answered it, so what an older one found goes. */
+  const heard = (search: number, text: string) => {
+    if (search <= newest) return;
+    startOver(search, text);
+    select(0, false);
+  };
+  const onBatch = (batch: FindBatch, search: number, text: string) => {
+    heard(search, text);
+    if (search < newest) return;
     if (batch.kind === "found") add(batch.chats);
     else if (batch.kind === "done") setDone(batch.searched);
     else setAgy(batch);
   };
   const search = (text: string) => {
+    searches += 1;
+    const mine = searches;
     if (!searchesChats(text)) {
       // Only a newer search can replace the list, so the old one is cleared here.
-      startOver(newest + 1, text);
+      startOver(mine, text);
       return;
     }
     startFind(text, (batch) => {
-      onBatch(batch, text);
+      onBatch(batch, mine, text);
     }).then(
-      (number) => {
-        if (number > newest) {
-          startOver(number, text);
-          select(0, false);
-        }
+      () => {
+        heard(mine, text);
       },
       (failure: unknown) => setError(`Could not search: ${String(failure)}`),
     );
