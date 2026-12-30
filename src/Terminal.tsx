@@ -21,6 +21,7 @@ import {
   CLAUDE_COPY,
   holdsText,
   isReport,
+  movesCursor,
   PLATFORM,
   pasteInput,
   type TabKind,
@@ -40,7 +41,7 @@ import { START_FAIL_MS } from "./chatFile";
 import { attachLinks, type PickedLink } from "./links";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
-import { agyInput } from "./agyInput";
+import { agyInput, isBlankDraft } from "./agyInput";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { agyAsksTrust, promptedFolder } from "./trustPrompt";
@@ -518,6 +519,12 @@ export function TerminalView(props: {
 
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
+    // Antigravity draws spaces as a cursor move alone, so with the cursor back at the start only this tells them from an empty input.
+    let onlySpaces = false;
+    const agyDraft = () => {
+      const shown = agyInput(term.buffer.active);
+      return shown === "" && onlySpaces ? " " : shown;
+    };
     let lastTyped = -Infinity;
     let lastEnter = -Infinity;
     // Capture phase, so an image paste never reaches xterm's own text-paste handler.
@@ -548,7 +555,7 @@ export function TerminalView(props: {
       },
       quiet: () => Date.now() - lastTyped,
       entered: () => lastEnter,
-      input: () => agyInput(term.buffer.active),
+      input: agyDraft,
       keys: (keys) => {
         typed = holdsText(typed, keys, kind);
         session?.write(keys);
@@ -566,6 +573,7 @@ export function TerminalView(props: {
           paused = pause;
           if (pause) return;
           typed = false;
+          onlySpaces = false;
           down = false;
           term.write(PROGRAM_MODES_OFF);
           session = start(untrack(() => props.input));
@@ -582,7 +590,11 @@ export function TerminalView(props: {
           return;
         }
         typed = holdsText(typed, data, kind);
-        if (!isReport(data)) lastTyped = Date.now();
+        if (!isReport(data)) {
+          // Read before the key moves the cursor, while the spaces still show.
+          onlySpaces = movesCursor(data) && isBlankDraft(agyDraft());
+          lastTyped = Date.now();
+        }
         if (!typed && data.endsWith("\r")) lastEnter = lastTyped;
         if (typed) untrack(() => props.onTyping)?.();
         session?.write(data);

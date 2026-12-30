@@ -81,6 +81,11 @@ export const bare = (text: string) => text.replace(/\s/g, "");
 // Antigravity's list of folders adds one to the folder picked in it.
 const withoutSlash = (text: string) => bare(text).replace(/[\\/]+$/, "");
 
+/** Whether the input is a draft of spaces or line breaks alone, which `agyInput` tells from an empty one. */
+export function isBlankDraft(input: string | undefined): boolean {
+  return input !== undefined && input !== "" && bare(input) === "";
+}
+
 /** Whether the input holds exactly `typed`, whatever rows it is wrapped into, or the same folder with a slash after it. */
 export function holdsOnly(input: string | undefined, typed: string): boolean {
   return input !== undefined && withoutSlash(input) === withoutSlash(typed);

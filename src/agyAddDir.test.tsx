@@ -153,6 +153,30 @@ test("a draft in the input is left alone", async () => {
   expect(agy.writes).toEqual([]);
 });
 
+test("a draft of spaces is left alone also with the cursor back at its start", async () => {
+  // As `agy` draws them: spaces move the cursor and write nothing.
+  const [atStart, atEnd] = ["", "\x1b[3C"];
+  const agy = await chat((data, draw) => {
+    if (data === "\x1b[H" || data === "\x7f") draw(atStart);
+    else if (data === "\x1b[F") draw(atEnd);
+    else takes(data, draw);
+  });
+  agy.draw(atEnd);
+  await agy.says("idle");
+  key(agy.root, "Home", 36);
+  key(agy.root, "ArrowLeft", 37);
+  await agy.add();
+  await pause(3_200);
+  expect(agy.alert()).toContain("There's text in the chat's input");
+  expect(agy.writes).toEqual(["\x1b[H", "\x1b[D"]);
+
+  key(agy.root, "End", 35);
+  await settle();
+  key(agy.root, "Backspace", 8);
+  await expect.poll(agy.alert, { timeout: 6_000 }).toContain("Added");
+  expect(agy.writes.slice(-3)).toEqual([PASTED, "\x1b", "\r"]);
+}, 15_000);
+
 test("Enter is never pressed when a question took the screen or the user typed meanwhile", async () => {
   const asked = await chat((data) => {
     if (data === PASTED) void asked.says("asking");
@@ -234,10 +258,13 @@ test("what Cerberus types counts as text in the input until its Enter", async ()
 
 /** A key that types nothing the chat would show. */
 function arrow(root: HTMLElement): void {
+  key(root, "ArrowLeft", 37);
+}
+function key(root: HTMLElement, name: string, keyCode: number): void {
   root.querySelector(".xterm-helper-textarea")?.dispatchEvent(
     new KeyboardEvent("keydown", {
-      key: "ArrowLeft",
-      keyCode: 37,
+      key: name,
+      keyCode,
       bubbles: true,
       cancelable: true,
     }),

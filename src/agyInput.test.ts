@@ -1,7 +1,7 @@
 import { Terminal } from "@xterm/xterm";
 import { expect, test } from "vitest";
 
-import { agyInput, holds, holdsOnly } from "./agyInput";
+import { agyInput, holds, holdsOnly, isBlankDraft } from "./agyInput";
 
 const RULE = "─".repeat(60);
 
@@ -39,6 +39,13 @@ test("a draft is read whole, and spaces alone are one too", async () => {
   );
   expect(await read(box("> "), 2, 4)).toBe(" ");
   expect(await read(["", RULE, "> a", "", RULE], 3, 2)).toBe("a\n");
+  expect([" ", "\n", "", " a", undefined].map(isBlankDraft)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+  ]);
 });
 
 test("a wrapped command is the same command, and one with more in it is not", async () => {
