@@ -183,7 +183,7 @@ impl Follower {
     }
 
     /// The same for a hook of it: false when it is about a chat the tab no longer shows, which runs on after `/clear`.
-    pub fn hear_work(&self, said: &Said) -> bool {
+    pub fn hear_work(self: &Arc<Self>, said: &Said) -> bool {
         let mut guard = self.state();
         let state = &mut *guard;
         let shown = state.shown.as_ref().is_none_or(|id| *id == said.chat);
@@ -197,7 +197,10 @@ impl Follower {
                 What::Stopped { .. } => state.turn.stopped(said.at),
                 _ => return true,
             }
-            self.tell_doing(state, None, said.at);
+            // A late hook changes what is known now, not what was at its time.
+            let now = said.at.max(state.newest);
+            self.tell_doing(state, None, now);
+            self.doubt(state, now);
         }
         true
     }
@@ -681,6 +684,43 @@ mod tests {
         let (fake, follower) = turn("esc", 2_256);
 
         follower.hear(&line(2_300, Some(FIRST), true));
+        assert_eq!(fake.states.lock().unwrap().last(), Some(&TabState::Working));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fake.states.lock().unwrap().last() != Some(&TabState::Idle) {
+            assert!(Instant::now() < deadline, "it stayed working");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn began(follower: &Arc<Follower>, at: u64) {
+        assert!(follower.hear_work(&Said {
+            at,
+            chat: FIRST.to_owned(),
+            by: None,
+            what: What::Began { first: true },
+        }));
+    }
+
+    #[test]
+    fn a_turns_hook_that_comes_after_its_end_never_reopens_it() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(100, Some(FIRST), false));
+        follower.hear(&line(1_000, Some(FIRST), true));
+
+        began(&follower, 90);
+
+        assert_eq!(
+            *fake.states.lock().unwrap(),
+            [TabState::Working, TabState::Idle]
+        );
+    }
+
+    #[test]
+    fn a_turn_whose_hook_comes_after_an_early_idle_line_does_not_run_forever() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(2_300, Some(FIRST), true));
+        began(&follower, 2_256);
         assert_eq!(fake.states.lock().unwrap().last(), Some(&TabState::Working));
 
         let deadline = Instant::now() + Duration::from_secs(5);
