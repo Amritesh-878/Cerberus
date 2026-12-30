@@ -34,6 +34,12 @@ new chat `/clear` opens. Ids, title, paths, email, plan and quota are fakes. To 
 start `agy --settings <file>` in a scratch folder with a `statusLine` command that appends its stdin
 to a file, and never commit the raw recording: every line holds the account's email.
 
+`agy-<version>-turns.jsonl` holds hooks and status lines together, in the order the helpers ran, as
+`{"case", "at", "hook" | "line"}`: Esc, a question answered three ways, a queued message, a compaction,
+a subagent, background commands, `/clear` and files that could not be written. Only the fields the app
+reads are kept, and a hook's prompt and output are fakes. To record a new one, start `agy` with
+`--add-dir` on a folder whose `.agents/hooks.json` appends each hook's stdin and the time to a file.
+
 ## Session file states
 
 `../../sessions/fixtures/states-<version>.jsonl` holds only `status`, `statusUpdatedAt` and `waitingFor` of

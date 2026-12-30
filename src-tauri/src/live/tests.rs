@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::*;
-use crate::accounts::testdir::TestDir;
+use crate::accounts::testdir::{TestDir, native};
 use crate::live::event::tests::FAKE_INPUT;
 use crate::live::helper::{self, Env};
 
@@ -974,8 +974,10 @@ fn agy_line(env: &Env, input: &str) -> String {
 
 fn hearing() -> (HearAgy, Receiver<agy::Report>) {
     let (tx, heard) = mpsc::channel();
-    let hear: HearAgy = Arc::new(move |report| {
-        let _ = tx.send(report.clone());
+    let hear: HearAgy = Arc::new(move |word| {
+        if let agy::Word::Line(report) = word {
+            let _ = tx.send(report.clone());
+        }
         true
     });
     (hear, heard)
@@ -985,7 +987,7 @@ fn hearing() -> (HearAgy, Receiver<agy::Report>) {
 fn an_agys_status_lines_reach_its_tab_with_no_account_until_it_closes() {
     let fx = start(95);
     let (hear, heard) = hearing();
-    let ticket = fx.live.register_agy(7, hear, true).unwrap();
+    let ticket = fx.live.register_agy(7, fx.dir.path(), hear, true).unwrap();
     let env = env_of(&ticket);
 
     // Heard one by one, since several can carry the same millisecond and overtake each other.
@@ -1022,6 +1024,107 @@ fn a_shell_tabs_link_serves_a_claude_and_an_agy() {
     next_view_where(&fx.views, |v| !v.meters.is_empty());
     let report = heard.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(report.title.as_deref(), Some("A fake title"));
+}
+
+/// Runs the helper as one of Antigravity's hooks would.
+fn agy_hook(env: &Env, input: &str) {
+    let mut out = Vec::new();
+    helper::run(
+        &[agy_work::MODE.to_owned()],
+        input.as_bytes(),
+        &mut out,
+        env,
+    );
+    assert_eq!(out, b"{}", "Antigravity gets no word of its own");
+}
+
+#[test]
+fn an_agys_hooks_fill_its_cards_and_nothing_else_of_them_reaches_the_app() {
+    use agy_work::tests::{CHAT, SUB, hook, tool, written};
+
+    let fx = start(95);
+    let env = agy_tab(&fx, 7);
+    let (one, two) = (
+        native(r"C:\work\one.md").to_string_lossy().into_owned(),
+        native(r"C:\work\two.md").to_string_lossy().into_owned(),
+    );
+    agy_hook(
+        &env,
+        &hook(CHAT, "PreInvocation", &json!({ "invocationNum": 0 })),
+    );
+    agy_hook(&env, &written(CHAT, &one));
+    next_view_where(&fx.views, |v| v.tabs[0].outputs.len() == 1);
+    agy_hook(&env, &written(SUB, &two));
+    next_view_where(&fx.views, |v| v.tabs[0].outputs.len() == 2);
+    let args = json!({ "CommandLine": "npm test", "WaitMsBeforeAsync": 200, "toolSummary": "FAKE-SECRET" });
+    let result = "Duration: 4s\nCommand exited with code 3.\n\nCommand output:\nFAKE-SECRET";
+    agy_hook(&env, &tool(CHAT, "run_command", &args, result, ""));
+    let view = next_view_where(&fx.views, |v| !v.tabs[0].done.is_empty());
+
+    let shown = &view.tabs[0];
+    assert_eq!(shown.outputs[0].path, two, "a subagent's file too");
+    assert_eq!(shown.done[0].description.as_deref(), Some("npm test"));
+    assert_eq!(shown.done[0].exit, Some(3));
+    assert!(
+        !serde_json::to_string(&view)
+            .unwrap()
+            .contains("FAKE-SECRET")
+    );
+    assert_eq!(fx.live.written(7), [two, one]);
+}
+
+#[test]
+fn a_running_command_of_an_agy_shows_with_no_name_and_goes_with_the_program() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register_agy(7, fx.dir.path(), Arc::new(|_| true), true)
+        .unwrap();
+    let busy = r#"{"conversation_id":"a-1","agent_state":"idle","task_count":2}"#;
+
+    agy_line(&env_of(&ticket), busy);
+
+    let view = next_view_where(&fx.views, |v| v.tabs[0].tasks.len() == 2);
+    assert!(view.tabs[0].tasks.iter().all(|t| t.description.is_none()));
+    assert_eq!(
+        fx.live.tasks(7),
+        None,
+        "closing counts them by the status line"
+    );
+    fx.live
+        .register_agy(7, fx.dir.path(), Arc::new(|_| true), true)
+        .unwrap();
+    assert!(fx.live.view().tabs[0].tasks.is_empty());
+}
+
+#[test]
+fn an_agy_without_the_hooks_is_said_to_tell_nothing() {
+    let fx = start(95);
+    let ticket = fx
+        .live
+        .register_agy(7, fx.dir.path(), Arc::new(|_| true), true)
+        .unwrap();
+    assert!(!fx.live.view().tabs[0].untold);
+
+    fx.live.untold(&ticket.token);
+
+    assert!(fx.live.view().tabs[0].untold);
+}
+
+#[test]
+fn a_hook_of_a_chat_the_tab_no_longer_shows_changes_no_card() {
+    use agy_work::tests::{CHAT, written};
+
+    let fx = start(95);
+    let hear: HearAgy = Arc::new(|word| matches!(word, agy::Word::Line(_)));
+    let ticket = fx.live.register_agy(7, fx.dir.path(), hear, true).unwrap();
+    let path = native(r"C:\work\one.md");
+
+    agy_hook(&env_of(&ticket), &written(CHAT, &path.to_string_lossy()));
+    agy_line(&env_of(&ticket), &agy_input(0.75, FIFTH));
+
+    let view = next_view_where(&fx.views, |v| v.tabs[0].context.is_some());
+    assert!(view.tabs[0].outputs.is_empty());
 }
 
 #[test]
@@ -1067,7 +1170,10 @@ fn agy_limits(left: f64, week: f64, context: &str) -> String {
 const FIFTH: &str = r#"{"used_percentage":20,"current_usage":{}}"#;
 
 fn agy_tab(fx: &Fixture, tab: TabId) -> Env {
-    let ticket = fx.live.register_agy(tab, Arc::new(|_| true), true).unwrap();
+    let ticket = fx
+        .live
+        .register_agy(tab, fx.dir.path(), Arc::new(|_| true), true)
+        .unwrap();
     env_of(&ticket)
 }
 
@@ -1177,7 +1283,7 @@ fn antigravitys_low_limit_warns_once_and_offers_no_account() {
 fn with_live_cards_off_an_agy_is_followed_and_shows_nothing() {
     let fx = start(50);
     let (hear, heard) = hearing();
-    let ticket = fx.live.register_agy(7, hear, false).unwrap();
+    let ticket = fx.live.register_agy(7, fx.dir.path(), hear, false).unwrap();
 
     agy_line(&env_of(&ticket), &agy_input(0.1, FIFTH));
 
@@ -1198,7 +1304,10 @@ fn a_line_the_tab_does_not_count_changes_no_card() {
         let _ = tx.send(());
         false
     });
-    let ticket = fx.live.register_agy(7, refuse, true).unwrap();
+    let ticket = fx
+        .live
+        .register_agy(7, fx.dir.path(), refuse, true)
+        .unwrap();
 
     agy_line(&env_of(&ticket), &agy_input(0.1, FIFTH));
     refused.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -1239,7 +1348,11 @@ fn agy_said(fx: &Fixture, ticket: &Ticket, at: u64, left: f64) {
 #[test]
 fn an_older_low_reading_from_another_tab_neither_shows_nor_warns() {
     let fx = start(90);
-    let tab = |id| fx.live.register_agy(id, Arc::new(|_| true), true).unwrap();
+    let tab = |id| {
+        fx.live
+            .register_agy(id, fx.dir.path(), Arc::new(|_| true), true)
+            .unwrap()
+    };
     let (first, second) = (tab(7), tab(8));
 
     agy_said(&fx, &first, 2_000, 0.5);
@@ -1254,7 +1367,10 @@ fn an_older_low_reading_from_another_tab_neither_shows_nor_warns() {
 #[test]
 fn a_line_dated_in_the_future_does_not_hold_back_the_next_ones() {
     let fx = start(95);
-    let ticket = fx.live.register_agy(7, Arc::new(|_| true), true).unwrap();
+    let ticket = fx
+        .live
+        .register_agy(7, fx.dir.path(), Arc::new(|_| true), true)
+        .unwrap();
 
     agy_said(&fx, &ticket, u64::MAX, 0.75);
     std::thread::sleep(Duration::from_millis(5));
