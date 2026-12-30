@@ -361,7 +361,7 @@ pub fn plan_agy(args: &[String], saved: Option<&str>, ended: bool) -> (Vec<Strin
         return (args, Resume::Ended);
     }
     match saved {
-        Some(id) if !args.iter().any(|a| a == AGY_CONTINUE) => {
+        Some(id) if !agy_continues(&args) => {
             args.push(format!("--conversation={id}"));
             (args, Resume::Resuming)
         }
@@ -371,6 +371,13 @@ pub fn plan_agy(args: &[String], saved: Option<&str>, ended: bool) -> (Vec<Strin
 
 /// Opens the folder's newest chat, whichever tab had it.
 pub const AGY_CONTINUE: &str = "--continue";
+
+/// Whether these arguments ask for the folder's newest chat; after `--` stand words to search for.
+pub fn agy_continues(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == AGY_CONTINUE)
+}
 
 pub fn plan_resume(
     args: &[String],
@@ -700,6 +707,14 @@ mod tests {
             plan_agy(&newest, Some(SESSION), false),
             (newest.to_vec(), Resume::New)
         );
+    }
+
+    #[test]
+    fn only_a_flag_asks_for_the_newest_chat_and_not_a_word_to_search_for() {
+        let args = |all: &[&str]| all.iter().map(|&a| a.to_owned()).collect::<Vec<_>>();
+        assert!(agy_continues(&args(&["--mode", "plan", AGY_CONTINUE])));
+        assert!(!agy_continues(&args(&["agentview", "--", AGY_CONTINUE])));
+        assert!(!agy_continues(&[]));
     }
 
     #[test]
