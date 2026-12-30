@@ -125,6 +125,8 @@ export function createAppModel() {
     setAlert,
     runOf: tabs.runOf,
     isRunning: (id) => programOf(id) === "agy" && tabs.isRunning(id),
+    hasFolder: (id, folder) =>
+      tabById(id)?.launch.spec.dirs?.includes(folder) ?? false,
   });
   onCleanup(agyAddDirs.stop);
   // Each idle chat's clock, for the hint that its prompt cache has expired.

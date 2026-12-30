@@ -193,3 +193,24 @@ test("a chat that never shows the command gets no Enter, and the folder waits fo
     .toContain("the next start has it");
   expect(agy.writes).toEqual([PASTED, PASTED]);
 }, 12_000);
+
+test("a folder removed again while it waited is not typed", async () => {
+  const agy = await chat(takes);
+  agy.draw("");
+  await agy.says("working");
+  await agy.add();
+  click(agy.root, "Edit environment");
+  await settle();
+  const dialog = document.querySelector<HTMLElement>(".env-dialog");
+  if (!dialog) throw new Error("no dialog");
+  dialog
+    .querySelector<HTMLElement>('.env-row [aria-label^="Remove my"]')
+    ?.click();
+  click(dialog, "Save");
+  await settle();
+  expect(agy.saves.at(-1)?.tabs[0]?.dirs).toEqual([]);
+
+  await agy.says("idle");
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  expect(agy.writes).toEqual([]);
+});

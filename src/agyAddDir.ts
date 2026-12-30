@@ -34,6 +34,8 @@ export function createAgyAddDirs(deps: {
   /** The tab's start count: a restart passes saved folders as `--add-dir`, so nothing queued before it is typed. */
   runOf: (id: TabId) => number;
   isRunning: (id: TabId) => boolean;
+  /** Whether the tab still has the folder; it can be removed again while it waits. */
+  hasFolder: (id: TabId, folder: string) => boolean;
 }) {
   // By start: one from an earlier start is never added to.
   const waiting = new Map<TabId, { run: number; folders: string[] }>();
@@ -92,6 +94,10 @@ export function createAgyAddDirs(deps: {
       const folder = folders[0];
       const here = deps.runOf(id) === run && deps.isRunning(id);
       if (folder === undefined || stopped || !here) break;
+      if (!deps.hasFolder(id, folder)) {
+        folders.shift();
+        continue;
+      }
       const sender = deps.inputs.senders.get(id);
       const why = sender ? held(id, sender) : "unknown";
       if (!sender || why !== undefined) {
