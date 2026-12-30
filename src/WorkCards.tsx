@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
 import { Card } from "./Cards";
 import { CodeIcon } from "./icons";
@@ -198,6 +198,38 @@ function TaskRow(props: {
   );
 }
 
+/** Reads out each task that starts or ends in the shown tab; its row also holds the time, which changes every second. */
+function TaskNews(props: {
+  tab: TabId | undefined;
+  live: TabLive | undefined;
+}) {
+  // A new object each time, so two tasks in a row with the same words are both read.
+  const [news, setNews] = createSignal<{ text: string }>();
+  let last: { tab: TabId | undefined; seen: Set<string> } | undefined;
+  createEffect(() => {
+    const tab = props.tab;
+    const live = props.live;
+    const all = [...(live?.tasks ?? []), ...(live?.done ?? [])].map((task) => ({
+      key: `${task.id} ${String(task.ended !== null)}`,
+      text: `${taskName(task)}: ${taskState(task)}`,
+    }));
+    const before = last?.tab === tab ? last?.seen : undefined;
+    last = live && { tab, seen: new Set(all.map((task) => task.key)) };
+    // What a tab already had when it is opened is no news.
+    const fresh = before ? all.filter((task) => !before.has(task.key)) : [];
+    if (!before) setNews(undefined);
+    else if (fresh.length > 0)
+      setNews({ text: fresh.map((task) => task.text).join(", ") });
+  });
+  return (
+    <p class="card-said" role="status">
+      <Show when={news()} keyed>
+        {(said) => <span>{said.text}</span>}
+      </Show>
+    </p>
+  );
+}
+
 /** The shown chat's background shells and subagents: running ones on top, finished ones folded under a count. */
 export function TasksCard(props: {
   /** The shown tab, which a Clear finished belongs to. */
@@ -221,6 +253,8 @@ export function TasksCard(props: {
       props.live?.finished ?? 0,
       clearedOf(props.tab),
     );
+  const quiet = () => silence(props.live, props.runsAgy, "tasks");
+  const some = () => running().length > 0 || finished().count > 0;
   return (
     <Card
       id="tasks"
@@ -230,21 +264,17 @@ export function TasksCard(props: {
       }
       state={props.state}
     >
+      <TaskNews tab={props.tab} live={props.live} />
       <Show
         when={props.liveOn}
         fallback={<Note>Live cards are off in Settings</Note>}
       >
+        {/* The status line counts the commands even when no hook tells more of them. */}
         <Show
-          when={
-            silence(props.live, props.runsAgy, "tasks") === undefined &&
-            props.live
-          }
-          fallback={<Note>{silence(props.live, props.runsAgy, "tasks")}</Note>}
+          when={quiet() === undefined || some()}
+          fallback={<Note>{quiet()}</Note>}
         >
-          <Show
-            when={running().length > 0 || finished().count > 0}
-            fallback={<Note>None yet</Note>}
-          >
+          <Show when={some()} fallback={<Note>None yet</Note>}>
             <For each={running()}>
               {(task) => (
                 <TaskRow
@@ -293,6 +323,11 @@ export function TasksCard(props: {
                   <Note faint>Showing the last {finished().rows.length}</Note>
                 </Show>
               </Show>
+            </Show>
+            <Show when={quiet()}>
+              <Note>
+                This Antigravity CLI doesn't tell Cerberus more about its tasks
+              </Note>
             </Show>
           </Show>
         </Show>

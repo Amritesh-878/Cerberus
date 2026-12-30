@@ -15,7 +15,13 @@ import {
   SAVED,
   settle,
 } from "./harness";
-import { EMPTY_VIEW, type LiveView, type Segment, type TabLive } from "./live";
+import {
+  EMPTY_VIEW,
+  type LiveView,
+  type RunningTask,
+  type Segment,
+  type TabLive,
+} from "./live";
 import type { ProgramChoice } from "./pty";
 import type { SavedTab, SavedTree } from "./saved";
 
@@ -391,4 +397,73 @@ test("an agy that tells nothing of its work is said to, and restarting isn't off
   expect(card(root, "Background tasks").textContent).toContain(
     "This Antigravity CLI doesn't tell Cerberus its tasks",
   );
+});
+
+function counted(n: number): RunningTask {
+  return {
+    id: `counted-${String(n)}`,
+    kind: "unnamed",
+    label: "shell",
+    description: null,
+    since: Date.now() - 5_000,
+    ended: null,
+    exit: null,
+  };
+}
+
+test("commands that Antigravity counts are listed also when no hook tells more of them", async () => {
+  const { root } = await app();
+  await open(root, "gemini");
+  await emitEvent("live", working({ untold: true, tasks: [counted(1)] }));
+  await settle();
+
+  const tasks = card(root, "Background tasks");
+  expect(tasks.querySelector(".card-meta")?.textContent).toBe("1 running");
+  expect(tasks.querySelectorAll(".task-row")).toHaveLength(1);
+  expect(tasks.textContent).toContain("doesn't tell Cerberus more about");
+  expect(tasks.textContent).not.toContain("doesn't tell Cerberus its tasks");
+});
+
+test("a task's start and end are read out once each, and never its time or what a tab already had", async () => {
+  const { root } = await app();
+  await open(root, "gemini");
+  await emitEvent("live", working({ tasks: [counted(1)] }));
+  await settle();
+  const region = card(root, "Background tasks").querySelector("[role=status]");
+  const said = () => region?.textContent;
+  expect(said()).toBe("");
+
+  await emitEvent("live", working({ tasks: [counted(1), counted(2)] }));
+  await settle();
+  expect(said()).toBe("Background task: running");
+  const first = region?.firstElementChild;
+  await emitEvent(
+    "live",
+    working({ tasks: [counted(1), counted(2), counted(3)] }),
+  );
+  await settle();
+  expect(said()).toBe("Background task: running");
+  expect(region?.firstElementChild).not.toBe(first);
+
+  const ended: RunningTask = {
+    ...counted(0),
+    id: "t1",
+    kind: "shell",
+    description: "Running the tests",
+    ended: Date.now(),
+    exit: 3,
+  };
+  const later = { tasks: [counted(1), counted(3)], done: [ended], finished: 1 };
+  await emitEvent("live", working(later));
+  await settle();
+  expect(said()).toBe("Running the tests: exit code 3");
+  const spoken = region?.firstElementChild;
+  await emitEvent("live", working({ ...later, context: 30 }));
+  await settle();
+  expect(region?.firstElementChild).toBe(spoken);
+
+  await open(root, "elsewhere");
+  await open(root, "gemini");
+  const again = card(root, "Background tasks").querySelector("[role=status]");
+  expect(again?.textContent).toBe("");
 });
