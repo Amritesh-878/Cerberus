@@ -33,7 +33,7 @@ If Cerberus says that your Antigravity CLI is too old, update it. The tab still 
 
 An Antigravity tab has [notes](panel.md#write-notes-for-a-chat) and a [checklist](panel.md#keep-a-checklist) like a Claude Code tab, and Gemini can read and change both. It can also see your project's [services](services.md#ask-claude), start, stop and restart them, and ask you for a new one.
 
-Antigravity asks you before Gemini uses any of this. There are seven tools, and it asks for each one. Choose to always allow a tool, and it stops asking for that one, also after a restart. A new service still needs your **Approve** in Cerberus each time.
+Antigravity asks you before Gemini uses any of this. There are seven tools, and it asks for each one. Choose to always allow a tool, and it stops asking for that one, also after a restart. A chat that is open in another tab at that moment still asks until you restart it. A new service still needs your **Approve** in Cerberus each time.
 
 Gemini has these tools from your second message on, as Antigravity only loads them during the first.
 
