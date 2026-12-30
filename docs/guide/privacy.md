@@ -45,6 +45,8 @@ From these files, Cerberus takes only what the tables name. It drops the rest, s
 | Antigravity's lists of chats, plugins and MCP servers, from `agy` | To find chats by title and fill the panel | Nothing |
 | The programs running on your computer | To tell which chat runs in which tab, and what closing a tab would end | Nothing |
 
+If you pick **Search in Antigravity**, `agy` gets the words you typed. Cerberus sees only which chat you open there.
+
 During setup and in Settings, Cerberus also looks in your home folder for `.claude` folders that you could import. It reads the `.claude.json` of each one to show who is signed in there.
 
 On a Mac or Linux, Cerberus starts your login shell once when you open it from the desktop, to find out where your programs are.

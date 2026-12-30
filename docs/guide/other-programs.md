@@ -14,7 +14,7 @@ You sign in to them inside their own tabs. Cerberus never signs in for you, and 
 | Written files and background tasks in the panel | Yes | No |
 | Skills and MCP servers in the panel | Yes | No |
 | Start a task, and its handoff | Yes | No |
-| Find a chat | By title | No |
+| Find a chat | By title, or in Antigravity's own search | No |
 | Messages between accounts | No | No |
 | A checklist and notes in the panel | Yes | No |
 | Gemini uses the checklist and your services | Yes | No |
@@ -28,6 +28,23 @@ There's one Antigravity sign-in per computer, so these tabs have no account and 
 Cerberus follows the chat through Antigravity's status line, so your own status line is hidden in these tabs. If you'd rather keep yours, run `agy --settings <your file>` in a shell tab. Cerberus won't follow that chat.
 
 If Cerberus says that your Antigravity CLI is too old, update it. The tab still opens, but it can't resume its chat.
+
+### Whether you trust a folder
+
+Antigravity asks whether you trust a folder when you open a tab there for the first time. It remembers a Yes, and a No closes it. A folder inside one you trust counts as a new folder, so it asks again there, for a new worktree too. Cerberus shows a note about this, and never answers for you.
+
+### Add a folder to an Antigravity chat
+
+Click the gear on **Environment** and add the folder, as in a [Claude Code tab](panel.md#change-a-tabs-folders-or-variables). Cerberus types `/add-dir` with the folder into the chat and presses Enter.
+
+It does that only when the chat is idle, its input is on screen and empty, and nothing was typed for two seconds. Enter follows only if the input then shows that command and nothing else. Until then, a note says what it waits for:
+
+- Gemini is still working
+- Antigravity is asking you something
+- there's text in the input
+- a menu or Antigravity's list of chats has taken the input's place
+
+The folder is saved in any case, and the chat gets it again each time it starts.
 
 ### Notes, checklist and services in an Antigravity chat
 
