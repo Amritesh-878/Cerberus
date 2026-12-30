@@ -23,7 +23,7 @@ use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
     take_chat,
 };
-use crate::live::agy::Fill;
+use crate::live::agy::{Fill, Word};
 use crate::live::{HearAgy, Live};
 use crate::programs::{
     AGY_UPDATE, Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of,
@@ -294,12 +294,16 @@ pub async fn pty_spawn(
             (None, None, Some(tab)) if cli == Some(Cli::Agy) => {
                 let lists = || Arc::clone(&app.state::<Arc<Checklists>>());
                 let linked = follower.as_ref().and_then(|follower| {
-                    link_agy((&live, &accounts), &mut request, (tab, lists()), follower)
+                    let place = (tab, std::path::Path::new(&cwd));
+                    link_agy((&live, &accounts), &mut request, place, lists(), follower)
                 });
                 // Without its status line the chat isn't known, and so neither are its notes.
                 let notes = linked
                     .as_ref()
                     .and_then(|_| link_agy_notes(&app, &mut request, tab));
+                if let (None, Some(token)) = (&notes, &linked) {
+                    live.untold(token);
+                }
                 lists().by_hand(tab, notes.is_none());
                 lists().starts(tab);
                 let linked = LiveLink {
@@ -828,7 +832,12 @@ fn link_shell(
             Some(token) => live.hear_agy(token, hearing(follower)),
             // With live cards off or no account only `agy` reports, since its chat can't be resumed otherwise.
             None => {
-                if let Some(ticket) = live.register_agy(shell.tab, hearing(follower), cards) {
+                if let Some(ticket) = live.register_agy(
+                    shell.tab,
+                    std::path::Path::new(shell.cwd),
+                    hearing(follower),
+                    cards,
+                ) {
                     claude.env.extend(ticket.env);
                     linked.token = Some(ticket.token);
                 }
@@ -912,15 +921,22 @@ fn link_live(
 
 fn hearing(follower: &Arc<Follower>) -> HearAgy {
     let follower = Arc::clone(follower);
-    Arc::new(move |report| follower.hear(report))
+    Arc::new(move |word| match word {
+        Word::Line(report) => follower.hear(report),
+        Word::Hook(said) => follower.hear_work(said),
+    })
 }
 
 /// Hears an Antigravity tab as its follower does, and has the notes given again once the chat was compacted.
 fn hearing_notes(follower: &Arc<Follower>, lists: Arc<Checklists>, tab: TabId) -> HearAgy {
     let follow = hearing(follower);
     let fill = Mutex::new(Fill::default());
-    Arc::new(move |report| {
-        let heard = follow(report);
+    Arc::new(move |word| {
+        let report = match word {
+            Word::Line(report) => report,
+            Word::Hook(_) => return follow(word),
+        };
+        let heard = follow(word);
         let mut fill = fill.lock().unwrap_or_else(PoisonError::into_inner);
         if heard && fill.compacted(report) {
             lists.lost(tab);
@@ -949,7 +965,8 @@ fn link_agy_notes(app: &AppHandle, request: &mut SpawnRequest, tab: TabId) -> Op
 fn link_agy(
     (live, accounts): (&Live, &Accounts),
     request: &mut SpawnRequest,
-    (tab, lists): (TabId, Arc<Checklists>),
+    (tab, cwd): (TabId, &std::path::Path),
+    lists: Arc<Checklists>,
     follower: &Arc<Follower>,
 ) -> Option<String> {
     match crate::agy::settings(std::path::Path::new(&request.program)) {
@@ -963,7 +980,7 @@ fn link_agy(
     let settings = live.agy_settings()?;
     // With live cards off the chat is still followed, since nothing else gives its id.
     let cards = accounts.load().is_ok_and(|p| p.live);
-    let ticket = live.register_agy(tab, hearing_notes(follower, lists, tab), cards)?;
+    let ticket = live.register_agy(tab, cwd, hearing_notes(follower, lists, tab), cards)?;
     request.args.splice(
         0..0,
         ["--settings".to_owned(), settings.display().to_string()],

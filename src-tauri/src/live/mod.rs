@@ -2,6 +2,7 @@
 
 pub mod agy;
 mod agy_notes;
+pub mod agy_work;
 pub mod event;
 pub mod files;
 pub mod helper;
@@ -28,6 +29,7 @@ use serde::Serialize;
 
 use crate::accounts::{AccountId, KeptAgyUsage, KeptUsage};
 use crate::bridge::link;
+use crate::live::agy_work::Said;
 use crate::live::event::{Event, Line, MOST_LINE, PIPE_VAR, Status, TOKEN_VAR, Tasks};
 use crate::live::meters::{AGY, LastReply, Meters, Warner, agy_kept, agy_restored, worth_keeping};
 pub use crate::live::meters::{DEFAULT_WARN_AT, Meter, Pool, Warning};
@@ -80,6 +82,8 @@ pub struct TabLive {
     pub model: Option<String>,
     /// His own status line runs where Cerberus cannot wrap it, so this tab reports no context.
     pub kept_theirs: bool,
+    /// An Antigravity tab whose `agy` runs without Cerberus's hooks, so nothing tells its files.
+    pub untold: bool,
     /// Files the chat wrote, newest first.
     pub outputs: Vec<Output>,
     /// Background shells and subagents still running, oldest first.
@@ -121,8 +125,8 @@ struct Link {
     cards: bool,
 }
 
-/// Hears each status line of the `agy` in a tab, and says whether it is about the one running there now.
-pub type HearAgy = Arc<dyn Fn(&agy::Report) -> bool + Send + Sync>;
+/// Hears each status line and hook of the `agy` in a tab, and says whether it is about the chat shown there now.
+pub type HearAgy = Arc<dyn Fn(agy::Word<'_>) -> bool + Send + Sync>;
 
 /// The chat a tab's reports come from, and how new they are: helpers run side by side, so an older one can arrive last.
 #[derive(Default)]
@@ -204,6 +208,14 @@ struct State {
 }
 
 impl State {
+    fn starts_work(&mut self, tab: TabId, cwd: &Path) {
+        let new = || (cwd.to_path_buf(), Work::default());
+        let (folder, work) = self.work.entry(tab).or_insert_with(new);
+        *folder = cwd.to_path_buf();
+        // A restart can register before the old exit lands, and that exit then finds no link to end its tasks.
+        work.ended(now_ms());
+    }
+
     /// The tab's chat name after a report; one with no name says nothing new about the same chat.
     fn named(&mut self, tab: TabId, status: &Status) -> Option<String> {
         let Some(session) = &status.session else {
@@ -359,13 +371,7 @@ impl Live {
                     cards: true,
                 },
             );
-            let (folder, work) = state
-                .work
-                .entry(tab)
-                .or_insert_with(|| (cwd.to_path_buf(), Work::default()));
-            *folder = cwd.to_path_buf();
-            // A restart can register before the old exit lands, and that exit then finds no link to end its tasks.
-            work.ended(now_ms());
+            state.starts_work(tab, cwd);
             // Checked again now the old link is gone, since its last line can bring the old chat's name back.
             let resuming = state.resuming.remove(&tab);
             let chat_name = state.keep_name(tab, resuming.as_deref());
@@ -386,7 +392,13 @@ impl Live {
 
     /// Links a tab with no Claude account, which only an `agy` in it then reports through.
     /// Without `cards` it only follows the chat.
-    pub fn register_agy(&self, tab: TabId, hear: HearAgy, cards: bool) -> Option<Ticket> {
+    pub fn register_agy(
+        &self,
+        tab: TabId,
+        cwd: &Path,
+        hear: HearAgy,
+        cards: bool,
+    ) -> Option<Ticket> {
         let core = self.core.as_ref()?;
         let token = link::random_hex(16).ok()?;
         let _heard = core.heard();
@@ -407,10 +419,26 @@ impl Live {
                     ..TabLive::default()
                 };
                 state.tabs.insert(tab, empty);
+                state.starts_work(tab, cwd);
             }
         }
         core.changed();
         Some(core.ticket(token, None))
+    }
+
+    /// The tab's `agy` was started without the hooks that tell its files and tasks.
+    pub fn untold(&self, token: &str) {
+        let Some(core) = &self.core else { return };
+        {
+            let mut state = core.state();
+            let Some(tab) = state.links.get(token).map(|link| link.tab) else {
+                return;
+            };
+            if let Some(shown) = state.tabs.get_mut(&tab) {
+                shown.untold = true;
+            }
+        }
+        core.changed();
     }
 
     /// Lets an `agy` typed in a linked shell tab report through the tab's own link.
@@ -732,6 +760,11 @@ impl Core {
                 self.agy(&line.token, &report);
                 return;
             }
+            Event::AgyWork(mut said) => {
+                said.at = said.at.min(now_ms());
+                self.agy_work(&line.token, &said);
+                return;
+            }
             hooked => {
                 self.hooked(&line.token, &hooked);
                 return;
@@ -835,7 +868,7 @@ impl Core {
             let (tab, Some(hear), cards) = link else {
                 return;
             };
-            if !hear(report) || !cards {
+            if !hear(agy::Word::Line(report)) || !cards {
                 return;
             }
             let mut state = self.state();
@@ -843,6 +876,14 @@ impl Core {
                 // Every line is whole, so what it leaves out is not known any more.
                 shown.context = report.context;
                 shown.model.clone_from(&report.model);
+            }
+            let own = state.tabs.get(&tab).is_some_and(|t| t.account.is_none());
+            // In a shell tab the rows are a Claude chat's.
+            if let Some((_, work)) = state.work.get_mut(&tab).filter(|_| own) {
+                work.counted(report.commands, report.at);
+                if report.subagents == 0 {
+                    work.no_subagents(report.at);
+                }
             }
             // An idle tab repeats its old numbers with a new time, and another tab may have newer ones.
             let last = state.last_reply.entry(tab).or_default();
@@ -864,6 +905,26 @@ impl Core {
         if let Some(warning) = warning {
             self.sink.agy_warned(warning);
         }
+    }
+
+    /// A hook of an `agy`: its turn goes to the tab, and with live cards on its files and tasks to the cards.
+    fn agy_work(&self, token: &str, said: &Said) {
+        let _hearing = self.heard();
+        let (tab, hear, cards) = {
+            let state = self.state();
+            let Some(link) = state.links.get(token) else {
+                return;
+            };
+            let Some(hear) = link.agy.clone() else { return };
+            (link.tab, hear, link.cards && link.account.is_none())
+        };
+        if !hear(agy::Word::Hook(said)) || !cards {
+            return;
+        }
+        if let Some((_, work)) = self.state().work.get_mut(&tab) {
+            work.agy(said);
+        }
+        self.changed();
     }
 
     fn hooked(&self, token: &str, event: &Event) {
@@ -901,7 +962,7 @@ impl Core {
                 Event::Wrote(wrote) => work.wrote(wrote),
                 Event::Tasks(tasks) => work.listed(tasks),
                 Event::Subagent(subagent) => work.subagent(subagent),
-                Event::Status(_) | Event::Agy(_) => return,
+                Event::Status(_) | Event::Agy(_) | Event::AgyWork(_) => return,
             }
         }
         self.changed();

@@ -52,6 +52,8 @@ export interface TabLive {
   model: string | null;
   /** The user's own status line runs where Cerberus can't wrap it, so this tab reports no context. */
   keptTheirs: boolean;
+  /** An Antigravity tab whose `agy` runs without Cerberus's hooks, so nothing tells its files. */
+  untold: boolean;
   /** Files the chat wrote, newest first. */
   outputs: Output[];
   /** Background shells and subagents still running, oldest first. */
@@ -72,15 +74,18 @@ export interface Output {
 
 export interface RunningTask {
   id: string;
-  kind: "shell" | "subagent";
+  /** `unnamed` while Antigravity only counts it, or when it ended without a summary. */
+  kind: "shell" | "subagent" | "unnamed";
   /** `shell`, or the subagent's type. */
   label: string;
-  /** Claude Code's short summary of it; never the command. */
+  /** The chat's short summary of it, or the name of an Antigravity subagent; never the command. */
   description: string | null;
   /** Milliseconds since the epoch when Cerberus first saw it. */
   since: number;
   /** When it finished, in the same clock; null while it runs. */
   ended: number | null;
+  /** Its exit code, which only Antigravity gives. */
+  exit: number | null;
 }
 
 /** "45s", "3m 12s", "1h 04m": how long a task has run. */

@@ -1,4 +1,4 @@
-//! What gives an Antigravity chat its notes: a folder of Cerberus's own that `agy` is started with, holding a hook and an MCP server.
+//! What gives an Antigravity chat its notes and tells of its work: a folder of Cerberus's own that `agy` is started with, holding hooks and an MCP server.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::bridge::mcp::{Client, NOTE_TOOLS, NOTES_ONLY};
 use crate::bridge::wire::{AskKind, Reply};
 use crate::checklist::notes::{Moment, NotesAsk};
+use crate::live::agy_work;
 use crate::live::event::MOST_INPUT;
 use crate::live::settings::{posix_quote, write};
 
@@ -17,7 +18,7 @@ pub const MODE: &str = "agy-notes";
 /// Antigravity waits for the answer before each call of the model.
 const MOST_WAIT_S: u32 = 5;
 /// An empty answer in the shape Antigravity asks for.
-const NOTHING: &str = "{}";
+pub(super) const NOTHING: &str = "{}";
 
 // Only these names are read, and of the message only whether it is this command.
 #[derive(Deserialize)]
@@ -82,9 +83,14 @@ fn hooks(helper: &Path) -> Value {
     } else {
         posix_quote(helper)
     };
-    json!({ "cerberus-notes": { "PreInvocation": [{
-        "type": "command", "command": format!("{helper} {MODE}"), "timeout": MOST_WAIT_S
-    }] } })
+    let run = |mode: &str| json!({ "type": "command", "command": format!("{helper} {mode}"), "timeout": MOST_WAIT_S });
+    json!({
+        "cerberus-notes": { "PreInvocation": [run(MODE)] },
+        "cerberus-work": {
+            "PostToolUse": [{ "matcher": agy_work::TOOLS, "hooks": [run(agy_work::MODE)] }],
+            "Stop": [run(agy_work::MODE)],
+        },
+    })
 }
 
 fn servers(helper: &Path) -> Value {
@@ -130,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_holds_only_the_hook_and_the_server_and_names_no_tab() {
+    fn the_folder_holds_only_the_hooks_and_the_server_and_names_no_tab() {
         let dir = TestDir::new();
         let (live, mcp) = (Path::new("/a b/live"), Path::new("/a b/mcp"));
 
@@ -149,6 +155,12 @@ mod tests {
         let hook = &read("hooks.json")["cerberus-notes"]["PreInvocation"][0]["command"];
         let quoted = if cfg!(windows) { '"' } else { '\'' };
         assert_eq!(*hook, format!("{quoted}/a b/live{quoted} agy-notes"));
+        let work = &read("hooks.json")["cerberus-work"];
+        let command = json!(format!("{quoted}/a b/live{quoted} agy-work"));
+        assert_eq!(work["Stop"][0]["command"], command);
+        let after = &work["PostToolUse"][0];
+        assert_eq!(after["hooks"][0]["command"], command);
+        assert_eq!(after["matcher"], agy_work::TOOLS);
         let server = &read("mcp_config.json")["mcpServers"]["cerberus"];
         assert_eq!(server["args"], json!(["--notes"]));
         assert_eq!(server["tools"]["update_notes"]["eager"], true);

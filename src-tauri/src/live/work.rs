@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::live::agy_work::{Said, What};
 use crate::live::event::{Subagent, Task, TaskKind, Tasks, Wrote};
 
 /// The Outputs card lists the newest of these.
@@ -13,6 +14,12 @@ const MOST_OUTPUTS: usize = 50;
 const MOST_DONE: usize = 256;
 /// Finished tasks the card lists, newest first.
 const MOST_RECENT: usize = 20;
+/// More counted commands than this in one chat is not a real count.
+const MOST_COUNTED: usize = 64;
+/// The status line can still count a command this long after its hook said it ended.
+const COUNT_LATE_MS: u64 = 3_000;
+/// The status line shows a new subagent well within this.
+const SHOWN_WITHIN_MS: u64 = 5_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +45,8 @@ pub struct Running {
     pub since: u64,
     /// When it was seen to finish, in the same clock; `None` while it runs.
     pub ended: Option<u64>,
+    /// Its exit code, which only Antigravity gives.
+    pub exit: Option<i32>,
 }
 
 #[derive(Debug, Default)]
@@ -52,6 +61,77 @@ pub struct Work {
     finished: u32,
     /// The newest list's time: hooks run side by side, so an older one can arrive after it.
     listed_at: u64,
+    counted: Counted,
+}
+
+/// Antigravity's running commands, of which it gives only the number.
+#[derive(Debug, Default)]
+struct Counted {
+    /// When each was first counted, oldest first, with a number of its own.
+    since: Vec<(u64, u64)>,
+    next: u64,
+    said: u32,
+    /// Ends the count may not show yet.
+    late: Vec<u64>,
+    /// Rows the count took off before any hook said which command ended, and when.
+    dropped: Vec<((u64, u64), u64)>,
+}
+
+impl Counted {
+    fn hear(&mut self, said: u32, at: u64) {
+        if said == self.said {
+            self.late.retain(|ended| at < ended + COUNT_LATE_MS);
+        } else {
+            self.late.clear();
+        }
+        self.said = said;
+        let said = usize::try_from(said).unwrap_or(usize::MAX);
+        let now = said.saturating_sub(self.late.len()).min(MOST_COUNTED);
+        while self.since.len() < now {
+            self.next += 1;
+            self.since.push((at, self.next));
+        }
+        let gone = self.since.len() - now;
+        let gone = self.since.drain(..gone).map(|row| (row, at));
+        self.dropped.extend(gone);
+        let old = self.dropped.len().saturating_sub(MOST_COUNTED);
+        self.dropped.drain(..old);
+    }
+
+    /// Takes off the one that started nearest to `since`, and says when that was first counted.
+    fn ended(&mut self, since: Option<u64>, at: u64) -> Option<u64> {
+        let near = |(first, _): &(u64, u64)| since.map_or(*first, |since| first.abs_diff(since));
+        let recent = |(_, gone): &&((u64, u64), u64)| gone.abs_diff(at) < COUNT_LATE_MS;
+        // The count already shows this end, so the rows only have to be the right ones.
+        if let Some(&last) = self.dropped.iter().rfind(recent) {
+            let gone = self.dropped.iter().filter(recent).map(|(row, _)| *row);
+            let ended = gone.chain(self.since.iter().copied()).min_by_key(near)?;
+            if self.dropped.iter().any(|(row, _)| *row == ended) {
+                self.dropped.retain(|(row, _)| *row != ended);
+            } else {
+                self.dropped.retain(|dropped| *dropped != last);
+                self.since.retain(|row| *row != ended);
+                self.since.push(last.0);
+                self.since.sort_unstable();
+            }
+            return Some(ended.0);
+        }
+        self.late.push(at);
+        let place = (0..self.since.len()).min_by_key(|&i| near(&self.since[i]))?;
+        Some(self.since.remove(place).0)
+    }
+
+    fn rows(&self) -> impl Iterator<Item = Running> + '_ {
+        self.since.iter().map(|(since, number)| Running {
+            id: format!("counted-{number}"),
+            kind: TaskKind::Unnamed,
+            label: "shell".to_owned(),
+            description: None,
+            since: *since,
+            ended: None,
+            exit: None,
+        })
+    }
 }
 
 impl Work {
@@ -136,7 +216,7 @@ impl Work {
             return;
         }
         let label = match task.kind {
-            TaskKind::Shell => "shell".to_owned(),
+            TaskKind::Shell | TaskKind::Unnamed => "shell".to_owned(),
             TaskKind::Subagent => task
                 .agent_type
                 .clone()
@@ -151,6 +231,7 @@ impl Work {
                 description: task.description.clone(),
                 since: at,
                 ended: None,
+                exit: None,
             },
         );
     }
@@ -180,6 +261,108 @@ impl Work {
         for id in ids {
             self.finish(&id, at);
         }
+        self.counted = Counted::default();
+    }
+
+    /// What one of Antigravity's hooks said, from the chat itself or one of its subagents.
+    pub fn agy(&mut self, said: &Said) {
+        let at = said.at;
+        match &said.what {
+            What::Wrote { path } => self.wrote(&Wrote {
+                at,
+                tool: "Write".to_owned(),
+                path: path.clone(),
+            }),
+            What::Ran {
+                id,
+                summary,
+                exit,
+                ms,
+            } => self.ran(id, summary.as_deref(), *exit, (at, *ms)),
+            What::Called { id, name } => self.called(id, name.as_deref(), at),
+            What::Began { first } => {
+                if let (true, Some(id)) = (*first, &said.by) {
+                    self.subagent(&subagent(id, at, true));
+                }
+            }
+            // One with a command still running wakes again when that ends.
+            What::Stopped { idle } => {
+                if let (true, Some(id)) = (*idle, &said.by) {
+                    self.subagent(&subagent(id, at, false));
+                }
+            }
+        }
+    }
+
+    /// How many commands Antigravity says run in the background; none of them has a name until it ends.
+    pub fn counted(&mut self, commands: u32, at: u64) {
+        self.counted.hear(commands, at);
+    }
+
+    /// One of the counted commands ended, and only now is it known which.
+    pub fn ran(
+        &mut self,
+        id: &str,
+        summary: Option<&str>,
+        exit: Option<i32>,
+        (at, ms): (u64, Option<u64>),
+    ) {
+        if self.is_done(id) {
+            return;
+        }
+        let since = ms.map(|ms| at.saturating_sub(ms));
+        let seen = self.counted.ended(since, at);
+        let row = Running {
+            id: id.to_owned(),
+            kind: summary.map_or(TaskKind::Unnamed, |_| TaskKind::Shell),
+            label: "shell".to_owned(),
+            description: summary.map(str::to_owned),
+            since: since.or(seen).unwrap_or(at),
+            ended: None,
+            exit,
+        };
+        self.running.insert(id.to_owned(), row);
+        self.finish(id, at);
+    }
+
+    /// Antigravity names a subagent only after it may already have started, or even ended.
+    pub fn called(&mut self, id: &str, name: Option<&str>, at: u64) {
+        if !self.is_done(id) {
+            let started = self.started.entry(id.to_owned()).or_insert(at);
+            *started = at.max(*started);
+            self.start(
+                &Task {
+                    id: id.to_owned(),
+                    kind: TaskKind::Subagent,
+                    running: true,
+                    agent_type: None,
+                    description: None,
+                },
+                at,
+            );
+        }
+        let recent = self.recent.iter_mut().find(|row| row.id == id);
+        if let (Some(row), Some(name)) = (self.running.get_mut(id).or(recent), name) {
+            row.description = Some(name.to_owned());
+        }
+    }
+
+    /// The status line at `at` shows no subagent, so one that never said it ended was stopped.
+    pub fn no_subagents(&mut self, at: u64) {
+        let gone: Vec<String> = self
+            .running
+            .values()
+            .filter(|row| row.kind == TaskKind::Subagent)
+            .filter(|row| {
+                self.started
+                    .get(&row.id)
+                    .is_none_or(|s| s + SHOWN_WITHIN_MS <= at)
+            })
+            .map(|row| row.id.clone())
+            .collect();
+        for id in gone {
+            self.finish(&id, at);
+        }
     }
 
     /// Finished tasks, newest first.
@@ -197,6 +380,7 @@ impl Work {
     /// Oldest first, as they started.
     pub fn running(&self) -> Vec<Running> {
         let mut all: Vec<Running> = self.running.values().cloned().collect();
+        all.extend(self.counted.rows());
         all.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.id.cmp(&b.id)));
         all
     }
@@ -212,6 +396,15 @@ impl Work {
 
     pub fn has_output(&self, path: &str) -> bool {
         self.outputs.iter().any(|(p, _)| p == path)
+    }
+}
+
+fn subagent(id: &str, at: u64, started: bool) -> Subagent {
+    Subagent {
+        at,
+        id: id.to_owned(),
+        agent_type: None,
+        started,
     }
 }
 
@@ -349,6 +542,135 @@ mod tests {
                 ("b1", Some("about b1"), 10, Some(30)),
             ]
         );
+    }
+
+    /// The rows as `<name> <since>-<ended> <exit code>`.
+    fn rows(rows: &[Running]) -> Vec<String> {
+        let said = |n: Option<String>| n.unwrap_or_default();
+        rows.iter()
+            .map(|r| {
+                let name = r.description.as_deref().unwrap_or(&r.label);
+                let ended = said(r.ended.map(|at| at.to_string()));
+                let exit = said(r.exit.map(|code| format!(" exit {code}")));
+                format!("{name} {}-{ended}{exit}", r.since)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_counted_command_gets_its_name_and_exit_code_when_it_ends() {
+        let mut work = Work::default();
+        work.counted(1, 10_000);
+        work.counted(2, 20_000);
+        assert_eq!(rows(&work.running()), ["shell 10000-", "shell 20000-"]);
+        assert_eq!(work.running()[0].kind, TaskKind::Unnamed);
+
+        work.ran(
+            "t1",
+            Some("Running the tests"),
+            Some(3),
+            (25_000, Some(5_000)),
+        );
+        assert_eq!(
+            rows(&work.running()),
+            ["shell 10000-"],
+            "the one that ran 5 s"
+        );
+        assert_eq!(
+            rows(&work.recent()),
+            ["Running the tests 20000-25000 exit 3"]
+        );
+        work.counted(2, 25_400);
+        assert_eq!(
+            rows(&work.running()),
+            ["shell 10000-"],
+            "a line that still counts it"
+        );
+        work.counted(1, 25_900);
+        assert_eq!(rows(&work.running()), ["shell 10000-"]);
+
+        work.counted(0, 40_000);
+        assert!(
+            work.running().is_empty(),
+            "stopped, and no hook said what it was"
+        );
+        assert_eq!(work.finished(), 1);
+        work.ran("t1", Some("Running the tests"), Some(3), (41_000, None));
+        assert_eq!(work.finished(), 1, "told once");
+    }
+
+    #[test]
+    fn the_command_that_runs_on_keeps_its_start_whether_the_count_or_the_hook_comes_first() {
+        // Which of the two ended, how long it ran, and the row that has to stay.
+        for (ran, ended, stays) in [
+            (15_000, "done 10000-25000 exit 0", "shell 20000-"),
+            (5_000, "done 20000-25000 exit 0", "shell 10000-"),
+        ] {
+            for count_first in [true, false] {
+                let mut work = Work::default();
+                work.counted(1, 10_000);
+                work.counted(2, 20_000);
+                if count_first {
+                    work.counted(1, 24_900);
+                }
+                work.ran("t1", Some("done"), Some(0), (25_000, Some(ran)));
+                assert_eq!(rows(&work.running()), [stays], "{count_first}");
+                assert_eq!(rows(&work.recent()), [ended]);
+
+                for at in [25_300, 29_000] {
+                    work.counted(1, at);
+                    assert_eq!(rows(&work.running()), [stays], "{count_first} at {at}");
+                }
+                work.ran("t2", Some("done"), Some(0), (40_000, None));
+                assert!(
+                    work.running().is_empty(),
+                    "an old drop answers for no other"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_count_that_stays_wrong_is_believed_after_a_while() {
+        let mut work = Work::default();
+        work.counted(1, 10_000);
+        work.ran("t1", None, Some(0), (12_000, Some(2_000)));
+
+        // Another command started as the first ended, so the number never changed.
+        work.counted(1, 12_500);
+        assert!(work.running().is_empty());
+        work.counted(1, 15_000);
+        assert_eq!(rows(&work.running()), ["shell 15000-"]);
+        assert_eq!(rows(&work.recent()), ["shell 10000-12000 exit 0"]);
+        assert_eq!(
+            work.recent()[0].kind,
+            TaskKind::Unnamed,
+            "it had no summary"
+        );
+    }
+
+    #[test]
+    fn a_subagent_is_named_whenever_its_name_comes_and_ends_when_none_runs() {
+        let mut work = Work::default();
+        work.subagent(&subagent("s1", 1_000, true));
+        work.called("s1", Some("research"), 1_100);
+        work.subagent(&subagent("s2", 1_200, true));
+        work.subagent(&subagent("s2", 1_300, false));
+        work.called("s2", Some("self"), 1_400);
+        work.called("s3", None, 5_000);
+        assert_eq!(rows(&work.running()), ["research 1000-", "subagent 5000-"]);
+        assert_eq!(rows(&work.recent()), ["self 1200-1300"]);
+        assert_eq!(work.recent()[0].label, "subagent", "its name is said once");
+
+        work.no_subagents(6_500);
+        assert_eq!(
+            rows(&work.running()),
+            ["subagent 5000-"],
+            "too new for the line"
+        );
+        work.no_subagents(10_000);
+        assert!(work.running().is_empty());
+        assert_eq!(work.finished(), 3);
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub struct Wrote {
 pub enum TaskKind {
     Shell,
     Subagent,
+    /// Antigravity counts it while it runs, and only its end says what it was.
+    Unnamed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +157,7 @@ pub fn hook_from(input: &[u8], at: u64, keep_reply: bool) -> Option<Event> {
 pub fn checked(event: Event) -> Option<Event> {
     match event {
         Event::Status(_) | Event::Agy(_) => Some(event),
+        Event::AgyWork(said) => said.checked().map(Event::AgyWork),
         Event::Wrote(w) => {
             let tool = WRITE_TOOLS.contains(&w.tool.as_str()).then_some(w.tool)?;
             let path = path_like(&w.path).then_some(w.path)?;
@@ -216,7 +219,7 @@ fn reply_like(mut text: String) -> Option<String> {
 }
 
 /// One line of plain text: control characters become spaces, runs of space close up, and it stops at the cap.
-fn description_like(s: &str) -> Option<String> {
+pub(super) fn description_like(s: &str) -> Option<String> {
     let line: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -228,14 +231,14 @@ fn description_like(s: &str) -> Option<String> {
     (!capped.is_empty()).then_some(capped)
 }
 
-fn id_like(s: &str) -> bool {
+pub(super) fn id_like(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MOST_ID
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn name_like(s: &str) -> Option<String> {
+pub(super) fn name_like(s: &str) -> Option<String> {
     let ok = !s.is_empty()
         && s.len() <= MOST_NAME
         && s.bytes()
@@ -244,7 +247,7 @@ fn name_like(s: &str) -> Option<String> {
 }
 
 // Absolute, as Claude Code passes it, and one line with no control characters.
-fn path_like(s: &str) -> bool {
+pub(super) fn path_like(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MOST_PATH
         && !s.chars().any(char::is_control)

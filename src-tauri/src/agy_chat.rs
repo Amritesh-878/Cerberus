@@ -8,7 +8,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::agy_turn::Turn;
 use crate::live::agy::{AgentState, Report};
+use crate::live::agy_work::{Said, What};
 use crate::saved::TabId;
 use crate::sessions::hold::CommandHold;
 use crate::sessions::shell::HandChat;
@@ -98,6 +100,11 @@ struct State {
     away: bool,
     up: Option<Told>,
     doing: Option<TabState>,
+    turn: Turn,
+    /// The chat on screen, by the last status line that named one.
+    shown: Option<String>,
+    /// Until when an idle line is doubted; one thread waits for each.
+    doubted: Option<u64>,
     /// The first idle line with no chat since a resume; `None` once that is settled.
     empty_since: Option<u64>,
     hold: CommandHold,
@@ -144,34 +151,100 @@ impl Follower {
     }
 
     /// False for a line that is not about the `agy` running now, whose numbers then count for nothing either.
-    pub fn hear(&self, report: &Report) -> bool {
-        let mut state = self.state();
+    pub fn hear(self: &Arc<Self>, report: &Report) -> bool {
+        let mut guard = self.state();
+        let state = &mut *guard;
         // Helpers run side by side, so an older line can arrive last.
         if !state.active || state.stopped || report.at < state.newest {
             return false;
         }
         state.newest = report.at;
-        self.follow(&mut state, report);
+        self.follow(state, report);
         if state.stopped {
             return false;
         }
         self.host.tell_commands(report.commands);
+        let new = |id: &&String| state.shown.as_ref() != Some(*id);
+        if let Some(chat) = report.chat.as_ref().filter(new)
+            && state.shown.replace(chat.clone()).is_some()
+        {
+            state.turn = Turn::default();
+        }
+        match report.state {
+            Some(word) if word != AgentState::Starting => state.turn.line(word, report.at),
+            _ => {
+                state.hold.held(false, Some(report.commands), report.at);
+                return true;
+            }
+        }
+        self.tell_doing(state, Some(report.commands), report.at);
+        self.doubt(state, report.at);
+        true
+    }
+
+    /// The same for a hook of it: false when it is about a chat the tab no longer shows, which runs on after `/clear`.
+    pub fn hear_work(self: &Arc<Self>, said: &Said) -> bool {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let shown = state.shown.as_ref().is_none_or(|id| *id == said.chat);
+        if !state.active || state.stopped || !shown {
+            return false;
+        }
+        // A subagent's turns are its own, and the status line says whether one runs.
+        if said.by.is_none() {
+            match said.what {
+                What::Began { first } => state.turn.began(said.at, first),
+                What::Stopped { .. } => state.turn.stopped(said.at),
+                _ => return true,
+            }
+            // A late hook changes what is known now, not what was at its time.
+            let now = said.at.max(state.newest);
+            self.tell_doing(state, None, now);
+            self.doubt(state, now);
+        }
+        true
+    }
+
+    /// Tells the tab's state when it changed; `commands` is `None` when only a hook spoke.
+    fn tell_doing(&self, state: &mut State, commands: Option<u32>, at: u64) {
+        let word = state.turn.state();
         // Counted by the lines' own times, since `agy` sends one about twice a second while a command runs.
-        let idle = report.state == Some(AgentState::Idle);
-        let held = state.hold.held(idle, Some(report.commands), report.at);
-        let doing = match report.state {
+        let idle = word == Some(AgentState::Idle);
+        let held = state.hold.held(idle, commands, at);
+        let doing = match word {
             Some(AgentState::Idle) if held => TabState::Working,
             Some(AgentState::Idle) => TabState::Idle,
             Some(AgentState::Working) => TabState::Working,
             Some(AgentState::Asking) => TabState::Asking,
-            Some(AgentState::Starting) | None => return true,
+            Some(AgentState::Starting) | None => return,
         };
         // Until its chat is open or not found, a resume is still under way whatever the word is.
         if !state.resuming && state.doing != Some(doing) {
             state.doing = Some(doing);
             self.host.tell_state(doing);
         }
-        true
+    }
+
+    /// Believes an idle line from the moment of a turn's start after a while, since after Esc none may follow it.
+    fn doubt(self: &Arc<Self>, state: &mut State, at: u64) {
+        let Some(until) = state.turn.doubt() else {
+            return;
+        };
+        if state.doubted.replace(until) == Some(until) {
+            return;
+        }
+        let (follower, typed) = (Arc::clone(self), state.typed);
+        let waiting = thread::Builder::new().spawn(move || {
+            thread::sleep(Duration::from_millis(until.saturating_sub(at)));
+            let mut state = follower.state();
+            let same = state.active && !state.stopped && state.typed == typed;
+            if same && state.turn.settle(until) {
+                follower.tell_doing(&mut state, None, until);
+            }
+        });
+        if let Err(e) = waiting {
+            eprintln!("could not wait for an agy's next status line: {e}");
+        }
     }
 
     fn follow(&self, state: &mut State, report: &Report) {
@@ -351,6 +424,7 @@ impl Shells {
 mod tests {
     use super::*;
     use crate::live::agy::{read, tests::REPLAY};
+    use crate::live::agy_work;
     use crate::sessions::hold::COMMAND_HOLD_MS;
 
     const FIRST: &str = "11111111-1111-4111-8111-111111111111";
@@ -539,6 +613,144 @@ mod tests {
                 TabState::Working,
                 TabState::Idle,
             ]
+        );
+    }
+
+    /// One recorded case of `agy` 1.6.6, hooks and status lines in their real order, heard up to `until`.
+    fn turn(case: &str, until: u64) -> (Fake, Arc<Follower>) {
+        let (fake, follower) = follow(Start::Fresh);
+        for logged in include_str!("live/fixtures/agy-1.6.6-turns.jsonl").lines() {
+            let logged: serde_json::Value = serde_json::from_str(logged).unwrap();
+            let at = logged["at"].as_u64().unwrap();
+            if logged["case"] != case || at > until {
+                continue;
+            }
+            if let Some(line) = logged.get("line") {
+                follower.hear(&read(line.to_string().as_bytes(), at).unwrap().0);
+            } else if let Some(said) = agy_work::read(logged["hook"].to_string().as_bytes(), at) {
+                follower.hear_work(&said);
+            }
+        }
+        (fake, follower)
+    }
+
+    fn told(case: &str) -> Vec<TabState> {
+        let (fake, _follower) = turn(case, u64::MAX);
+        std::mem::take(&mut *fake.states.lock().unwrap())
+    }
+
+    #[test]
+    fn a_turn_ends_once_however_it_ends() {
+        use TabState::{Asking, Idle, Working};
+
+        assert_eq!(
+            told("esc"),
+            [Idle, Working, Idle],
+            "with Esc, which runs no hook"
+        );
+        assert_eq!(
+            told("queued"),
+            [Idle, Working, Idle],
+            "with a message queued behind it"
+        );
+        assert_eq!(told("compacted"), [Idle, Working, Idle, Working, Idle]);
+        assert_eq!(told("cleared"), [Idle, Working, Idle, Working, Idle]);
+        assert_eq!(told("commands"), [Idle, Working, Idle]);
+        assert_eq!(
+            told("subagent"),
+            [Idle, Working, Idle],
+            "idle only once it has woken and ended"
+        );
+        // Esc at the first question, No at the second, Yes at the third.
+        assert_eq!(
+            told("asked"),
+            [
+                Idle, Working, Asking, Idle, Working, Asking, Working, Idle, Working, Asking,
+                Working, Idle
+            ]
+        );
+    }
+
+    #[test]
+    fn a_turn_is_known_from_its_hook_before_any_status_line_says_so() {
+        // The hook of the message comes at 2256, the first line that says working at 2347.
+        let (fake, _follower) = turn("esc", 2_256);
+
+        assert_eq!(fake.states.lock().unwrap().last(), Some(&TabState::Working));
+    }
+
+    #[test]
+    fn an_idle_line_that_stays_the_last_is_believed_after_a_moment() {
+        let (fake, follower) = turn("esc", 2_256);
+
+        follower.hear(&line(2_300, Some(FIRST), true));
+        assert_eq!(fake.states.lock().unwrap().last(), Some(&TabState::Working));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fake.states.lock().unwrap().last() != Some(&TabState::Idle) {
+            assert!(Instant::now() < deadline, "it stayed working");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn began(follower: &Arc<Follower>, at: u64) {
+        assert!(follower.hear_work(&Said {
+            at,
+            chat: FIRST.to_owned(),
+            by: None,
+            what: What::Began { first: true },
+        }));
+    }
+
+    #[test]
+    fn a_turns_hook_that_comes_after_its_end_never_reopens_it() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(100, Some(FIRST), false));
+        follower.hear(&line(1_000, Some(FIRST), true));
+
+        began(&follower, 90);
+
+        assert_eq!(
+            *fake.states.lock().unwrap(),
+            [TabState::Working, TabState::Idle]
+        );
+    }
+
+    #[test]
+    fn a_turn_whose_hook_comes_after_an_early_idle_line_does_not_run_forever() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(2_300, Some(FIRST), true));
+        began(&follower, 2_256);
+        assert_eq!(fake.states.lock().unwrap().last(), Some(&TabState::Working));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fake.states.lock().unwrap().last() != Some(&TabState::Idle) {
+            assert!(Instant::now() < deadline, "it stayed working");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_chat_left_with_clear_and_a_subagent_never_change_the_tabs_state() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(1, Some(FIRST), true));
+        follower.hear(&line(2, Some(SECOND), true));
+        let began = |chat: &str, by: Option<&str>| {
+            follower.hear_work(&Said {
+                at: 3,
+                chat: chat.to_owned(),
+                by: by.map(str::to_owned),
+                what: What::Began { first: true },
+            })
+        };
+
+        assert!(!began(FIRST, None), "it runs on unseen");
+        assert!(began(SECOND, Some("sub")));
+        assert_eq!(*fake.states.lock().unwrap(), [TabState::Idle]);
+        assert!(began(SECOND, None));
+        assert_eq!(
+            *fake.states.lock().unwrap(),
+            [TabState::Idle, TabState::Working]
         );
     }
 

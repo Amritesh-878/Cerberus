@@ -1799,7 +1799,8 @@ pre {
 }
 
 /* Read out only; the rows show the same words. */
-.sheet-said {
+.sheet-said,
+.card-said {
   position: absolute;
   width: 1px;
   height: 1px;

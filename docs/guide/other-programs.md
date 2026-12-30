@@ -2,7 +2,7 @@
 
 Cerberus also opens tabs for Google's Antigravity CLI (`agy`) and OpenAI's Codex CLI (`codex`). If you don't have them, the new tab box shows how to install each one.
 
-You sign in to them inside their own tabs. Cerberus never signs in for you, and it doesn't read their settings or what's in their chats. To find an Antigravity chat, it asks `agy` for the list of your chats and their titles.
+You sign in to them inside their own tabs. Cerberus never signs in for you, and it doesn't read their settings or chat files. To find an Antigravity chat, it asks `agy` for the list of your chats and their titles.
 
 ## What works in each
 
@@ -11,6 +11,7 @@ You sign in to them inside their own tabs. Cerberus never signs in for you, and 
 | The tab resumes its own chat | Yes | No, use `/resume` in Codex |
 | Marks and alerts in the sidebar | Yes | No |
 | Context and usage limits | Yes | No |
+| Written files and background tasks in the panel | Yes | No |
 | Skills and MCP servers in the panel | Yes | No |
 | Start a task, and its handoff | Yes | No |
 | Find a chat | By title | No |
@@ -37,6 +38,14 @@ Gemini gets the notes when you resume the chat, after a compaction and once you'
 Antigravity doesn't say when it compacts a chat by itself. Cerberus sees it from how full the chat is, so Gemini can do one step before it has the notes again.
 
 For this, Cerberus starts `agy` with a small folder of its own beside yours. Gemini is told that the folder is there, but nothing of yours is in it. It needs Antigravity CLI 1.5.32 or newer. With an older one, and with an `agy` that you type in a shell tab, **Type into chat** puts the notes in the chat's prompt for you to send.
+
+### Files and background tasks in an Antigravity chat
+
+**Outputs** lists the files that Gemini and its subagents wrote with Antigravity's own tools. A file that a shell command wrote isn't listed.
+
+**Background tasks** shows the commands that Gemini left running, and its subagents. While a command runs, Antigravity only says that there is one, so the card calls it "Background task". Once it ends, you see Gemini's short summary of it, if Antigravity gives one, and its exit code if that isn't 0. One that was stopped can go away without a line.
+
+This works through the same small folder as the notes, with Antigravity CLI 1.5.32 or newer. With an older one, **Outputs** says that it is told nothing, and **Background tasks** can only show how many commands run now. An `agy` that you type in a shell tab doesn't have them.
 
 ## When the program exits
 

@@ -35,6 +35,7 @@ pub enum Event {
     Tasks(Tasks),
     Subagent(Subagent),
     Agy(crate::live::agy::Report),
+    AgyWork(crate::live::agy_work::Said),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

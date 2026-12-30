@@ -96,6 +96,7 @@ function shown(tab: number, chatName: string | null): TabLive {
     cacheExpiresAt: null,
     model: null,
     keptTheirs: false,
+    untold: false,
     outputs: [],
     tasks: [],
     done: [],

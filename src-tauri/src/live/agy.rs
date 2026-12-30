@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::live::agy_work::Said;
 use crate::live::event::{
     MOST_INPUT, MOST_TITLE, Status, Window, number, session_like, short_name, text,
 };
@@ -38,11 +39,20 @@ pub struct Report {
     /// Commands still running in the background, which may be a build that wakes the chat or a server that never ends.
     #[serde(default)]
     pub commands: u32,
+    /// Subagents that run or wait for the user.
+    #[serde(default)]
+    pub subagents: u32,
     pub model: Option<String>,
     /// Share of the context in use, 0 to 100; `None` while the chat has had no reply.
     pub context: Option<f64>,
     pub five_hour: Option<Window>,
     pub weekly: Option<Window>,
+}
+
+/// One thing heard from an `agy`.
+pub enum Word<'a> {
+    Line(&'a Report),
+    Hook(&'a Said),
 }
 
 /// A chat's context only falls by itself when it is compacted, and then by far more than this share.
@@ -123,6 +133,7 @@ pub fn read(input: &[u8], at: u64) -> Option<(Report, String)> {
     let input: Input = serde_json::from_slice(input).ok()?;
     let state = doing(&input);
     let commands = input.task_count.as_u64().unwrap_or(0);
+    let busy = subagents(&input, "running") + subagents(&input, "waiting");
     let model = serde_json::from_value::<Model>(input.model)
         .ok()
         .and_then(|m| m.display_name);
@@ -136,6 +147,7 @@ pub fn read(input: &[u8], at: u64) -> Option<(Report, String)> {
         title: input.conversation_title,
         state,
         commands: u32::try_from(commands).unwrap_or(u32::MAX),
+        subagents: u32::try_from(busy).unwrap_or(u32::MAX),
         model,
         context,
         five_hour: window(&input.quota, "gemini-5h"),
@@ -155,10 +167,7 @@ fn doing(input: &Input) -> Option<AgentState> {
     if state != AgentState::Idle {
         return Some(state);
     }
-    let any = |status: &str| {
-        let all = input.subagents.as_array();
-        all.is_some_and(|all| all.iter().any(|s| s["status"] == status))
-    };
+    let any = |status| subagents(input, status) > 0;
     // The parent's turn ends while its subagents work on, and their reports wake it again.
     Some(if any("waiting") {
         AgentState::Asking
@@ -166,6 +175,13 @@ fn doing(input: &Input) -> Option<AgentState> {
         AgentState::Working
     } else {
         AgentState::Idle
+    })
+}
+
+fn subagents(input: &Input, status: &str) -> usize {
+    let all = input.subagents.as_array();
+    all.map_or(0, |all| {
+        all.iter().filter(|s| s["status"] == status).count()
     })
 }
 

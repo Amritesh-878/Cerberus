@@ -62,6 +62,8 @@ A list holds up to 100 items of 200 characters each, with up to 8 different labe
 
 Click a file in **Outputs** to open it beside the chat. **Diff** shows what changed since the last commit, and **Follow** jumps to each new file as the chat writes it. You can only read here. To edit, use **Open in VS Code**.
 
+**Outputs** and **Background tasks** work in Claude Code and [Antigravity](other-programs.md#files-and-background-tasks-in-an-antigravity-chat) tabs.
+
 ## Changes and pull requests
 
 **Changes** counts the lines you've added and removed on the branch, with uncommitted work included. If it finds no main branch to compare with, it counts only the uncommitted work. **Create PR** opens a shell with the `gh` command typed in, and you press Enter to run it.

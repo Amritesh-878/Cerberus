@@ -1,5 +1,5 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { PanelPrefs } from "./accounts";
 import {
@@ -15,7 +15,13 @@ import {
   SAVED,
   settle,
 } from "./harness";
-import { EMPTY_VIEW, type LiveView, type Segment } from "./live";
+import {
+  EMPTY_VIEW,
+  type LiveView,
+  type RunningTask,
+  type Segment,
+  type TabLive,
+} from "./live";
 import type { ProgramChoice } from "./pty";
 import type { SavedTab, SavedTree } from "./saved";
 
@@ -82,6 +88,7 @@ const VIEW: LiveView = {
       cacheExpiresAt: null,
       model: "Gemini",
       keptTheirs: false,
+      untold: false,
       outputs: [],
       tasks: [],
       done: [],
@@ -290,4 +297,173 @@ test("Antigravity's low limit shows a bar with Dismiss and no move", async () =>
   click(bar as HTMLElement, "Dismiss");
   await settle();
   expect(calls).toEqual(["dismiss"]);
+});
+
+const PATH = String.raw`C:\work\notes\plan.md`;
+function working(set: Partial<TabLive>): LiveView {
+  return { ...VIEW, tabs: VIEW.tabs.map((tab) => ({ ...tab, ...set })) };
+}
+
+test("an Antigravity chat's files open in the file pane, and its tasks say what is known", async () => {
+  const opened: string[] = [];
+  const { root } = await app({}, true, {
+    live_read_output: (args) => {
+      opened.push(String(field(args, "path")));
+      return { kind: "text", text: "made up", base: null };
+    },
+    live_output_stamp: () => null,
+  });
+  await open(root, "gemini");
+  const at = Date.now() - 62_000;
+  await emitEvent(
+    "live",
+    working({
+      outputs: [{ name: "plan.md", folder: "notes", path: PATH, at }],
+      tasks: [
+        {
+          id: "counted-1",
+          kind: "unnamed",
+          label: "shell",
+          description: null,
+          since: Date.now(),
+          ended: null,
+          exit: null,
+        },
+      ],
+      done: [
+        {
+          id: "t1",
+          kind: "shell",
+          label: "shell",
+          description: "Running the tests",
+          since: at,
+          ended: at + 4_000,
+          exit: 3,
+        },
+        {
+          id: "t0",
+          kind: "subagent",
+          label: "subagent",
+          description: "research",
+          since: at,
+          ended: at + 1_000,
+          exit: null,
+        },
+        {
+          id: "t2",
+          kind: "unnamed",
+          label: "shell",
+          description: null,
+          since: at,
+          ended: at + 2_000,
+          exit: 1,
+        },
+      ],
+      finished: 3,
+    }),
+  );
+  await settle();
+
+  const tasks = card(root, "Background tasks");
+  expect(tasks.querySelector(".task-row")?.textContent).toMatch(
+    /^Background taskrunning\ds$/,
+  );
+  click(tasks, "3 finished");
+  await settle();
+  const rows = [...tasks.querySelectorAll(".task-row.done")];
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "Running the testsshell · exit code 34s",
+    "researchsubagent · done1s",
+    "Background taskexit code 12s",
+  ]);
+
+  click(card(root, "Outputs"), "plan.mdnotes");
+  // The pane is loaded only now.
+  await vi.waitFor(() => {
+    expect(root.querySelector(".file-name")).not.toBeNull();
+    expect(opened).toContain(PATH);
+  });
+});
+
+test("an agy that tells nothing of its work is said to, and restarting isn't offered", async () => {
+  const { root } = await app();
+  await open(root, "gemini");
+  await emitEvent("live", working({ untold: true }));
+  await settle();
+
+  expect(card(root, "Outputs").textContent).toContain(
+    "This Antigravity CLI doesn't tell Cerberus its files",
+  );
+  expect(card(root, "Background tasks").textContent).toContain(
+    "This Antigravity CLI doesn't tell Cerberus its tasks",
+  );
+});
+
+function counted(n: number): RunningTask {
+  return {
+    id: `counted-${String(n)}`,
+    kind: "unnamed",
+    label: "shell",
+    description: null,
+    since: Date.now() - 5_000,
+    ended: null,
+    exit: null,
+  };
+}
+
+test("commands that Antigravity counts are listed also when no hook tells more of them", async () => {
+  const { root } = await app();
+  await open(root, "gemini");
+  await emitEvent("live", working({ untold: true, tasks: [counted(1)] }));
+  await settle();
+
+  const tasks = card(root, "Background tasks");
+  expect(tasks.querySelector(".card-meta")?.textContent).toBe("1 running");
+  expect(tasks.querySelectorAll(".task-row")).toHaveLength(1);
+  expect(tasks.textContent).toContain("doesn't tell Cerberus more about");
+  expect(tasks.textContent).not.toContain("doesn't tell Cerberus its tasks");
+});
+
+test("a task's start and end are read out once each, and never its time or what a tab already had", async () => {
+  const { root } = await app();
+  await open(root, "gemini");
+  await emitEvent("live", working({ tasks: [counted(1)] }));
+  await settle();
+  const region = card(root, "Background tasks").querySelector("[role=status]");
+  const said = () => region?.textContent;
+  expect(said()).toBe("");
+
+  await emitEvent("live", working({ tasks: [counted(1), counted(2)] }));
+  await settle();
+  expect(said()).toBe("Background task: running");
+  const first = region?.firstElementChild;
+  await emitEvent(
+    "live",
+    working({ tasks: [counted(1), counted(2), counted(3)] }),
+  );
+  await settle();
+  expect(said()).toBe("Background task: running");
+  expect(region?.firstElementChild).not.toBe(first);
+
+  const ended: RunningTask = {
+    ...counted(0),
+    id: "t1",
+    kind: "shell",
+    description: "Running the tests",
+    ended: Date.now(),
+    exit: 3,
+  };
+  const later = { tasks: [counted(1), counted(3)], done: [ended], finished: 1 };
+  await emitEvent("live", working(later));
+  await settle();
+  expect(said()).toBe("Running the tests: exit code 3");
+  const spoken = region?.firstElementChild;
+  await emitEvent("live", working({ ...later, context: 30 }));
+  await settle();
+  expect(region?.firstElementChild).toBe(spoken);
+
+  await open(root, "elsewhere");
+  await open(root, "gemini");
+  const again = card(root, "Background tasks").querySelector("[role=status]");
+  expect(again?.textContent).toBe("");
 });

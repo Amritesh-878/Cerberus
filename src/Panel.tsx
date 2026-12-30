@@ -152,7 +152,7 @@ export function Panel(props: {
       ? []
       : (["usage", "skills", "connectors"] as const)),
     ...(props.listed === "no" ? [] : (["checklist", "notes"] as const)),
-    ...(isClaude() ? (["outputs", "tasks"] as const) : []),
+    ...(isClaude() || isAgy() ? (["outputs", "tasks"] as const) : []),
   ];
   // With one of the two empty there is nothing to switch, so every card shows.
   const split = createMemo(
@@ -475,8 +475,9 @@ export function Panel(props: {
                 </>
               )}
             </Show>
-            <Show when={isClaude()}>
+            <Show when={isClaude() || isAgy()}>
               <OutputsCard
+                runsAgy={isAgy() && props.canType}
                 live={props.live.tabs.find((t) => t.tab === props.tab?.id)}
                 liveOn={props.profiles.live}
                 state={props.state}
@@ -484,6 +485,7 @@ export function Panel(props: {
                 onOpenFile={props.onOpenFile}
               />
               <TasksCard
+                runsAgy={isAgy() && props.canType}
                 tab={props.tab?.id}
                 canType={props.canType}
                 onType={props.onType}

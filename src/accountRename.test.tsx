@@ -132,6 +132,7 @@ async function named(tab: number): Promise<void> {
         cacheExpiresAt: null,
         model: null,
         keptTheirs: false,
+        untold: false,
         outputs: [],
         tasks: [],
         done: [],

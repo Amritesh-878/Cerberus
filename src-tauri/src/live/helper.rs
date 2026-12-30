@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::bridge::{link, wire};
 use crate::live::agy;
 use crate::live::agy_notes;
+use crate::live::agy_work;
 use crate::live::event::{Event, Line, PIPE_VAR, TOKEN_VAR, status_from};
 use crate::live::hooks::hook_from;
 use crate::live::notes;
@@ -15,6 +16,14 @@ pub const STATUS: &str = "status";
 pub const HOOK: &str = "hook";
 /// Passed when the user has a status line of his own, which reads what this one passes on.
 pub const PASS: &str = "--pass";
+const MODES: [&str; 6] = [
+    STATUS,
+    HOOK,
+    agy::MODE,
+    notes::MODE,
+    agy_notes::MODE,
+    agy_work::MODE,
+];
 
 /// Where the helper sends its line, from the tab's environment.
 pub struct Env {
@@ -46,13 +55,24 @@ impl Env {
 /// Never fails the status line or the hook: a problem only means the app misses this one update.
 pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env) {
     let mode = args.first().map_or(notes::MODE, String::as_str);
-    if ![STATUS, HOOK, agy::MODE, notes::MODE, agy_notes::MODE].contains(&mode) {
+    if !MODES.contains(&mode) {
         return;
     }
     let mut stdin = stdin;
     let mut input = Vec::new();
     // All of it, since his command must get every byte; only the parse is capped.
     if stdin.read_to_end(&mut input).is_err() {
+        return;
+    }
+    let at = now_ms();
+    if mode == agy_work::MODE || mode == agy_notes::MODE {
+        // Before the notes are asked for, so the tab knows of the turn as soon as Antigravity starts it.
+        if let Some(said) = agy_work::read(&input, at) {
+            let _ = send(env, Event::AgyWork(said));
+        }
+    }
+    if mode == agy_work::MODE {
+        let _ = pass_on(&mut stdout, agy_notes::NOTHING.as_bytes());
         return;
     }
     if mode == notes::MODE || mode == agy_notes::MODE {
@@ -73,11 +93,6 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
         // His command reads it first, so the app's send never delays his line.
         let _ = pass_on(&mut stdout, &input);
     }
-    let at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| u64::try_from(d.as_millis()).ok())
-        .unwrap_or(0);
     let event = if mode == HOOK {
         hook_from(&input, at, env.messages)
     } else if mode == agy::MODE {
@@ -91,6 +106,14 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
     if let Some(event) = event {
         let _ = send(env, event);
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
 }
 
 fn pass_on(mut stdout: impl Write, input: &[u8]) -> io::Result<()> {
