@@ -95,9 +95,7 @@ test("an approved message shows both chats side by side on the target", async ()
   click(root, "Approve");
   await settle();
 
-  expect(app.decided).toEqual([
-    [1, { kind: "approve", text: "what is 2+2?" }],
-  ]);
+  expect(app.decided).toEqual([[1, { kind: "approve", text: "what is 2+2?" }]]);
   expect(activeTitle(root)).toBe("coder");
   expect(views(root)).toEqual(["shown split-left", "shown split-right"]);
   expect(root.querySelector(".split-bar")?.textContent).toContain(
