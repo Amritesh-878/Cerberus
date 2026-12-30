@@ -41,6 +41,7 @@ From these files, Cerberus takes only what the tables name. It drops the rest, s
 | Claude Code's status line and hooks | To give a chat its notes, and for the context, usage, written files and background tasks in the panel, the chat's name on its tab, and the last reply that another chat can [read](messages.md#wait-for-another-chat) | The last usage numbers |
 | `claude auth status` | To show if an account is signed in, with its email, organization and plan | Nothing |
 | Antigravity's status line | To resume its chat and show its usage | The chat's id and folder, and the last usage numbers |
+| Antigravity's hooks | To show the files a chat wrote and its background tasks, and to know when it works | Nothing |
 | Antigravity's lists of chats, plugins and MCP servers, from `agy` | To find chats by title and fill the panel | Nothing |
 | The programs running on your computer | To tell which chat runs in which tab, and what closing a tab would end | Nothing |
 
@@ -65,6 +66,15 @@ A chat's [checklist](panel.md#keep-a-checklist) and [notes](panel.md#write-notes
 To give the notes at the right moment, Claude Code starts a small program of Cerberus's with each message and each time a chat starts, is resumed or was compacted. The program also gets your message from Claude Code, but it doesn't keep it or pass it on. It only asks Cerberus for the notes of that chat.
 
 Antigravity gets a folder of Cerberus's own for this, `live/antigravity`. It holds two settings files and none of your text. `agy` sees the folder as part of the chat's workspace and keeps its path in its own log and chat history.
+
+Through this folder, `agy` starts the small program before each step of Gemini, when a turn ends, and after Gemini wrote a file, ran a command or started a subagent. The program gets your message, the file's text and the command's output from `agy`, and drops them. Cerberus only hears these things, and keeps them in memory until you close it:
+
+- when a turn starts and ends
+- the path of a written file
+- a background command, with its exit code and how long it ran
+- a subagent's name and the id of its chat
+
+A command is shown as Gemini ran it. If there's a password in it, the panel shows that too.
 
 If `tree.db` is damaged, Cerberus starts without tabs, lists or notes and keeps the old file beside it as `tree.db.bad`. It never deletes that file. If it can't open `tree.db` or read the lists in it, it leaves them alone and switches checklists and notes off until the next start.
 
