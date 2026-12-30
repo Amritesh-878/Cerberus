@@ -20,6 +20,7 @@ import {
   asPaste,
   CLAUDE_COPY,
   holdsText,
+  isReport,
   PLATFORM,
   pasteInput,
   type TabKind,
@@ -39,6 +40,7 @@ import { START_FAIL_MS } from "./chatFile";
 import { attachLinks, type PickedLink } from "./links";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
+import { agyInput } from "./agyInput";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { promptedFolder } from "./trustPrompt";
@@ -167,10 +169,16 @@ export function copySelection(term: Terminal): void {
   });
 }
 
-/** Sends one local command with Enter; only for Claude Code's own `/add-dir`, never a prompt. */
+/** Sends one local command with Enter; only for `/add-dir`, never a prompt. */
 export interface Sender {
   empty: () => boolean;
   send: (command: string) => void;
+  /** Milliseconds since something was last typed into the program, by the user or for them. */
+  quiet: () => number;
+  /** What Antigravity shows in its input; see `agyInput`. */
+  input: () => string | undefined;
+  /** Sends keys as they are, which counts as no typing. */
+  keys: (keys: string) => void;
 }
 
 export function TerminalView(props: {
@@ -486,6 +494,7 @@ export function TerminalView(props: {
 
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
+    let lastTyped = -Infinity;
     // Capture phase, so an image paste never reaches xterm's own text-paste handler.
     const onPaste = (event: ClipboardEvent) => {
       const input =
@@ -496,12 +505,14 @@ export function TerminalView(props: {
       event.stopPropagation();
       // The program reads the image off the clipboard into its input.
       typed = true;
+      lastTyped = Date.now();
       props.onTyping?.();
       session?.write(input);
     };
     element.addEventListener("paste", onPaste, true);
     const untype = props.onTyper?.((text) => {
       typed = true;
+      lastTyped = Date.now();
       session?.write(asPaste(text));
       term.focus();
     });
@@ -510,6 +521,9 @@ export function TerminalView(props: {
       send: (command) => {
         session?.write(`${asPaste(command)}\r`);
       },
+      quiet: () => Date.now() - lastTyped,
+      input: () => agyInput(term.buffer.active),
+      keys: sendKeys,
     });
     // Memos, since both are read from maps of every tab, and another tab's restart or move must not touch this one.
     const runNumber = createMemo(() => props.run);
@@ -539,6 +553,7 @@ export function TerminalView(props: {
           return;
         }
         typed = holdsText(typed, data, kind);
+        if (!isReport(data)) lastTyped = Date.now();
         if (typed) untrack(() => props.onTyping)?.();
         session?.write(data);
       }),

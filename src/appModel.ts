@@ -9,6 +9,7 @@ import {
 
 import type { Account } from "./accounts";
 import { createAddDirQueue } from "./addDirQueue";
+import { createAgyAddDirs } from "./agyAddDir";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
@@ -118,6 +119,14 @@ export function createAppModel() {
     messages: messaging.snapshot,
   });
   const addDirs = createAddDirQueue({ inputs, setAlert, runOf: tabs.runOf });
+  const programOf = (id: TabId) => tabById(id)?.launch.program;
+  const agyAddDirs = createAgyAddDirs({
+    inputs,
+    setAlert,
+    runOf: tabs.runOf,
+    isRunning: (id) => programOf(id) === "agy" && tabs.isRunning(id),
+  });
+  onCleanup(agyAddDirs.stop);
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 
@@ -154,9 +163,9 @@ export function createAppModel() {
     runOf: tabs.runOf,
     setRun: tabs.setRun,
     addDir: (id: TabId, folder: string) => {
-      if (tabById(id)?.launch.program !== "claude" || !tabs.isRunning(id))
-        return;
-      addDirs.add(id, folder);
+      if (!tabs.isRunning(id)) return;
+      if (programOf(id) === "claude") addDirs.add(id, folder);
+      if (programOf(id) === "agy") agyAddDirs.add(id, folder);
     },
     handBack: tabs.hands.handBack,
     setAlert,

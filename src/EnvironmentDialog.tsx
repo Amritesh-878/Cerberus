@@ -44,7 +44,7 @@ function FolderBranch(props: { folder: string }) {
 /** Edits the shown tab's name, folders and variables; nothing changes until Save. */
 export function EnvironmentDialog(props: {
   tab: TreeTab;
-  /** A Claude Code chat runs in the tab, so an added folder is typed in as `/add-dir`. */
+  /** A chat runs in the tab, so an added folder is typed in as `/add-dir`. */
   chatRunning: boolean;
   onSave: (change: EnvironmentChange) => Promise<void>;
   onClose: () => void;

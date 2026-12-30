@@ -56,6 +56,11 @@ const PASTE_END = "\x1b[201~";
 // What follows ESC in the terminal's own reports: focus in and out, cursor position, device attributes, SGR mouse.
 const TERMINAL_REPORT = /^\[(?:I|O|\d+;\d+R|[?>][\d;]*c|<\d+;\d+;\d+[Mm])$/;
 
+/** The terminal answering the program, which types nothing. */
+export function isReport(data: string): boolean {
+  return data.startsWith("\x1b") && TERMINAL_REPORT.test(data.slice(1));
+}
+
 /** Whether a program's input line may hold text once `data` reaches it: only Enter surely empties it, and Ctrl+C anywhere but in Antigravity and Codex. */
 export function holdsText(
   before: boolean,
@@ -72,9 +77,8 @@ export function holdsText(
   for (const ending of ["\r", "\x03"]) {
     if (data.endsWith(ending) && !data.endsWith(`\x1b${ending}`)) return false;
   }
-  // The terminal answering the program types nothing; any key may (Up recalls a prompt, Esc restores a queued one).
-  const report = data.startsWith("\x1b") && TERMINAL_REPORT.test(data.slice(1));
-  return before || (data.length > 0 && !report);
+  // Any key may type something (Up recalls a prompt, Esc restores a queued one).
+  return before || (data.length > 0 && !isReport(data));
 }
 
 /** Input to send in place of a paste, or `undefined` to let xterm paste the text. */

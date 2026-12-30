@@ -19,7 +19,7 @@ import { ServiceApproval } from "./ServiceApproval";
 import { ServiceForm } from "./ServiceForm";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { openTask, withProjectTasks } from "./startTask";
-import { installed } from "./tab";
+import { installed, runsChat } from "./tab";
 import { menuAccount, TabMenu } from "./TabMenu";
 import { TaskDialog } from "./TaskDialog";
 import { planners, shownFirst, shownTitle } from "./tree";
@@ -223,7 +223,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           <EnvironmentDialog
             tab={tab()}
             chatRunning={
-              tab().launch.program === "claude" && tabs().isRunning(tab().id)
+              runsChat(tab().launch.program) && tabs().isRunning(tab().id)
             }
             onSave={(change) => app().saveEnvironment(tab().id, change)}
             onClose={() => {
