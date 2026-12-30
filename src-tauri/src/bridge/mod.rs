@@ -34,6 +34,7 @@ use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
 use crate::checklist::chat::Changes;
 use crate::checklist::notes::NotesAsk;
 use crate::hidden::one_line;
+use crate::live::FinishedReply;
 use crate::pty::SessionId;
 use crate::saved::TabId;
 use crate::services::chat::{Action, Added, Told, Wanted};
@@ -101,7 +102,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// The waiting messages or a tab's note changed.
     fn changed(&self, snapshot: Snapshot);
     /// The tab's last finished reply, from its Stop hook.
-    fn last_reply(&self, tab: TabId) -> Option<String>;
+    fn last_reply(&self, tab: TabId) -> Option<FinishedReply>;
     /// Whether the tab's chat waits for the user to answer a question.
     fn asks(&self, tab: TabId) -> bool;
     /// Another tab's chat read this tab's reply, so the tab can say so.

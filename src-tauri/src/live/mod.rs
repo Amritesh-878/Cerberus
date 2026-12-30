@@ -167,6 +167,16 @@ impl Heard {
     }
 }
 
+/// What a turn ended with, for another tab's `read_tab`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishedReply {
+    pub text: String,
+    /// The chat that gave it, where its Claude Code says so.
+    pub chat: Option<String>,
+    /// When its turn ended, in Unix milliseconds.
+    pub at: u64,
+}
+
 /// A chat's name, kept with the chat it names so no other chat ever shows it.
 struct Named {
     session: String,
@@ -190,7 +200,7 @@ struct State {
     /// Kept across the tab's restarts, since a resumed chat is the same session.
     work: HashMap<TabId, (PathBuf, Work)>,
     /// Each tab's last finished reply, only from tabs with messages on, in memory only.
-    replies: HashMap<TabId, String>,
+    replies: HashMap<TabId, FinishedReply>,
     heard: HashMap<TabId, Heard>,
     /// Kept across the tab's restarts, so a chat that moves accounts keeps its name until it reports again.
     names: HashMap<TabId, Named>,
@@ -605,7 +615,7 @@ impl Live {
     }
 
     /// The tab's last finished reply, for another tab's `read_tab`.
-    pub fn last_reply(&self, tab: TabId) -> Option<String> {
+    pub fn last_reply(&self, tab: TabId) -> Option<FinishedReply> {
         self.core
             .as_ref()
             .and_then(|core| core.state().replies.get(&tab).cloned())
@@ -945,6 +955,7 @@ impl Core {
             }
             if let Event::Tasks(Tasks {
                 reply: Some(reply),
+                chat,
                 at,
                 ..
             }) = event
@@ -952,7 +963,12 @@ impl Core {
                 let heard = state.heard.entry(tab).or_default();
                 if *at >= heard.reply_at && *at >= heard.chat_since {
                     heard.reply_at = *at;
-                    state.replies.insert(tab, reply.clone());
+                    let reply = FinishedReply {
+                        text: reply.clone(),
+                        chat: chat.clone(),
+                        at: *at,
+                    };
+                    state.replies.insert(tab, reply);
                 }
             }
             let Some((_, work)) = state.work.get_mut(&tab) else {

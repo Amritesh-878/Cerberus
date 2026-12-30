@@ -57,6 +57,9 @@ pub struct Tasks {
     /// The turn's last message, sent only from a tab with messages on, for another tab's `read_tab`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<String>,
+    /// The chat that gave the reply, since the tab can be on another by the time it is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +88,8 @@ struct HookIn {
     agent_type: Option<String>,
     #[serde(default)]
     last_assistant_message: Option<String>,
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -127,6 +132,10 @@ pub fn hook_from(input: &[u8], at: u64, keep_reply: bool) -> Option<Event> {
         }
         "Stop" => {
             let listed = parsed.background_tasks?;
+            let reply = parsed
+                .last_assistant_message
+                .filter(|_| keep_reply)
+                .and_then(reply_like);
             Some(Event::Tasks(Tasks {
                 at,
                 tasks: listed
@@ -134,10 +143,10 @@ pub fn hook_from(input: &[u8], at: u64, keep_reply: bool) -> Option<Event> {
                     .filter_map(task)
                     .take(MOST_TASKS)
                     .collect(),
-                reply: parsed
-                    .last_assistant_message
-                    .filter(|_| keep_reply)
-                    .and_then(reply_like),
+                chat: parsed
+                    .session_id
+                    .filter(|id| reply.is_some() && id_like(id)),
+                reply,
             }))
         }
         name @ ("SubagentStart" | "SubagentStop") => {
@@ -181,6 +190,7 @@ pub fn checked(event: Event) -> Option<Event> {
                 .take(MOST_TASKS)
                 .collect(),
             reply: t.reply.and_then(reply_like),
+            chat: t.chat.filter(|id| id_like(id)),
         })),
         Event::Subagent(s) => id_like(&s.id).then(|| {
             Event::Subagent(Subagent {
@@ -285,6 +295,7 @@ pub(crate) mod tests {
             tasks: (0..MOST_TASKS).map(task).collect(),
             // Control characters cost six bytes each once escaped.
             reply: Some("\u{1}".repeat(MOST_REPLY)),
+            chat: Some("a".repeat(MOST_ID)),
         }));
         // Each backslash doubles in JSON.
         fits(Event::Wrote(Wrote {
@@ -387,6 +398,7 @@ pub(crate) mod tests {
                     },
                 ],
                 reply: None,
+                chat: None,
             })
         );
         assert!(!json_of(&kept).contains("FAKE-SECRET"));

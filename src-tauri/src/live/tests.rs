@@ -628,6 +628,10 @@ fn the_pane_reads_only_files_the_chat_wrote() {
     assert_eq!(fx.live.output_stamp(8, &path), None, "another tab");
 }
 
+pub(super) fn text(reply: Option<FinishedReply>) -> Option<String> {
+    reply.map(|reply| reply.text)
+}
+
 #[test]
 fn a_reply_is_kept_only_from_a_tab_with_messages_on_and_goes_when_it_closes() {
     let fx = start(85);
@@ -649,7 +653,11 @@ fn a_reply_is_kept_only_from_a_tab_with_messages_on_and_goes_when_it_closes() {
     next_view_where(&fx.views, |v| v.tabs.iter().all(|t| t.tasks.len() == 2));
 
     assert_eq!(fx.live.last_reply(7), None);
-    assert_eq!(fx.live.last_reply(8).as_deref(), Some("FAKE-SECRET-reply"));
+    let reply = fx.live.last_reply(8).unwrap();
+    assert_eq!(reply.text, "FAKE-SECRET-reply");
+    let chat = "747dc9d6-05c0-4623-aa7a-06d23f871b07";
+    assert_eq!(reply.chat.as_deref(), Some(chat));
+    assert!(reply.at > 0);
     let view = serde_json::to_string(&fx.live.view()).unwrap();
     assert!(
         !view.contains("FAKE-SECRET"),
@@ -953,6 +961,7 @@ fn the_new_chats_reply_stays_when_its_clear_is_reported_late() {
                 at,
                 tasks: Vec::new(),
                 reply: Some(text.to_owned()),
+                chat: None,
             }),
         });
     };
@@ -962,7 +971,7 @@ fn the_new_chats_reply_stays_when_its_clear_is_reported_late() {
 
     send_at(&fx.live, &ticket.token, &status_of("two", 10.0), 20);
 
-    assert_eq!(fx.live.last_reply(7).as_deref(), Some("new"));
+    assert_eq!(text(fx.live.last_reply(7)).as_deref(), Some("new"));
 }
 
 /// Runs the helper as Antigravity would, and returns what it printed.

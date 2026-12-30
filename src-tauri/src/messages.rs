@@ -12,7 +12,7 @@ use crate::bridge::{Bridge, BridgeError, Decided, Decision, Hooks, Label, Snapsh
 use crate::checklist::Checklists;
 use crate::checklist::chat::Changes;
 use crate::checklist::notes::NotesAsk;
-use crate::live::Live;
+use crate::live::{FinishedReply, Live};
 use crate::pty::PtyManager;
 use crate::saved::{Saved, TabId};
 use crate::services::Services;
@@ -55,7 +55,7 @@ impl Hooks for AppHooks {
         let _ = self.0.emit("bridge", snapshot);
     }
 
-    fn last_reply(&self, tab: TabId) -> Option<String> {
+    fn last_reply(&self, tab: TabId) -> Option<FinishedReply> {
         self.0.state::<Live>().last_reply(tab)
     }
 

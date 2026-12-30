@@ -103,7 +103,7 @@ pub(super) fn read(core: &Core, token: &str, to: &str) -> (String, bool) {
     if busy {
         text.push_str(" (it is working on a newer one)");
     }
-    let (kept, cut) = capped(&reply, MOST_READ);
+    let (kept, cut) = capped(&reply.text, MOST_READ);
     text.push_str(":\n");
     text.push_str(kept);
     if cut {

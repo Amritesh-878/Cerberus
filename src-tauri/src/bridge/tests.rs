@@ -30,7 +30,7 @@ use crate::checklist::list::{Change, Raw};
 use crate::checklist::notes::NotesAsk;
 use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
-use crate::live::helper;
+use crate::live::{FinishedReply, helper};
 use crate::programs::ProgramChoice;
 use crate::saved::{Saved, TabId};
 use crate::services::chat::{Action, Added, Did, Told, Wanted};
@@ -72,7 +72,7 @@ struct Peeks {
     /// Holds the next save of an approved service: says it began, then waits to be let go.
     saving: Arc<Mutex<Option<HeldSave>>>,
     dir: Arc<TestDir>,
-    replies: Arc<Mutex<HashMap<TabId, String>>>,
+    replies: Arc<Mutex<HashMap<TabId, FinishedReply>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
     /// Tabs whose chat waits for an answer.
     asking: Arc<Mutex<Vec<TabId>>>,
@@ -100,6 +100,15 @@ impl Default for Peeks {
 }
 
 impl Peeks {
+    fn replied(&self, tab: TabId, chat: Option<&str>, at: u64, text: &str) {
+        let reply = FinishedReply {
+            text: text.to_owned(),
+            chat: chat.map(str::to_owned),
+            at,
+        };
+        lock(&self.replies).insert(tab, reply);
+    }
+
     fn folders(&self, tab: TabId) -> TabFolders {
         let own = self.dir.path().join("home").join(format!("p{tab}"));
         fs::create_dir_all(&own).unwrap();
@@ -133,7 +142,7 @@ impl Hooks for TestHooks {
         let _ = lock(&self.0).send(snapshot);
     }
 
-    fn last_reply(&self, tab: TabId) -> Option<String> {
+    fn last_reply(&self, tab: TabId) -> Option<FinishedReply> {
         lock(&self.1.replies).get(&tab).cloned()
     }
 
@@ -860,7 +869,7 @@ fn wait_for_tab_answers_when_the_tab_finishes_its_turn() {
 #[test]
 fn read_tab_gives_the_last_reply_types_nothing_and_tells_the_read_tab() {
     let mut world = World::new("2.1.317");
-    lock(&world.peeks.replies).insert(2, "All 12 tests pass.".to_owned());
+    world.peeks.replied(2, None, 1, "All 12 tests pass.");
 
     world.helper(1).call("read_tab", &json!({"tab": "2"}));
     let (text, is_error) = world.helper(1).result();
@@ -892,7 +901,7 @@ fn read_tab_without_a_reply_says_so_and_is_not_counted_as_a_read() {
 #[test]
 fn wait_and_read_reach_only_the_tabs_list_tabs_shows() {
     let mut world = World::new("2.1.317");
-    lock(&world.peeks.replies).insert(3, "same account".to_owned());
+    world.peeks.replied(3, None, 1, "same account");
 
     world.helper(1).call("read_tab", &json!({"tab": "3"}));
     let (same, same_error) = world.helper(1).result();
@@ -1735,7 +1744,7 @@ impl Hooks for HeldHooks {
         let _ = lock(&self.sent).send(snapshot);
     }
 
-    fn last_reply(&self, _: TabId) -> Option<String> {
+    fn last_reply(&self, _: TabId) -> Option<FinishedReply> {
         None
     }
 
