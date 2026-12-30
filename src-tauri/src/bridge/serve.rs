@@ -20,6 +20,7 @@ const MOST_CONNECTIONS: usize = 256;
 /// How long a new helper waits for the one it replaces to be seen gone, as when Claude Code restarts its servers.
 const TAKEOVER_WAIT: Duration = Duration::from_secs(2);
 const TAKEOVER_POLL: Duration = Duration::from_millis(25);
+const LEFT: &str = "Nothing was done: this tab has gone on to another chat. Try again in a moment.";
 
 pub fn listen(core: &Arc<Core>) -> io::Result<()> {
     let mut listener = link::Listener::bind(&core.name)?;
@@ -64,16 +65,23 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
     // The reader's own error would quote the line, which can hold a message or an item.
     let ask: Ask =
         serde_json::from_str(&line).map_err(|_| io::Error::other("its line does not read"))?;
-    let link = core
-        .state()
-        .links
-        .get(&ask.token)
-        .map(|l| (l.tab, l.messages, l.notes_only));
-    let Some((tab, messages, notes_only)) = link else {
+    let link = core.state().links.get(&ask.token).map(|l| {
+        (
+            l.tab,
+            l.messages,
+            l.notes_only,
+            l.is_left(ask.chat.as_deref()),
+        )
+    });
+    let Some((tab, messages, notes_only, left)) = link else {
         // A wrong token learns nothing, not even that the pipe is Cerberus.
         return Ok(());
     };
     let reply = match ask.kind {
+        _ if left => Reply::Told {
+            text: LEFT.to_owned(),
+            error: true,
+        },
         AskKind::Notes { want } => {
             let (text, error) = core.hooks.notes(tab, &want);
             Reply::Told { text, error }

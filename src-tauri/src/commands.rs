@@ -585,6 +585,7 @@ impl agy_chat::Host for TabHost {
     fn keep(&self, id: &str) {
         self.saved().set_session(self.tab, Cli::Agy, id);
         self.saved().set_ended(self.tab, false);
+        self.app.state::<Bridge>().shows(self.tab, Some(id));
     }
 
     fn keep_typed(&self, id: &str, cwd: Option<&str>) {
@@ -600,6 +601,7 @@ impl agy_chat::Host for TabHost {
 
     fn away(&self) {
         self.app.state::<PtyManager>().away(self.tab);
+        self.app.state::<Bridge>().shows(self.tab, None);
     }
 
     fn keep_ended(&self) {

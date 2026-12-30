@@ -62,6 +62,7 @@ pub fn answer(input: &[u8], bridge: Option<&str>, token: Option<&str>) -> String
         let app = Client {
             name: bridge?.to_owned(),
             token: token?.to_owned(),
+            chat: None,
         };
         let want = wanted(input)?;
         match app.ask(AskKind::Notes { want }).ok()? {

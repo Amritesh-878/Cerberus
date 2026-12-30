@@ -235,10 +235,16 @@ impl Helper {
     }
 
     fn call(&mut self, name: &str, args: &Value) -> u64 {
+        self.call_from(None, name, args)
+    }
+
+    /// A call that names its chat, as Antigravity's do.
+    fn call_from(&mut self, chat: Option<&str>, name: &str, args: &Value) -> u64 {
         let id = self.next;
         self.next += 1;
+        let meta = chat.map(|chat| json!({"antigravity.google/root_conversation_id": chat}));
         let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": {"name": name, "arguments": args}});
+            "params": {"name": name, "arguments": args, "_meta": meta}});
         writeln!(self.stdin, "{request}").unwrap();
         id
     }
@@ -1164,6 +1170,7 @@ fn a_wrong_token_gets_no_answer() {
     let stream = link::connect(&name).unwrap().unwrap();
     let ask = Ask {
         token: "guess".to_owned(),
+        chat: None,
         kind: AskKind::List,
     };
 
@@ -1213,6 +1220,7 @@ fn ask(bridge: &Bridge, token: &str, kind: AskKind) -> Reply {
     let stream = link::connect(&name).unwrap().unwrap();
     let ask = Ask {
         token: token.to_owned(),
+        chat: None,
         kind,
     };
     let mut out = &stream;
@@ -1282,6 +1290,7 @@ fn hold_orders(world: &World, tab: TabId) -> link::Stream {
     let stream = link::connect(&core.name).unwrap().unwrap();
     let ask = Ask {
         token: target.ticket.token.clone(),
+        chat: None,
         kind: AskKind::Listen {
             messaging: true,
             pipe: Some(target.socket.clone()),
@@ -1559,6 +1568,7 @@ fn a_program_with_the_tabs_token_cannot_send_words_as_its_address() {
         let stream = link::connect(&core.name).unwrap().unwrap();
         let ask = Ask {
             token: ticket.token,
+            chat: None,
             kind: AskKind::Listen {
                 messaging: true,
                 pipe: Some(pipe.to_owned()),
@@ -1589,6 +1599,7 @@ fn another_program_with_the_tabs_token_cannot_take_a_live_helpers_place() {
     let stream = link::connect(&core.name).unwrap().unwrap();
     let ask = Ask {
         token: world.tabs[&1].ticket.token.clone(),
+        chat: None,
         kind: AskKind::Listen {
             messaging: true,
             pipe: Some("x".to_owned()),
@@ -1952,6 +1963,35 @@ fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
 }
 
 #[test]
+fn an_antigravity_chat_that_the_tab_left_reaches_no_notes() {
+    let world = World::new("2.1.317");
+    let ticket = world.bridge.register_notes(5).unwrap();
+    let mut helper = Helper::start(&ticket, None, None);
+    let mut say = |chat: Option<&str>, tool: &str, args: Value| {
+        helper.call_from(chat, tool, &args);
+        helper.result()
+    };
+    let write = || json!({"text": "- mine"});
+
+    let (early, refused) = say(Some("new"), "update_notes", write());
+    assert!(
+        refused && early.contains("Try again in a moment"),
+        "{early}"
+    );
+    world.bridge.shows(5, Some("new"));
+    assert!(!say(Some("NEW"), "update_notes", write()).1);
+    for tool in ["read_notes", "update_notes"] {
+        let (text, refused) = say(Some("left-by-clear"), tool, json!({"text": "FAKE"}));
+        assert!(refused && !text.contains("mine"), "{tool}: {text}");
+    }
+    // An `agy` that names no chat is answered as before.
+    assert!(say(None, "read_notes", json!({})).0.ends_with("- mine"));
+
+    world.bridge.shows(5, None);
+    assert!(say(Some("new"), "read_notes", json!({})).1);
+}
+
+#[test]
 fn a_hook_with_no_cerberus_to_ask_says_nothing() {
     let nobody = Ticket {
         token: String::new(),
@@ -2001,6 +2041,7 @@ fn with_messages_off_no_message_ask_is_answered() {
         let stream = link::connect(&name).unwrap().unwrap();
         let ask = Ask {
             token: ticket.token.clone(),
+            chat: None,
             kind,
         };
         let mut out = &stream;
