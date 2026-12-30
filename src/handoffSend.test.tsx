@@ -92,7 +92,13 @@ async function bridge(
   await settle();
 }
 
-const OFFER: PendingMessage = { id: 1, from: 4, to: 3, text: LINE };
+const OFFER: PendingMessage = {
+  id: 1,
+  from: 4,
+  to: 3,
+  text: LINE,
+  antigravity: false,
+};
 
 /** A handoff in the approval popup, for a planner on another account. */
 async function offered(env: Env): Promise<HTMLElement> {

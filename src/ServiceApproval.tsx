@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
 
-import { type TabName, TabLine } from "./Approvals";
+import { askerName, type TabName, TabLine } from "./Approvals";
 import { createArmed } from "./arming";
 import type { ServiceAsk, Verdict } from "./messaging";
 import type { ProgramChoice } from "./pty";
@@ -37,11 +37,7 @@ export function ServiceApproval(props: {
       onShown(false);
     });
   });
-  // One Google login per computer, so there is no account to name.
-  const from = (): TabName =>
-    props.ask.antigravity
-      ? { ...props.name, accountId: undefined, account: "Antigravity" }
-      : props.name;
+  const from = () => askerName(props.name, props.ask.antigravity);
   const edited = () => JSON.stringify(draft()) !== JSON.stringify(asked);
   const incomplete = () =>
     draft().name.trim() === "" || draft().command.trim() === "";

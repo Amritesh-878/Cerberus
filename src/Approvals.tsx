@@ -16,6 +16,13 @@ export interface TabName {
   place: string;
 }
 
+/** The tab as the one that asks; Antigravity has one Google login per computer, so no account to name. */
+export function askerName(name: TabName, antigravity: boolean): TabName {
+  return antigravity
+    ? { ...name, accountId: undefined, account: "Antigravity" }
+    : name;
+}
+
 /** One end of a message, or the chat that asks. */
 export function TabLine(props: { label: string; name: TabName }) {
   return (
@@ -182,14 +189,24 @@ export function Approvals(props: {
               aria-labelledby="approval-title"
             >
               <header class="approval-head">
-                <h2 id="approval-title">Message between accounts</h2>
+                <h2 id="approval-title">
+                  {message().antigravity
+                    ? "Message from Gemini"
+                    : "Message between accounts"}
+                </h2>
                 <Show when={props.pending.length > 1}>
                   <span class="approval-count">
                     1 of {props.pending.length}
                   </span>
                 </Show>
               </header>
-              <TabLine label="From" name={props.name(message().from)} />
+              <TabLine
+                label="From"
+                name={askerName(
+                  props.name(message().from),
+                  message().antigravity,
+                )}
+              />
               <TabLine label="To" name={props.name(message().to)} />
               <textarea
                 ref={setBox}
@@ -200,6 +217,12 @@ export function Approvals(props: {
                 onInput={(event) => setText(event.currentTarget.value)}
               />
               <LongText box={box()} text={text()} />
+              <Show when={message().antigravity}>
+                <p class="approval-reads">
+                  If you approve, Gemini can read this Claude chat's answers
+                  from then on. They go to Google.
+                </p>
+              </Show>
               <Show when={edited()}>
                 <p class="approval-edited">
                   Edited. The sender sees your version.

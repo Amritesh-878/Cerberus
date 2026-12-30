@@ -2309,6 +2309,11 @@ button.card-row:focus-visible,
   color: var(--accent);
 }
 
+.approval-reads {
+  font-size: 12px;
+  color: var(--dim);
+}
+
 .messages-note {
   font-size: 12px;
   color: var(--dim);

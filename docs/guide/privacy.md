@@ -94,6 +94,16 @@ A chat can use the [services](services.md#ask-claude) of its own project through
 
 A request that waits for you is kept in memory only.
 
+## What Gemini learns of your Claude chats
+
+With [messages](messages.md#from-gemini-to-claude) on, Gemini in an Antigravity tab can write to your Claude Code tabs. What it is told goes to Google, and `agy` keeps it in its chat history.
+
+- **Without asking you in Cerberus:** the list of your open Claude Code tabs that take messages, in all projects: each one's number, the names of its project and tab, and whether it's busy. The account isn't named. Antigravity asks you first unless you've allowed that tool.
+- **Once you approve a message to a Claude chat:** each reply that this chat finishes after that, when Gemini looks, up to 64 KB of it. That ends when either tab goes on to another chat, when you switch messages off, and when you close Cerberus. Gemini also gets your changes to its message.
+- **Never:** what you write in the Claude chat, and what Claude does between its replies, unless a reply repeats it.
+
+Programs that Gemini starts can use the tab's key to Cerberus too, with the same limits.
+
 ## What goes over the network
 
 - **GitHub's releases page**, when you check for updates or have said yes to automatic checks

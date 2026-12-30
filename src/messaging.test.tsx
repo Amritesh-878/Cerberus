@@ -77,7 +77,9 @@ const views = (root: HTMLElement) =>
 
 test("an approved message shows both chats side by side on the target", async () => {
   const app = core({
-    pending: [{ id: 1, from: 3, to: 6, text: "what is 2+2?" }],
+    pending: [
+      { id: 1, from: 3, to: 6, text: "what is 2+2?", antigravity: false },
+    ],
     notes: [],
     senderGone: [],
     services: [],
@@ -93,7 +95,9 @@ test("an approved message shows both chats side by side on the target", async ()
   click(root, "Approve");
   await settle();
 
-  expect(app.decided).toEqual([[1, { kind: "approve", text: "what is 2+2?" }]]);
+  expect(app.decided).toEqual([
+    [1, { kind: "approve", text: "what is 2+2?" }],
+  ]);
   expect(activeTitle(root)).toBe("coder");
   expect(views(root)).toEqual(["shown split-left", "shown split-right"]);
   expect(root.querySelector(".split-bar")?.textContent).toContain(
@@ -141,7 +145,7 @@ const splitOf = (root: HTMLElement) =>
 
 async function arrive(id: number, from: number, to: number): Promise<void> {
   await emitEvent("bridge", {
-    pending: [{ id, from, to, text: "hi" }],
+    pending: [{ id, from, to, text: "hi", antigravity: false }],
     notes: [],
     senderGone: [],
     services: [],
@@ -295,7 +299,7 @@ describe("a message's split", () => {
 
 test("closing the other half ends the split", async () => {
   const app = core({
-    pending: [{ id: 1, from: 3, to: 6, text: "hi" }],
+    pending: [{ id: 1, from: 3, to: 6, text: "hi", antigravity: false }],
     notes: [],
     senderGone: [],
     services: [],
@@ -416,7 +420,7 @@ test("a new waiting message from the core shows in the popup", async () => {
 
 test("the popup says so when the chat that sent its message is gone", async () => {
   const app = core({
-    pending: [{ id: 1, from: 3, to: 6, text: "hi" }],
+    pending: [{ id: 1, from: 3, to: 6, text: "hi", antigravity: false }],
     notes: [],
     senderGone: [],
     services: [],

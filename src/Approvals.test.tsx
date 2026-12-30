@@ -36,6 +36,7 @@ const message = (id: number, text: string): PendingMessage => ({
   from: 3,
   to: 6,
   text,
+  antigravity: false,
 });
 
 function show(
@@ -111,6 +112,28 @@ test("the popup shows both tabs and the whole message", () => {
   expect(
     root.querySelectorAll(".approval-tab .account-tag[style]"),
   ).toHaveLength(2);
+});
+
+test("a message from Gemini says so, and that approving lets it read the answers", async () => {
+  const { root, setPending } = show([
+    { ...message(1, "is it done?"), antigravity: true },
+  ]);
+
+  expect(root.querySelector("h2")?.textContent).toBe("Message from Gemini");
+  const from = root.querySelector(".approval-tab");
+  // Not an account's colour or name, whatever the tab itself has.
+  expect(from?.textContent).toBe("FromAntigravity alpha / planner");
+  expect(from?.querySelector(".account-tag[style]")).toBeNull();
+  const reads = root.querySelector(".approval-reads")?.textContent;
+  expect(reads).toContain("Gemini can read this Claude chat's answers");
+  expect(reads).toContain("They go to Google");
+
+  setPending([message(2, "between accounts")]);
+  await settle();
+  expect(root.querySelector("h2")?.textContent).toBe(
+    "Message between accounts",
+  );
+  expect(root.querySelector(".approval-reads")).toBeNull();
 });
 
 test("approve sends the text as it was and shows both chats", async () => {
