@@ -6,7 +6,7 @@ Look for the message you see. If it isn't here, please [open an issue](https://g
 
 The chat failed to start twice in a row. **Try again** gives it another go. If that doesn't help, **New chat in this tab** starts a fresh one in the same folder, and the old chat stays on your disk.
 
-This mostly happens to very large chats. Cerberus tells you once when a chat passes 100 MB, so you can compact it or start a new one in time.
+If the chat's file is 100 MB or more, the message gives its size. Older versions of Claude Code could crash on a chat that big, so update Claude Code and try again. Version 2.1.358 resumed our 400 MB test chats, compacted or not.
 
 ## This session belongs to another account
 
