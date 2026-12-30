@@ -333,6 +333,22 @@ impl Checklists {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The lists for an ask that `chat` made, if it is named; checked under the lock the ask then works in, since the tab can go on to another chat at any moment before.
+    fn state_for(
+        &self,
+        tab: TabId,
+        chat: Option<&str>,
+    ) -> Result<MutexGuard<'_, State>, (String, bool)> {
+        let state = self.state();
+        let on = state.at.get(&tab).and_then(|at| at.chat.as_deref());
+        let left = chat.is_some_and(|chat| !on.is_some_and(|on| on.eq_ignore_ascii_case(chat)));
+        // Trying again would not help where there are no lists at all, which the ask then says itself.
+        if left && self.book(&state, tab).is_ok() {
+            return Err((chat::LEFT.to_owned(), true));
+        }
+        Ok(state)
+    }
+
     pub fn view(&self) -> View {
         let state = self.state();
         let waiting = state.book.iter().flat_map(Book::waiting);
@@ -546,11 +562,11 @@ impl Checklists {
             .map(|notes| notes.version())
     }
 
-    /// The answer to the tab's helper, and whether it reads as an error.
-    pub fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool) {
+    /// The answer to the tab's helper, and whether it reads as an error; `chat` is the one that asks, where its program names it.
+    pub fn notes(&self, tab: TabId, chat: Option<&str>, ask: &NotesAsk) -> (String, bool) {
         match ask {
-            NotesAsk::Read => self.notes_read_by_chat(tab),
-            NotesAsk::Rewrite { rewrite } => self.notes_by_chat(tab, rewrite),
+            NotesAsk::Read => self.notes_read_by_chat(tab, chat),
+            NotesAsk::Rewrite { rewrite } => self.notes_by_chat(tab, chat, rewrite),
             NotesAsk::Due { session, moment } => {
                 let due = self.notes_due(tab, session, *moment);
                 (due.unwrap_or_default(), false)
@@ -558,8 +574,11 @@ impl Checklists {
         }
     }
 
-    fn notes_read_by_chat(&self, tab: TabId) -> (String, bool) {
-        let mut state = self.state();
+    fn notes_read_by_chat(&self, tab: TabId, chat: Option<&str>) -> (String, bool) {
+        let mut state = match self.state_for(tab, chat) {
+            Ok(state) => state,
+            Err(left) => return left,
+        };
         let key = state.key(tab);
         match self.book(&state, tab).map(|book| book.notes(&key)) {
             Ok(notes) => {
@@ -570,8 +589,11 @@ impl Checklists {
         }
     }
 
-    fn notes_by_chat(&self, tab: TabId, rewrite: &Rewrite) -> (String, bool) {
-        let mut state = self.state();
+    fn notes_by_chat(&self, tab: TabId, chat: Option<&str>, rewrite: &Rewrite) -> (String, bool) {
+        let mut state = match self.state_for(tab, chat) {
+            Ok(state) => state,
+            Err(left) => return left,
+        };
         let key = state.key(tab);
         // The version alone can't tell two chats with the same notes apart.
         if let (Key::Chat(chat), Some(session)) = (&key, &rewrite.session)
@@ -685,21 +707,34 @@ impl Checklists {
             .map(|_| ())
     }
 
-    /// The tool's answer, and whether it reads as an error.
-    pub fn read_by_chat(&self, tab: TabId) -> (String, bool) {
-        self.for_chat(tab, None)
+    /// The tool's answer, and whether it reads as an error; `chat` is the one that asks, where its program names it.
+    pub fn read_by_chat(&self, tab: TabId, chat: Option<&str>) -> (String, bool) {
+        self.for_chat(tab, chat, None)
     }
 
-    pub fn changed_by_chat(&self, tab: TabId, changes: &Changes) -> (String, bool) {
+    pub fn changed_by_chat(
+        &self,
+        tab: TabId,
+        chat: Option<&str>,
+        changes: &Changes,
+    ) -> (String, bool) {
         if changes.is_empty() {
             let text = "Nothing was asked for. Give at least one of add, tick, untick, edit or remove; read_checklist only reads.";
             return (text.to_owned(), true);
         }
-        self.for_chat(tab, Some(changes))
+        self.for_chat(tab, chat, Some(changes))
     }
 
-    fn for_chat(&self, tab: TabId, changes: Option<&Changes>) -> (String, bool) {
-        let mut state = self.state();
+    fn for_chat(
+        &self,
+        tab: TabId,
+        chat: Option<&str>,
+        changes: Option<&Changes>,
+    ) -> (String, bool) {
+        let mut state = match self.state_for(tab, chat) {
+            Ok(state) => state,
+            Err(left) => return left,
+        };
         let before = state.shown(tab).items;
         let done = self.change(&mut state, tab, |list| {
             changes.map_or(Ok(()), |changes| changes.apply(list))

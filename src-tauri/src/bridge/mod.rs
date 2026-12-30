@@ -106,10 +106,11 @@ pub trait Hooks: Send + Sync + 'static {
     fn asks(&self, tab: TabId) -> bool;
     /// Another tab's chat read this tab's reply, so the tab can say so.
     fn read_by(&self, tab: TabId, reader: TabId);
-    /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error.
-    fn read_checklist(&self, tab: TabId) -> (String, bool);
-    fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool);
-    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool);
+    /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error; refused when `chat` names another.
+    fn read_checklist(&self, tab: TabId, chat: Option<&str>) -> (String, bool);
+    fn update_checklist(&self, tab: TabId, chat: Option<&str>, changes: &Changes)
+    -> (String, bool);
+    fn notes(&self, tab: TabId, chat: Option<&str>, ask: &NotesAsk) -> (String, bool);
     /// The services of the tab's own folders, or the last lines of one.
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told;
     /// Answers once a start came to something, or some seconds have passed.

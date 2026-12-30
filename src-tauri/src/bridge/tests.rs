@@ -76,6 +76,8 @@ struct Peeks {
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
     /// Tabs whose chat waits for an answer.
     asking: Arc<Mutex<Vec<TabId>>>,
+    /// The chat a tab goes on to just after its next ask was let in.
+    going_on: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for Peeks {
@@ -92,6 +94,7 @@ impl Default for Peeks {
             replies: Arc::default(),
             reads: Arc::default(),
             asking: Arc::default(),
+            going_on: Arc::default(),
         }
     }
 }
@@ -104,6 +107,14 @@ impl Peeks {
             own: Some(own),
             others: Vec::new(),
         }
+    }
+
+    /// The checklists as an ask that was let in finds them.
+    fn lists_for(&self, tab: TabId) -> &Checklists {
+        if let Some(chat) = lock(&self.going_on).take() {
+            self.lists.follow(tab, Some(&chat));
+        }
+        &self.lists
     }
 }
 
@@ -134,16 +145,21 @@ impl Hooks for TestHooks {
         lock(&self.1.reads).push((tab, reader));
     }
 
-    fn read_checklist(&self, tab: TabId) -> (String, bool) {
-        self.1.lists.read_by_chat(tab)
+    fn read_checklist(&self, tab: TabId, chat: Option<&str>) -> (String, bool) {
+        self.1.lists_for(tab).read_by_chat(tab, chat)
     }
 
-    fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
-        self.1.lists.changed_by_chat(tab, changes)
+    fn update_checklist(
+        &self,
+        tab: TabId,
+        chat: Option<&str>,
+        changes: &Changes,
+    ) -> (String, bool) {
+        self.1.lists_for(tab).changed_by_chat(tab, chat, changes)
     }
 
-    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool) {
-        self.1.lists.notes(tab, ask)
+    fn notes(&self, tab: TabId, chat: Option<&str>, ask: &NotesAsk) -> (String, bool) {
+        self.1.lists_for(tab).notes(tab, chat, ask)
     }
 
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {
@@ -1729,15 +1745,15 @@ impl Hooks for HeldHooks {
 
     fn read_by(&self, _: TabId, _: TabId) {}
 
-    fn read_checklist(&self, _tab: TabId) -> (String, bool) {
+    fn read_checklist(&self, _: TabId, _: Option<&str>) -> (String, bool) {
         (String::new(), false)
     }
 
-    fn update_checklist(&self, _tab: TabId, _changes: &Changes) -> (String, bool) {
+    fn update_checklist(&self, _: TabId, _: Option<&str>, _: &Changes) -> (String, bool) {
         (String::new(), false)
     }
 
-    fn notes(&self, _tab: TabId, _ask: &NotesAsk) -> (String, bool) {
+    fn notes(&self, _: TabId, _: Option<&str>, _: &NotesAsk) -> (String, bool) {
         (String::new(), false)
     }
 
@@ -2063,6 +2079,7 @@ fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
         refused && early.contains("Try again in a moment"),
         "{early}"
     );
+    world.peeks.lists.follow(5, Some("new"));
     world.bridge.shows(5, Some("new"));
     assert!(!say(Some("NEW"), "update_notes", write()).1);
     for (tool, args) in [
@@ -2085,6 +2102,48 @@ fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
 
     world.bridge.shows(5, None);
     assert!(say(Some("new"), "read_notes", json!({})).1);
+}
+
+#[test]
+fn a_chat_that_the_tab_leaves_while_it_asks_reaches_nothing_of_the_next_one() {
+    let world = World::new("2.1.317");
+    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let mut helper = Helper::start(&ticket, None, None);
+    let mut say = |chat: Option<&str>, tool: &str, args: &Value| {
+        helper.call_from(chat, tool, args);
+        helper.result()
+    };
+    let lists = &world.peeks.lists;
+    let add = json!({"add": ["the next one's"]});
+    let write = json!({"text": "- the next one's"});
+    lists.follow(5, Some("next"));
+    world.bridge.shows(5, Some("next"));
+    assert!(!say(Some("next"), "update_checklist", &add).1);
+    assert!(!say(Some("next"), "update_notes", &write).1);
+    let version = lists.view().lists[&5].notes.version.clone();
+
+    for (tool, args) in [
+        ("read_checklist", json!({})),
+        ("update_checklist", json!({"add": ["late"]})),
+        ("read_notes", json!({})),
+        ("update_notes", json!({"text": "late", "version": version})),
+    ] {
+        lists.follow(5, Some("left"));
+        world.bridge.shows(5, Some("left"));
+        *lock(&world.peeks.going_on) = Some("next".to_owned());
+        let (text, refused) = say(Some("left"), tool, &args);
+        assert!(refused && text.contains("another chat"), "{tool}: {text}");
+        assert!(lock(&world.peeks.going_on).is_none(), "{tool} was let in");
+    }
+
+    let now = &lists.view().lists[&5];
+    let items: Vec<_> = now.items.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!(items, ["the next one's"]);
+    assert_eq!(now.notes.text.as_str(), "- the next one's");
+    // A program that names no chat is still answered for the one the tab is on.
+    lists.follow(5, Some("left"));
+    *lock(&world.peeks.going_on) = Some("next".to_owned());
+    assert!(!say(None, "read_checklist", &json!({})).1);
 }
 
 #[test]

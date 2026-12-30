@@ -13,6 +13,7 @@ use crate::bridge::peek;
 use crate::bridge::queue::run_of;
 use crate::bridge::wire::{Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry};
 use crate::bridge::{Core, Hello, link};
+use crate::checklist::chat::LEFT;
 use crate::saved::TabId;
 
 // Every tab holds one connection open and one per waiting message; more than this is not Cerberus.
@@ -40,8 +41,6 @@ fn antigravity_may(ask: &AskKind) -> bool {
         | AskKind::Delivered { .. } => false,
     }
 }
-
-const LEFT: &str = "Nothing was done: this tab has gone on to another chat. Try again in a moment.";
 
 pub fn listen(core: &Arc<Core>) -> io::Result<()> {
     let mut listener = link::Listener::bind(&core.name)?;
@@ -98,6 +97,7 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         // A wrong token learns nothing, not even that the pipe is Cerberus.
         return Ok(());
     };
+    let chat = ask.chat.as_deref();
     let reply = match ask.kind {
         // The helper offers nothing else there, but anything the chat starts has the token too.
         kind if antigravity && !antigravity_may(&kind) => Reply::Told {
@@ -109,15 +109,15 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             error: true,
         },
         AskKind::Notes { want } => {
-            let (text, error) = core.hooks.notes(tab, &want);
+            let (text, error) = core.hooks.notes(tab, chat, &want);
             Reply::Told { text, error }
         }
         AskKind::ReadChecklist => {
-            let (text, error) = core.hooks.read_checklist(tab);
+            let (text, error) = core.hooks.read_checklist(tab, chat);
             Reply::Told { text, error }
         }
         AskKind::UpdateChecklist { changes } => {
-            let (text, error) = core.hooks.update_checklist(tab, &changes);
+            let (text, error) = core.hooks.update_checklist(tab, chat, &changes);
             Reply::Told { text, error }
         }
         AskKind::ReadServices { service, lines } => {

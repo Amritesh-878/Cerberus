@@ -92,7 +92,7 @@ fn a_chat_resumed_in_a_new_tab_after_its_own_was_closed_has_its_list() {
 
     assert_eq!(texts(&app.lists, 4), ["keep me"]);
     assert_eq!(app.world.told(), [(4, vec!["keep me".to_owned()])]);
-    assert!(app.lists.read_by_chat(4).0.contains("keep me"));
+    assert!(app.lists.read_by_chat(4, None).0.contains("keep me"));
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_start_and_an_ended_tab_show_the_saved_chats_list() {
 
     assert_eq!(texts(&app.lists, 3), ["three"]);
     assert_eq!(texts(&app.lists, 4), ["four"]);
-    assert!(app.lists.read_by_chat(4).0.contains("four"));
+    assert!(app.lists.read_by_chat(4, None).0.contains("four"));
 }
 
 #[test]
@@ -570,7 +570,25 @@ fn a_change_for_the_chat_the_page_showed_never_lands_in_another() {
         tick: vec![1],
         ..Changes::default()
     };
-    assert!(lists.changed_by_chat(3, &tick).1);
+    assert!(lists.changed_by_chat(3, None, &tick).1);
+}
+
+#[test]
+fn a_chat_that_names_itself_reaches_only_its_own_list() {
+    let dir = TestDir::new();
+    let lists = open(&dir, &saved(&[3]));
+    by_user(&lists, 3, &add("waits for the next chat")).unwrap();
+    let refused = |chat: &str| {
+        let (read, unread) = lists.read_by_chat(3, Some(chat));
+        let (changed, unchanged) = lists.changed_by_chat(3, Some(chat), &adds("late"));
+        unread && unchanged && read == chat::LEFT && changed == chat::LEFT
+    };
+
+    assert!(refused(OLD), "the tab is on no chat yet");
+    lists.follow(3, Some(NEW));
+    assert!(refused(OLD) && !refused(&NEW.to_ascii_uppercase()));
+    assert!(texts(&lists, 3).contains(&"late".to_owned()));
+    assert!(!lists.read_by_chat(3, None).1);
 }
 
 #[test]

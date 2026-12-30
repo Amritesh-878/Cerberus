@@ -68,18 +68,23 @@ impl Hooks for AppHooks {
         let _ = self.0.emit("bridge-read", ReadBy { tab, by });
     }
 
-    fn read_checklist(&self, tab: TabId) -> (String, bool) {
-        self.0.state::<Arc<Checklists>>().read_by_chat(tab)
+    fn read_checklist(&self, tab: TabId, chat: Option<&str>) -> (String, bool) {
+        self.0.state::<Arc<Checklists>>().read_by_chat(tab, chat)
     }
 
-    fn update_checklist(&self, tab: TabId, changes: &Changes) -> (String, bool) {
+    fn update_checklist(
+        &self,
+        tab: TabId,
+        chat: Option<&str>,
+        changes: &Changes,
+    ) -> (String, bool) {
         self.0
             .state::<Arc<Checklists>>()
-            .changed_by_chat(tab, changes)
+            .changed_by_chat(tab, chat, changes)
     }
 
-    fn notes(&self, tab: TabId, ask: &NotesAsk) -> (String, bool) {
-        self.0.state::<Arc<Checklists>>().notes(tab, ask)
+    fn notes(&self, tab: TabId, chat: Option<&str>, ask: &NotesAsk) -> (String, bool) {
+        self.0.state::<Arc<Checklists>>().notes(tab, chat, ask)
     }
 
     fn read_services(&self, tab: TabId, service: Option<ServiceId>, lines: Option<u32>) -> Told {
