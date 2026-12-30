@@ -565,14 +565,20 @@ section.dragging {
   max-width: max(120px, 25vw);
   gap: var(--space-1-half);
   align-items: center;
+  justify-content: center;
   height: var(--height-small);
-  padding: 0 var(--space-3) 0 var(--space-2);
+  padding: 0 var(--space-3);
   color: var(--dim);
   white-space: nowrap;
   cursor: pointer;
   background: #222;
   border: 1px solid transparent;
   border-radius: var(--radius-round);
+}
+
+/* An icon needs less space beside it than a name; with one account there is none. */
+.account-pill > .account-tag {
+  margin-left: calc(-1 * var(--space-1));
 }
 
 .account-name {
