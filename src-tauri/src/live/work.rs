@@ -73,6 +73,8 @@ struct Counted {
     said: u32,
     /// Ends the count may not show yet.
     late: Vec<u64>,
+    /// Rows the count took off before any hook said which command ended, and when.
+    dropped: Vec<((u64, u64), u64)>,
 }
 
 impl Counted {
@@ -90,13 +92,31 @@ impl Counted {
             self.since.push((at, self.next));
         }
         let gone = self.since.len() - now;
-        self.since.drain(..gone);
+        let gone = self.since.drain(..gone).map(|row| (row, at));
+        self.dropped.extend(gone);
+        let old = self.dropped.len().saturating_sub(MOST_COUNTED);
+        self.dropped.drain(..old);
     }
 
     /// Takes off the one that started nearest to `since`, and says when that was first counted.
     fn ended(&mut self, since: Option<u64>, at: u64) -> Option<u64> {
-        self.late.push(at);
         let near = |(first, _): &(u64, u64)| since.map_or(*first, |since| first.abs_diff(since));
+        let recent = |(_, gone): &&((u64, u64), u64)| gone.abs_diff(at) < COUNT_LATE_MS;
+        // The count already shows this end, so the rows only have to be the right ones.
+        if let Some(&last) = self.dropped.iter().rfind(recent) {
+            let gone = self.dropped.iter().filter(recent).map(|(row, _)| *row);
+            let ended = gone.chain(self.since.iter().copied()).min_by_key(near)?;
+            if self.dropped.iter().any(|(row, _)| *row == ended) {
+                self.dropped.retain(|(row, _)| *row != ended);
+            } else {
+                self.dropped.retain(|dropped| *dropped != last);
+                self.since.retain(|row| *row != ended);
+                self.since.push(last.0);
+                self.since.sort_unstable();
+            }
+            return Some(ended.0);
+        }
+        self.late.push(at);
         let place = (0..self.since.len()).min_by_key(|&i| near(&self.since[i]))?;
         Some(self.since.remove(place).0)
     }
@@ -577,6 +597,37 @@ mod tests {
         assert_eq!(work.finished(), 1);
         work.ran("t1", Some("Running the tests"), Some(3), (41_000, None));
         assert_eq!(work.finished(), 1, "told once");
+    }
+
+    #[test]
+    fn the_command_that_runs_on_keeps_its_start_whether_the_count_or_the_hook_comes_first() {
+        // Which of the two ended, how long it ran, and the row that has to stay.
+        for (ran, ended, stays) in [
+            (15_000, "done 10000-25000 exit 0", "shell 20000-"),
+            (5_000, "done 20000-25000 exit 0", "shell 10000-"),
+        ] {
+            for count_first in [true, false] {
+                let mut work = Work::default();
+                work.counted(1, 10_000);
+                work.counted(2, 20_000);
+                if count_first {
+                    work.counted(1, 24_900);
+                }
+                work.ran("t1", Some("done"), Some(0), (25_000, Some(ran)));
+                assert_eq!(rows(&work.running()), [stays], "{count_first}");
+                assert_eq!(rows(&work.recent()), [ended]);
+
+                for at in [25_300, 29_000] {
+                    work.counted(1, at);
+                    assert_eq!(rows(&work.running()), [stays], "{count_first} at {at}");
+                }
+                work.ran("t2", Some("done"), Some(0), (40_000, None));
+                assert!(
+                    work.running().is_empty(),
+                    "an old drop answers for no other"
+                );
+            }
+        }
     }
 
     #[test]
