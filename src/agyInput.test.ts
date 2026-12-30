@@ -1,14 +1,14 @@
 import { Terminal } from "@xterm/xterm";
 import { expect, test } from "vitest";
 
-import { agyInput, holdsOnly } from "./agyInput";
+import { agyInput, holds, holdsOnly } from "./agyInput";
 
 const RULE = "─".repeat(60);
 
 /** What is read off a screen drawn from `rows`, with the cursor put at `row` and `col`, both from 0. */
-async function read(rows: string[], row: number, col: number) {
+async function read(rows: string[], row: number, col: number, before = "") {
   const term = new Terminal({ cols: 60, rows: 12, allowProposedApi: true });
-  const text = `${rows.join("\r\n")}\x1b[${String(row + 1)};${String(col + 1)}H`;
+  const text = `${before}${rows.join("\r\n")}\x1b[${String(row + 1)};${String(col + 1)}H`;
   await new Promise<void>((done) => {
     term.write(text, done);
   });
@@ -70,4 +70,52 @@ test("a question, a menu and another prompt hold no input", async () => {
   expect(await read(box("> "), 0, 2)).toBeUndefined();
   expect(await read(box("! ls"), 2, 4)).toBeUndefined();
   expect(await read(["PS C:\\code>"], 0, 11)).toBeUndefined();
+});
+
+test("a draft that holds lines like the box's own is still read whole", async () => {
+  const drawn = ["> see", `  ${"─".repeat(20)}`, "  ", `  ${"─".repeat(20)}`];
+  expect(await read([RULE, ...drawn, RULE], 3, 2)).toBe(
+    ["see", "─".repeat(20), "", "─".repeat(20)].join("\n"),
+  );
+  expect(await read(box("> a │ > "), 2, 8)).toBe("a │ >");
+  const framed = [`  │ ${"─".repeat(9)}`, "  │ > ", `  │ ${"─".repeat(9)}`];
+  expect(await read([RULE, "> x", ...framed, RULE], 3, 6)).toContain("x\n│");
+});
+
+test("a grey hint that wraps is no draft, and empty lines are one", async () => {
+  const grey = (text: string) => `\x1b[90m${text}\x1b[m`;
+  const hint = [RULE, `> ${grey("Plan mode:")}`, `  ${grey("research")}`, RULE];
+  expect(await read(hint, 1, 2)).toBe("");
+  expect(await read([RULE, "> ", "  ", RULE], 1, 2)).toBe("\n");
+  const half = [RULE, `> ${grey("Plan mode:")}`, "  mine", RULE];
+  expect(await read(half, 1, 2)).toContain("mine");
+});
+
+test("wide characters are read as typed, also wrapped at a column they don't fit in", async () => {
+  const command = "/add-dir C:\\code\\日本";
+  const rows = [RULE, "> /add-dir C:\\code\\日", "  本", RULE];
+  const input = await read(rows, 2, 4);
+  expect(holdsOnly(input, command)).toBe(true);
+  expect(holds(`x${input ?? ""}`, command)).toBe(true);
+  expect(holds("/add-dir C:\\code", command)).toBe(false);
+
+  const side = "  日本語の話        ";
+  const rule = "─".repeat(30);
+  const beside = [`${side}│ ${rule}`, `${side}│ > 日本`, `${side}│ ${rule}`];
+  expect(await read(beside, 1, 32)).toBe("日本");
+});
+
+test("the input is read off the alternate screen, and never from what scrolled away", async () => {
+  const lines = "older line\r\n".repeat(30);
+  const alternate = `${lines}\x1b[?1049h\x1b[H`;
+  expect(await read(box("> draft"), 2, 7, alternate)).toBe("draft");
+  expect(await read(box("> "), 2, 2, alternate)).toBe("");
+
+  const scrolled = `${lines}\x1b[2J\x1b[H`;
+  expect(await read(box("> draft"), 2, 7, scrolled)).toBe("draft");
+  const beside = ["  chats  │ " + "─".repeat(30), "  hi     │ > draft"];
+  const pane = [...beside, beside[0] ?? ""];
+  expect(await read(pane, 1, 18, scrolled)).toBe("draft");
+  const away = `${RULE}\r\n${"\r\n".repeat(11)}\x1b[H`;
+  expect(await read(["> hi", RULE], 0, 4, away)).toBeUndefined();
 });

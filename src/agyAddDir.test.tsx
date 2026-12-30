@@ -1,3 +1,4 @@
+import { render } from "solid-js/web";
 import { afterEach, expect, test } from "vitest";
 
 import type { Profiles } from "./accounts";
@@ -9,12 +10,16 @@ import {
   open,
   ptyCore,
   renderApp,
+  row,
   SAVED,
   settle,
 } from "./harness";
 import type { SavedTree } from "./saved";
+import { type Sender, TerminalView } from "./Terminal";
 
 afterEach(cleanup);
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ALPHA = String.raw`C:\code\alpha`;
 const PLANS = String.raw`C:\code\my "plans" ü`;
@@ -164,14 +169,7 @@ test("Enter is never pressed when a question took the screen or the user typed m
   const typed = await chat((data, draw) => {
     if (data !== PASTED) return;
     draw(`${COMMAND}h`);
-    typed.root.querySelector(".xterm-helper-textarea")?.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "ArrowLeft",
-        keyCode: 37,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    arrow(typed.root);
   });
   typed.draw("");
   await typed.says("idle");
@@ -182,17 +180,113 @@ test("Enter is never pressed when a question took the screen or the user typed m
   expect(typed.writes).not.toContain("\r");
 }, 15_000);
 
-test("a chat that never shows the command gets no Enter, and the folder waits for the next start", async () => {
+test("a chat that doesn't show the command gets it once, and no Enter", async () => {
   const agy = await chat(() => undefined);
   agy.draw("");
   await agy.says("idle");
   await agy.add();
 
   await expect
-    .poll(agy.alert, { timeout: 9_000 })
-    .toContain("the next start has it");
-  expect(agy.writes).toEqual([PASTED, PASTED]);
+    .poll(agy.alert, { timeout: 5_000 })
+    .toContain("Antigravity hasn't shown /add-dir");
+  expect(agy.writes).toEqual([PASTED]);
+}, 10_000);
+
+test("what Cerberus types counts as text in the input until its Enter", async () => {
+  const pty = ptyCore();
+  await renderApp(() => PROFILES, { ...pty.core, pty_write: () => null });
+  let sender: Sender | undefined;
+  const dispose = render(
+    () => (
+      <TerminalView
+        tab={9}
+        spec={{ program: "agy", args: [], cwd: ALPHA, account: null }}
+        run={1}
+        kind="cli"
+        imagePasteKey={null}
+        input={null}
+        active
+        onRestart={() => undefined}
+        onState={() => undefined}
+        onExit={() => undefined}
+        onEnded={() => undefined}
+        onSender={(given) => {
+          sender = given;
+          return () => undefined;
+        }}
+      />
+    ),
+    document.body.appendChild(document.createElement("div")),
+  );
+  await settle();
+
+  expect(sender?.empty()).toBe(true);
+  sender?.keys(PASTED);
+  expect(sender?.empty()).toBe(false);
+  expect(sender?.quiet()).toBe(Infinity);
+  sender?.keys("\x1b");
+  expect(sender?.empty()).toBe(false);
+  sender?.keys("\r");
+  expect(sender?.empty()).toBe(true);
+  expect(sender?.entered()).toBe(-Infinity);
+  dispose();
+});
+
+/** A key that types nothing the chat would show. */
+function arrow(root: HTMLElement): void {
+  root.querySelector(".xterm-helper-textarea")?.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      keyCode: 37,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
+test("a key the user just pressed holds the command back, though the input is empty", async () => {
+  const agy = await chat(takes);
+  agy.draw("");
+  await agy.says("idle");
+  arrow(agy.root);
+  await agy.add();
+  await pause(1_200);
+  expect(agy.writes).toEqual(["\x1b[D"]);
+
+  await expect.poll(agy.alert, { timeout: 5_000 }).toContain("Added");
+  expect(agy.writes).toEqual(["\x1b[D", PASTED, "\x1b", "\r"]);
+}, 10_000);
+
+test("a chat that exits while the folder waits loses the note, and its next start has the folder", async () => {
+  const agy = await chat(takes);
+  agy.draw("");
+  await agy.says("working");
+  await agy.add();
+  expect(agy.alert()).toContain("still working");
+
+  emit(agy.pty.spawned, 0, { exitCode: 0 });
+  await expect.poll(agy.alert, { timeout: 3_000 }).toBe("");
+  click(agy.root.querySelector(".exit-bar") ?? agy.root, "Start again");
+  await settle();
+  expect(field(field(agy.pty.spawned[1], "request"), "dirs")).toEqual([PLANS]);
+  agy.draw("");
+  await agy.says("idle");
+  await pause(3_000);
+  expect(agy.writes).toEqual([]);
 }, 12_000);
+
+test("a tab closed while its folder waits types nothing", async () => {
+  const agy = await chat(takes);
+  agy.draw("");
+  await agy.says("working");
+  await agy.add();
+  click(row(agy.root, "gemini"), "Close gemini");
+  await settle();
+  await pause(1_500);
+
+  expect(agy.saves.at(-1)?.tabs).toEqual([]);
+  expect(agy.writes).toEqual([]);
+}, 10_000);
 
 test("a folder removed again while it waited is not typed", async () => {
   const agy = await chat(takes);
@@ -211,6 +305,6 @@ test("a folder removed again while it waited is not typed", async () => {
   expect(agy.saves.at(-1)?.tabs[0]?.dirs).toEqual([]);
 
   await agy.says("idle");
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  await pause(1_500);
   expect(agy.writes).toEqual([]);
 });

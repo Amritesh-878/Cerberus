@@ -176,9 +176,11 @@ export interface Sender {
   send: (command: string) => void;
   /** Milliseconds since something was last typed into the program, by the user or for them. */
   quiet: () => number;
+  /** When the user last pressed Enter, in milliseconds. */
+  entered: () => number;
   /** What Antigravity shows in its input; see `agyInput`. */
   input: () => string | undefined;
-  /** Sends keys as they are, which counts as no typing. */
+  /** Sends keys as they are, which `quiet` doesn't count but `empty` does. */
   keys: (keys: string) => void;
 }
 
@@ -517,6 +519,7 @@ export function TerminalView(props: {
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
     let lastTyped = -Infinity;
+    let lastEnter = -Infinity;
     // Capture phase, so an image paste never reaches xterm's own text-paste handler.
     const onPaste = (event: ClipboardEvent) => {
       const input =
@@ -544,8 +547,12 @@ export function TerminalView(props: {
         session?.write(`${asPaste(command)}\r`);
       },
       quiet: () => Date.now() - lastTyped,
+      entered: () => lastEnter,
       input: () => agyInput(term.buffer.active),
-      keys: sendKeys,
+      keys: (keys) => {
+        typed = holdsText(typed, keys, kind);
+        session?.write(keys);
+      },
     });
     // Memos, since both are read from maps of every tab, and another tab's restart or move must not touch this one.
     const runNumber = createMemo(() => props.run);
@@ -576,6 +583,7 @@ export function TerminalView(props: {
         }
         typed = holdsText(typed, data, kind);
         if (!isReport(data)) lastTyped = Date.now();
+        if (!typed && data.endsWith("\r")) lastEnter = lastTyped;
         if (typed) untrack(() => props.onTyping)?.();
         session?.write(data);
       }),

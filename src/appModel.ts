@@ -123,6 +123,7 @@ export function createAppModel() {
   const agyAddDirs = createAgyAddDirs({
     inputs,
     setAlert,
+    alertOf: (id) => tabs.alerts().get(id),
     runOf: tabs.runOf,
     isRunning: (id) => programOf(id) === "agy" && tabs.isRunning(id),
     hasFolder: (id, folder) =>

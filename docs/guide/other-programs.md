@@ -31,7 +31,7 @@ If Cerberus says that your Antigravity CLI is too old, update it. The tab still 
 
 ### Whether you trust a folder
 
-Antigravity asks whether you trust a folder when you open a tab there for the first time. It remembers a Yes, and a No closes it. A folder inside one you trust counts as a new folder, so it asks again there, for a new worktree too. Cerberus shows a note about this, and never answers for you.
+Antigravity asks whether you trust a folder when you open a tab there for the first time. It remembers a Yes, and a No closes it. A folder inside one you trust counts as a new folder, so it asks again there, for a new worktree too. Cerberus shows a note about this while the question is on screen, and never answers for you.
 
 ### Add a folder to an Antigravity chat
 
@@ -44,7 +44,11 @@ It does that only when the chat is idle, its input is on screen and empty, and n
 - there's text in the input
 - a menu or Antigravity's list of chats has taken the input's place
 
-The folder is saved in any case, and the chat gets it again each time it starts.
+The note changes when the reason does, and goes once nothing is left to wait for.
+
+If you press a key after the command is typed and before Cerberus presses Enter, it leaves the command in the input for you: press Esc, then Enter to add the folder, or clear it. If Antigravity is slow to show the command, the note says so, and Cerberus waits instead of typing it again.
+
+The folder is saved in any case, and the chat gets it again each time it starts. If you remove the folder while it waits, it isn't typed.
 
 ### Notes, checklist and services in an Antigravity chat
 
