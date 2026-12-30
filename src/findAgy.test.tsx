@@ -91,6 +91,8 @@ async function dialog(
     active?: string;
     has?: number;
     searches?: boolean;
+    /** Settles once the core has taken a search up. */
+    taken?: () => Promise<void>;
   } = {},
 ) {
   const pty = ptyCore();
@@ -106,7 +108,11 @@ async function dialog(
       saves.push(args);
       return null;
     },
-    chat_find: (args: unknown) => finds.push(args),
+    chat_find: async (args: unknown) => {
+      finds.push(args);
+      await options.taken?.();
+      return finds.length;
+    },
     chat_find_close: () => null,
     chat_tab: () => options.has ?? null,
     agy_searches: () => options.searches ?? false,
@@ -484,6 +490,30 @@ test("with every result in and none found, Enter opens Antigravity's own search,
   press("Enter");
   await settle();
   expect(pty.spawned).toHaveLength(length + 1);
+});
+
+test("the core gets one search at a time, and only the newest that waits", async () => {
+  const waiting: (() => void)[] = [];
+  const { root, finds } = await dialog({
+    taken: () =>
+      new Promise((resolve) => {
+        waiting.push(resolve);
+      }),
+  });
+  const asked = () => finds.map((find) => (find as { query: string }).query);
+  await look(root, "gar");
+  await look(root, "garden");
+  expect(asked()).toEqual([""]);
+
+  waiting.shift()?.();
+  await settle();
+  expect(asked()).toEqual(["", "garden"]);
+
+  await look(root, "gardens");
+  press("Escape");
+  waiting.shift()?.();
+  await settle();
+  expect(asked(), "closed meanwhile").toEqual(["", "garden"]);
 });
 
 test("a pause on one letter doesn't keep the next search from being complete", async () => {

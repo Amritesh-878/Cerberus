@@ -115,6 +115,8 @@ export function FindChat(props: {
   let searches = 0;
   // The newest search seen; a batch from an older one is dropped, a newer one starts the list over.
   let newest = 0;
+  // One search is asked for at a time, as the core ends the others once the next one reaches it, in whatever order they come.
+  let taken: Promise<void> = Promise.resolve();
   let typing: ReturnType<typeof setTimeout> | undefined;
 
   const startOver = (search: number, text: string) => {
@@ -145,14 +147,16 @@ export function FindChat(props: {
       startOver(mine, text);
       return;
     }
-    startFind(text, (batch) => {
-      onBatch(batch, mine, text);
-    }).then(
-      () => {
-        heard(mine, text);
-      },
-      (failure: unknown) => setError(`Could not search: ${String(failure)}`),
-    );
+    const ask = async () => {
+      if (mine !== searches) return;
+      await startFind(text, (batch) => {
+        onBatch(batch, mine, text);
+      });
+      heard(mine, text);
+    };
+    taken = taken.then(ask).catch((failure: unknown) => {
+      setError(`Could not search: ${String(failure)}`);
+    });
   };
 
   // Claude's chats and Antigravity's are searched apart, so one's close matches go when the other holds every word.
@@ -391,6 +395,8 @@ export function FindChat(props: {
     onCleanup(() => {
       window.removeEventListener("keydown", onKey, true);
       clearTimeout(typing);
+      // One that still waits for its turn is not asked for any more.
+      searches += 1;
       void closeFind();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     });
