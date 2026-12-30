@@ -1588,6 +1588,9 @@ test("an Antigravity tab has both cards, and types notes its chat isn't given fo
   await open(root, "gravity");
   expect(notes(root).placeholder).toContain("Gemini gets them again");
   expect(list(root).textContent).not.toContain("Claude");
+  expect(list(root).textContent).toContain(
+    "ask Gemini to. Antigravity asks you first, for each tool",
+  );
 
   const shown = { list: 1, items: [], notes: noted("- cents\n- euros") };
   await emitEvent("checklist", { tab: 5, ...shown, byHand: false });
@@ -1599,6 +1602,9 @@ test("an Antigravity tab has both cards, and types notes its chat isn't given fo
   expect(cardOf(root, "notes")?.textContent).toContain(
     "Gemini doesn't get these by itself here.",
   );
+  // The same older agy has no tools for the list.
+  expect(list(root).textContent).toContain("Nothing here yet.");
+  expect(list(root).textContent).not.toContain("Gemini");
   click(root, "Type into chat");
   await settle();
   expect(writes).toEqual([

@@ -18,6 +18,8 @@ export function ServiceApproval(props: {
   /** How many wait, this one among them. */
   waiting: number;
   name: TabName;
+  /** The asking tab runs Antigravity. */
+  byGemini: boolean;
   shells: ProgramChoice[];
   usualShell: string | undefined;
   decide: (verdict: Verdict) => Promise<void>;
@@ -56,7 +58,11 @@ export function ServiceApproval(props: {
       aria-labelledby="service-approval-title"
     >
       <header class="approval-head">
-        <h2 id="service-approval-title">New service from a chat</h2>
+        <h2 id="service-approval-title">
+          {props.byGemini
+            ? "New service from Gemini"
+            : "New service from a chat"}
+        </h2>
         <Show when={props.waiting > 1}>
           <span class="approval-count">1 of {props.waiting}</span>
         </Show>

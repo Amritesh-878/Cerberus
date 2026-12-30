@@ -182,6 +182,31 @@ fn a_cancel_takes_the_request_away_with_messages_off_and_on() {
 }
 
 #[test]
+fn a_request_goes_when_the_tab_leaves_the_antigravity_chat_that_made_it() {
+    let world = World::new("2.1.317");
+    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let mut helper = Helper::start(&ticket, None, None);
+    world.bridge.shows(5, Some("a"));
+    helper.call_from(Some("a"), "add_service", &site());
+    let asked = world.one_asked();
+    world.bridge.shows(5, Some("a"));
+    world.bridge.shows(4, Some("b"));
+    assert_eq!(world.asked().len(), 1, "still the same chat");
+
+    // Antigravity cancels nothing here: the old chat goes on waiting unseen.
+    world.bridge.shows(5, Some("b"));
+
+    assert!(helper.result().1);
+    assert!(world.asked().is_empty());
+    let late = Verdict::Approve { draft: asked.draft };
+    assert!(matches!(
+        world.bridge.decide_service(asked.id, late),
+        Err(BridgeError::Gone)
+    ));
+    assert_eq!(world.saved(), 0);
+}
+
+#[test]
 fn a_cancel_that_comes_first_still_stops_its_request() {
     let world = World::new("2.1.317");
     let (ticket, _helper) = world.quiet_tab();

@@ -231,8 +231,8 @@ struct TabLink {
     waits: bool,
     /// Without messages the tab has only its checklist and its services: it can neither send nor be seen by others.
     messages: bool,
-    /// Not even those: only its notes.
-    notes_only: bool,
+    /// An Antigravity tab's, which reaches only what `serve::antigravity_may` names.
+    antigravity: bool,
     /// The Antigravity chat on screen, by its status line.
     shows: Option<String>,
 }
@@ -241,7 +241,7 @@ impl TabLink {
     /// Whether the ask is from a chat the tab doesn't show, as one that `/clear` left behind can wake up unseen and call.
     fn is_left(&self, chat: Option<&str>) -> bool {
         let shows = self.shows.as_deref();
-        self.notes_only
+        self.antigravity
             && chat.is_some_and(|chat| !shows.is_some_and(|it| it.eq_ignore_ascii_case(chat)))
     }
 
@@ -424,19 +424,26 @@ impl Bridge {
         self.link(tab, home, true, messages)
     }
 
-    /// Links an Antigravity tab, whose chat can ask for its notes and nothing else.
-    pub fn register_notes(&self, tab: TabId) -> Option<Ticket> {
+    /// Links an Antigravity tab, whose chat has its checklist, notes and services and no messages.
+    pub fn register_antigravity(&self, tab: TabId) -> Option<Ticket> {
         let ticket = self.link(tab, Path::new(""), false, false)?;
         let mut state = self.0.as_ref()?.state();
-        state.links.get_mut(&ticket.token)?.notes_only = true;
+        state.links.get_mut(&ticket.token)?.antigravity = true;
         Some(ticket)
     }
 
     /// The tab's `agy` is on this chat now; `None` for one that another tab has.
     pub fn shows(&self, tab: TabId, chat: Option<&str>) {
         let Some(core) = &self.0 else { return };
-        for link in core.state().links.values_mut().filter(|l| l.tab == tab) {
-            link.shows = chat.map(str::to_owned);
+        let gone = {
+            let mut state = core.state();
+            for link in state.links.values_mut().filter(|l| l.tab == tab) {
+                link.shows = chat.map(str::to_owned);
+            }
+            state.asks.chat_left(tab, chat)
+        };
+        if gone {
+            core.changed();
         }
     }
 
@@ -466,7 +473,7 @@ impl Bridge {
                 sender: None,
                 waits,
                 messages,
-                notes_only: false,
+                antigravity: false,
                 shows: None,
             },
         );

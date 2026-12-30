@@ -143,6 +143,11 @@ export function Panel(props: {
       otherCli: otherCli(),
     };
   };
+  /** Who else can use the tab's checklist: an agy too old for Cerberus's folder has no tools. */
+  const listPartner = (tab: TabId) => {
+    if (isClaude()) return "Claude";
+    return isAgy() && !props.lists.byHand(tab) ? "Gemini" : undefined;
+  };
   const isClaude = () => props.tab?.launch.program === "claude";
   /** The cards that apply to the shown tab, wherever they are. */
   const cards = (): readonly PanelCard[] => [
@@ -462,7 +467,7 @@ export function Panel(props: {
                     tab={tab}
                     lists={props.lists}
                     state={props.state}
-                    shared={isClaude()}
+                    shared={listPartner(tab)}
                   />
                   <NotesCard
                     tab={tab}

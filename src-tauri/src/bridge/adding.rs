@@ -18,6 +18,8 @@ pub(super) struct Asked {
     tab: TabId,
     /// The chat's link, since a tab can hold a newer chat by the time this one's goes.
     token: String,
+    /// The chat that asks, where its program names it.
+    chat: Option<String>,
     /// The helper's call, so its cancel finds this entry.
     call: String,
     draft: Draft,
@@ -90,6 +92,14 @@ impl Asks {
         self.end(|a| a.token == token);
     }
 
+    /// The tab shows `now` instead; Antigravity lets the chat before it go on waiting unseen.
+    pub(super) fn chat_left(&mut self, tab: TabId, now: Option<&str>) -> bool {
+        self.end(|a| {
+            let other = |chat: &str| !now.is_some_and(|now| now.eq_ignore_ascii_case(chat));
+            a.tab == tab && a.chat.as_deref().is_some_and(other)
+        })
+    }
+
     fn end(&mut self, is: impl Fn(&Asked) -> bool) -> bool {
         let Some(asked) = self.waiting.iter_mut().find(|a| is(a)) else {
             return false;
@@ -118,7 +128,7 @@ impl Asks {
 /// Asks the user to add a service and waits, as long as it takes, for the decision and then the start.
 pub(super) fn ask(
     core: &Arc<Core>,
-    (tab, token): (TabId, &str),
+    (tab, token, chat): (TabId, &str, Option<String>),
     call: String,
     wanted: &Wanted,
     stream: &link::Stream,
@@ -132,7 +142,8 @@ pub(super) fn ask(
     let id = {
         let mut state = core.state();
         let ended = state.links.get(token).is_none_or(|link| {
-            run_of(&call).is_some_and(|run| link.ended.iter().any(|r| r == run))
+            link.is_left(chat.as_deref())
+                || run_of(&call).is_some_and(|run| link.ended.iter().any(|r| r == run))
         });
         if state.early_cancels.remove(&(tab, call.clone())) || ended {
             return not_added("the call was cancelled.");
@@ -151,6 +162,7 @@ pub(super) fn ask(
             id,
             tab,
             token: token.to_owned(),
+            chat,
             call,
             draft: draft.clone(),
             waiter,

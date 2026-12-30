@@ -467,3 +467,34 @@ test("a task's start and end are read out once each, and never its time or what 
   const again = card(root, "Background tasks").querySelector("[role=status]");
   expect(again?.textContent).toBe("");
 });
+
+test("a service that Gemini asks for says so, and names the tab without an account", async () => {
+  const draft = {
+    name: "site",
+    command: "npm run dev",
+    folder: FOLDER,
+    shell: null,
+    startWithApp: false,
+    restart: true,
+  };
+  const asks = [2, 3].map((tab) => ({ id: tab, tab, draft, busy: false }));
+  const quiet = { pending: [], notes: [], senderGone: [] };
+  const { root } = await app({}, true, {
+    bridge_snapshot: () => ({ ...quiet, services: asks }),
+  });
+  await settle();
+  const popup = () => root.querySelector(".service-approval");
+
+  expect(popup()?.querySelector("h2")?.textContent).toBe(
+    "New service from Gemini",
+  );
+  const from = popup()?.querySelector(".approval-tab")?.textContent;
+  expect(from).toContain("Antigravity alpha / gemini");
+
+  await emitEvent("bridge", { ...quiet, services: asks.slice(1) });
+  await settle();
+  expect(popup()?.querySelector("h2")?.textContent).toBe(
+    "New service from a chat",
+  );
+  expect(popup()?.textContent).not.toContain("Antigravity");
+});

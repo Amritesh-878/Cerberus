@@ -18,6 +18,7 @@ use crate::saved::{Saved, TabId};
 use crate::services::Services;
 use crate::services::chat::{Action, Added, Told, Wanted};
 use crate::services::store::{Draft, ServiceId, StoreError};
+use crate::sessions::Cli;
 use crate::work::Doings;
 
 const NO_TAB: &str = "This tab isn't saved, so it has no services.";
@@ -26,7 +27,8 @@ pub struct AppHooks(pub AppHandle);
 
 impl Hooks for AppHooks {
     fn label(&self, tab: TabId) -> Label {
-        let place = self.0.state::<Saved>().place(tab);
+        let saved = self.0.state::<Saved>();
+        let place = saved.place(tab);
         let account = place
             .as_ref()
             .and_then(|(account, _)| *account)
@@ -34,7 +36,17 @@ impl Hooks for AppHooks {
                 let profiles = self.0.state::<Accounts>().load().ok()?;
                 profiles.account(id).ok().map(|a| a.name.clone())
             })
-            .unwrap_or_else(|| "Default account".to_owned());
+            .unwrap_or_else(|| {
+                // One Google login per computer, so its tabs have no account to name.
+                let tab = saved.tab(tab);
+                let is_agy = tab.is_some_and(|t| t.program == Cli::Agy.name());
+                if is_agy {
+                    "Antigravity"
+                } else {
+                    "Default account"
+                }
+                .to_owned()
+            });
         Label {
             account,
             place: place.map_or_else(|| format!("tab {tab}"), |(_, place)| place),

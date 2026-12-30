@@ -20,6 +20,27 @@ const MOST_CONNECTIONS: usize = 256;
 /// How long a new helper waits for the one it replaces to be seen gone, as when Claude Code restarts its servers.
 const TAKEOVER_WAIT: Duration = Duration::from_secs(2);
 const TAKEOVER_POLL: Duration = Duration::from_millis(25);
+
+/// What an Antigravity tab's token may ask for, every ask by name so that a new one has to be decided here.
+fn antigravity_may(ask: &AskKind) -> bool {
+    match ask {
+        AskKind::Notes { .. }
+        | AskKind::ReadChecklist
+        | AskKind::UpdateChecklist { .. }
+        | AskKind::ReadServices { .. }
+        | AskKind::ControlService { .. }
+        | AskKind::AddService { .. }
+        | AskKind::Cancel { .. } => true,
+        AskKind::Listen { .. }
+        | AskKind::Facts { .. }
+        | AskKind::List
+        | AskKind::Send { .. }
+        | AskKind::Wait { .. }
+        | AskKind::Read { .. }
+        | AskKind::Delivered { .. } => false,
+    }
+}
+
 const LEFT: &str = "Nothing was done: this tab has gone on to another chat. Try again in a moment.";
 
 pub fn listen(core: &Arc<Core>) -> io::Result<()> {
@@ -69,15 +90,20 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         (
             l.tab,
             l.messages,
-            l.notes_only,
+            l.antigravity,
             l.is_left(ask.chat.as_deref()),
         )
     });
-    let Some((tab, messages, notes_only, left)) = link else {
+    let Some((tab, messages, antigravity, left)) = link else {
         // A wrong token learns nothing, not even that the pipe is Cerberus.
         return Ok(());
     };
     let reply = match ask.kind {
+        // The helper offers nothing else there, but anything the chat starts has the token too.
+        kind if antigravity && !antigravity_may(&kind) => Reply::Told {
+            text: "An Antigravity chat can't do that in Cerberus.".to_owned(),
+            error: true,
+        },
         _ if left => Reply::Told {
             text: LEFT.to_owned(),
             error: true,
@@ -86,11 +112,6 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             let (text, error) = core.hooks.notes(tab, &want);
             Reply::Told { text, error }
         }
-        // The helper offers nothing else there, but anything the chat starts has the token too.
-        _ if notes_only => Reply::Told {
-            text: "This chat has only its notes in Cerberus.".to_owned(),
-            error: true,
-        },
         AskKind::ReadChecklist => {
             let (text, error) = core.hooks.read_checklist(tab);
             Reply::Told { text, error }
@@ -108,7 +129,8 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             Reply::Told { text, error }
         }
         AskKind::AddService { call, wanted } => {
-            let (text, error) = adding::ask(core, (tab, &ask.token), call, &wanted, &stream);
+            let (text, error) =
+                adding::ask(core, (tab, &ask.token, ask.chat), call, &wanted, &stream);
             Reply::Told { text, error }
         }
         AskKind::Cancel { call } => {

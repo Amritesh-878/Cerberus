@@ -947,7 +947,7 @@ fn hearing_notes(follower: &Arc<Follower>, lists: Arc<Checklists>, tab: TabId) -
     })
 }
 
-/// Gives the tab's `agy` what its chat gets its notes by; `None` leaves them for the user to type in.
+/// Gives the tab's `agy` what its chat gets its notes and tools by; `None` leaves the notes for the user to type in.
 fn link_agy_notes(app: &AppHandle, request: &mut SpawnRequest, tab: TabId) -> Option<String> {
     if !crate::agy::takes_folder(std::path::Path::new(&request.program)) {
         return None;
@@ -955,7 +955,7 @@ fn link_agy_notes(app: &AppHandle, request: &mut SpawnRequest, tab: TabId) -> Op
     let folder = app
         .state::<Live>()
         .agy_folder(app.state::<Server>().helper()?)?;
-    let ticket = app.state::<Bridge>().register_notes(tab)?;
+    let ticket = app.state::<Bridge>().register_antigravity(tab)?;
     request
         .args
         .splice(0..0, ["--add-dir".to_owned(), folder.display().to_string()]);

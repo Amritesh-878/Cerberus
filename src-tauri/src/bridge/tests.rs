@@ -1918,17 +1918,104 @@ fn a_helper_says_which_chat_it_is_in_so_the_notes_of_the_one_before_stay() {
 }
 
 #[test]
-fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
+fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_notes(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let service = 1;
+    let to = || "1".to_owned();
+    let elsewhere = json!({"name": "x", "command": "y", "folder": "not-there"});
+    // Every ask there is; a new one doesn't compile until `antigravity_may` names it, and belongs here too.
+    let asks = [
+        (AskKind::ReadChecklist, true),
+        (
+            AskKind::UpdateChecklist {
+                changes: Changes::default(),
+            },
+            true,
+        ),
+        (
+            AskKind::Notes {
+                want: NotesAsk::Read,
+            },
+            true,
+        ),
+        (
+            AskKind::ReadServices {
+                service: None,
+                lines: None,
+            },
+            true,
+        ),
+        (
+            AskKind::ControlService {
+                service,
+                action: Action::Stop,
+            },
+            true,
+        ),
+        (
+            AskKind::AddService {
+                call: to(),
+                wanted: serde_json::from_value(elsewhere).unwrap(),
+            },
+            true,
+        ),
+        (AskKind::Cancel { call: to() }, true),
+        (
+            AskKind::Listen {
+                messaging: true,
+                pipe: None,
+                run: to(),
+            },
+            false,
+        ),
+        (
+            AskKind::Facts {
+                version: None,
+                peer_protocol: None,
+            },
+            false,
+        ),
+        (AskKind::List, false),
+        (
+            AskKind::Send {
+                call: to(),
+                to: to(),
+                message: to(),
+            },
+            false,
+        ),
+        (
+            AskKind::Wait {
+                to: to(),
+                timeout_s: 1,
+            },
+            false,
+        ),
+        (AskKind::Read { to: to() }, false),
+        (
+            AskKind::Delivered {
+                id: 1,
+                written: Written::Yes,
+            },
+            false,
+        ),
+    ];
+    for (kind, may) in asks {
+        let what = format!("{kind:?}");
+        let reply = ask(&world.bridge, &ticket.token, kind);
+        let refused = matches!(&reply, Reply::Told { text, error: true } if text.starts_with("An Antigravity chat can't"));
+        assert_eq!(!refused, may, "{what}: {reply:?}");
+    }
+}
+
+#[test]
+fn an_antigravity_chat_is_given_its_notes() {
+    let world = World::new("2.1.317");
+    let ticket = world.bridge.register_antigravity(5).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     helper.call("update_notes", &json!({"text": "- by Gemini"}));
     assert!(!helper.result().1);
-    // Past what the helper offers, as any program the chat starts could.
-    for tool in ["update_checklist", "read_services"] {
-        helper.call(tool, &json!({}));
-        assert!(helper.result().1, "{tool}");
-    }
 
     let ask = |more: Value| {
         let mut input = json!({"conversationId": "a-new-chat", "hookEventName": "PreInvocation"});
@@ -1963,9 +2050,9 @@ fn an_antigravity_tab_reaches_its_notes_and_nothing_else() {
 }
 
 #[test]
-fn an_antigravity_chat_that_the_tab_left_reaches_no_notes() {
+fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_notes(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     let mut say = |chat: Option<&str>, tool: &str, args: Value| {
         helper.call_from(chat, tool, &args);
@@ -1980,10 +2067,21 @@ fn an_antigravity_chat_that_the_tab_left_reaches_no_notes() {
     );
     world.bridge.shows(5, Some("new"));
     assert!(!say(Some("NEW"), "update_notes", write()).1);
-    for tool in ["read_notes", "update_notes"] {
-        let (text, refused) = say(Some("left-by-clear"), tool, json!({"text": "FAKE"}));
-        assert!(refused && !text.contains("mine"), "{tool}: {text}");
+    for (tool, args) in [
+        ("read_notes", json!({})),
+        ("update_notes", json!({"text": "FAKE"})),
+        ("read_checklist", json!({})),
+        ("update_checklist", json!({"add": ["FAKE"]})),
+        ("read_services", json!({})),
+        ("control_service", json!({"service": 1, "action": "stop"})),
+        ("add_service", json!({"name": "x", "command": "y"})),
+    ] {
+        let (text, refused) = say(Some("left-by-clear"), tool, args);
+        assert!(refused && text.contains("another chat"), "{tool}: {text}");
     }
+    let shown = say(Some("new"), "read_checklist", json!({}));
+    assert_eq!(shown, ("The checklist is empty.".to_owned(), false));
+    assert!(world.bridge.snapshot().services.is_empty());
     // An `agy` that names no chat is answered as before.
     assert!(say(None, "read_notes", json!({})).0.ends_with("- mine"));
 

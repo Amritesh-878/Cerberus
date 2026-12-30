@@ -200,7 +200,8 @@ export function createTabs(
       account:
         all?.accounts.find((a) => a.id === account?.id)?.name ??
         account?.name ??
-        "Default account",
+        // One Google login per computer, so its tabs have no account to name.
+        (tab?.launch.program === "agy" ? "Antigravity" : "Default account"),
       color: account && all ? savedColor(all, account.id) : undefined,
       place: tab
         ? `${project?.name ?? "Setup"} / ${shownTitle(tab)}`
