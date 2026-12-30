@@ -107,6 +107,17 @@ pub async fn agy_update() -> Option<&'static str> {
     .await
 }
 
+/// Whether the installed `agy` can open its own search of what was said in its chats.
+#[tauri::command]
+pub async fn agy_searches() -> bool {
+    blocking(|| {
+        Finder::from_env()
+            .agy()
+            .is_some_and(|agy| crate::agy::searches_chats(&agy))
+    })
+    .await
+}
+
 /// Output arrives on `events` as raw bytes, then `{ state }`, `{ exitCode, ended }` or `{ lost }` as the program goes.
 #[tauri::command]
 pub async fn pty_spawn(

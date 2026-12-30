@@ -303,6 +303,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           profiles={props.profiles}
           onOpen={app().launch.openFound}
           settled={app().launch.foundSettled}
+          onSearchAgy={app().launch.searchAgy}
           projects={shownFirst(
             tabs().tree().projects,
             app().launch.homeProject()?.id,

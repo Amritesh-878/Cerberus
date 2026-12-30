@@ -87,10 +87,21 @@ fn version(text: &str) -> Option<[u32; 3]> {
 
 /// Whether it has `conversations list`; one that did not answer counts as not.
 pub fn lists_chats(agy: &Path) -> bool {
-    help(agy, HELP_TIMEOUT).is_some_and(|help| {
-        help.lines()
-            .any(|line| line.split_whitespace().next() == Some("conversations"))
-    })
+    lists_command(agy, "conversations")
+}
+
+/// Whether it has `agentview`, its own search of what was said; one that did not answer counts as not.
+pub fn searches_chats(agy: &Path) -> bool {
+    lists_command(agy, "agentview")
+}
+
+fn lists_command(agy: &Path, command: &str) -> bool {
+    help(agy, HELP_TIMEOUT).is_some_and(|help| names_command(&help, command))
+}
+
+fn names_command(help: &str, command: &str) -> bool {
+    help.lines()
+        .any(|line| line.split_whitespace().next() == Some(command))
 }
 
 fn help(agy: &Path, wait: Duration) -> Option<String> {
@@ -121,6 +132,18 @@ fn said(agy: &Path, flag: &'static str, wait: Duration) -> Option<String> {
 #[cfg(test)]
 mod version_tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_known_by_its_own_line_and_not_by_a_word_about_it() {
+        let help =
+            "  --hub    Opens what agentview shows\n\nAvailable subcommands:\n  agent    List\n";
+
+        assert!(!names_command(help, "agentview"));
+        assert!(names_command(
+            &format!("{help}  agentview       Open the CLI on the Agent View\n"),
+            "agentview"
+        ));
+    }
 
     #[test]
     fn a_folder_is_given_from_the_version_that_keeps_the_tabs_own_first() {

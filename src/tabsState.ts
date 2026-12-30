@@ -595,6 +595,10 @@ export function createTabs(
       setUnstarted((all) => new Set(all).add(id));
     },
     startAgain,
+    /** Arguments for the first start of a tab about to be added. */
+    askFirstStart: (id: TabId, args: readonly string[]) => {
+      startArgs.ask(id, 1, args);
+    },
     select,
     windowFocused,
     windowPlace,

@@ -1,5 +1,6 @@
 import {
   createMemo,
+  createResource,
   createSignal,
   createUniqueId,
   For,
@@ -12,6 +13,7 @@ import {
 import { backdropDismiss } from "./backdrop";
 import { pickFolder, type Profiles, savedColor } from "./accounts";
 import { AccountTag } from "./AccountTag";
+import { agySearches } from "./agy";
 import {
   chatKey,
   closeFind,
@@ -86,6 +88,8 @@ export function FindChat(props: {
   ) => Promise<void>;
   /** Settles once no earlier open of this chat is under way, as a cancelled one still takes its tab away. */
   settled: (chat: FoundChat) => Promise<void>;
+  /** Opens Antigravity's own search for `words` in a new tab of `project`. */
+  onSearchAgy: (words: string, project: Project) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = createSignal("");
@@ -161,11 +165,35 @@ export function FindChat(props: {
   const closeOnly = () =>
     shownChats().length > 0 &&
     shownChats().every((chat) => chat.group === "close");
-  const rowCount = () => shownTabs().length + shownChats().length;
+  const [searchesAgy] = createResource(() =>
+    agySearches().catch((failure: unknown) => {
+      console.error("agy not asked for its search:", failure);
+      return false;
+    }),
+  );
+  /** Where Antigravity's own search would open, since only it can look through what was said there. */
+  const agySearchIn = () =>
+    searchesAgy() === true && query().trim().length > 1
+      ? props.projects[0]
+      : undefined;
+  const agySearchAt = () => shownTabs().length + shownChats().length;
+  const rowCount = () => agySearchAt() + (agySearchIn() ? 1 : 0);
   const rowKeys = () => [
     ...shownTabs().map((hit) => `tab/${String(hit.tab.id)}`),
     ...shownChats().map(chatKey),
+    ...(agySearchIn() ? ["agy search"] : []),
   ];
+  const searchAgy = () => {
+    const project = agySearchIn();
+    if (!project || opening()) return;
+    picked();
+    try {
+      props.onSearchAgy(query(), project);
+      props.onClose();
+    } catch (failure) {
+      setError(`Could not open the search: ${String(failure)}`);
+    }
+  };
   // Antigravity's chats can land above a row already picked, which then keeps the choice, or hide it.
   const add = (more: FoundChat[]) => {
     const picked = selected() > 0 ? rowKeys()[selected()] : undefined;
@@ -185,6 +213,7 @@ export function FindChat(props: {
     const tabs = shownTabs();
     const hit = tabs[at];
     if (hit) goTo(hit);
+    else if (at === agySearchAt()) searchAgy();
     else open(shownChats()[at - tabs.length]);
   };
   // A tab listed for its chat may have gone on to another since, and then the chat itself opens.
@@ -625,6 +654,36 @@ export function FindChat(props: {
               </li>
             )}
           </For>
+          <Show when={agySearchIn()}>
+            {(project) => (
+              <>
+                <li class="find-group" role="presentation">
+                  What was said in Antigravity
+                </li>
+                <li
+                  id={rowId(agySearchAt())}
+                  role="option"
+                  aria-selected={agySearchAt() === selected()}
+                  class="find-row"
+                  classList={{ selected: agySearchAt() === selected() }}
+                  title={project().folder}
+                  onPointerMove={() => setSelected(agySearchAt())}
+                  onClick={searchAgy}
+                >
+                  <div class="find-line">
+                    <span class="find-title">Search in Antigravity</span>
+                  </div>
+                  <div class="find-line find-meta">
+                    <ProgramIcon program="agy" size={11} />
+                    <span>
+                      Opens Antigravity's own search in a new tab in{" "}
+                      {project().name}
+                    </span>
+                  </div>
+                </li>
+              </>
+            )}
+          </Show>
         </ul>
         <p class="find-status" aria-live="polite">
           {status()}

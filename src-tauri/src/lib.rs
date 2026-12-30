@@ -202,6 +202,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_programs,
             commands::agy_update,
+            commands::agy_searches,
             commands::pty_spawn,
             commands::pty_write,
             commands::pty_resize,

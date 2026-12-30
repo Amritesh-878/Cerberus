@@ -90,6 +90,7 @@ async function dialog(
     resume?: () => unknown;
     active?: string;
     has?: number;
+    searches?: boolean;
   } = {},
 ) {
   const pty = ptyCore();
@@ -108,6 +109,7 @@ async function dialog(
     chat_find: (args: unknown) => finds.push(args),
     chat_find_close: () => null,
     chat_tab: () => options.has ?? null,
+    agy_searches: () => options.searches ?? false,
     chat_resume: (args: unknown) => {
       resumed.push(args);
       return options.resume?.() ?? null;
@@ -374,6 +376,64 @@ test("the first row is picked at once when Antigravity's hide the picked one", a
   press("Enter");
   await settle();
   expect(root.querySelector(".find-ask")).not.toBeNull();
+});
+
+async function look(root: HTMLElement, words: string): Promise<void> {
+  const box = root.querySelector<HTMLInputElement>(".find-chat input");
+  if (!box) throw new Error("no search box");
+  box.value = words;
+  box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await settle();
+}
+
+test("the last row opens Antigravity's own search, the words as one argument", async () => {
+  const { root, pty, saves, send } = await dialog({
+    searches: true,
+    active: "agy notes",
+  });
+  expect(rows(root), "nothing to look for yet").toEqual([]);
+  const words = ` -say "hi" & %PATH%`;
+  await look(root, words);
+  await send(
+    { kind: "found", search: 2, chats: [CLAUDES] },
+    { kind: "done", search: 2, searched: 4 },
+  );
+  expect(rows(root)).toEqual(["Fix the api tests", "Search in Antigravity"]);
+  expect(text(root, ".find-status")).toContain("1 of 4 chats");
+
+  press("ArrowDown");
+  press("Enter");
+  await settle();
+
+  expect(root.querySelector(".find-chat")).toBeNull();
+  const request = field(pty.spawned.at(-1), "request");
+  expect(field(request, "program")).toBe(AGY.program);
+  expect(field(request, "args")).toEqual(["agentview", "--", words.trim()]);
+  expect(field(request, "cwd")).toBe(BETA);
+  expect(activeTitle(root)).toBe("Antigravity CLI");
+  expect(JSON.stringify(saves), "words are never saved").not.toContain("say");
+
+  const { length } = pty.spawned;
+  sendOn(pty.spawned.at(-1), "events", { exitCode: 0 });
+  await settle();
+  click(root.querySelector(".exit-bar") ?? root, "Start again");
+  await settle();
+  expect(pty.spawned).toHaveLength(length + 1);
+  expect(field(field(pty.spawned.at(-1), "request"), "args")).toEqual([]);
+});
+
+test("Antigravity's own search is not offered by an agy without it or for one letter", async () => {
+  const old = await dialog();
+  await look(old.root, "garden");
+  expect(rows(old.root)).toEqual([]);
+  await cleanup();
+
+  const { root } = await dialog({ searches: true });
+  await look(root, "g");
+  expect(rows(root)).toEqual([]);
+  await look(root, "garden");
+  expect(rows(root)).toEqual(["Search in Antigravity"]);
 });
 
 test("the helpers: a wall clock time and the shown project first", () => {
