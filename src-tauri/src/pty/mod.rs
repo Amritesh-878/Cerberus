@@ -5,6 +5,7 @@ mod coalesce;
 pub mod console_keys;
 mod flow;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -156,6 +157,8 @@ struct Session {
     program: PathBuf,
     /// Counts what was typed or sent to it, so nothing new began in a shell while this stays.
     typed: AtomicU64,
+    /// An `agy` runs in it: its own program, or one typed in its shell.
+    agy: AtomicBool,
     /// Keys were written in the console's own form; see `console_keys`.
     whole_keys: AtomicBool,
     owner: Option<Owner>,
@@ -294,6 +297,7 @@ impl PtyManager {
             #[cfg(windows)]
             program: PathBuf::from(&request.program),
             typed: AtomicU64::new(0),
+            agy: AtomicBool::new(Cli::of_program(&request.program) == Some(Cli::Agy)),
             whole_keys: AtomicBool::new(false),
             owner: request.owner.clone(),
             chat: Mutex::new(chat.map_or(Chat::None, |chat| Chat::Runs(chat.clone()))),
@@ -390,6 +394,12 @@ impl PtyManager {
         }
         let mut writer = lock(&session.writer);
         let writer = writer.as_mut().ok_or(PtyError::NoSession(id))?;
+        let whole = if cfg!(windows) && session.agy.load(Ordering::SeqCst) {
+            console_keys::for_agy(data)
+        } else {
+            Cow::Borrowed(data)
+        };
+        let data = &*whole;
         // Under the writer's lock, so an Esc right behind such keys is changed too.
         if cfg!(windows) && console_keys::is_in(data) {
             session.whole_keys.store(true, Ordering::SeqCst);
@@ -479,6 +489,15 @@ impl PtyManager {
                 {
                     *now = Chat::None;
                 }
+            }
+        }
+    }
+
+    /// Notes that an `agy` typed in the tab's shell began or ended.
+    pub fn agy_typed(&self, tab: TabId, runs: bool) {
+        for session in lock(&self.sessions).values() {
+            if session.owner.as_ref().is_some_and(|o| o.tab == tab) {
+                session.agy.store(runs, Ordering::SeqCst);
             }
         }
     }
@@ -867,6 +886,8 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    #[cfg(windows)]
+    use crate::accounts::testdir::TestDir;
 
     const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -1337,6 +1358,32 @@ for %%a in (%*) do echo ARG=[%%~a]
         manager.write(id, b"x").unwrap();
         assert_eq!(manager.typed(id), Some(before + 1));
         manager.kill(id);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_an_agy_is_given_symbols_as_whole_keys() {
+        const SYMBOLS: &str = "\x1b[200~\u{b7} \u{20ac}\x1b[201~";
+        let manager = PtyManager::default();
+        let given_whole = |id| {
+            manager.write(id, SYMBOLS.as_bytes()).unwrap();
+            let session = manager.session(id).unwrap();
+            session.whole_keys.swap(false, Ordering::SeqCst)
+        };
+
+        let (shell, _shell_rx) = tab_shell(&manager, 5, false);
+        assert!(!given_whole(shell));
+        manager.agy_typed(5, true);
+        assert!(given_whole(shell), "an agy typed in the shell");
+        manager.agy_typed(5, false);
+        assert!(!given_whole(shell), "its shell again");
+
+        let dir = TestDir::new();
+        let named = dir.path().join("agy.exe");
+        std::fs::copy(std::env::var_os("ComSpec").unwrap(), &named).unwrap();
+        let (own, _own_rx) = start(&manager, named.to_str().unwrap(), SHELL.1);
+        assert!(given_whole(own), "a tab's own agy");
+        manager.kill_all();
     }
 
     #[test]
