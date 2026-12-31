@@ -84,6 +84,8 @@ struct Peeks {
     going_on: Arc<Mutex<Option<String>>>,
     /// What was typed into which program after the user's decision was answered.
     typed: Typed,
+    /// The tabs whose page was told that something will be typed there, and whether it stays silent.
+    told_first: Arc<Mutex<(Vec<TabId>, bool)>>,
     landed: Arc<Mutex<Vec<(u64, Decided)>>>,
     /// What stands in Antigravity's prompt, and whether typed text shows there.
     prompt: Arc<Mutex<(Prompt, bool)>>,
@@ -109,6 +111,7 @@ impl Default for Peeks {
             asking: Arc::default(),
             going_on: Arc::default(),
             typed: Arc::default(),
+            told_first: Arc::default(),
             landed: Arc::default(),
             prompt: Arc::new(Mutex::new((Prompt::Empty, true))),
             on_reply: Arc::default(),
@@ -177,6 +180,12 @@ impl Hooks for TestHooks {
     fn type_into(&self, pty: SessionId, bytes: &[u8]) -> io::Result<()> {
         lock(&self.1.typed).push((pty, bytes.to_vec()));
         Ok(())
+    }
+
+    fn may_type(&self, tab: TabId) -> bool {
+        let mut told = lock(&self.1.told_first);
+        told.0.push(tab);
+        !told.1
     }
 
     fn prompt_of(&self, _: TabId) -> Prompt {
@@ -707,6 +716,38 @@ fn an_older_version_is_typed_in_without_enter_and_the_tab_says_prefill_only() {
         }),
     }));
     assert!(world.tabs[&2].inbox.try_recv().is_err());
+}
+
+#[test]
+fn the_page_is_told_before_a_message_is_typed_into_a_claude_tab() {
+    for silent in [false, true] {
+        let mut world = World::new("2.1.316");
+        let told = Arc::clone(&world.peeks.told_first);
+        lock(&told).1 = silent;
+        world.helper(1).send_to_tab("2", "hello");
+        let id = world.waiting();
+        let typed = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&typed);
+
+        let decided = world.bridge.decide(
+            id,
+            Decision::Approve {
+                text: "hello".to_owned(),
+            },
+            move |_, _| {
+                lock(&into).push(lock(&told).0.clone());
+                Ok(())
+            },
+        );
+
+        if silent {
+            assert!(matches!(decided.unwrap(), Decided::Failed { .. }));
+            assert!(lock(&typed).is_empty());
+        } else {
+            assert_eq!(decided.unwrap(), Decided::Prefilled { from: 1, to: 2 });
+            assert_eq!(*lock(&typed), [[2]]);
+        }
+    }
 }
 
 // macOS always types messages in, so inbox delivery is Windows only.
@@ -1801,6 +1842,10 @@ struct HeldHooks {
 
 impl Hooks for HeldHooks {
     fn type_into(&self, _: SessionId, _: &[u8]) -> io::Result<()> {
+        unreachable!("no test types")
+    }
+
+    fn may_type(&self, _: TabId) -> bool {
         unreachable!("no test types")
     }
 

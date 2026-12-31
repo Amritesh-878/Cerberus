@@ -218,6 +218,84 @@ test("/add-dir waits while the chat works or its input holds text, and goes at t
   expect(env.writes).toEqual(["h", "\r", SENT_PLANS]);
 });
 
+/** Saves a folder to the shown tab. */
+async function addFolder(root: HTMLElement): Promise<void> {
+  click(root, "Edit environment");
+  await settle();
+  click(dialog(), "Add folder…");
+  await settle();
+  click(dialog(), "Save");
+  await settle();
+}
+
+test("/add-dir never sends a message that the core typed into the chat", async () => {
+  const env = envCore([PLANS]);
+  const answers: unknown[] = [];
+  const root = await renderApp(() => PROFILES, {
+    ...env.core,
+    agy_looked: (args: unknown) => {
+      answers.push(args);
+    },
+  });
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+
+  await emitEvent("core-types", { id: 9, tab: 3 });
+  await settle();
+  await addFolder(root);
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(env.writes, "the message is still in the input").toEqual([]);
+  expect(answers).toEqual([{ id: 9, found: "draft" }]);
+
+  typeKey(root, "Enter");
+  emit(env.pty.spawned, 0, { state: "working" });
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(env.writes).toEqual(["\r", SENT_PLANS]);
+});
+
+test("the core may type only once an /add-dir under way is written", async () => {
+  const env = envCore([PLANS]);
+  const answers: unknown[] = [];
+  let written = () => {};
+  const root = await renderApp(() => PROFILES, {
+    ...env.core,
+    pty_write: () =>
+      new Promise<void>((resolve) => {
+        written = resolve;
+      }),
+    agy_looked: (args: unknown) => {
+      answers.push(args);
+    },
+  });
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  await addFolder(root);
+
+  await emitEvent("core-types", { id: 9, tab: 3 });
+  await settle();
+  expect(answers).toEqual([]);
+  written();
+  await settle();
+  expect(answers).toEqual([{ id: 9, found: "draft" }]);
+});
+
+test("a tab with no pane never holds the core up", async () => {
+  const answers: unknown[] = [];
+  await renderApp(() => PROFILES, {
+    ...envCore([]).core,
+    agy_looked: (args: unknown) => {
+      answers.push(args);
+    },
+  });
+  await emitEvent("core-types", { id: 9, tab: 99 });
+  await settle();
+  expect(answers).toEqual([{ id: 9, found: "draft" }]);
+});
+
 test("a folder saved right after one was sent waits for the chat's next idle report", async () => {
   const env = envCore([PLANS, BETA]);
   const root = await renderApp(() => PROFILES, env.core);

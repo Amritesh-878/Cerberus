@@ -38,6 +38,7 @@ function chat() {
     empty: () => true,
     filled: () => undefined,
     send: () => undefined,
+    written: () => Promise.resolve(),
     quiet: () => Date.now() - quietSince,
     entered: () => enteredAt,
     input: () => its.input,

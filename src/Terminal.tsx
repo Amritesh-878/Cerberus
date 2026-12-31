@@ -178,6 +178,8 @@ export interface Sender {
   /** The core typed text into the program by itself, so `empty` is over. */
   filled: () => void;
   send: (command: string) => void;
+  /** Once the program has everything sent to it so far. */
+  written: () => Promise<void>;
   /** Milliseconds since something was last typed into the program, by the user or for them. */
   quiet: () => number;
   /** When the user last pressed Enter, in milliseconds. */
@@ -560,6 +562,9 @@ export function TerminalView(props: {
       },
       send: (command) => {
         session?.write(`${asPaste(command)}\r`);
+      },
+      written: async () => {
+        await session?.written();
       },
       quiet: () => Date.now() - lastTyped,
       entered: () => lastEnter,

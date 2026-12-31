@@ -83,6 +83,10 @@ impl Hooks for AppHooks {
             .map_err(io::Error::other)
     }
 
+    fn may_type(&self, tab: TabId) -> bool {
+        agy_prompt::may_type(&self.0, tab)
+    }
+
     fn prompt_of(&self, tab: TabId) -> Prompt {
         agy_prompt::prompt_of(&self.0, tab)
     }

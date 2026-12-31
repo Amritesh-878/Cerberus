@@ -141,6 +141,8 @@ pub trait Hooks: Send + Sync + 'static {
     fn asks(&self, tab: TabId) -> bool;
     /// Types into a tab's program.
     fn type_into(&self, pty: SessionId, bytes: &[u8]) -> io::Result<()>;
+    /// Told before a message is typed into a Claude tab; false when the page, which can send a command there with Enter, doesn't answer.
+    fn may_type(&self, tab: TabId) -> bool;
     /// What a look at the prompt of a tab's `agy` finds.
     fn prompt_of(&self, tab: TabId) -> Prompt;
     /// Whether `text`, just typed there, shows in it within a few seconds.

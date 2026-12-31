@@ -186,6 +186,9 @@ pub fn prefill_into(
     if core.hooks.asks(to) {
         return Err(ANSWER_FIRST.to_owned());
     }
+    if !core.hooks.may_type(to) {
+        return Err("Cerberus's window didn't answer, so nothing was typed.".to_owned());
+    }
     type_into(pty, prefill(body).as_bytes())
         .map_err(|e| format!("could not type into the target tab: {e}"))
 }

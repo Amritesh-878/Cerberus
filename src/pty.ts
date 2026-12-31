@@ -187,6 +187,11 @@ export class PtySession {
     this.#then((id) => invoke("pty_write", { id, data }));
   }
 
+  /** Once every call made so far has ended, well or not. */
+  async written(): Promise<void> {
+    await this.#tail;
+  }
+
   resize(size: Size): void {
     this.#then((id) => invoke("pty_resize", { id, ...size }));
   }
