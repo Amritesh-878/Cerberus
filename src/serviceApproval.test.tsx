@@ -41,6 +41,7 @@ const message: PendingMessage = {
   to: 6,
   text: "hi there",
   antigravity: false,
+  toAntigravity: false,
 };
 
 const waiting = (

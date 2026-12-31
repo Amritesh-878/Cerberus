@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createAgyAddDirs } from "./agyAddDir";
+import { claim, release } from "./agyClaims";
 import type { LiveState } from "./board";
 import { createChatInputs } from "./chatInput";
 import type { TabAlert } from "./tabsState";
@@ -39,6 +40,7 @@ function chat() {
     quiet: () => Date.now() - quietSince,
     entered: () => enteredAt,
     input: () => its.input,
+    endsWith: () => false,
     keys: (keys) => {
       writes.push(keys);
       if (its.stalled) return;
@@ -68,7 +70,12 @@ function chat() {
   };
   const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
   const note = () => its.alert?.text ?? "";
-  return { ...queue, its, writes, says, user, pass, note };
+  const sender = () => {
+    const bound = inputs.senders.get(TAB);
+    if (!bound) throw new Error("no sender");
+    return bound;
+  };
+  return { ...queue, its, writes, says, user, pass, note, sender };
 }
 
 test("a command left to the user counts as handled once they send it", async () => {
@@ -337,4 +344,34 @@ test("a second folder's wait can take the place of the first one's result", asyn
   agy.says("working");
   agy.add(TAB, B);
   expect(agy.note()).toContain("still working");
+});
+
+test("a folder waits while a message is being typed, and no message comes while a folder is", async () => {
+  const agy = chat();
+  const sender = agy.sender();
+  // The core has heard that the prompt is empty, and what it types isn't drawn yet.
+  expect(claim(sender, "message", 5_000)).toBe(true);
+  agy.add(TAB, A);
+  await agy.pass(3_000);
+  expect(agy.writes).toEqual([]);
+
+  agy.its.stalled = true;
+  release(sender, "message");
+  await agy.pass(1_500);
+  expect(agy.writes).toEqual([paste(A)]);
+  expect(claim(sender, "message", 5_000)).toBe(false);
+
+  agy.its.stalled = false;
+  agy.its.input = add(A);
+  await agy.pass(1_500);
+  expect(agy.writes).toEqual(typed(A));
+  expect(claim(sender, "message", 5_000)).toBe(true);
+});
+
+test("a message that never came holds a folder up only for a while", async () => {
+  const agy = chat();
+  claim(agy.sender(), "message", 5_000);
+  agy.add(TAB, A);
+  await agy.pass(8_000);
+  expect(agy.writes).toEqual(typed(A));
 });

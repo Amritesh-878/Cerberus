@@ -35,8 +35,9 @@ export function MessagesSetting(props: {
     <SettingSwitch
       class="messages-setting"
       name="Messages between accounts"
-      description="A Claude tab can message one on another account, once you approve it. Gemini can message Claude tabs too, and then read their answers, which go to Google."
+      description="A Claude tab can message one on another account, once you approve it. Messages to and from Gemini tabs work the same way, and what Gemini gets goes to Google."
       newTabsOnly
+      exceptFor="Switching it off stops messages in open Antigravity tabs at once."
       checked={choice() ?? props.profiles.messages}
       onChange={save}
     >

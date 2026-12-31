@@ -1,3 +1,4 @@
+import { claim, release } from "./agyClaims";
 import { bare, holds, holdsOnly } from "./agyInput";
 import type { ChatInputs } from "./chatInput";
 import { addDirCommand } from "./environment";
@@ -230,7 +231,13 @@ export function createAgyAddDirs(deps: Deps) {
         await sleep(LOOK_MS);
         continue;
       }
-      const end = await type(id, sender, folder, notes, here);
+      if (!claim(sender, "folder", Infinity)) {
+        await sleep(LOOK_MS);
+        continue;
+      }
+      const end = await type(id, sender, folder, notes, here).finally(() => {
+        release(sender, "folder");
+      });
       if (end === undefined) break;
       tries += 1;
       if (end === "gone" && tries < MOST_TRIES) continue;

@@ -3,6 +3,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 pub type Stream = UnixStream;
 
@@ -66,6 +67,27 @@ pub fn connect(name: &str) -> io::Result<Option<UnixStream>> {
 /// A socket write is in the peer's buffer once it returns, so closing loses nothing.
 pub fn finish(_stream: &UnixStream) -> io::Result<()> {
     Ok(())
+}
+
+/// Whether the client says this word within `wait`.
+pub fn hears(mut stream: &UnixStream, word: &str, wait: Duration) -> bool {
+    let until = Instant::now() + wait;
+    let mut said = vec![0u8; word.len()];
+    let mut read = 0;
+    while read < said.len() {
+        let left = until.saturating_duration_since(Instant::now());
+        // The timeout of a socket can't be nothing.
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            return false;
+        }
+        match stream.read(&mut said[read..]) {
+            Ok(0) => return false,
+            Ok(more) => read += more,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
+    said == word.as_bytes()
 }
 
 /// The other end of a socket, watched through a second handle to it.

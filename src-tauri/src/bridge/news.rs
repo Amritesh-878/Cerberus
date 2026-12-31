@@ -1,0 +1,122 @@
+//! What a chat still has to hear of its messages. It goes along with a tool's result, and is kept until a helper says that it handed that on.
+
+use std::io;
+use std::time::Duration;
+
+use crate::bridge::serve::{Caller, write_line};
+use crate::bridge::wire::{Answer, Outcome, Reply, TOOK};
+use crate::bridge::{Core, State, link};
+use crate::live::agy_notes::HOOK_WAIT_S;
+use crate::saved::TabId;
+
+/// How long a helper has to say that it handed something on: longer than Antigravity waits for its hook, so what comes back after that surely never arrived.
+const TOOK_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(1_500)
+} else {
+    Duration::from_secs(HOOK_WAIT_S as u64 + 2)
+};
+
+/// The chat that wrote a message: its tab, and its id where that is known.
+pub(super) type Writer = (TabId, Option<String>);
+
+/// How a send ended.
+pub(super) struct Sent {
+    pub outcome: Outcome,
+    /// Who wrote it and to whom, once the user has seen it.
+    pub decided: Option<(Writer, String)>,
+}
+
+impl From<Outcome> for Sent {
+    fn from(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            decided: None,
+        }
+    }
+}
+
+pub(super) fn same_chat(one: Option<&str>, other: Option<&str>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one.eq_ignore_ascii_case(other),
+        (one, other) => one == other,
+    }
+}
+
+/// How a message ended, for a chat that did not hear it as the result of its own call.
+pub(super) fn earlier(to: &str, outcome: &Outcome, answer: Answer) -> String {
+    let (said, _) = outcome.tool_text(answer);
+    format!("Your earlier message to {to}: {said}")
+}
+
+/// Whether the helper says that it handed on what it was just given.
+pub(super) fn took(stream: &link::Stream) -> bool {
+    link::hears(stream, TOOK, TOOK_WAIT)
+}
+
+impl State {
+    /// Keeps a word for the chat that wrote the message, while its tab is on it.
+    pub(super) fn keep_news(&mut self, (tab, chat): &Writer, news: String) {
+        for link in self.links.values_mut().filter(|l| l.tab == *tab) {
+            if same_chat(link.shows.as_deref(), chat.as_deref()) {
+                link.news.push(news.clone());
+            }
+        }
+    }
+}
+
+/// Answers `AskKind::News`.
+pub(super) fn answer(core: &Core, by: Caller, stream: &link::Stream) -> io::Result<()> {
+    let (writer, news) = {
+        let mut state = core.state();
+        match state.links.get_mut(by.token) {
+            // Any program its chat started could ask, so without a name it takes nothing away.
+            Some(link) if !link.antigravity || by.chat.is_some() => (
+                (link.tab, link.shows.clone()),
+                std::mem::take(&mut link.news),
+            ),
+            _ => ((0, None), Vec::new()),
+        }
+    };
+    let told = write_line(
+        stream,
+        &Reply::Told {
+            text: news.join("\n"),
+            error: false,
+        },
+    );
+    if news.is_empty() {
+        told?;
+        return link::finish(stream);
+    }
+    if !took(stream) {
+        let mut state = core.state();
+        for word in news {
+            state.keep_news(&writer, word);
+        }
+    }
+    told
+}
+
+/// Answers a send. How it ended becomes news if the chat gave up its call meanwhile.
+pub(super) fn sent(
+    core: &Core,
+    stream: &link::Stream,
+    sent: Sent,
+    answer: Answer,
+) -> io::Result<()> {
+    let Sent { outcome, decided } = sent;
+    // Of one that still waits the end is told anyway.
+    let ended = !matches!(outcome, Outcome::Waiting { .. } | Outcome::Cancelled);
+    let news = decided
+        .filter(|_| ended)
+        .map(|(writer, to)| (writer, earlier(&to, &outcome, answer)));
+    let told = write_line(stream, &Reply::Outcome { outcome, answer });
+    let Some((writer, news)) = news else {
+        told?;
+        return link::finish(stream);
+    };
+    if !took(stream) {
+        core.state().keep_news(&writer, news);
+    }
+    told
+}

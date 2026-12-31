@@ -65,26 +65,30 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
         return;
     }
     let at = now_ms();
+    let text = |var: &Option<OsString>| var.as_ref()?.to_str().map(str::to_owned);
+    let (bridge, token) = (text(&env.bridge), text(&env.bridge_token));
+    let (bridge, token) = (bridge.as_deref(), token.as_deref());
     if mode == agy_work::MODE || mode == agy_notes::MODE {
+        let said = agy_work::read(&input, at);
+        let ends = said.as_ref().and_then(|said| said.ends_turn_of());
+        let ends = ends.filter(|_| env.messages).map(str::to_owned);
         // Before the notes are asked for, so the tab knows of the turn as soon as Antigravity starts it.
-        if let Some(said) = agy_work::read(&input, at) {
+        if let Some(said) = said {
             let _ = send(env, Event::AgyWork(said));
         }
-    }
-    if mode == agy_work::MODE {
-        let _ = pass_on(&mut stdout, agy_notes::NOTHING.as_bytes());
+        let _ = if mode == agy_notes::MODE {
+            agy_notes::answer(&input, bridge, token, &mut stdout)
+        } else {
+            let answer = ends.map_or_else(
+                || agy_notes::NOTHING.to_owned(),
+                |chat| agy_notes::stopping(&chat, bridge, token),
+            );
+            pass_on(&mut stdout, answer.as_bytes())
+        };
         return;
     }
-    if mode == notes::MODE || mode == agy_notes::MODE {
-        let text = |var: &Option<OsString>| var.as_ref()?.to_str().map(str::to_owned);
-        let (bridge, token) = (text(&env.bridge), text(&env.bridge_token));
-        let (bridge, token) = (bridge.as_deref(), token.as_deref());
-        let answer = if mode == notes::MODE {
-            notes::answer(&input, bridge, token)
-        } else {
-            Some(agy_notes::answer(&input, bridge, token))
-        };
-        if let Some(answer) = answer {
+    if mode == notes::MODE {
+        if let Some(answer) = notes::answer(&input, bridge, token) {
             let _ = pass_on(&mut stdout, answer.as_bytes());
         }
         return;

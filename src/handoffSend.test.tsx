@@ -98,6 +98,7 @@ const OFFER: PendingMessage = {
   to: 3,
   text: LINE,
   antigravity: false,
+  toAntigravity: false,
 };
 
 /** A handoff in the approval popup, for a planner on another account. */

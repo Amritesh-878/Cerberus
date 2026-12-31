@@ -1,0 +1,73 @@
+//! Asks the page what stands in the prompt of a tab's `agy`, as only its terminal knows what is on screen.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::bridge::outbox::Prompt;
+use crate::saved::TabId;
+
+/// A page that is busy drawing answers later than this only when it hangs.
+const LOOK_WAIT: Duration = Duration::from_secs(2);
+/// The page looks for typed text for up to 3 seconds.
+const SHOWN_WAIT: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+struct Asked {
+    next: u64,
+    open: HashMap<u64, SyncSender<Prompt>>,
+}
+
+/// The looks the page has not answered yet.
+#[derive(Default)]
+pub struct Looks(Mutex<Asked>);
+
+#[derive(Clone, Serialize)]
+struct Look<'a> {
+    id: u64,
+    tab: TabId,
+    /// Text just typed there, to say whether it shows.
+    typed: Option<&'a str>,
+}
+
+impl Looks {
+    fn asked(&self) -> MutexGuard<'_, Asked> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn ask(app: &AppHandle, tab: TabId, typed: Option<&str>, most: Duration) -> Option<Prompt> {
+    let looks = app.state::<Looks>();
+    let (answer, answered) = mpsc::sync_channel(1);
+    let id = {
+        let mut asked = looks.asked();
+        asked.next += 1;
+        let id = asked.next;
+        asked.open.insert(id, answer);
+        id
+    };
+    let sent = app.emit("agy-look", Look { id, tab, typed });
+    let found = sent.ok().and_then(|()| answered.recv_timeout(most).ok());
+    looks.asked().open.remove(&id);
+    found
+}
+
+pub fn prompt_of(app: &AppHandle, tab: TabId) -> Prompt {
+    ask(app, tab, None, LOOK_WAIT).unwrap_or(Prompt::Unsure)
+}
+
+pub fn stands_in(app: &AppHandle, tab: TabId, text: &str) -> bool {
+    ask(app, tab, Some(text), SHOWN_WAIT) == Some(Prompt::Draft)
+}
+
+/// The page's answer to an `agy-look`.
+#[tauri::command(async)]
+pub fn agy_looked(looks: State<'_, Looks>, id: u64, found: Prompt) {
+    if let Some(answer) = looks.asked().open.remove(&id) {
+        let _ = answer.try_send(found);
+    }
+}

@@ -94,8 +94,34 @@ fn codex_searched() -> String {
     searched()
 }
 
+const CLAUDE_LABEL: &str = "Claude Code";
+const POWERSHELL: &str = "PowerShell";
+const GIT_BASH: &str = "Git Bash";
+/// What stands between the program and the account in the name that a new tab gets.
+const BEFORE_ACCOUNT: &str = " \u{b7} ";
+
 /// Other AI CLIs a tab can run as a plain program, by id and label.
 const OTHER_CLIS: [(&str, &str); 2] = [("agy", "Antigravity CLI"), ("codex", "Codex CLI")];
+
+/// A tab's name without the account that a default one ends in, whatever that account is called now or was called when the tab got it. A name the user gave stays as it is.
+pub fn without_account(title: &str) -> &str {
+    let Some((program, _)) = title.split_once(BEFORE_ACCOUNT) else {
+        return title;
+    };
+    let mut others = OTHER_CLIS.iter().map(|(_, label)| *label);
+    let known = [CLAUDE_LABEL, POWERSHELL, GIT_BASH].contains(&program)
+        || others.any(|label| label == program)
+        || is_unix_shell(program);
+    if known { program } else { title }
+}
+
+/// Elsewhere a shell is labelled with its file name, or its path when two share that.
+fn is_unix_shell(label: &str) -> bool {
+    const NAMES: [&str; 11] = [
+        "zsh", "bash", "fish", "sh", "dash", "ksh", "csh", "tcsh", "nu", "pwsh", "xonsh",
+    ];
+    label.starts_with('/') || NAMES.contains(&label)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -333,7 +359,7 @@ impl Finder {
         let program = shown(self.find("claude"));
         let claude = ProgramChoice {
             id: "claude".to_owned(),
-            label: "Claude Code".to_owned(),
+            label: CLAUDE_LABEL.to_owned(),
             searched: program.is_none().then(searched),
             program,
             args: Vec::new(),
@@ -371,11 +397,11 @@ impl Finder {
         vec![
             shell(
                 "powershell",
-                "PowerShell",
+                POWERSHELL,
                 self.find("pwsh").or_else(|| self.find("powershell")),
                 &["-NoLogo"],
             ),
-            shell("git-bash", "Git Bash", self.git_bash(), &["--login", "-i"]),
+            shell("git-bash", GIT_BASH, self.git_bash(), &["--login", "-i"]),
         ]
     }
 
@@ -512,6 +538,24 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn a_default_name_loses_its_account_and_the_users_own_name_stays() {
+        for choice in Finder::from_env().choices() {
+            for account in ["Work", "a \u{b7} b", "removed account"] {
+                let title = format!("{} \u{b7} {account}", choice.label);
+                assert_eq!(without_account(&title), choice.label);
+            }
+            assert_eq!(without_account(&choice.label), choice.label);
+        }
+        for own in ["planner", "api \u{b7} Work", "Work", ""] {
+            assert_eq!(without_account(own), own);
+        }
+        assert_eq!(
+            without_account("/opt/homebrew/bin/bash \u{b7} Work"),
+            "/opt/homebrew/bin/bash"
+        );
+    }
 
     #[cfg(windows)]
     const CODEX_DIR: &str = r"C:\Users\u\AppData\Local\Programs\OpenAI\Codex\bin";

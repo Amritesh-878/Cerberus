@@ -1,22 +1,25 @@
 //! What gives an Antigravity chat its notes and tools and tells of its work: a folder of Cerberus's own that `agy` is started with, holding hooks and an MCP server.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::bridge::mcp::{ANTIGRAVITY, ANTIGRAVITY_TOOLS, Client};
-use crate::bridge::wire::{AskKind, Reply};
-use crate::checklist::notes::{Moment, NotesAsk};
+use crate::bridge::wire::{AskKind, Reply, TOOK};
+use crate::checklist::notes::Moment;
 use crate::live::agy_work;
 use crate::live::event::MOST_INPUT;
 use crate::live::settings::{posix_quote, write};
 
 /// The helper's mode for Antigravity's hook.
 pub const MODE: &str = "agy-notes";
-/// Antigravity waits for the answer before each call of the model.
-const MOST_WAIT_S: u32 = 5;
+/// Antigravity waits for the answer before each call of the model, and ends a hook that takes longer.
+pub const HOOK_WAIT_S: u32 = 5;
+/// From then on a helper hands no message on, as Antigravity may have given up on it already.
+const TOO_LATE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 4_500 });
 /// How long a call may take; Antigravity would end one after 180 s, while the user may still be deciding in the popup.
 const MOST_CALL_S: u32 = 24 * 60 * 60;
 /// An empty answer in the shape Antigravity asks for.
@@ -32,9 +35,11 @@ struct Input {
     root_conversation_id: Option<String>,
     #[serde(default)]
     last_user_input: Option<String>,
+    #[serde(default)]
+    invocation_num: u64,
 }
 
-fn wanted(input: &[u8]) -> Option<NotesAsk> {
+fn wanted(input: &[u8]) -> Option<AskKind> {
     if input.len() > MOST_INPUT {
         return None;
     }
@@ -55,29 +60,81 @@ fn wanted(input: &[u8]) -> Option<NotesAsk> {
     } else {
         Moment::Message
     };
-    Some(NotesAsk::Due { session, moment })
+    let first = input.invocation_num == 0;
+    Some(AskKind::Step {
+        session,
+        moment,
+        first,
+    })
 }
 
-/// What Antigravity reads from the hook.
-pub fn answer(input: &[u8], bridge: Option<&str>, token: Option<&str>) -> String {
+/// Answers the hook before a call of the model: the chat's notes, and messages from other tabs as if the user had sent them.
+pub fn answer(
+    input: &[u8],
+    bridge: Option<&str>,
+    token: Option<&str>,
+    mut out: impl Write,
+) -> io::Result<()> {
+    let began = Instant::now();
     let ask = || {
         let app = Client {
             name: bridge?.to_owned(),
             token: token?.to_owned(),
             chat: None,
         };
-        let want = wanted(input)?;
-        match app.ask(AskKind::Notes { want }).ok()? {
-            Reply::Told { text, error: false } if !text.is_empty() => Some(text),
+        match app.ask_on(wanted(input)?).ok()? {
+            (Reply::Step { notes, messages }, app) => Some((notes, messages, app)),
             _ => None,
         }
     };
-    ask().map_or_else(
-        || NOTHING.to_owned(),
-        |text| {
-            json!({ "injectSteps": [{ "systemMessage": { "systemMessage": text } }] }).to_string()
-        },
-    )
+    let Some((notes, messages, app)) = ask() else {
+        return say(&mut out, NOTHING);
+    };
+    if !messages.is_empty() && began.elapsed() >= TOO_LATE {
+        return say(&mut out, NOTHING);
+    }
+    say(&mut out, &steps(&notes, &messages))?;
+    if messages.is_empty() {
+        return Ok(());
+    }
+    // Only now, so that a helper that ends before leaves them waiting in Cerberus.
+    (&app).write_all(TOOK.as_bytes())
+}
+
+fn say(out: &mut impl Write, answer: &str) -> io::Result<()> {
+    out.write_all(answer.as_bytes())?;
+    out.flush()
+}
+
+fn steps(notes: &str, messages: &[String]) -> String {
+    let notes = (!notes.is_empty()).then(|| json!({ "systemMessage": { "systemMessage": notes } }));
+    let messages = messages.iter().map(|text| json!({ "userMessage": text }));
+    let steps: Vec<Value> = notes.into_iter().chain(messages).collect();
+    if steps.is_empty() {
+        return NOTHING.to_owned();
+    }
+    json!({ "injectSteps": steps }).to_string()
+}
+
+/// Answers the hook at the end of a turn: one more step when a message waits for the chat, which then brings it.
+pub fn stopping(chat: &str, bridge: Option<&str>, token: Option<&str>) -> String {
+    let goes_on = || {
+        let app = Client {
+            name: bridge?.to_owned(),
+            token: token?.to_owned(),
+            chat: None,
+        };
+        let session = chat.to_owned();
+        match app.ask(AskKind::Stopping { session }).ok()? {
+            Reply::Stopping { goes_on } => Some(goes_on),
+            _ => None,
+        }
+    };
+    if goes_on() != Some(true) {
+        return NOTHING.to_owned();
+    }
+    json!({ "decision": "continue", "reason": "A message from another Cerberus tab follows." })
+        .to_string()
 }
 
 fn hooks(helper: &Path) -> Value {
@@ -86,7 +143,7 @@ fn hooks(helper: &Path) -> Value {
     } else {
         posix_quote(helper)
     };
-    let run = |mode: &str| json!({ "type": "command", "command": format!("{helper} {mode}"), "timeout": MOST_WAIT_S });
+    let run = |mode: &str| json!({ "type": "command", "command": format!("{helper} {mode}"), "timeout": HOOK_WAIT_S });
     json!({
         "cerberus-notes": { "PreInvocation": [run(MODE)] },
         "cerberus-work": {
@@ -123,20 +180,43 @@ mod tests {
         let ask = |more: &str| {
             wanted(format!(r#"{{"conversationId":"a-1","transcriptPath":"/x"{more}}}"#).as_bytes())
         };
-        let due = |moment| {
+        let step = |moment, first| {
             let session = "a-1".to_owned();
-            Some(NotesAsk::Due { session, moment })
+            Some(AskKind::Step {
+                session,
+                moment,
+                first,
+            })
         };
 
         let said = r#","rootConversationId":"a-1","lastUserInput":"FAKE-SECRET""#;
-        assert_eq!(ask(said), due(Moment::Message));
+        assert_eq!(ask(said), step(Moment::Message, true));
+        let later = r#","invocationNum":3"#;
+        assert_eq!(ask(later), step(Moment::Message, false));
         assert_eq!(
             ask(r#","lastUserInput":"/compact keep the names""#),
-            due(Moment::Compacting)
+            step(Moment::Compacting, true)
         );
         assert_eq!(ask(r#","rootConversationId":"b-2""#), None);
         assert_eq!(wanted(b"[]"), None);
-        assert_eq!(answer(b"[]", None, None), "{}");
+        let mut out = Vec::new();
+        answer(b"[]", None, None, &mut out).unwrap();
+        assert_eq!(out, b"{}");
+    }
+
+    #[test]
+    fn notes_come_before_the_messages_and_nothing_is_an_empty_answer() {
+        assert_eq!(steps("", &[]), "{}");
+        let both: Value =
+            serde_json::from_str(&steps("notes", &["one".to_owned(), "two".to_owned()])).unwrap();
+        assert_eq!(
+            both,
+            json!({ "injectSteps": [
+                { "systemMessage": { "systemMessage": "notes" } },
+                { "userMessage": "one" },
+                { "userMessage": "two" }
+            ] })
+        );
     }
 
     #[test]

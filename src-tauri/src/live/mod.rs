@@ -1,7 +1,7 @@
 //! Live cards: each Claude tab's status line reports context and limits to the app over a pipe.
 
 pub mod agy;
-mod agy_notes;
+pub mod agy_notes;
 pub mod agy_work;
 pub mod event;
 pub mod files;

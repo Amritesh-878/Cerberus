@@ -18,12 +18,13 @@ use crate::bridge::check::prefill;
 #[cfg(windows)]
 use crate::bridge::inbox::{self, Letter};
 use crate::bridge::mcp::{self, Env, Offer};
+use crate::bridge::outbox::Prompt;
 use crate::bridge::wire::{
-    Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR, Written,
+    Answer, Ask, AskKind, BRIDGE_VAR, MESSAGES_VAR, Order, Outcome, Reply, TOKEN_VAR, Written,
 };
 use crate::bridge::{
-    Bridge, BridgeError, Decided, Decision, HELLO_WAIT, Hooks, Label, Note, Snapshot, TabNote,
-    Ticket, Why, link, lock,
+    Bridge, BridgeError, Decided, Decision, HELLO_WAIT, Hooks, Kept, Label, Note, Snapshot,
+    TabNote, Ticket, Why, link, lock,
 };
 use crate::checklist::chat::Changes;
 use crate::checklist::list::{Change, Raw};
@@ -32,6 +33,7 @@ use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
 use crate::live::{FinishedReply, helper};
 use crate::programs::ProgramChoice;
+use crate::pty::SessionId;
 use crate::saved::{Saved, TabId};
 use crate::services::chat::{Action, Added, Did, Told, Wanted};
 use crate::services::folders::TabFolders;
@@ -40,6 +42,7 @@ use crate::services::{Services, Sink, View};
 
 mod gemini;
 mod services;
+mod to_gemini;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -79,7 +82,16 @@ struct Peeks {
     asking: Arc<Mutex<Vec<TabId>>>,
     /// The chat a tab goes on to just after its next ask was let in.
     going_on: Arc<Mutex<Option<String>>>,
+    /// What was typed into which program after the user's decision was answered.
+    typed: Typed,
+    landed: Arc<Mutex<Vec<(u64, Decided)>>>,
+    /// What stands in Antigravity's prompt, and whether typed text shows there.
+    prompt: Arc<Mutex<(Prompt, bool)>>,
+    /// Happens as the next reply is looked up.
+    on_reply: Arc<Mutex<Option<Meanwhile>>>,
 }
+
+type Meanwhile = Box<dyn FnOnce() + Send>;
 
 impl Default for Peeks {
     fn default() -> Self {
@@ -96,6 +108,10 @@ impl Default for Peeks {
             reads: Arc::default(),
             asking: Arc::default(),
             going_on: Arc::default(),
+            typed: Arc::default(),
+            landed: Arc::default(),
+            prompt: Arc::new(Mutex::new((Prompt::Empty, true))),
+            on_reply: Arc::default(),
         }
     }
 }
@@ -136,6 +152,8 @@ impl Hooks for TestHooks {
         Label {
             account: account.to_owned(),
             place: format!("p / t{tab}"),
+            unnamed: format!("p / t{tab}"),
+            antigravity: tab >= 5,
         }
     }
 
@@ -144,11 +162,33 @@ impl Hooks for TestHooks {
     }
 
     fn last_reply(&self, tab: TabId) -> Option<FinishedReply> {
-        lock(&self.1.replies).get(&tab).cloned()
+        let meanwhile = lock(&self.1.on_reply).take();
+        let reply = lock(&self.1.replies).get(&tab).cloned();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
+        reply
     }
 
     fn asks(&self, tab: TabId) -> bool {
         lock(&self.1.asking).contains(&tab)
+    }
+
+    fn type_into(&self, pty: SessionId, bytes: &[u8]) -> io::Result<()> {
+        lock(&self.1.typed).push((pty, bytes.to_vec()));
+        Ok(())
+    }
+
+    fn prompt_of(&self, _: TabId) -> Prompt {
+        lock(&self.1.prompt).0
+    }
+
+    fn stands_in(&self, _: TabId, _: &str) -> bool {
+        lock(&self.1.prompt).1
+    }
+
+    fn landed(&self, id: u64, decided: Decided) {
+        lock(&self.1.landed).push((id, decided));
     }
 
     fn read_by(&self, tab: TabId, reader: TabId) {
@@ -621,9 +661,12 @@ fn a_tabs_name_carries_nothing_hidden_into_a_message() {
     let label = Label {
         account: "work".to_owned(),
         place: "api / fix\u{200B} tax\nnow\u{E0041}".to_owned(),
+        unnamed: "api / fix\u{200B} tax\nnow".to_owned(),
+        antigravity: false,
     };
 
     assert_eq!(label.text(), "work \u{b7} api / fix tax now");
+    assert_eq!(label.told(true), "api / fix tax now");
 }
 
 #[test]
@@ -699,11 +742,14 @@ fn an_inbox_write_the_tab_never_shows_is_not_typed_unless_asked() {
     );
     assert_eq!(*lock(&typed), 0, "typed in as well as written");
     assert!(world.helper(1).result().0.contains("may still arrive"));
-    world.bridge.type_in(id, count.clone()).unwrap();
+    assert_eq!(
+        world.bridge.type_in(id, count.clone()).unwrap(),
+        Decided::Prefilled { from: 1, to: 2 }
+    );
     assert_eq!(*lock(&typed), 1);
     assert!(matches!(
         world.bridge.type_in(id, count),
-        Err(super::BridgeError::Gone)
+        Err(super::BridgeError::NotKept)
     ));
 }
 
@@ -1117,14 +1163,18 @@ fn a_message_is_never_typed_at_a_shell_whose_chat_has_gone() {
     assert!(is_error && told.contains("chat has ended"), "{told}");
 }
 
+/// A message from tab 1 that this Claude tab never showed.
+fn kept(to: TabId, body: &str) -> Kept {
+    let body = body.to_owned();
+    Kept::Claude { from: 1, to, body }
+}
+
 #[test]
 fn typing_it_in_instead_needs_the_chat_too() {
     let mut world = World::new("2.1.317");
     let (tab, token, _) = message_to_a_shell(&mut world);
     let core = world.bridge.0.as_ref().unwrap();
-    core.state()
-        .unseen
-        .insert(77, (tab, "rm -rf build".to_owned()));
+    core.state().unseen.insert(77, kept(tab, "rm -rf build"));
     claude_leaves(&world, tab, &token);
 
     let result = world
@@ -1141,7 +1191,7 @@ fn typing_it_in_instead_needs_the_chat_too() {
 fn typing_it_in_instead_waits_until_the_chats_question_is_answered() {
     let world = World::new("2.1.317");
     let core = world.bridge.0.as_ref().unwrap();
-    core.state().unseen.insert(77, (2, "1 or 2?".to_owned()));
+    core.state().unseen.insert(77, kept(2, "1 or 2?"));
     lock(&world.peeks.asking).push(2);
 
     let held = world
@@ -1286,7 +1336,8 @@ fn a_cancel_that_beats_its_send_still_stops_it() {
     assert_eq!(
         reply,
         Reply::Outcome {
-            outcome: Outcome::Cancelled
+            outcome: Outcome::Cancelled,
+            answer: Answer::Comes,
         }
     );
     assert!(world.bridge.snapshot().pending.is_empty());
@@ -1433,7 +1484,7 @@ fn a_new_turn_is_not_proof_a_message_landed_and_a_dismissed_one_is_forgotten() {
     world.bridge.discard(id);
     assert!(matches!(
         world.bridge.type_in(id, no_typing),
-        Err(super::BridgeError::Gone)
+        Err(super::BridgeError::NotKept)
     ));
 }
 
@@ -1489,7 +1540,8 @@ fn a_cancel_that_beats_a_restarted_helpers_hello_still_stops_its_send() {
         rx.recv_timeout(WAIT)
             .expect("the cancelled send was queued"),
         Reply::Outcome {
-            outcome: Outcome::Cancelled
+            outcome: Outcome::Cancelled,
+            answer: Answer::Comes,
         }
     );
 }
@@ -1713,7 +1765,8 @@ fn a_killed_helpers_message_leaves_the_popup_and_its_late_sends_are_refused() {
     assert_eq!(
         late,
         Reply::Outcome {
-            outcome: Outcome::Cancelled
+            outcome: Outcome::Cancelled,
+            answer: Answer::Comes,
         }
     );
 }
@@ -1739,6 +1792,20 @@ struct HeldHooks {
 }
 
 impl Hooks for HeldHooks {
+    fn type_into(&self, _: SessionId, _: &[u8]) -> io::Result<()> {
+        unreachable!("no test types")
+    }
+
+    fn prompt_of(&self, _: TabId) -> Prompt {
+        unreachable!("no test looks")
+    }
+
+    fn stands_in(&self, _: TabId, _: &str) -> bool {
+        unreachable!("no test looks")
+    }
+
+    fn landed(&self, _: u64, _: Decided) {}
+
     fn label(&self, tab: TabId) -> Label {
         TestHooks(Mutex::new(mpsc::channel().0), Peeks::default()).label(tab)
     }

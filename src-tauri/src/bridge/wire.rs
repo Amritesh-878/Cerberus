@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bridge::outbox::Why;
 use crate::checklist::chat::Changes;
-use crate::checklist::notes::NotesAsk;
+use crate::checklist::notes::{Moment, NotesAsk};
 use crate::services::chat::{Action, Wanted};
 use crate::services::store::ServiceId;
 
@@ -22,6 +23,8 @@ pub const TOKEN_VAR: &str = "CERBERUS_BRIDGE_TOKEN";
 pub const MESSAGES_VAR: &str = "CERBERUS_MESSAGES";
 pub const SOCKET_VAR: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 pub const CHILD_TOKEN_VAR: &str = "CLAUDE_CODE_MESSAGING_TOKEN";
+/// The line a helper sends once it has handed on what a reply gave it: the messages of a `Reply::Step`, an outcome or news.
+pub const TOOK: &str = "took\n";
 
 /// The first and only line a helper writes on a connection; the token names its tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +98,18 @@ pub enum AskKind {
         call: String,
         wanted: Wanted,
     },
+    /// Antigravity is about to call the model for this chat, `first` in a turn: its notes and the messages that wait.
+    Step {
+        session: String,
+        moment: Moment,
+        first: bool,
+    },
+    /// The turn of this chat is about to end, and goes on if a message waits.
+    Stopping {
+        session: String,
+    },
+    /// What became of the messages whose calls did not hear it; it is told again until the helper answers with `TOOK`.
+    News,
     /// The answer to `Order::Deliver` with the same id.
     Delivered {
         id: u64,
@@ -135,6 +150,15 @@ pub enum Reply {
     },
     Outcome {
         outcome: Outcome,
+        answer: Answer,
+    },
+    /// The helper answers with `TOOK` when it has handed on any messages.
+    Step {
+        notes: String,
+        messages: Vec<String>,
+    },
+    Stopping {
+        goes_on: bool,
     },
     Refused {
         reason: String,
@@ -149,9 +173,12 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TabEntry {
     pub id: String,
-    /// "account · project / tab", without the account for an Antigravity chat.
+    /// "account · project / tab", without the account of a Claude tab for an Antigravity chat.
     pub label: String,
     pub busy: bool,
+    /// An Antigravity chat that can't get messages yet.
+    #[serde(default)]
+    pub new: bool,
 }
 
 /// What happened to a sent message, told to the sender as its tool result.
@@ -173,6 +200,17 @@ pub enum Outcome {
         to: String,
         edited: Option<String>,
     },
+    /// The same of a message that Antigravity took.
+    Unshown {
+        to: String,
+        edited: Option<String>,
+    },
+    /// Approved, and not with the Antigravity chat yet.
+    Waiting {
+        to: String,
+        edited: Option<String>,
+        why: Why,
+    },
     Rejected {
         to: String,
     },
@@ -184,11 +222,12 @@ pub enum Outcome {
 }
 
 /// What a message's sender hears of the answer to it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Answer {
     /// It comes as a message of its own.
     Comes,
-    /// An Antigravity chat has no inbox, so it looks for the answer itself.
+    /// The same, and an Antigravity chat that wrote to a Claude one may read there too.
     Read,
 }
 
@@ -197,7 +236,7 @@ impl Outcome {
     pub fn tool_text(&self, answer: Answer) -> (String, bool) {
         let reads = answer == Answer::Read;
         let then = if reads {
-            " The answer doesn't come by itself: call wait_for_tab, then read_tab."
+            " The answer comes as a new message. To wait for it in this turn, call wait_for_tab. If none comes, read_tab gives that tab's last reply."
         } else {
             ""
         };
@@ -232,6 +271,38 @@ impl Outcome {
                 with_edit(
                     format!(
                         "Written to the inbox of {to}, but that tab had not shown it after 5 seconds. It may still arrive there.{then}"
+                    ),
+                    edited,
+                ),
+                false,
+            ),
+            Self::Unshown { to, edited } => (
+                with_edit(
+                    format!(
+                        "Given to {to}, but that tab had not shown it after 5 seconds. It may still arrive there."
+                    ),
+                    edited,
+                ),
+                false,
+            ),
+            Self::Waiting { to, edited, why } => (
+                with_edit(
+                    format!(
+                        "Approved, and {}. You hear what became of it with your next call of one of these tools; a reply arrives as a new message.",
+                        match why {
+                            Why::Step => format!("Gemini in {to} gets it with its next step"),
+                            Why::Turn => format!(
+                                "it is typed into the input box of {to} once Gemini's turn is over"
+                            ),
+                            Why::Question => format!(
+                                "it waits until the user has answered Antigravity's question in {to}"
+                            ),
+                            Why::Draft => format!(
+                                "it waits until the user has sent the text that stands in the input box of {to}"
+                            ),
+                            Why::Away =>
+                                format!("it waits until the input box of {to} is on screen again"),
+                        }
                     ),
                     edited,
                 ),

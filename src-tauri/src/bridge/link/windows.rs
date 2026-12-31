@@ -1,7 +1,9 @@
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 
@@ -35,6 +37,34 @@ pub fn connect(name: &str) -> io::Result<Option<File>> {
 /// Waits until the other side has read everything, so closing drops nothing.
 pub fn finish(pipe: &File) -> io::Result<()> {
     pipe.sync_all()
+}
+
+/// Whether the client says this word within `wait`. It is looked for, as a read of a silent pipe could not be given up.
+pub fn hears(mut pipe: &File, word: &str, wait: Duration) -> bool {
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+    const LOOK: Duration = Duration::from_millis(5);
+    let until = Instant::now() + wait;
+    loop {
+        let mut there = 0u32;
+        let open = unsafe {
+            PeekNamedPipe(
+                pipe.as_raw_handle(),
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                &raw mut there,
+                ptr::null_mut(),
+            )
+        } != 0;
+        if usize::try_from(there).is_ok_and(|there| there >= word.len()) {
+            let mut said = vec![0u8; word.len()];
+            return pipe.read_exact(&mut said).is_ok() && said == word.as_bytes();
+        }
+        if !open || Instant::now() >= until {
+            return false;
+        }
+        thread::sleep(LOOK);
+    }
 }
 
 /// The process at the client end of a pipe, held open so its exit can be waited on.

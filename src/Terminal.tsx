@@ -42,6 +42,7 @@ import { attachLinks, type PickedLink } from "./links";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
 import { agyInput, isBlankDraft } from "./agyInput";
+import { endsAtCursor } from "./agyPrompt";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { agyAsksTrust, promptedFolder } from "./trustPrompt";
@@ -181,6 +182,8 @@ export interface Sender {
   entered: () => number;
   /** What Antigravity shows in its input; see `agyInput`. */
   input: () => string | undefined;
+  /** Whether this text ends where the cursor stands. */
+  endsWith: (text: string) => boolean;
   /** Sends keys as they are, which `quiet` doesn't count but `empty` does. */
   keys: (keys: string) => void;
 }
@@ -556,6 +559,7 @@ export function TerminalView(props: {
       quiet: () => Date.now() - lastTyped,
       entered: () => lastEnter,
       input: agyDraft,
+      endsWith: (text) => endsAtCursor(term.buffer.active, text),
       keys: (keys) => {
         typed = holdsText(typed, keys, kind);
         session?.write(keys);

@@ -106,14 +106,12 @@ fn a_message_from_gemini_waits_for_the_user_and_says_who_wrote_it() {
     let typed = lock(&typed);
     assert_eq!((typed.len(), typed[0].0), (1, 102));
     let text = String::from_utf8(typed[0].1.clone()).unwrap();
-    assert!(text.contains("a Gemini chat wrote this, not a Claude session"));
-    assert!(text.contains("tab \"5\" (A · p / t5). Answer here in this chat"));
-    assert!(text.contains("send_to_tab and SendMessage can't reach it.]\nis it done yet?"));
-    // Those words tell Claude to answer with a message.
-    assert!(!text.contains("a message from tab") && !text.contains("Reply with"));
+    assert!(text.contains(
+        "[Cerberus: a message from tab \"5\" (A · p / t5), a Gemini chat, approved by the user. Reply with send_to_tab to tab \"5\".]\nis it done yet?"
+    ));
     assert!(!text.contains('\r'));
     let (told, refused) = gemini.helper.result();
-    assert!(!refused && told.contains("call wait_for_tab, then read_tab"));
+    assert!(!refused && told.contains("comes as a new message. To wait for it"));
     assert!(told.ends_with("is it done yet?"), "{told}");
     assert!(told.contains("p / t2") && !told.contains("B ·"), "{told}");
 }
@@ -136,14 +134,13 @@ fn a_message_from_gemini_reaches_the_inbox_with_no_address() {
     let line: Value = serde_json::from_str(sent.lines().nth(1).unwrap()).unwrap();
     assert!(line.get("from").is_none());
     let content = line["message"]["content"].as_str().unwrap();
-    assert!(
-        content
-            .starts_with("<cross-session-message from-name=\"A · p / t5\">\n[Cerberus: a Gemini")
-    );
+    assert!(content.starts_with(
+        "<cross-session-message from-name=\"A · p / t5\">\n[Cerberus: a message from tab"
+    ));
     let (told, _) = gemini.helper.result();
     assert_eq!(
         told,
-        "Delivered to p / t2. The answer doesn't come by itself: call wait_for_tab, then read_tab."
+        "Delivered to p / t2. The answer comes as a new message. To wait for it in this turn, call wait_for_tab. If none comes, read_tab gives that tab's last reply."
     );
     gemini.replies("c", "Yes, done.");
     assert!(gemini.read().0.ends_with("Yes, done."));
@@ -301,6 +298,136 @@ fn messages_switched_off_stop_an_open_gemini_tab_and_leave_claudes_alone() {
     assert!(gemini.call("list_tabs", &json!({})).0.contains("tab \"2\""));
 }
 
+/// What an approval gives while the message is typed in: `meanwhile` happens then, and it ends as `types` says.
+fn approve_with(gemini: &mut Gemini, meanwhile: impl Fn(&Gemini), types: io::Result<()>) {
+    gemini.write();
+    let id = gemini.world.waiting();
+    let types = Mutex::new(Some(types));
+    let decision = Decision::Approve {
+        text: "is it done?".to_owned(),
+    };
+    let typing = |_: u32, _: &[u8]| {
+        meanwhile(gemini);
+        lock(&types).take().unwrap()
+    };
+    gemini.world.bridge.decide(id, decision, typing).unwrap();
+    gemini.helper.result();
+}
+
+#[test]
+fn a_tab_that_left_and_came_back_during_the_delivery_gives_no_right_to_read() {
+    type Meanwhile = fn(&Gemini);
+    let cases: [(&str, Meanwhile, bool); 4] = [
+        ("nothing", |_| {}, true),
+        (
+            "claude left",
+            |g| {
+                g.world.bridge.runs(g.claude(), Some("d"));
+                g.world.bridge.runs(g.claude(), Some("c"));
+            },
+            false,
+        ),
+        (
+            "gemini left",
+            |g| {
+                g.world.bridge.shows(GEMINI, Some("h"));
+                g.world.bridge.shows(GEMINI, Some("g"));
+            },
+            false,
+        ),
+        (
+            "off and on",
+            |g| {
+                g.world.bridge.messages(false);
+                g.world.bridge.messages(true);
+            },
+            false,
+        ),
+    ];
+    for (what, meanwhile, may) in cases {
+        let mut gemini = Gemini::new();
+        approve_with(&mut gemini, meanwhile, Ok(()));
+        gemini.replies("c", "FAKE-SECRET");
+        assert_eq!(gemini.read().0.contains("FAKE-SECRET"), may, "{what}");
+    }
+}
+
+#[test]
+fn while_a_newer_message_is_delivered_no_older_reply_is_read() {
+    let mut gemini = Gemini::new();
+    gemini.approved();
+    gemini.replies("c", "Yes, done.");
+    let since = |g: &Gemini| {
+        let core = g.world.bridge.0.as_ref().unwrap();
+        let state = core.state();
+        state.readers.find((GEMINI, "g"), 2).map(|r| r.since)
+    };
+    let held = |g: &Gemini| assert_eq!(since(g), Some(u64::MAX));
+
+    approve_with(&mut gemini, held, Err(io::Error::other("no")));
+    assert!(gemini.read().0.ends_with("Yes, done."), "it did not arrive");
+
+    thread::sleep(Duration::from_millis(5));
+    approve_with(&mut gemini, held, Ok(()));
+    assert!(gemini.read().0.contains("finished no reply since"));
+}
+
+#[test]
+fn a_reply_looked_up_as_the_right_to_read_ends_is_not_given() {
+    let mut gemini = Gemini::new();
+    gemini.approved();
+    gemini.replies("c", "FAKE-SECRET");
+    let bridge = gemini.world.bridge.clone();
+    *lock(&gemini.world.peeks.on_reply) = Some(Box::new(move || bridge.messages(false)));
+
+    let (text, refused) = gemini.read();
+
+    assert!(refused && text.contains("switched off messages"), "{text}");
+    assert!(lock(&gemini.world.peeks.reads).is_empty());
+}
+
+#[test]
+fn a_claude_tab_whose_chat_is_not_known_yet_gets_nothing_from_gemini() {
+    let mut gemini = Gemini::new();
+    let claude = gemini.claude().to_owned();
+    gemini.write();
+    gemini.world.waiting();
+    gemini.world.bridge.runs(&claude, None);
+    let text = "is it done?".to_owned();
+    let decided = gemini.decide(Decision::Approve { text });
+    assert!(matches!(decided, Decided::Failed { .. }));
+    assert!(
+        gemini
+            .helper
+            .result()
+            .0
+            .contains("doesn't know that tab's chat")
+    );
+
+    gemini.write();
+    let (text, refused) = gemini.helper.result();
+    assert!(refused && text.contains("Try again in a moment"), "{text}");
+    assert!(gemini.world.bridge.snapshot().pending.is_empty());
+}
+
+#[test]
+fn a_wait_that_ends_just_after_the_turn_says_that_the_tab_is_idle() {
+    let mut gemini = Gemini::new();
+    gemini.approved();
+    gemini.world.bridge.working(gemini.claude(), true);
+    let wait = json!({"tab": "2", "timeout_s": 1});
+    gemini.helper.call_from(Some("g"), "wait_for_tab", &wait);
+    // Later than the time a reply gets to be reported before the wait ends.
+    thread::sleep(Duration::from_millis(900));
+    gemini.world.bridge.working(gemini.claude(), false);
+
+    let (text, _) = gemini.helper.result();
+    assert!(
+        text.contains("is idle at its prompt, but has reported no reply"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_waiting_message_goes_with_its_chat_its_call_or_its_program() {
     type End = fn(&mut Gemini, u64);
@@ -351,22 +478,41 @@ fn a_chat_that_clear_left_can_neither_write_wait_nor_read() {
 }
 
 #[test]
-fn gemini_sees_every_claude_tab_and_none_sees_or_reaches_gemini() {
+fn a_call_that_names_no_chat_reaches_no_message_and_hears_why() {
     let mut gemini = Gemini::new();
-    let (_other, _helper) = open(&gemini.world, 6);
+    gemini.approved();
+    gemini.replies("c", "FAKE-SECRET");
+    for (name, args) in [
+        ("list_tabs", json!({})),
+        ("send_to_tab", json!({"tab": "2", "message": "hi"})),
+        ("wait_for_tab", json!({"tab": "2"})),
+        ("read_tab", json!({"tab": "2"})),
+    ] {
+        gemini.helper.call(name, &args);
+        let (text, refused) = gemini.helper.result();
+        assert!(
+            refused && text.contains("doesn't tell Cerberus which chat is asking"),
+            "{name}: {text}"
+        );
+    }
+    assert!(gemini.world.bridge.snapshot().pending.is_empty());
+    assert!(lock(&gemini.world.peeks.reads).is_empty());
+    // An older `agy` keeps what it had before there were messages.
+    for name in ["read_notes", "read_checklist", "read_services"] {
+        gemini.helper.call(name, &json!({}));
+        assert!(!gemini.helper.result().1, "{name}");
+    }
+}
 
+#[test]
+fn gemini_sees_every_claude_tab_without_its_account_and_is_no_fault_to_show() {
+    let mut gemini = Gemini::new();
     let (tabs, _) = gemini.call("list_tabs", &json!({}));
     for tab in 1..=3 {
         assert!(tabs.contains(&format!("tab \"{tab}\"")), "{tabs}");
     }
     assert!(!tabs.contains('·'), "no account name: {tabs}");
-    assert!(!tabs.contains("\"5\"") && !tabs.contains("\"6\""), "{tabs}");
-    let (text, refused) = gemini.call("send_to_tab", &json!({"tab": "6", "message": "hi"}));
-    assert!(refused && text.contains("not a Claude tab"), "{text}");
-    gemini.world.helper(1).call("list_tabs", &json!({}));
-    assert!(!gemini.world.helper(1).result().0.contains("\"5\""));
-    gemini.world.helper(1).send_to_tab("5", "hi");
-    assert!(gemini.world.helper(1).result().1);
+    assert!(!tabs.contains("\"5\""), "{tabs}");
     thread::sleep(HELLO_WAIT + Duration::from_millis(100));
     let notes = gemini.world.bridge.snapshot().notes;
     assert!(!notes.iter().any(|n| n.tab == 5), "no fault to show");

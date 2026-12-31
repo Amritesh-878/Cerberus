@@ -55,6 +55,8 @@ pub trait Host: Send + Sync + 'static {
     fn tell_hand(&self, chat: HandChat);
     /// What the chat is doing, for the tab's mark and alerts.
     fn tell_state(&self, state: TabState);
+    /// What `agy` itself is doing, also while a background command keeps the tab's state at working.
+    fn tell_prompt(&self, now: AgentState);
     /// How many background commands it runs now, for what closing the tab would end.
     fn tell_commands(&self, running: u32);
     /// Ends the tab's program, or the `agy` typed in its shell, without waiting for it.
@@ -100,6 +102,8 @@ struct State {
     away: bool,
     up: Option<Told>,
     doing: Option<TabState>,
+    /// The last word on the turn that was told.
+    prompt: Option<AgentState>,
     turn: Turn,
     /// The chat on screen, by the last status line that named one.
     shown: Option<String>,
@@ -208,6 +212,10 @@ impl Follower {
     /// Tells the tab's state when it changed; `commands` is `None` when only a hook spoke.
     fn tell_doing(&self, state: &mut State, commands: Option<u32>, at: u64) {
         let word = state.turn.state();
+        if let Some(now) = word.filter(|_| word != state.prompt) {
+            state.prompt = word;
+            self.host.tell_prompt(now);
+        }
         // Counted by the lines' own times, since `agy` sends one about twice a second while a command runs.
         let idle = word == Some(AgentState::Idle);
         let held = state.hold.held(idle, commands, at);
@@ -237,7 +245,9 @@ impl Follower {
         let waiting = thread::Builder::new().spawn(move || {
             thread::sleep(Duration::from_millis(until.saturating_sub(at)));
             let mut state = follower.state();
-            let same = state.active && !state.stopped && state.typed == typed;
+            // The program can have ended meanwhile, and the tab's next one tells its own state.
+            let same =
+                state.active && !state.stopped && state.typed == typed && follower.host.open();
             if same && state.turn.settle(until) {
                 follower.tell_doing(&mut state, None, until);
             }
@@ -437,6 +447,7 @@ mod tests {
         other: Arc<Mutex<Option<(String, TabId)>>>,
         closed: Arc<AtomicBool>,
         states: Arc<Mutex<Vec<TabState>>>,
+        prompts: Arc<Mutex<Vec<AgentState>>>,
         commands: Arc<Mutex<u32>>,
     }
 
@@ -480,6 +491,9 @@ mod tests {
         // Written apart, so each test of the chat reads as the chat alone.
         fn tell_state(&self, state: TabState) {
             self.states.lock().unwrap().push(state);
+        }
+        fn tell_prompt(&self, now: AgentState) {
+            self.prompts.lock().unwrap().push(now);
         }
         fn tell_commands(&self, running: u32) {
             *self.commands.lock().unwrap() = running;
@@ -731,6 +745,18 @@ mod tests {
     }
 
     #[test]
+    fn an_agy_that_has_ended_says_nothing_more_of_its_tab() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(2_300, Some(FIRST), true));
+        began(&follower, 2_256);
+
+        fake.closed.store(true, Ordering::SeqCst);
+
+        thread::sleep(Duration::from_millis(1_500));
+        assert_eq!(fake.states.lock().unwrap().last(), Some(&TabState::Working));
+    }
+
+    #[test]
     fn a_chat_left_with_clear_and_a_subagent_never_change_the_tabs_state() {
         let (fake, follower) = follow(Start::Fresh);
         follower.hear(&line(1, Some(FIRST), true));
@@ -799,6 +825,12 @@ mod tests {
 
         assert_eq!(said(0, AgentState::Working, 1), [TabState::Working]);
         assert_eq!(said(1_000, AgentState::Idle, 1), []);
+        let prompts = std::mem::take(&mut *fake.prompts.lock().unwrap());
+        assert_eq!(
+            prompts,
+            [AgentState::Working, AgentState::Idle],
+            "the prompt is free although the tab still works"
+        );
         assert_eq!(said(30_900, AgentState::Idle, 1), []);
         assert_eq!(said(31_000, AgentState::Idle, 1), [TabState::Idle]);
         assert_eq!(said(40_000, AgentState::Working, 1), [TabState::Working]);

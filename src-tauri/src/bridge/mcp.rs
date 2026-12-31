@@ -15,7 +15,7 @@ use crate::bridge::link;
 use crate::bridge::lock;
 use crate::bridge::wire::{
     Answer, Ask, AskKind, BRIDGE_VAR, CHILD_TOKEN_VAR, MESSAGES_VAR, MOST_LINE, MOST_MESSAGE,
-    MOST_WAIT_S, Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
+    MOST_WAIT_S, Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, TOOK, Written,
 };
 use crate::checklist::list::{MOST_ITEMS, MOST_LABEL, MOST_LABELS, MOST_TEXT};
 use crate::checklist::notes::{MOST_NOTES, NotesAsk, Rewrite};
@@ -70,19 +70,19 @@ const NOTES: &str = "The chat has session notes, a short text that the user can 
 const NOTES_USE: &str =
     "Do it when the user asks, or when you learn something the rest of the chat depends on.";
 const CHECKLIST_USE: &str = "Add to it when the user asks or agrees, and tick an item once it is done. Nothing tells you when the user edits it, so call read_checklist before you rely on it.";
-/// The message tools as Gemini has them: it writes to Claude chats only, and no answer comes to it by itself.
+/// The message tools as Gemini has them, which hears nothing of accounts.
 const GEMINI_MESSAGES: [(&str, &str); 4] = [
     (
         SEND_TO_TAB,
-        "Send a message to a Claude chat in another Cerberus tab, such as a question or work to hand over. The user reads it first and approves, edits or rejects it, so the call can take a while; the result says which. The answer doesn't come by itself: call wait_for_tab, then read_tab.",
+        "Send a message to a chat in another Cerberus tab, such as a question or work to hand over, or to answer one. The user reads it first and approves, edits or rejects it, so the call can take a while; the result says which. The answer comes as a new message. To wait for it in this turn, call wait_for_tab. If a Claude chat sends none, read_tab gives its last reply.",
     ),
     (
         LIST_TABS,
-        "List the open Claude tabs that send_to_tab can reach: id, \"project / tab\", and whether each is busy.",
+        "List the open tabs that send_to_tab can reach: id, \"project / tab\", and whether each is busy. One marked Antigravity is another Gemini chat, the others are Claude's.",
     ),
     (
         WAIT_FOR_TAB,
-        "Wait until a Claude tab is idle at its prompt, or until timeout_s passes; the result says which. It works only once the user has approved a message from this chat to that tab, and until either tab goes on to another chat. Types and sends nothing.",
+        "Wait until a tab is idle at its prompt, or until timeout_s passes; the result says which. For a Claude tab it works only once the user has approved a message from this chat to that tab, and until either tab goes on to another chat. Types and sends nothing.",
     ),
     (
         READ_TAB,
@@ -90,7 +90,7 @@ const GEMINI_MESSAGES: [(&str, &str); 4] = [
     ),
 ];
 
-const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
+const MESSAGES: &str = "To message a Claude chat on another account or a Gemini chat, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A tab marked Antigravity is a Gemini chat, so what you write there goes to Google. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach them. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns a Claude tab's last finished reply; neither types or sends anything there.";
 
 /// What a chat has of Cerberus.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -303,7 +303,7 @@ fn message_tools() -> Vec<Value> {
     let Value::Array(tools) = json!([
         {
             "name": SEND_TO_TAB,
-            "description": "Send a message to a Claude chat in another Cerberus tab, on another account. The user approves, edits or rejects it before it is delivered; the result says which, and a reply comes back as a new message.",
+            "description": "Send a message to a chat in another Cerberus tab: Claude on another account, or Gemini. The user approves, edits or rejects it before it is delivered; the result says which, and a reply comes back as a new message.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -316,7 +316,7 @@ fn message_tools() -> Vec<Value> {
         },
         {
             "name": LIST_TABS,
-            "description": "List the Claude tabs on other accounts that send_to_tab can reach: id, \"account · project / tab\", and whether each is busy.",
+            "description": "List the tabs that send_to_tab can reach: id, \"account · project / tab\", and whether each is busy. Antigravity in place of the account means a Gemini chat.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         },
@@ -336,7 +336,7 @@ fn message_tools() -> Vec<Value> {
         },
         {
             "name": READ_TAB,
-            "description": "Return the last finished reply of a tab from list_tabs, as text, at most 64 KB. Types and sends nothing.",
+            "description": "Return the last finished reply of a Claude tab from list_tabs, as text, at most 64 KB. Types and sends nothing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -426,6 +426,11 @@ impl Client {
     }
 
     pub fn ask(&self, kind: AskKind) -> io::Result<Reply> {
+        self.ask_on(kind).map(|(reply, _)| reply)
+    }
+
+    /// The same, with the connection still open for one more word.
+    pub fn ask_on(&self, kind: AskKind) -> io::Result<(Reply, link::Stream)> {
         let stream = self.connect()?;
         self.write_ask(&stream, kind)?;
         let mut line = String::new();
@@ -433,16 +438,18 @@ impl Client {
         if line.is_empty() {
             return Err(io::Error::other("Cerberus does not know this tab"));
         }
-        Ok(serde_json::from_str(&line)?)
+        Ok((serde_json::from_str(&line)?, stream))
     }
 }
 
 type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
-fn send(out: &Out, message: &Value) {
+/// Whether the program that started the helper took it; one that is gone means the helper is done anyway.
+fn send(out: &Out, message: &Value) -> bool {
     let mut out = lock(out);
-    // Claude Code gone means the helper is done anyway.
-    let _ = writeln!(out, "{message}").and_then(|()| out.flush());
+    writeln!(out, "{message}")
+        .and_then(|()| out.flush())
+        .is_ok()
 }
 
 /// What one incoming JSON-RPC message asks for.
@@ -511,6 +518,7 @@ fn text_result(text: &str, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
 
+/// Carries out one call. Into `open` go the connections where Cerberus waits to hear that the result was handed on.
 fn call_tool(
     client: Option<&Client>,
     offer: Offer,
@@ -518,6 +526,7 @@ fn call_tool(
     name: &str,
     args: &Value,
     session: impl FnOnce() -> Option<String>,
+    open: &mut Vec<link::Stream>,
 ) -> Value {
     if !offer.has(name) {
         return text_result(&format!("There is no tool named {name}."), true);
@@ -538,13 +547,13 @@ fn call_tool(
             true,
         );
     };
-    match name {
+    let result = match name {
         LIST_TABS => match client.ask(AskKind::List) {
             Ok(Reply::Tabs { tabs }) if tabs.is_empty() => text_result(
                 if offer.antigravity() {
-                    "No Claude tab that takes messages is open in Cerberus."
+                    "No other tab that takes messages is open in Cerberus."
                 } else {
-                    "No Claude tabs on other accounts are open in Cerberus."
+                    "No Claude tab on another account and no Antigravity tab is open in Cerberus."
                 },
                 false,
             ),
@@ -552,7 +561,11 @@ fn call_tool(
                 let lines: Vec<String> = tabs
                     .iter()
                     .map(|t| {
-                        let state = if t.busy { "busy" } else { "idle" };
+                        let state = match (t.new, t.busy) {
+                            (true, _) => "can't get messages until the user has written to it",
+                            (_, true) => "busy",
+                            _ => "idle",
+                        };
                         format!("tab \"{}\": {} ({state})", t.id, t.label)
                     })
                     .collect();
@@ -563,14 +576,7 @@ fn call_tool(
             Ok(_) => text_result("Cerberus sent an answer this helper cannot read.", true),
             Err(e) => text_result(&format!("Cerberus is not reachable: {e}"), true),
         },
-        SEND_TO_TAB => {
-            let answer = if offer.antigravity() {
-                Answer::Read
-            } else {
-                Answer::Comes
-            };
-            send_to_tab(client, call, args, answer)
-        }
+        SEND_TO_TAB => send_to_tab(client, call, args, open),
         WAIT_FOR_TAB | READ_TAB => {
             let Some(to) = tab_of(args) else {
                 return text_result(&format!("{name} needs a tab id."), true);
@@ -592,7 +598,22 @@ fn call_tool(
             }
         }
         other => text_result(&format!("There is no tool named {other}."), true),
+    };
+    // Asked after the call, since a message can come to its end while one waits.
+    match client.ask_on(AskKind::News) {
+        Ok((Reply::Told { text, .. }, app)) if !text.is_empty() => {
+            open.push(app);
+            with_news(result, &text)
+        }
+        _ => result,
     }
+}
+
+fn with_news(mut result: Value, news: &str) -> Value {
+    if let Some(said) = result["content"][0]["text"].as_str() {
+        result["content"][0]["text"] = json!(format!("{said}\n\n{news}"));
+    }
+    result
 }
 
 /// Why the app turned a call down, as a sentence of its own.
@@ -739,7 +760,7 @@ fn tab_of(args: &Value) -> Option<String> {
     }
 }
 
-fn send_to_tab(client: &Client, call: String, args: &Value, answer: Answer) -> Value {
+fn send_to_tab(client: &Client, call: String, args: &Value, open: &mut Vec<link::Stream>) -> Value {
     let Some(tab) = tab_of(args) else {
         return text_result("Not sent: send_to_tab needs a tab id.", true);
     };
@@ -758,10 +779,21 @@ fn send_to_tab(client: &Client, call: String, args: &Value, answer: Answer) -> V
         to: tab,
         message: message.to_owned(),
     };
-    let outcome = match client.ask(kind) {
-        Ok(Reply::Outcome { outcome }) => outcome,
-        Ok(Reply::Told { text, error }) => return text_result(&text, error),
-        Ok(Reply::Refused { reason }) => Outcome::Failed { reason },
+    let mut answer = Answer::Comes;
+    let outcome = match client.ask_on(kind) {
+        Ok((
+            Reply::Outcome {
+                outcome,
+                answer: how,
+            },
+            app,
+        )) => {
+            answer = how;
+            open.push(app);
+            outcome
+        }
+        Ok((Reply::Told { text, error }, _)) => return text_result(&text, error),
+        Ok((Reply::Refused { reason }, _)) => Outcome::Failed { reason },
         Ok(_) => Outcome::Failed {
             reason: "Cerberus sent an answer this helper cannot read.".to_owned(),
         },
@@ -900,7 +932,9 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
             continue;
         };
         match step(&message, offer) {
-            Step::Reply(reply) => send(&out, &reply),
+            Step::Reply(reply) => {
+                send(&out, &reply);
+            }
             Step::Call {
                 id,
                 name,
@@ -917,11 +951,24 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
                     Arc::clone(&env),
                 );
                 thread::spawn(move || {
-                    let result =
-                        call_tool(client.as_ref(), offer, call, &name, &args, || env.session());
-                    // A cancelled request gets no response.
-                    if lock(&cancelled).remove(&key) == Some(false) {
-                        send(&out, &json!({"jsonrpc": "2.0", "id": id, "result": result}));
+                    let mut open = Vec::new();
+                    let session = || env.session();
+                    let result = call_tool(
+                        client.as_ref(),
+                        offer,
+                        call,
+                        &name,
+                        &args,
+                        session,
+                        &mut open,
+                    );
+                    // A cancelled request gets no response, and Cerberus keeps what it would have said.
+                    let wanted = lock(&cancelled).remove(&key) == Some(false);
+                    let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                    if wanted && send(&out, &reply) {
+                        for mut app in open {
+                            let _ = app.write_all(TOOK.as_bytes());
+                        }
                     }
                 });
             }
@@ -1032,6 +1079,7 @@ mod tests {
             "send_to_tab",
             &json!({"tab": "2", "message": "hi"}),
             || None,
+            &mut Vec::new(),
         );
 
         let text = refused["content"][0]["text"].as_str().unwrap();
@@ -1068,7 +1116,15 @@ mod tests {
         assert!(!said.contains("Claude") && !said.contains("send_to_tab"));
         for name in ["send_to_tab", "list_tabs", "wait_for_tab", "read_tab", "x"] {
             let call = "1".to_owned();
-            let refused = call_tool(None, without, call, name, &json!({}), || None);
+            let refused = call_tool(
+                None,
+                without,
+                call,
+                name,
+                &json!({}),
+                || None,
+                &mut Vec::new(),
+            );
             let text = refused["content"][0]["text"].as_str().unwrap();
             assert!(text.starts_with("There is no tool named"), "{text}");
         }
@@ -1087,7 +1143,7 @@ mod tests {
             );
         }
         let said = format!("{offered:?}");
-        // Neither holds for Gemini, which has no account here and gets no messages.
+        // Neither holds for Gemini, which has no account here.
         assert!(!said.contains("another account") && !said.contains("being answered"));
         assert!(!said.contains("comes back as a new message"));
     }
@@ -1202,6 +1258,7 @@ mod tests {
             "send_to_tab",
             &json!({}),
             || None,
+            &mut Vec::new(),
         );
 
         assert_eq!(result["isError"], true);
@@ -1226,7 +1283,7 @@ mod tests {
             &client,
             "1".to_owned(),
             &json!({"tab": "2", "message": long}),
-            Answer::Comes,
+            &mut Vec::new(),
         );
 
         let text = result["content"][0]["text"].as_str().unwrap();

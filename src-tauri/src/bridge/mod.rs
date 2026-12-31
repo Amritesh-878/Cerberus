@@ -3,9 +3,12 @@
 pub mod adding;
 mod check;
 mod deliver;
+mod gemini;
 pub mod inbox;
 pub mod link;
 pub mod mcp;
+mod news;
+pub mod outbox;
 mod peek;
 mod queue;
 mod readers;
@@ -30,6 +33,9 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::bridge::adding::{AskedView, Asks};
 use crate::bridge::check::Sighting;
 use crate::bridge::deliver::{Landed, land, prefill_into};
+use crate::bridge::gemini::Letter;
+use crate::bridge::news::{Writer, same_chat};
+use crate::bridge::outbox::{Outbox, Prompt, Why as Waits};
 use crate::bridge::queue::{Pending, PendingView, Queue};
 use crate::bridge::readers::{Place, Readers, Reading};
 use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
@@ -50,6 +56,9 @@ const MOST_ENDED_RUNS: usize = 8;
 /// A helper that has not said hello by then is not coming.
 const HELLO_WAIT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
 
+/// The switch was used while a way already had the message.
+const SILENT_TOO_LATE: &str = "the user has switched off messages in Cerberus's settings while it was being delivered, so it may already have arrived.";
+
 /// Text typed into an open question could pick one of its answers.
 const ANSWER_FIRST: &str = "Answer the chat's question first.";
 
@@ -57,6 +66,10 @@ const ANSWER_FIRST: &str = "Answer the chat's question first.";
 pub enum BridgeError {
     #[error("that message is no longer waiting")]
     Gone,
+    #[error(
+        "that message can't be typed in any more. Its tab closed or is on another chat, or messages were switched off"
+    )]
+    NotKept,
     #[error("the message is {0} bytes; the most is {MOST_MESSAGE}")]
     TooLong(usize),
     #[error("the message is empty")]
@@ -86,9 +99,14 @@ impl Serialize for BridgeError {
 /// How the app names a tab to people and to other chats.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
+    /// "Antigravity" for a tab of that, which has no account.
     pub account: String,
     /// "project / tab".
     pub place: String,
+    /// The same without the account that a tab's default name ends in.
+    pub unnamed: String,
+    /// Its chat is Gemini's.
+    pub antigravity: bool,
 }
 
 impl Label {
@@ -97,12 +115,17 @@ impl Label {
         one_line(&format!("{} · {}", self.account, self.place))
     }
 
-    /// The same for an Antigravity chat, whose words go to Google: without the account.
-    fn told(&self, antigravity: bool) -> String {
-        if antigravity {
-            one_line(&self.place)
-        } else {
-            self.text()
+    /// "project / tab" as Google may hear it: without an account.
+    pub fn unnamed(&self) -> String {
+        one_line(&self.unnamed)
+    }
+
+    /// The tab's name for another chat, `to_google` for one of Antigravity's.
+    pub fn told(&self, to_google: bool) -> String {
+        match (to_google, self.antigravity) {
+            (false, _) => self.text(),
+            (true, false) => self.unnamed(),
+            (true, true) => one_line(&format!("{} \u{b7} {}", self.account, self.unnamed)),
         }
     }
 }
@@ -116,6 +139,14 @@ pub trait Hooks: Send + Sync + 'static {
     fn last_reply(&self, tab: TabId) -> Option<FinishedReply>;
     /// Whether the tab's chat waits for the user to answer a question.
     fn asks(&self, tab: TabId) -> bool;
+    /// Types into a tab's program.
+    fn type_into(&self, pty: SessionId, bytes: &[u8]) -> io::Result<()>;
+    /// What a look at the prompt of a tab's `agy` finds.
+    fn prompt_of(&self, tab: TabId) -> Prompt;
+    /// Whether `text`, just typed there, shows in it within a few seconds.
+    fn stands_in(&self, tab: TabId, text: &str) -> bool;
+    /// What became of a message to an Antigravity chat after the user's decision was answered.
+    fn landed(&self, id: u64, decided: Decided);
     /// Another tab's chat read this tab's reply, so the tab can say so.
     fn read_by(&self, tab: TabId, reader: TabId);
     /// The checklist of the tab's chat, for that chat, and whether the answer reads as an error; refused when `chat` names another.
@@ -195,11 +226,18 @@ pub enum Decided {
         from: TabId,
         to: TabId,
     },
-    /// In the target's inbox but not shown yet; `id` lets the user type it in instead.
+    /// Given to the target's chat but not shown yet; `id` lets the user type it in instead.
     Unconfirmed {
         id: u64,
         from: TabId,
         to: TabId,
+    },
+    /// On its way to an Antigravity chat; `why` is `None` once a way has taken it.
+    Waiting {
+        id: u64,
+        from: TabId,
+        to: TabId,
+        why: Option<Waits>,
     },
     Rejected,
     Failed {
@@ -235,7 +273,8 @@ struct TabLink {
     busy_at: Option<Instant>,
     /// When a message last landed in its inbox, which starts a turn a moment later.
     delivered_at: Option<Instant>,
-    sighting: Option<(Sighting, SyncSender<()>)>,
+    /// What its output is watched for, and who hears when it shows.
+    sightings: Vec<(Sighting, SyncSender<()>)>,
     /// Helper runs that are gone, newest last.
     ended: VecDeque<String>,
     /// The helper run that last sent something, which can be before its hello.
@@ -246,11 +285,41 @@ struct TabLink {
     messages: bool,
     /// An Antigravity tab's, which reaches only what `serve::antigravity_may` names.
     antigravity: bool,
+    /// Counts up with each change of the chat and each switch of messages, so that a tab that left and came back is told from one that stayed.
+    shown_since: u64,
     /// The chat the tab is on: by the status line of an `agy`, by the session file of a `claude`.
     shows: Option<String>,
+    /// Who wrote what was typed into the prompt of an `agy` and stands there until the chat's next turn begins.
+    typed: Vec<Writer>,
+    /// What the chat hears with its next call, of messages whose own calls did not hear it.
+    news: Vec<String>,
 }
 
 impl TabLink {
+    fn is_busy(&mut self, busy: bool) {
+        self.busy = busy;
+        if busy {
+            self.busy_at = Some(Instant::now());
+        }
+    }
+
+    fn on_chat(&mut self, chat: Option<&str>, change: u64) {
+        if !same_chat(self.shows.as_deref(), chat) {
+            self.shown_since = change;
+        }
+        // The next chat has asked nothing, so it is told nothing of the last one's messages.
+        if chat.is_none() || !same_chat(self.shows.as_deref(), chat) {
+            self.news.clear();
+            self.typed.clear();
+        }
+        self.shows = chat.map(str::to_owned);
+    }
+
+    /// Whether the tab is known to be on another chat than this one.
+    fn shows_another(&self, chat: &str) -> bool {
+        self.shows.is_some() && !same_chat(self.shows.as_deref(), Some(chat))
+    }
+
     /// Whether the ask is from a chat the tab doesn't show, as one that `/clear` left behind can wake up unseen and call.
     fn is_left(&self, chat: Option<&str>) -> bool {
         let shows = self.shows.as_deref();
@@ -259,7 +328,7 @@ impl TabLink {
     }
 
     fn note(&self) -> Option<(Note, Option<Why>)> {
-        // An Antigravity chat never says hello, as no message can reach it.
+        // An Antigravity chat never says hello, as its hooks bring its messages.
         if !self.messages || self.antigravity {
             return None;
         }
@@ -303,6 +372,25 @@ impl TabLink {
     }
 }
 
+/// A message that was given to a chat and did not show there, kept so that the user can have it typed in instead.
+enum Kept {
+    Claude {
+        from: TabId,
+        to: TabId,
+        body: String,
+    },
+    Gemini(Letter),
+}
+
+impl Kept {
+    fn to(&self) -> TabId {
+        match self {
+            Self::Claude { to, .. } => *to,
+            Self::Gemini(letter) => letter.to,
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     links: HashMap<String, TabLink>,
@@ -310,14 +398,17 @@ struct State {
     /// Each delivery's target tab, so only that tab's helper can answer it.
     deliveries: HashMap<u64, (TabId, SyncSender<Written>)>,
     next_delivery: u64,
+    /// The newest of the links' `shown_since`.
+    changes: u64,
     /// Cancels that came before their send, since the two travel on separate connections; a call id carries its helper run's tag, so a restart can't reuse one.
     early_cancels: HashSet<(TabId, String)>,
-    /// Messages written to an inbox that did not show, kept so the user can type one in instead.
-    unseen: HashMap<u64, (TabId, String)>,
+    unseen: HashMap<u64, Kept>,
     sender_gone: VecDeque<u64>,
     /// Numbers the messages Cerberus itself queued, which no helper call names.
     next_offer: u64,
     asks: Asks,
+    /// Approved messages on their way to Antigravity chats.
+    outbox: Outbox<Letter>,
     readers: Readers,
     /// Messages were switched off in Settings, which stops an Antigravity chat that is open already.
     silent: bool,
@@ -330,19 +421,21 @@ impl State {
         self.links.values().any(|l| l.tab == tab && l.antigravity)
     }
 
-    /// Lets the Antigravity chat that wrote an approved message read the answers, unless either tab has gone on since.
-    fn let_read(&mut self, reading: Reading) {
+    /// Since when each of the two chats is on screen, or `None` when one isn't or messages are off.
+    fn both_shown(&self, reading: &Reading) -> Option<(u64, u64)> {
         let on = |link: &TabLink, place: &Place| {
-            let shows = link.shows.as_deref();
-            link.tab == place.tab && shows.is_some_and(|it| it.eq_ignore_ascii_case(&place.chat))
+            link.tab == place.tab && same_chat(link.shows.as_deref(), Some(&place.chat))
         };
-        let writes = |link: &TabLink| link.antigravity && on(link, &reading.by);
-        let answers = self
-            .by_tab(reading.of.tab)
-            .is_some_and(|l| on(l, &reading.of));
-        if !self.silent && answers && self.links.values().any(writes) {
-            self.readers.allow(reading);
-        }
+        let writes = |link: &&TabLink| link.antigravity && on(link, &reading.by);
+        let by = self.links.values().find(writes)?;
+        let of = self.by_tab(reading.of.tab).filter(|l| on(l, &reading.of))?;
+        (!self.silent).then_some((by.shown_since, of.shown_since))
+    }
+
+    /// A number that no earlier change had.
+    fn next_change(&mut self) -> u64 {
+        self.changes += 1;
+        self.changes
     }
 
     fn by_tab(&self, tab: TabId) -> Option<&TabLink> {
@@ -351,9 +444,12 @@ impl State {
             .find(|l| l.tab == tab && l.hello.is_some())
     }
 
-    /// The tab message `id` would be typed into, when its inbox can't take it.
+    /// The tab message `id` would be typed into at once, when its inbox can't take it. One for an Antigravity chat waits by itself.
     fn typed_into(&self, id: u64) -> Option<TabId> {
         let to = self.queue.target(id)?;
+        if self.runs_antigravity(to) {
+            return None;
+        }
         let inbox = self.by_tab(to).is_some_and(TabLink::takes_inbox);
         (!inbox).then_some(to)
     }
@@ -474,32 +570,46 @@ impl Bridge {
         let ticket = self.link(tab, Path::new(""), false, messages)?;
         let mut state = self.0.as_ref()?.state();
         state.links.get_mut(&ticket.token)?.antigravity = true;
+        state.outbox.open(&ticket.token);
         Some(ticket)
     }
 
-    /// Whether the tab's program is an Antigravity chat, not one of its shell.
-    pub fn runs_antigravity(&self, tab: TabId) -> bool {
-        self.0
-            .as_ref()
-            .is_some_and(|core| core.state().runs_antigravity(tab))
+    /// Whether the tab's newest program is an Antigravity chat or, once that said hello, a Claude one; `None` for a shell and for a tab with nothing running.
+    pub fn is_gemini(&self, tab: TabId) -> Option<bool> {
+        let state = self.0.as_ref()?.state();
+        let links = state.links.values().filter(|l| l.tab == tab);
+        let newest = links.max_by_key(|l| l.born)?;
+        (newest.antigravity || newest.hello.is_some()).then_some(newest.antigravity)
     }
 
     /// The tab's `agy` is on this chat now; `None` for one that another tab has.
     pub fn shows(&self, tab: TabId, chat: Option<&str>) {
         let Some(core) = &self.0 else { return };
-        let (asks, waiters) = {
-            let mut state = core.state();
-            let agy = |l: &&mut TabLink| l.tab == tab && l.antigravity;
-            for link in state.links.values_mut().filter(agy) {
-                link.shows = chat.map(str::to_owned);
+        let (asks, waiters, unreached, letters) = {
+            let mut guard = core.state();
+            let state = &mut *guard;
+            let mut letters = Vec::new();
+            let change = state.next_change();
+            for (token, link) in &mut state.links {
+                if link.tab == tab && link.antigravity {
+                    link.on_chat(chat, change);
+                    letters.extend(state.outbox.chat_is(token, chat));
+                }
             }
+            state.unseen.retain(|_, kept| match kept {
+                Kept::Gemini(letter) => letter.to != tab || letter.is_for(chat),
+                Kept::Claude { .. } => true,
+            });
             state.readers.reader_on(tab, chat);
             let left = state.queue.drop_left(tab, chat);
-            (state.asks.chat_left(tab, chat), state.sender_left(left))
+            let unreached = state.queue.drop_unreached(tab, chat);
+            let asks = state.asks.chat_left(tab, chat);
+            (asks, state.sender_left(left), unreached, letters)
         };
-        if asks || !waiters.is_empty() {
+        if asks || !waiters.is_empty() || !unreached.is_empty() {
             core.changed();
         }
+        gemini::left(core, unreached, letters);
         for waiter in waiters {
             let _ = waiter.try_send(Outcome::Cancelled);
         }
@@ -509,10 +619,11 @@ impl Bridge {
     pub fn runs(&self, token: &str, chat: Option<&str>) {
         let Some(core) = &self.0 else { return };
         let mut state = core.state();
+        let change = state.next_change();
         let Some(link) = state.links.get_mut(token) else {
             return;
         };
-        link.shows = chat.map(str::to_owned);
+        link.on_chat(chat, change);
         let tab = link.tab;
         if let Some(chat) = chat {
             state.readers.read_on(tab, chat);
@@ -522,15 +633,22 @@ impl Bridge {
     /// The switch in Settings. A Claude chat keeps the tools it started with; an Antigravity chat stops at once.
     pub fn messages(&self, on: bool) {
         let Some(core) = &self.0 else { return };
-        let gone = {
+        let (gone, letters) = {
             let mut state = core.state();
             state.silent = !on;
             if on {
                 return;
             }
             state.readers.clear();
-            state.queue.drop_gemini()
+            let change = state.next_change();
+            for link in state.links.values_mut() {
+                link.shown_since = change;
+            }
+            let claude = |kept: &mut Kept| matches!(kept, Kept::Claude { .. });
+            state.unseen.retain(|_, kept| claude(kept));
+            (state.queue.drop_gemini(), state.outbox.clear())
         };
+        gemini::drop_all(core, letters, serve::SILENT, SILENT_TOO_LATE);
         if gone.is_empty() {
             return;
         }
@@ -563,13 +681,16 @@ impl Bridge {
                 busy: false,
                 busy_at: None,
                 delivered_at: None,
-                sighting: None,
+                sightings: Vec::new(),
                 ended: VecDeque::new(),
                 sender: None,
                 waits,
                 messages,
                 antigravity: false,
+                shown_since: 0,
                 shows: None,
+                typed: Vec::new(),
+                news: Vec::new(),
             },
         );
         let weak = Arc::downgrade(core);
@@ -608,11 +729,12 @@ impl Bridge {
     /// The tab's program ended: its messages, both ways, end with it.
     pub fn closed(&self, token: &str) {
         let Some(core) = &self.0 else { return };
-        let (sent, received) = {
+        let (sent, received, letters) = {
             let mut state = core.state();
             let Some(link) = state.links.remove(token) else {
                 return;
             };
+            let letters = state.outbox.closed(token);
             state.asks.closed(token);
             // The tab runs again already, so only what its old run sent ends here.
             let again = state.links.values().any(|l| l.tab == link.tab);
@@ -625,12 +747,12 @@ impl Bridge {
                     .collect()
             } else {
                 state.early_cancels.retain(|(tab, _)| *tab != link.tab);
-                state.unseen.retain(|_, (to, _)| *to != link.tab);
+                state.unseen.retain(|_, kept| kept.to() != link.tab);
                 state.queue.drop_tab(link.tab)
             };
             let (sent, received): (Vec<_>, Vec<_>) =
                 gone.into_iter().partition(|p| p.from == link.tab);
-            (state.sender_left(sent), received)
+            (state.sender_left(sent), received, letters)
         };
         for waiter in sent {
             let _ = waiter.try_send(Outcome::Cancelled);
@@ -640,22 +762,36 @@ impl Bridge {
                 reason: "the target tab closed before the user approved it.".to_owned(),
             });
         }
+        gemini::drop_all(
+            core,
+            letters,
+            "the target tab closed before it was delivered.",
+            "the target tab closed while it was being delivered, so it may not have arrived.",
+        );
         core.changed();
     }
 
     /// Ends every waiting call plainly, for an app that is closing.
     pub fn shutdown(&self) {
         let Some(core) = &self.0 else { return };
-        let waiters: Vec<_> = {
+        let (waiters, letters) = {
             let mut state = core.state();
             state.closing = true;
             state.asks.closing();
             let tabs: Vec<TabId> = state.links.values().map(|l| l.tab).collect();
-            tabs.into_iter()
+            let waiters: Vec<_> = tabs
+                .into_iter()
                 .flat_map(|tab| state.queue.drop_tab(tab))
                 .map(|p| p.waiter)
-                .collect()
+                .collect();
+            (waiters, state.outbox.clear())
         };
+        gemini::drop_all(
+            core,
+            letters,
+            "Cerberus closed before it was delivered.",
+            "Cerberus closed while it was being delivered, so it may not have arrived.",
+        );
         for waiter in waiters {
             let _ = waiter.try_send(Outcome::Failed {
                 reason: "Cerberus closed before the user decided.".to_owned(),
@@ -670,11 +806,13 @@ impl Bridge {
             return;
         }
         let mut state = core.state();
-        if let Some(link) = state.links.get_mut(token)
-            && let Some((sighting, seen)) = &mut link.sighting
-            && sighting.feed(bytes)
-        {
-            let _ = seen.try_send(());
+        let Some(link) = state.links.get_mut(token) else {
+            return;
+        };
+        for (sighting, seen) in &mut link.sightings {
+            if sighting.feed(bytes) {
+                let _ = seen.try_send(());
+            }
         }
     }
 
@@ -682,26 +820,34 @@ impl Bridge {
     pub fn working(&self, token: &str, busy: bool) {
         let Some(core) = &self.0 else { return };
         if let Some(link) = core.state().links.get_mut(token) {
-            link.busy = busy;
-            if busy {
-                link.busy_at = Some(Instant::now());
-            }
+            link.is_busy(busy);
         }
     }
 
-    /// Types a message that reached an inbox but never showed into the target's input, once.
+    /// Types a message that was given to a chat but never showed into its input, once. One for an Antigravity chat waits until its prompt is free.
     pub fn type_in(
         &self,
         id: u64,
         type_into: impl Fn(SessionId, &[u8]) -> io::Result<()>,
-    ) -> Result<(), BridgeError> {
-        let core = self.0.as_ref().ok_or(BridgeError::Gone)?;
-        let to = core.state().unseen.get(&id).map(|(to, _)| *to);
-        if core.hooks.asks(to.ok_or(BridgeError::Gone)?) {
+    ) -> Result<Decided, BridgeError> {
+        let core = self.0.as_ref().ok_or(BridgeError::NotKept)?;
+        let claude = core.state().unseen.get(&id).map(|kept| match kept {
+            Kept::Claude { to, .. } => Some(*to),
+            Kept::Gemini(_) => None,
+        });
+        // Out of the lock before the hook, which reaches other parts of the app.
+        let claude = claude.ok_or(BridgeError::NotKept)?;
+        if claude.is_some_and(|to| core.hooks.asks(to)) {
             return Err(BridgeError::Asking);
         }
-        let (to, body) = core.state().unseen.remove(&id).ok_or(BridgeError::Gone)?;
-        prefill_into(core, to, &body, type_into).map_err(BridgeError::NotTyped)
+        let kept = core.state().unseen.remove(&id);
+        match kept.ok_or(BridgeError::NotKept)? {
+            Kept::Claude { from, to, body } => {
+                prefill_into(core, to, &body, type_into).map_err(BridgeError::NotTyped)?;
+                Ok(Decided::Prefilled { from, to })
+            }
+            Kept::Gemini(letter) => gemini::type_in(core, letter),
+        }
     }
 
     /// The user closed the notice, so the text kept for typing it in goes.
@@ -765,7 +911,7 @@ impl Bridge {
         Ok(id)
     }
 
-    /// Acts on the user's choice; blocks while an approved message is delivered, ~10 s at most.
+    /// Acts on the user's choice; blocks while an approved message is delivered to a Claude tab, ~10 s at most.
     pub fn decide(
         &self,
         id: u64,
@@ -796,30 +942,45 @@ impl Bridge {
             let _ = pending.waiter.try_send(Outcome::Rejected { to });
             return Ok(Decided::Rejected);
         };
+        if pending.to_gemini.is_some() {
+            return Ok(gemini::approve(core, pending, &text));
+        }
         let edited = (text != pending.text).then(|| text.clone());
         let from_label = core.hooks.label(pending.from).text();
         let (from, target) = (pending.from, pending.to);
-        // Not in the words Claude is told to answer with a message, as none can reach an Antigravity chat.
-        let body = if pending.gemini.is_some() {
-            format!(
-                "[Cerberus: a Gemini chat wrote this, not a Claude session, and the user approved it. It is in tab \"{from}\" ({from_label}). Answer here in this chat: it waits for your reply and reads it. send_to_tab and SendMessage can't reach it.]\n{text}"
-            )
+        // With two Gemini chats asking one Claude chat, only an answer by message surely reaches the right one.
+        let who = if pending.gemini.is_some() {
+            ", a Gemini chat"
         } else {
-            format!(
-                "[Cerberus: a message from tab \"{from}\" ({from_label}), approved by the user. Reply with send_to_tab to tab \"{from}\".]\n{text}"
-            )
+            ""
         };
-        let reading = pending.gemini.and_then(|chat| {
-            let of = core.state().by_tab(target)?.shows.clone()?;
-            Some(Reading {
+        let body = format!(
+            "[Cerberus: a message from tab \"{from}\" ({from_label}){who}, approved by the user. Reply with send_to_tab to tab \"{from}\".]\n{text}"
+        );
+        let mut reads = None;
+        if let Some(chat) = pending.gemini {
+            let mut state = core.state();
+            let Some(of) = state.by_tab(target).and_then(|l| l.shows.clone()) else {
+                drop(state);
+                let reason = serve::UNKNOWN_CHAT.to_owned();
+                let _ = pending.waiter.try_send(Outcome::Failed {
+                    reason: reason.clone(),
+                });
+                return Ok(Decided::Failed { reason });
+            };
+            let reading = Reading {
                 by: Place { tab: from, chat },
                 of: Place {
                     tab: target,
                     chat: of,
                 },
                 since: now_ms(),
-            })
-        });
+            };
+            let shown = state.both_shown(&reading);
+            // An earlier approval gives nothing out while this one is under way, as its replies may be older than this message.
+            let before = state.readers.hold(&reading);
+            reads = Some((reading, shown, before));
+        }
         // Stamped before delivery, since the turn it starts can begin before the tab shows the message.
         let sent_at = Instant::now();
         let landed = land(core, (from, target), &from_label, &body, type_into);
@@ -829,8 +990,13 @@ impl Bridge {
             link.delivered_at = Some(sent_at);
         }
         // Before the sender hears of it, since it may look for the answer at once.
-        if let (Some(reading), false) = (reading, matches!(landed, Landed::Failed(_))) {
-            core.state().let_read(reading);
+        if let Some((reading, shown, before)) = reads {
+            let mut state = core.state();
+            if matches!(landed, Landed::Failed(_)) {
+                state.readers.let_go(&reading, before);
+            } else if shown.is_some() && state.both_shown(&reading) == shown {
+                state.readers.allow(reading);
+            }
         }
         let (outcome, decided) = match landed {
             Landed::Seen => (
@@ -838,7 +1004,12 @@ impl Bridge {
                 Decided::Delivered { from, to: target },
             ),
             Landed::Unseen => {
-                core.state().unseen.insert(id, (target, body));
+                let kept = Kept::Claude {
+                    from,
+                    to: target,
+                    body,
+                };
+                core.state().unseen.insert(id, kept);
                 (
                     Outcome::Unconfirmed { to, edited },
                     Decided::Unconfirmed {

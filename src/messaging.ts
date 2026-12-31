@@ -5,7 +5,7 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 import { createBriefly } from "./briefly";
 import type { Draft } from "./services";
 
-/** A message from one tab to another that the user has to approve: between accounts, or from Gemini. */
+/** A message from one tab to another that the user has to approve: between accounts, or from or to Gemini. */
 export interface PendingMessage {
   id: number;
   from: number;
@@ -13,6 +13,8 @@ export interface PendingMessage {
   text: string;
   /** Written by the tab's Antigravity chat, which can read the target's answers once it is approved. */
   antigravity: boolean;
+  /** For an Antigravity chat, so its text goes to Google. */
+  toAntigravity: boolean;
 }
 
 /** `prefillOnly`: approved messages are typed into the tab for the user to send; `off`: its helper never started or ended. */
@@ -55,8 +57,22 @@ export type Decided =
   | { how: "delivered"; from: number; to: number }
   | { how: "prefilled"; from: number; to: number }
   | { how: "unconfirmed"; id: number; from: number; to: number }
+  | {
+      how: "waiting";
+      id: number;
+      from: number;
+      to: number;
+      /** What an Antigravity chat has to do first; `null` once the message is under way. */
+      why: "step" | "turn" | "question" | "draft" | "away" | null;
+    }
   | { how: "rejected" }
   | { how: "failed"; reason: string };
+
+/** What became of a message that was still on its way when it was approved, or what it waits for now. */
+export interface Landed {
+  id: number;
+  decided: Decided;
+}
 
 export function decide(id: number, decision: Decision): Promise<Decided> {
   return invoke<Decided>("bridge_decide", { id, decision });
@@ -67,9 +83,9 @@ export function decideService(id: number, verdict: Verdict): Promise<void> {
   return invoke("bridge_decide_service", { id, verdict });
 }
 
-/** Types a message that reached an inbox but never showed into the target's input box. */
-export function typeIn(id: number): Promise<void> {
-  return invoke("bridge_type_in", { id });
+/** Types a message that never showed into the target's input box, or has it wait until that is free. */
+export function typeIn(id: number): Promise<Decided> {
+  return invoke<Decided>("bridge_type_in", { id });
 }
 
 /** Drops the text kept for **Type it in instead** once the user closes its notice. */
@@ -128,6 +144,17 @@ export function createMessaging() {
       });
     });
   });
+  const landers = new Set<(landed: Landed) => void>();
+  onMount(() => {
+    const landing = listen<Landed>("bridge-landed", (event) => {
+      for (const hear of landers) hear(event.payload);
+    });
+    onCleanup(() => {
+      void landing.then((stop) => {
+        stop();
+      });
+    });
+  });
   onMount(() => {
     // An event that lands first is newer than the snapshot asked for, so it wins.
     let heard = false;
@@ -157,6 +184,11 @@ export function createMessaging() {
     pending: () => snapshot().pending,
     senderGone: () => snapshot().senderGone,
     services: () => snapshot().services,
+    /** Hears of each message that lands after its approval was answered; the result stops it. */
+    onLanded: (hear: (landed: Landed) => void) => {
+      landers.add(hear);
+      return () => landers.delete(hear);
+    },
     note: (tab: number | undefined): TabNote | undefined =>
       tab === undefined
         ? undefined

@@ -78,7 +78,14 @@ const views = (root: HTMLElement) =>
 test("an approved message shows both chats side by side on the target", async () => {
   const app = core({
     pending: [
-      { id: 1, from: 3, to: 6, text: "what is 2+2?", antigravity: false },
+      {
+        id: 1,
+        from: 3,
+        to: 6,
+        text: "what is 2+2?",
+        antigravity: false,
+        toAntigravity: false,
+      },
     ],
     notes: [],
     senderGone: [],
@@ -143,7 +150,9 @@ const splitOf = (root: HTMLElement) =>
 
 async function arrive(id: number, from: number, to: number): Promise<void> {
   await emitEvent("bridge", {
-    pending: [{ id, from, to, text: "hi", antigravity: false }],
+    pending: [
+      { id, from, to, text: "hi", antigravity: false, toAntigravity: false },
+    ],
     notes: [],
     senderGone: [],
     services: [],
@@ -183,7 +192,7 @@ describe("a message's split", () => {
         services: [],
       }),
       bridge_decide: () => replies.shift(),
-      bridge_type_in: () => null,
+      bridge_type_in: () => ({ how: "prefilled", from: 3, to: 6 }),
       bridge_discard: () => null,
     });
     const decide = async (choice: string, reply: unknown) => {
@@ -297,7 +306,16 @@ describe("a message's split", () => {
 
 test("closing the other half ends the split", async () => {
   const app = core({
-    pending: [{ id: 1, from: 3, to: 6, text: "hi", antigravity: false }],
+    pending: [
+      {
+        id: 1,
+        from: 3,
+        to: 6,
+        text: "hi",
+        antigravity: false,
+        toAntigravity: false,
+      },
+    ],
     notes: [],
     senderGone: [],
     services: [],
@@ -418,7 +436,16 @@ test("a new waiting message from the core shows in the popup", async () => {
 
 test("the popup says so when the chat that sent its message is gone", async () => {
   const app = core({
-    pending: [{ id: 1, from: 3, to: 6, text: "hi", antigravity: false }],
+    pending: [
+      {
+        id: 1,
+        from: 3,
+        to: 6,
+        text: "hi",
+        antigravity: false,
+        toAntigravity: false,
+      },
+    ],
     notes: [],
     senderGone: [],
     services: [],

@@ -26,13 +26,33 @@ pub struct Reading {
     pub since: u64,
 }
 
+impl Reading {
+    fn is_same_pair(&self, other: &Self) -> bool {
+        self.by.is(other.by.tab, &other.by.chat) && self.of.is(other.of.tab, &other.of.chat)
+    }
+}
+
 #[derive(Default)]
 pub struct Readers(Vec<Reading>);
 
 impl Readers {
     pub fn allow(&mut self, reading: Reading) {
-        self.0.retain(|r| r.by != reading.by || r.of != reading.of);
+        self.0.retain(|r| !r.is_same_pair(&reading));
         self.0.push(reading);
+    }
+
+    /// Holds back what an earlier message of the same pair allows, and gives its time.
+    pub fn hold(&mut self, newer: &Reading) -> Option<u64> {
+        let held = self.0.iter_mut().find(|r| r.is_same_pair(newer))?;
+        Some(std::mem::replace(&mut held.since, u64::MAX))
+    }
+
+    /// The newer message did not arrive, so the earlier one counts again if nothing ended it meanwhile.
+    pub fn let_go(&mut self, newer: &Reading, before: Option<u64>) {
+        let held = self.0.iter_mut().find(|r| r.is_same_pair(newer));
+        if let (Some(held), Some(since)) = (held, before) {
+            held.since = since;
+        }
     }
 
     pub fn find(&self, (tab, chat): (TabId, &str), of: TabId) -> Option<&Reading> {
@@ -79,7 +99,7 @@ mod tests {
     fn a_reading_is_for_one_pair_of_chats_and_the_newest_message_counts() {
         let mut readers = Readers::default();
         readers.allow(reading((5, "g"), (2, "c"), 10));
-        readers.allow(reading((5, "g"), (2, "c"), 20));
+        readers.allow(reading((5, "G"), (2, "C"), 20));
         readers.allow(reading((6, "h"), (2, "c"), 30));
 
         assert_eq!(since(&readers, (5, "G"), 2), Some(20));
@@ -87,6 +107,26 @@ mod tests {
         assert_eq!(since(&readers, (5, "h"), 2), None);
         assert_eq!(since(&readers, (5, "g"), 3), None);
         assert_eq!(readers.0.len(), 2);
+    }
+
+    #[test]
+    fn an_earlier_message_allows_nothing_while_a_newer_one_is_under_way() {
+        let newer = reading((5, "G"), (2, "c"), 20);
+        let mut readers = Readers::default();
+        assert_eq!(readers.hold(&newer), None);
+        readers.let_go(&newer, None);
+        assert_eq!(since(&readers, (5, "g"), 2), None);
+
+        readers.allow(reading((5, "g"), (2, "c"), 10));
+        let before = readers.hold(&newer);
+        assert_eq!(since(&readers, (5, "g"), 2), Some(u64::MAX));
+        readers.let_go(&newer, before);
+        assert_eq!(since(&readers, (5, "g"), 2), Some(10));
+
+        let before = readers.hold(&newer);
+        readers.read_on(2, "other");
+        readers.let_go(&newer, before);
+        assert_eq!(since(&readers, (5, "g"), 2), None);
     }
 
     #[test]

@@ -15,6 +15,7 @@ use rusqlite::{Connection, ErrorCode};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::accounts::AccountId;
+use crate::programs::without_account;
 use crate::saved::db::Db;
 pub use crate::saved::env::{EnvEdit, EnvError, EnvVar};
 use crate::services::folders::TabFolders;
@@ -728,7 +729,7 @@ impl Saved {
         tree.tabs
             .iter()
             .filter(|t| t.account == Some(account))
-            .map(|t| place_in(tree, t))
+            .map(|t| place_in(tree, t, &t.title))
             .collect()
     }
 
@@ -741,13 +742,18 @@ impl Saved {
         })
     }
 
-    /// A saved tab's account and "project / tab", so a message between tabs can name it.
-    pub fn place(&self, tab: TabId) -> Option<(Option<AccountId>, String)> {
+    /// Where a saved tab is and what it runs, so a message between tabs can name it.
+    pub fn place(&self, tab: TabId) -> Option<Place> {
         let live = self.live().ok()?;
         let snapshot = lock(&live.snapshot);
         let tree = &snapshot.tree;
         let found = tree.tabs.iter().find(|t| t.id == tab)?;
-        Some((found.account, place_in(tree, found)))
+        Some(Place {
+            account: found.account,
+            program: found.program.clone(),
+            named: place_in(tree, found, &found.title),
+            unnamed: place_in(tree, found, without_account(&found.title)),
+        })
     }
 
     /// The tab's variable names, for the dialog; values stay in the core.
@@ -929,13 +935,24 @@ impl Drop for Live {
     }
 }
 
-fn place_in(tree: &SavedTree, tab: &SavedTab) -> String {
+/// How a tab is named in messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub account: Option<AccountId>,
+    pub program: String,
+    /// "project / tab".
+    pub named: String,
+    /// The same without the account that a tab's default name ends in.
+    pub unnamed: String,
+}
+
+fn place_in(tree: &SavedTree, tab: &SavedTab, title: &str) -> String {
     let project = tree
         .projects
         .iter()
         .find(|p| p.id == tab.project_id)
         .map_or("", |p| p.name.as_str());
-    format!("{project} / {}", tab.title)
+    format!("{project} / {title}")
 }
 
 /// The tree as last written, read without waiting for a running app's lock.
@@ -1116,7 +1133,11 @@ pub(crate) mod tests {
 
         assert_eq!(saved.tabs_on(5), ["app / tab 4", "site / tab 7"]);
         assert!(saved.tabs_on(9).is_empty());
-        assert_eq!(saved.place(7), Some((Some(5), "site / tab 7".to_owned())));
+        let place = saved.place(7).unwrap();
+        assert_eq!(
+            (place.account, place.named.as_str(), place.program.as_str()),
+            (Some(5), "site / tab 7", "git-bash")
+        );
         assert_eq!(saved.place(99), None);
     }
 

@@ -1,10 +1,18 @@
-import { createEffect, createSignal, type JSX, on, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 
 import type { AccountId } from "./accounts";
 import { AccountTag } from "./AccountTag";
 import { createArmed } from "./arming";
 import { LongText } from "./LongText";
-import { type Decided, type Decision, type PendingMessage } from "./messaging";
+import type { Decided, Decision, Landed, PendingMessage } from "./messaging";
 import { Button } from "./ui/Button";
 import { Actions } from "./ui/Ask";
 
@@ -53,16 +61,77 @@ function waitsForEnter(where: string): string {
   return `Typed into ${where}. Press Enter there to send.`;
 }
 
+function title(message: PendingMessage): string {
+  if (message.toAntigravity) return "Message to Gemini";
+  return message.antigravity
+    ? "Message from Gemini"
+    : "Message between accounts";
+}
+
+/** What happened to a message that needs the user to read it. */
+interface Notice {
+  /** The message it is about, so a later word on it takes its place. */
+  id: number;
+  text: string;
+  typeIn?: { where: string; from: number; to: number };
+}
+
+/** The notice for what became of message `id` to `where`, or `undefined` when there is nothing to do. */
+function noticeOf(
+  id: number,
+  where: string | undefined,
+  decided: Decided,
+  toAntigravity: boolean,
+): Notice | undefined {
+  const to = where ?? "the other chat";
+  switch (decided.how) {
+    case "prefilled":
+      return { id, text: waitsForEnter(to) };
+    case "unconfirmed":
+      return {
+        id,
+        text: `${toAntigravity ? `Given to ${to}` : `In ${to}'s inbox`} but not shown yet. It may still arrive.`,
+        typeIn: { from: decided.from, to: decided.to, where: to },
+      };
+    case "failed":
+      return { id, text: `Not delivered: ${decided.reason}` };
+    case "waiting":
+      if (decided.why === "turn") {
+        return { id, text: `Typed into ${to} once Gemini has finished.` };
+      }
+      if (decided.why === "question") {
+        return { id, text: `Waits until you answer the question in ${to}.` };
+      }
+      if (decided.why === "draft") {
+        return {
+          id,
+          text: `Waits until you send or clear the text in the prompt of ${to}.`,
+        };
+      }
+      if (decided.why === "away") {
+        return {
+          id,
+          text: `Waits until the prompt of ${to} is on screen again.`,
+        };
+      }
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
 /** The first waiting message, to approve, edit or reject; nothing approves by itself, and Escape is the terminal's. */
 export function Approvals(props: {
   pending: PendingMessage[];
   senderGone: number[];
   name: (tab: number) => TabName;
   decide: (id: number, decision: Decision) => Promise<Decided>;
-  typeIn: (id: number) => Promise<void>;
+  typeIn: (id: number) => Promise<Decided>;
   discard: (id: number) => Promise<void>;
   /** An approved message reached its tab or its input box, so both chats show side by side. */
   onApproved: (from: number, to: number) => void;
+  /** Hears of messages that land after their approval was answered; the result stops it. */
+  onLanded?: (hear: (landed: Landed) => void) => () => void;
   /** What waits for the user too, shown once no message or notice is. */
   next?: JSX.Element;
   /** `next` is on screen, so the messages wait for it. */
@@ -72,11 +141,48 @@ export function Approvals(props: {
   const [text, setText] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
-  // What happened to a message that needs the user to read it, held after it leaves the queue.
-  const [notice, setNotice] = createSignal<{
-    text: string;
-    typeIn?: { id: number; where: string; from: number; to: number };
-  }>();
+  // Each held after its message left the queue, until the user closes it.
+  const [notices, setNotices] = createSignal<Notice[]>([]);
+  const notice = () => notices().at(0);
+  const say = (id: number, said: Notice | undefined) => {
+    setNotices((all) => {
+      const at = all.findIndex((n) => n.id === id);
+      if (at < 0) return said ? [...all, said] : all;
+      return all.flatMap((n) => (n.id !== id ? [n] : said ? [said] : []));
+    });
+  };
+  // Where each message that is on its way goes, and those whose end was told before their approval was answered.
+  const underWay = new Map<number, string>();
+  const ended = new Set<number>();
+  // Those typed in instead, whose first copy may arrive too.
+  const second = new Set<number>();
+  const ofSecond = (id: number, decided: Decided, said: Notice | undefined) =>
+    said && decided.how === "prefilled" && second.delete(id)
+      ? {
+          ...said,
+          text: `${said.text} If the first copy arrives too, clear the input box.`,
+        }
+      : said;
+  onMount(() => {
+    const stop = props.onLanded?.(({ id, decided }) => {
+      if (decided.how === "waiting") {
+        say(id, noticeOf(id, whereOf(decided), decided, true));
+        return;
+      }
+      if (!underWay.has(id)) ended.add(id);
+      const where = underWay.get(id) ?? whereOf(decided);
+      say(id, ofSecond(id, decided, noticeOf(id, where, decided, true)));
+      underWay.delete(id);
+    });
+    if (stop) onCleanup(stop);
+  });
+  const placeOf = (tab: number, antigravity: boolean) => {
+    const name = askerName(props.name(tab), antigravity);
+    return `${name.account} · ${name.place}`;
+  };
+  // Only a message to an Antigravity chat lands later.
+  const whereOf = (decided: Decided) =>
+    "to" in decided ? placeOf(decided.to, true) : undefined;
   const [box, setBox] = createSignal<HTMLTextAreaElement>();
   const armed = createArmed(() => (notice() ? undefined : first()?.id));
   createEffect(
@@ -92,7 +198,8 @@ export function Approvals(props: {
           notice() === undefined &&
           props.senderGone.includes(shown)
         ) {
-          setNotice({
+          say(shown, {
+            id: shown,
             text: "The sending chat closed. Its message was dropped.",
           });
         }
@@ -110,30 +217,19 @@ export function Approvals(props: {
       .decide(message.id, decision)
       .then(
         (decided) => {
-          const to = props.name(message.to);
-          const where = `${to.account} · ${to.place}`;
-          if (
-            decided.how === "delivered" ||
-            decided.how === "prefilled" ||
-            decided.how === "unconfirmed"
-          ) {
-            props.onApproved(decided.from, decided.to);
+          const where = placeOf(message.to, message.toAntigravity);
+          if ("to" in decided) props.onApproved(decided.from, decided.to);
+          if (decided.how === "waiting") {
+            if (ended.delete(message.id)) return;
+            underWay.set(message.id, where);
           }
-          if (decided.how === "prefilled") {
-            setNotice({ text: waitsForEnter(where) });
-          } else if (decided.how === "unconfirmed") {
-            setNotice({
-              text: `In ${where}'s inbox but not shown yet. It may still arrive.`,
-              typeIn: {
-                id: decided.id,
-                where,
-                from: decided.from,
-                to: decided.to,
-              },
-            });
-          } else if (decided.how === "failed") {
-            setNotice({ text: `Not delivered: ${decided.reason}` });
-          }
+          const said = noticeOf(
+            message.id,
+            where,
+            decided,
+            message.toAntigravity,
+          );
+          if (said) say(message.id, said);
         },
         (e: unknown) => {
           setError(String(e));
@@ -145,24 +241,22 @@ export function Approvals(props: {
   };
 
   // Only on the user's click, since the inbox copy may still show and Enter would then send it twice.
-  const typeInstead = (target: {
-    id: number;
-    where: string;
-    from: number;
-    to: number;
-  }) => {
-    const { id, where } = target;
+  const typeInstead = (id: number, target: NonNullable<Notice["typeIn"]>) => {
+    const { where } = target;
+    second.add(id);
     setBusy(true);
     setError(undefined);
     props
       .typeIn(id)
       .then(
-        () => {
+        (decided) => {
           // Typed in counts as delivered, so it brings the split back if it was closed meanwhile.
           props.onApproved(target.from, target.to);
-          setNotice({
-            text: `${waitsForEnter(where)} If the first copy arrives too, clear the input box.`,
-          });
+          if (decided.how === "waiting") {
+            if (ended.delete(id)) return;
+            underWay.set(id, where);
+          }
+          say(id, ofSecond(id, decided, noticeOf(id, where, decided, true)));
         },
         (e: unknown) => {
           setError(String(e));
@@ -189,11 +283,7 @@ export function Approvals(props: {
               aria-labelledby="approval-title"
             >
               <header class="approval-head">
-                <h2 id="approval-title">
-                  {message().antigravity
-                    ? "Message from Gemini"
-                    : "Message between accounts"}
-                </h2>
+                <h2 id="approval-title">{title(message())}</h2>
                 <Show when={props.pending.length > 1}>
                   <span class="approval-count">
                     1 of {props.pending.length}
@@ -207,7 +297,13 @@ export function Approvals(props: {
                   message().antigravity,
                 )}
               />
-              <TabLine label="To" name={props.name(message().to)} />
+              <TabLine
+                label="To"
+                name={askerName(
+                  props.name(message().to),
+                  message().toAntigravity,
+                )}
+              />
               <textarea
                 ref={setBox}
                 class="approval-text"
@@ -217,7 +313,13 @@ export function Approvals(props: {
                 onInput={(event) => setText(event.currentTarget.value)}
               />
               <LongText box={box()} text={text()} />
-              <Show when={message().antigravity}>
+              <Show when={message().toAntigravity}>
+                <p class="approval-reads">
+                  What you approve goes to Google. If Gemini is idle, it's typed
+                  into its prompt, and you press Enter there.
+                </p>
+              </Show>
+              <Show when={message().antigravity && !message().toAntigravity}>
                 <p class="approval-reads">
                   If you approve, Gemini can read this Claude chat's answers
                   from then on. They go to Google.
@@ -271,7 +373,7 @@ export function Approvals(props: {
                 <Button
                   disabled={busy()}
                   onClick={() => {
-                    typeInstead(target());
+                    typeInstead(said().id, target());
                   }}
                 >
                   Type it in instead
@@ -281,10 +383,10 @@ export function Approvals(props: {
             <Button
               kind="primary"
               onClick={() => {
-                const kept = said().typeIn;
-                setNotice(undefined);
+                const { id, typeIn: kept } = said();
+                say(id, undefined);
                 if (kept) {
-                  props.discard(kept.id).catch((e: unknown) => {
+                  props.discard(id).catch((e: unknown) => {
                     console.error("could not drop a kept message:", e);
                   });
                 }
