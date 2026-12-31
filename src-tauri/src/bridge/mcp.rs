@@ -14,8 +14,8 @@ use crate::bridge::inbox::{self, Letter};
 use crate::bridge::link;
 use crate::bridge::lock;
 use crate::bridge::wire::{
-    Ask, AskKind, BRIDGE_VAR, CHILD_TOKEN_VAR, MESSAGES_VAR, MOST_LINE, MOST_MESSAGE, MOST_WAIT_S,
-    Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
+    Answer, Ask, AskKind, BRIDGE_VAR, CHILD_TOKEN_VAR, MESSAGES_VAR, MOST_LINE, MOST_MESSAGE,
+    MOST_WAIT_S, Order, Outcome, Reply, SOCKET_VAR, TOKEN_VAR, Written,
 };
 use crate::checklist::list::{MOST_ITEMS, MOST_LABEL, MOST_LABELS, MOST_TEXT};
 use crate::checklist::notes::{MOST_NOTES, NotesAsk, Rewrite};
@@ -38,11 +38,21 @@ const CHAT_KEYS: [&str; 2] = [
     "antigravity.google/root_conversation_id",
     "antigravity.google/conversation_id",
 ];
+const SEND_TO_TAB: &str = "send_to_tab";
+const LIST_TABS: &str = "list_tabs";
+const WAIT_FOR_TAB: &str = "wait_for_tab";
+const READ_TAB: &str = "read_tab";
+/// Offered only while messages are on.
+const MESSAGE_TOOLS: [&str; 4] = [SEND_TO_TAB, LIST_TABS, WAIT_FOR_TAB, READ_TAB];
 const READ_SERVICES: &str = "read_services";
 const CONTROL_SERVICE: &str = "control_service";
 const ADD_SERVICE: &str = "add_service";
-/// Every tool an Antigravity chat has; a new one is not offered there until it is named here.
-pub const ANTIGRAVITY_TOOLS: [&str; 7] = [
+/// Every tool an Antigravity chat has, with messages on; a new one is not offered there until it is named here.
+pub const ANTIGRAVITY_TOOLS: [&str; 11] = [
+    SEND_TO_TAB,
+    LIST_TABS,
+    WAIT_FOR_TAB,
+    READ_TAB,
     READ_CHECKLIST,
     UPDATE_CHECKLIST,
     READ_NOTES,
@@ -60,14 +70,33 @@ const NOTES: &str = "The chat has session notes, a short text that the user can 
 const NOTES_USE: &str =
     "Do it when the user asks, or when you learn something the rest of the chat depends on.";
 const CHECKLIST_USE: &str = "Add to it when the user asks or agrees, and tick an item once it is done. Nothing tells you when the user edits it, so call read_checklist before you rely on it.";
+/// The message tools as Gemini has them: it writes to Claude chats only, and no answer comes to it by itself.
+const GEMINI_MESSAGES: [(&str, &str); 4] = [
+    (
+        SEND_TO_TAB,
+        "Send a message to a Claude chat in another Cerberus tab, such as a question or work to hand over. The user reads it first and approves, edits or rejects it, so the call can take a while; the result says which. The answer doesn't come by itself: call wait_for_tab, then read_tab.",
+    ),
+    (
+        LIST_TABS,
+        "List the open Claude tabs that send_to_tab can reach: id, \"project / tab\", and whether each is busy.",
+    ),
+    (
+        WAIT_FOR_TAB,
+        "Wait until a Claude tab is idle at its prompt, or until timeout_s passes; the result says which. It works only once the user has approved a message from this chat to that tab, and until either tab goes on to another chat. Types and sends nothing.",
+    ),
+    (
+        READ_TAB,
+        "Return the last reply a Claude tab finished since your message to it was approved, as text, at most 64 KB. It needs that message, as wait_for_tab does. Types and sends nothing.",
+    ),
+];
 
 const MESSAGES: &str = "To message a Claude chat on another account, call send_to_tab (list_tabs shows the tabs it can reach). The user reads every message first and approves, edits or rejects it, so a call can wait a while; its result says what happened. A message from another Cerberus tab starts with \"[Cerberus: a message from tab ...]\": reply to it with send_to_tab to that tab, not with SendMessage, which cannot reach other accounts. Chats on this same account keep using SendMessage. To follow work you handed to a tab, wait_for_tab waits until that tab is idle at its prompt, and read_tab returns its last finished reply; neither types or sends anything there.";
 
 /// What a chat has of Cerberus.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Offer {
-    /// The tools in `ANTIGRAVITY_TOOLS`.
-    Antigravity,
+    /// The tools in `ANTIGRAVITY_TOOLS`, without those for messages while they are off.
+    Antigravity { messages: bool },
     /// Its checklist, notes and services.
     #[default]
     Own,
@@ -75,15 +104,32 @@ pub enum Offer {
     Messages,
 }
 
+impl Offer {
+    fn messages(self) -> bool {
+        matches!(self, Self::Messages | Self::Antigravity { messages: true })
+    }
+
+    fn antigravity(self) -> bool {
+        matches!(self, Self::Antigravity { .. })
+    }
+
+    /// Whether an Antigravity chat may call the tool; the app decides again for each ask.
+    fn has(self, name: &str) -> bool {
+        !self.antigravity()
+            || ANTIGRAVITY_TOOLS.contains(&name)
+                && (self.messages() || !MESSAGE_TOOLS.contains(&name))
+    }
+}
+
 fn instructions(offer: Offer) -> String {
     match offer {
-        Offer::Antigravity | Offer::Own => format!("{CHECKLIST} {NOTES}"),
+        Offer::Antigravity { .. } | Offer::Own => format!("{CHECKLIST} {NOTES}"),
         Offer::Messages => format!("{CHECKLIST} {NOTES} {MESSAGES}"),
     }
 }
 
 fn tools(offer: Offer) -> Vec<Value> {
-    let mut tools = if offer == Offer::Messages {
+    let mut tools = if offer.messages() {
         message_tools()
     } else {
         Vec::new()
@@ -91,8 +137,17 @@ fn tools(offer: Offer) -> Vec<Value> {
     tools.extend(checklist_tools());
     tools.extend(note_tools());
     tools.extend(service_tools());
-    if offer == Offer::Antigravity {
-        tools.retain(|tool| ANTIGRAVITY_TOOLS.iter().any(|name| tool["name"] == *name));
+    if offer.antigravity() {
+        tools.retain(|tool| tool["name"].as_str().is_some_and(|name| offer.has(name)));
+        for (name, says) in GEMINI_MESSAGES {
+            for tool in tools.iter_mut().filter(|tool| tool["name"] == name) {
+                tool["description"] = json!(says);
+                if tool["inputSchema"]["properties"].get("tab").is_some() {
+                    tool["inputSchema"]["properties"]["tab"]["description"] =
+                        json!("The tab id, from list_tabs.");
+                }
+            }
+        }
         say_more(&mut tools, UPDATE_NOTES, NOTES_USE);
         say_more(&mut tools, UPDATE_CHECKLIST, CHECKLIST_USE);
     }
@@ -247,7 +302,7 @@ fn service_tools() -> Vec<Value> {
 fn message_tools() -> Vec<Value> {
     let Value::Array(tools) = json!([
         {
-            "name": "send_to_tab",
+            "name": SEND_TO_TAB,
             "description": "Send a message to a Claude chat in another Cerberus tab, on another account. The user approves, edits or rejects it before it is delivered; the result says which, and a reply comes back as a new message.",
             "inputSchema": {
                 "type": "object",
@@ -260,13 +315,13 @@ fn message_tools() -> Vec<Value> {
             }
         },
         {
-            "name": "list_tabs",
+            "name": LIST_TABS,
             "description": "List the Claude tabs on other accounts that send_to_tab can reach: id, \"account · project / tab\", and whether each is busy.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         },
         {
-            "name": "wait_for_tab",
+            "name": WAIT_FOR_TAB,
             "description": "Wait until a tab from list_tabs is idle at its prompt, or until timeout_s passes; the result says which. Types and sends nothing.",
             "inputSchema": {
                 "type": "object",
@@ -280,7 +335,7 @@ fn message_tools() -> Vec<Value> {
             "annotations": { "readOnlyHint": true }
         },
         {
-            "name": "read_tab",
+            "name": READ_TAB,
             "description": "Return the last finished reply of a tab from list_tabs, as text, at most 64 KB. Types and sends nothing.",
             "inputSchema": {
                 "type": "object",
@@ -321,7 +376,9 @@ impl Env {
                 .map(PathBuf::from)
                 .or_else(|| dirs::home_dir().map(|home| home.join(".claude"))),
             offer: if std::env::args().any(|arg| arg == ANTIGRAVITY) {
-                Offer::Antigravity
+                Offer::Antigravity {
+                    messages: var(MESSAGES_VAR).is_some(),
+                }
             } else if var(MESSAGES_VAR).is_some() {
                 Offer::Messages
             } else {
@@ -462,7 +519,7 @@ fn call_tool(
     args: &Value,
     session: impl FnOnce() -> Option<String>,
 ) -> Value {
-    if offer == Offer::Antigravity && !ANTIGRAVITY_TOOLS.contains(&name) {
+    if !offer.has(name) {
         return text_result(&format!("There is no tool named {name}."), true);
     }
     if name == READ_CHECKLIST || name == UPDATE_CHECKLIST {
@@ -474,7 +531,7 @@ fn call_tool(
     if [READ_SERVICES, CONTROL_SERVICE, ADD_SERVICE].contains(&name) {
         return services(client, call, name, args);
     }
-    let client = client.filter(|_| offer == Offer::Messages);
+    let client = client.filter(|_| offer.messages());
     let Some(client) = client else {
         return text_result(
             "Cerberus messages are off in this tab: it was not started by Cerberus with messages on.",
@@ -482,9 +539,13 @@ fn call_tool(
         );
     };
     match name {
-        "list_tabs" => match client.ask(AskKind::List) {
+        LIST_TABS => match client.ask(AskKind::List) {
             Ok(Reply::Tabs { tabs }) if tabs.is_empty() => text_result(
-                "No Claude tabs on other accounts are open in Cerberus.",
+                if offer.antigravity() {
+                    "No Claude tab that takes messages is open in Cerberus."
+                } else {
+                    "No Claude tabs on other accounts are open in Cerberus."
+                },
                 false,
             ),
             Ok(Reply::Tabs { tabs }) => {
@@ -497,15 +558,24 @@ fn call_tool(
                     .collect();
                 text_result(&lines.join("\n"), false)
             }
+            Ok(Reply::Told { text, error }) => text_result(&text, error),
+            Ok(Reply::Refused { reason }) => text_result(&not_done(&reason), true),
             Ok(_) => text_result("Cerberus sent an answer this helper cannot read.", true),
             Err(e) => text_result(&format!("Cerberus is not reachable: {e}"), true),
         },
-        "send_to_tab" => send_to_tab(client, call, args),
-        "wait_for_tab" | "read_tab" => {
+        SEND_TO_TAB => {
+            let answer = if offer.antigravity() {
+                Answer::Read
+            } else {
+                Answer::Comes
+            };
+            send_to_tab(client, call, args, answer)
+        }
+        WAIT_FOR_TAB | READ_TAB => {
             let Some(to) = tab_of(args) else {
                 return text_result(&format!("{name} needs a tab id."), true);
             };
-            let kind = if name == "read_tab" {
+            let kind = if name == READ_TAB {
                 AskKind::Read { to }
             } else {
                 let timeout_s = args
@@ -516,12 +586,18 @@ fn call_tool(
             };
             match client.ask(kind) {
                 Ok(Reply::Told { text, error }) => text_result(&text, error),
+                Ok(Reply::Refused { reason }) => text_result(&not_done(&reason), true),
                 Ok(_) => text_result("Cerberus sent an answer this helper cannot read.", true),
                 Err(e) => text_result(&format!("Cerberus is not reachable: {e}"), true),
             }
         }
         other => text_result(&format!("There is no tool named {other}."), true),
     }
+}
+
+/// Why the app turned a call down, as a sentence of its own.
+fn not_done(reason: &str) -> String {
+    format!("Nothing was done: {reason}")
 }
 
 fn checklist(client: Option<&Client>, name: &str, args: &Value) -> Value {
@@ -663,7 +739,7 @@ fn tab_of(args: &Value) -> Option<String> {
     }
 }
 
-fn send_to_tab(client: &Client, call: String, args: &Value) -> Value {
+fn send_to_tab(client: &Client, call: String, args: &Value, answer: Answer) -> Value {
     let Some(tab) = tab_of(args) else {
         return text_result("Not sent: send_to_tab needs a tab id.", true);
     };
@@ -684,6 +760,8 @@ fn send_to_tab(client: &Client, call: String, args: &Value) -> Value {
     };
     let outcome = match client.ask(kind) {
         Ok(Reply::Outcome { outcome }) => outcome,
+        Ok(Reply::Told { text, error }) => return text_result(&text, error),
+        Ok(Reply::Refused { reason }) => Outcome::Failed { reason },
         Ok(_) => Outcome::Failed {
             reason: "Cerberus sent an answer this helper cannot read.".to_owned(),
         },
@@ -691,7 +769,7 @@ fn send_to_tab(client: &Client, call: String, args: &Value) -> Value {
             reason: format!("Cerberus closed or is not reachable ({e})."),
         },
     };
-    let (text, is_error) = outcome.tool_text();
+    let (text, is_error) = outcome.tool_text(answer);
     text_result(&text, is_error)
 }
 
@@ -702,9 +780,6 @@ fn write_inbox(env: &Env, from_pipe: Option<&str>, from_name: &str, body: &str) 
     };
     let (Some(socket), Some(token)) = (&env.socket, &env.child_token) else {
         return no("Claude Code gave this tab no inbox");
-    };
-    let Some(from_pipe) = from_pipe else {
-        return no("the sender has no inbox address");
     };
     let Some(facts) = env
         .config_dir
@@ -977,10 +1052,11 @@ mod tests {
 
     #[test]
     fn antigravity_is_offered_only_the_named_tools_and_reads_of_no_other_program() {
-        let offered = tools(Offer::Antigravity);
+        let without = Offer::Antigravity { messages: false };
+        let offered = tools(without);
 
         let names: Vec<_> = offered.iter().map(|t| t["name"].clone()).collect();
-        assert_eq!(names, ANTIGRAVITY_TOOLS);
+        assert_eq!(names, ANTIGRAVITY_TOOLS[4..]);
         let says = |name: &str| {
             let tool = offered.iter().find(|t| t["name"] == name).unwrap();
             tool["description"].as_str().unwrap().to_owned()
@@ -988,14 +1064,32 @@ mod tests {
         // Antigravity passes no instructions on, so the tools say it themselves.
         assert!(says(UPDATE_CHECKLIST).ends_with(CHECKLIST_USE));
         assert!(says(UPDATE_NOTES).ends_with(NOTES_USE));
-        let said = format!("{offered:?} {}", instructions(Offer::Antigravity));
+        let said = format!("{offered:?} {}", instructions(without));
         assert!(!said.contains("Claude") && !said.contains("send_to_tab"));
         for name in ["send_to_tab", "list_tabs", "wait_for_tab", "read_tab", "x"] {
             let call = "1".to_owned();
-            let refused = call_tool(None, Offer::Antigravity, call, name, &json!({}), || None);
+            let refused = call_tool(None, without, call, name, &json!({}), || None);
             let text = refused["content"][0]["text"].as_str().unwrap();
             assert!(text.starts_with("There is no tool named"), "{text}");
         }
+    }
+
+    #[test]
+    fn with_messages_on_antigravity_has_their_tools_in_its_own_words() {
+        let offered = tools(Offer::Antigravity { messages: true });
+
+        let names: Vec<_> = offered.iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(names, ANTIGRAVITY_TOOLS);
+        for (tool, (name, says)) in offered.iter().zip(GEMINI_MESSAGES) {
+            assert_eq!(
+                (&tool["name"], &tool["description"]),
+                (&json!(name), &json!(says))
+            );
+        }
+        let said = format!("{offered:?}");
+        // Neither holds for Gemini, which has no account here and gets no messages.
+        assert!(!said.contains("another account") && !said.contains("being answered"));
+        assert!(!said.contains("comes back as a new message"));
     }
 
     #[test]
@@ -1132,6 +1226,7 @@ mod tests {
             &client,
             "1".to_owned(),
             &json!({"tab": "2", "message": long}),
+            Answer::Comes,
         );
 
         let text = result["content"][0]["text"].as_str().unwrap();

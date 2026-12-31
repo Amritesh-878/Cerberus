@@ -1,12 +1,12 @@
 //! Services that chats ask to add, each one held until the user decides. In memory only.
 
+use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use std::sync::{Arc, Weak};
-use std::thread;
 
 use serde::{Deserialize, Serialize};
 
 use crate::bridge::queue::run_of;
+use crate::bridge::serve::watch_caller;
 use crate::bridge::{Bridge, BridgeError, Core, link};
 use crate::saved::TabId;
 use crate::services::chat::{Added, Told, Wanted};
@@ -192,28 +192,16 @@ pub(super) fn ask(
 
 /// Takes the request away once the program that made the call is gone; without messages nothing else watches it.
 fn watch(core: &Arc<Core>, id: u64, stream: &link::Stream) {
-    let peer = match link::Peer::of(stream) {
-        Ok(peer) => peer,
-        Err(e) => {
-            eprintln!("bridge: a caller's exit can't be watched: {e}");
-            return;
-        }
-    };
-    let core: Weak<Core> = Arc::downgrade(core);
-    let started = thread::Builder::new().spawn(move || {
-        peer.gone_while(|| {
-            let waits = |core: Arc<Core>| core.state().asks.waiting.iter().any(|a| a.id == id);
-            core.upgrade().is_some_and(waits)
-        });
-        if let Some(core) = core.upgrade()
-            && core.state().asks.end(|a| a.id == id)
-        {
-            core.changed();
-        }
-    });
-    if started.is_err() {
-        eprintln!("bridge: no thread to watch a caller");
-    }
+    watch_caller(
+        core,
+        stream,
+        move |state| state.asks.waiting.iter().any(|a| a.id == id),
+        move |core| {
+            if core.state().asks.end(|a| a.id == id) {
+                core.changed();
+            }
+        },
+    );
 }
 
 impl Bridge {

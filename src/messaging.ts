@@ -5,12 +5,14 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 import { createBriefly } from "./briefly";
 import type { Draft } from "./services";
 
-/** A message from one tab to a tab on another account, waiting for the user. */
+/** A message from one tab to another that the user has to approve: between accounts, or from Gemini. */
 export interface PendingMessage {
   id: number;
   from: number;
   to: number;
   text: string;
+  /** Written by the tab's Antigravity chat, which can read the target's answers once it is approved. */
+  antigravity: boolean;
 }
 
 /** `prefillOnly`: approved messages are typed into the tab for the user to send; `off`: its helper never started or ended. */

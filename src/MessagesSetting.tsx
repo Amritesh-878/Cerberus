@@ -3,7 +3,7 @@ import { createSignal, Show } from "solid-js";
 import { type Profiles, setMessages } from "./accounts";
 import { SettingSwitch } from "./SettingSwitch";
 
-/** The "Messages between accounts" switch; it applies to Claude tabs started after a change. */
+/** The "Messages between accounts" switch; it applies to tabs started after a change, and switching off to open Antigravity tabs at once. */
 export function MessagesSetting(props: {
   profiles: Profiles;
   onProfiles: (profiles: Profiles) => void;
@@ -35,7 +35,7 @@ export function MessagesSetting(props: {
     <SettingSwitch
       class="messages-setting"
       name="Messages between accounts"
-      description="A Claude tab can message one on another account, once you approve it."
+      description="A Claude tab can message one on another account, once you approve it. Gemini can message Claude tabs too, and then read their answers, which go to Google."
       newTabsOnly
       checked={choice() ?? props.profiles.messages}
       onChange={save}

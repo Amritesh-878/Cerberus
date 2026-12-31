@@ -35,7 +35,13 @@ const ask = (id: number, change: Partial<Draft> = {}): ServiceAsk => ({
   busy: false,
 });
 
-const message: PendingMessage = { id: 1, from: 3, to: 6, text: "hi there" };
+const message: PendingMessage = {
+  id: 1,
+  from: 3,
+  to: 6,
+  text: "hi there",
+  antigravity: false,
+};
 
 const waiting = (
   services: ServiceAsk[],

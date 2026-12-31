@@ -30,7 +30,7 @@ use crate::checklist::list::{Change, Raw};
 use crate::checklist::notes::NotesAsk;
 use crate::checklist::tests::World as Lists;
 use crate::checklist::{Checklists, Tabs};
-use crate::live::helper;
+use crate::live::{FinishedReply, helper};
 use crate::programs::ProgramChoice;
 use crate::saved::{Saved, TabId};
 use crate::services::chat::{Action, Added, Did, Told, Wanted};
@@ -38,6 +38,7 @@ use crate::services::folders::TabFolders;
 use crate::services::store::{Draft, ServiceId, StoreError};
 use crate::services::{Services, Sink, View};
 
+mod gemini;
 mod services;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -72,7 +73,7 @@ struct Peeks {
     /// Holds the next save of an approved service: says it began, then waits to be let go.
     saving: Arc<Mutex<Option<HeldSave>>>,
     dir: Arc<TestDir>,
-    replies: Arc<Mutex<HashMap<TabId, String>>>,
+    replies: Arc<Mutex<HashMap<TabId, FinishedReply>>>,
     reads: Arc<Mutex<Vec<(TabId, TabId)>>>,
     /// Tabs whose chat waits for an answer.
     asking: Arc<Mutex<Vec<TabId>>>,
@@ -100,6 +101,15 @@ impl Default for Peeks {
 }
 
 impl Peeks {
+    fn replied(&self, tab: TabId, chat: Option<&str>, at: u64, text: &str) {
+        let reply = FinishedReply {
+            text: text.to_owned(),
+            chat: chat.map(str::to_owned),
+            at,
+        };
+        lock(&self.replies).insert(tab, reply);
+    }
+
     fn folders(&self, tab: TabId) -> TabFolders {
         let own = self.dir.path().join("home").join(format!("p{tab}"));
         fs::create_dir_all(&own).unwrap();
@@ -133,7 +143,7 @@ impl Hooks for TestHooks {
         let _ = lock(&self.0).send(snapshot);
     }
 
-    fn last_reply(&self, tab: TabId) -> Option<String> {
+    fn last_reply(&self, tab: TabId) -> Option<FinishedReply> {
         lock(&self.1.replies).get(&tab).cloned()
     }
 
@@ -208,6 +218,17 @@ struct Helper {
 
 impl Helper {
     fn start(ticket: &Ticket, socket: Option<&str>, config_dir: Option<&Path>) -> Self {
+        let on = ticket.env.iter().any(|(name, _)| *name == MESSAGES_VAR);
+        let offer = if on { Offer::Messages } else { Offer::Own };
+        Self::start_as(offer, ticket, socket, config_dir)
+    }
+
+    fn start_as(
+        offer: Offer,
+        ticket: &Ticket,
+        socket: Option<&str>,
+        config_dir: Option<&Path>,
+    ) -> Self {
         let env_of = |name: &str| {
             ticket
                 .env
@@ -221,11 +242,7 @@ impl Helper {
             socket: socket.map(str::to_owned),
             child_token: socket.map(|_| format!("child-{}", &ticket.token[..6])),
             config_dir: config_dir.map(Path::to_path_buf),
-            offer: if env_of("CERBERUS_MESSAGES").is_some() {
-                Offer::Messages
-            } else {
-                Offer::Own
-            },
+            offer,
         };
         let (stdin_r, stdin) = io::pipe().unwrap();
         let (stdout_r, stdout_w) = io::pipe().unwrap();
@@ -444,7 +461,7 @@ fn an_approved_message_reaches_the_other_accounts_inbox_byte_for_byte() {
     let text = String::from_utf8(bytes.clone()).unwrap();
     let user: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
     let letter = Letter {
-        from_pipe: &world.tabs[&1].socket,
+        from_pipe: Some(&world.tabs[&1].socket),
         from_name: "A · p / t1",
         body: &body("what is 2+2?"),
         session_id: "session-acc-b",
@@ -860,7 +877,7 @@ fn wait_for_tab_answers_when_the_tab_finishes_its_turn() {
 #[test]
 fn read_tab_gives_the_last_reply_types_nothing_and_tells_the_read_tab() {
     let mut world = World::new("2.1.317");
-    lock(&world.peeks.replies).insert(2, "All 12 tests pass.".to_owned());
+    world.peeks.replied(2, None, 1, "All 12 tests pass.");
 
     world.helper(1).call("read_tab", &json!({"tab": "2"}));
     let (text, is_error) = world.helper(1).result();
@@ -892,7 +909,7 @@ fn read_tab_without_a_reply_says_so_and_is_not_counted_as_a_read() {
 #[test]
 fn wait_and_read_reach_only_the_tabs_list_tabs_shows() {
     let mut world = World::new("2.1.317");
-    lock(&world.peeks.replies).insert(3, "same account".to_owned());
+    world.peeks.replied(3, None, 1, "same account");
 
     world.helper(1).call("read_tab", &json!({"tab": "3"}));
     let (same, same_error) = world.helper(1).result();
@@ -1735,7 +1752,7 @@ impl Hooks for HeldHooks {
         let _ = lock(&self.sent).send(snapshot);
     }
 
-    fn last_reply(&self, _: TabId) -> Option<String> {
+    fn last_reply(&self, _: TabId) -> Option<FinishedReply> {
         None
     }
 
@@ -1934,7 +1951,7 @@ fn a_helper_says_which_chat_it_is_in_so_the_notes_of_the_one_before_stay() {
 #[test]
 fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let service = 1;
     let to = || "1".to_owned();
     let elsewhere = json!({"name": "x", "command": "y", "folder": "not-there"});
@@ -1990,23 +2007,23 @@ fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
             },
             false,
         ),
-        (AskKind::List, false),
+        (AskKind::List, true),
         (
             AskKind::Send {
                 call: to(),
                 to: to(),
                 message: to(),
             },
-            false,
+            true,
         ),
         (
             AskKind::Wait {
                 to: to(),
                 timeout_s: 1,
             },
-            false,
+            true,
         ),
-        (AskKind::Read { to: to() }, false),
+        (AskKind::Read { to: to() }, true),
         (
             AskKind::Delivered {
                 id: 1,
@@ -2026,7 +2043,7 @@ fn an_antigravity_tabs_token_is_let_in_ask_by_ask() {
 #[test]
 fn an_antigravity_chat_is_given_its_notes() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     helper.call("update_notes", &json!({"text": "- by Gemini"}));
     assert!(!helper.result().1);
@@ -2066,7 +2083,7 @@ fn an_antigravity_chat_is_given_its_notes() {
 #[test]
 fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     let mut say = |chat: Option<&str>, tool: &str, args: Value| {
         helper.call_from(chat, tool, &args);
@@ -2107,7 +2124,7 @@ fn an_antigravity_chat_that_the_tab_left_reaches_nothing_of_the_next_one() {
 #[test]
 fn a_chat_that_the_tab_leaves_while_it_asks_reaches_nothing_of_the_next_one() {
     let world = World::new("2.1.317");
-    let ticket = world.bridge.register_antigravity(5).unwrap();
+    let ticket = world.bridge.register_antigravity(5, false).unwrap();
     let mut helper = Helper::start(&ticket, None, None);
     let mut say = |chat: Option<&str>, tool: &str, args: &Value| {
         helper.call_from(chat, tool, args);

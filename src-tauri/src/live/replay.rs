@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::live::Live;
 use crate::live::event::{Event, Line, status_from};
 use crate::live::hooks::hook_from;
-use crate::live::tests::start;
+use crate::live::tests::{start, text};
 
 /// A reply, a Write, a second reply, `/compact`, on 2.1.331 with an API key: no limits are reported.
 const SESSION_2_1_331: &str = include_str!("fixtures/session-2.1.331.jsonl");
@@ -99,7 +99,7 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
     assert_eq!(tab.outputs.len(), 1, "the Write hook gave one output");
     assert_eq!(tab.outputs[0].name, "fake-out.txt");
     assert!(tab.tasks.is_empty());
-    assert_eq!(fx.live.last_reply(7).as_deref(), Some("OK."));
+    assert_eq!(text(fx.live.last_reply(7)).as_deref(), Some("OK."));
     let meter = view.meters.iter().find(|m| m.account == 2);
     assert!(
         meter.is_some_and(|m| m.silent && m.five_hour.is_none()),
@@ -117,7 +117,7 @@ fn a_recorded_session_fills_the_cards_keeps_the_reply_and_compacts() {
     );
     assert_eq!(view.tabs[0].finished, 0, "nor a finished one with no row");
     assert_eq!(
-        fx.live.last_reply(7).as_deref(),
+        text(fx.live.last_reply(7)).as_deref(),
         Some("OK."),
         "a subagent's summary is not the chat's reply"
     );

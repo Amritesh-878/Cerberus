@@ -12,7 +12,7 @@ use crate::bridge::inbox;
 use crate::bridge::peek;
 use crate::bridge::queue::run_of;
 use crate::bridge::wire::{Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry};
-use crate::bridge::{Core, Hello, link};
+use crate::bridge::{Core, Hello, State, link};
 use crate::checklist::chat::LEFT;
 use crate::saved::TabId;
 
@@ -31,15 +31,24 @@ fn antigravity_may(ask: &AskKind) -> bool {
         | AskKind::ReadServices { .. }
         | AskKind::ControlService { .. }
         | AskKind::AddService { .. }
-        | AskKind::Cancel { .. } => true,
-        AskKind::Listen { .. }
-        | AskKind::Facts { .. }
+        | AskKind::Cancel { .. }
         | AskKind::List
         | AskKind::Send { .. }
         | AskKind::Wait { .. }
-        | AskKind::Read { .. }
-        | AskKind::Delivered { .. } => false,
+        | AskKind::Read { .. } => true,
+        // They make a tab one that messages reach, and nothing can be delivered to an Antigravity chat yet.
+        AskKind::Listen { .. } | AskKind::Facts { .. } | AskKind::Delivered { .. } => false,
     }
+}
+
+pub(super) const SILENT: &str = "the user has switched off messages in Cerberus's settings.";
+
+/// The chat that asks, by its tab's token.
+#[derive(Clone, Copy)]
+pub(super) struct Caller<'a> {
+    pub token: &'a str,
+    /// Where its program names it.
+    pub chat: Option<&'a str>,
 }
 
 pub fn listen(core: &Arc<Core>) -> io::Result<()> {
@@ -85,19 +94,22 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
     // The reader's own error would quote the line, which can hold a message or an item.
     let ask: Ask =
         serde_json::from_str(&line).map_err(|_| io::Error::other("its line does not read"))?;
-    let link = core.state().links.get(&ask.token).map(|l| {
-        (
-            l.tab,
-            l.messages,
-            l.antigravity,
-            l.is_left(ask.chat.as_deref()),
-        )
-    });
-    let Some((tab, messages, antigravity, left)) = link else {
+    let link = {
+        let state = core.state();
+        state.links.get(&ask.token).map(|l| {
+            let left = l.is_left(ask.chat.as_deref());
+            let silent = l.antigravity && state.silent;
+            (l.tab, l.messages, l.antigravity, left, silent)
+        })
+    };
+    let Some((tab, messages, antigravity, left, silent)) = link else {
         // A wrong token learns nothing, not even that the pipe is Cerberus.
         return Ok(());
     };
-    let chat = ask.chat.as_deref();
+    let by = Caller {
+        token: &ask.token,
+        chat: ask.chat.as_deref(),
+    };
     let reply = match ask.kind {
         // The helper offers nothing else there, but anything the chat starts has the token too.
         kind if antigravity && !antigravity_may(&kind) => Reply::Told {
@@ -109,15 +121,15 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             error: true,
         },
         AskKind::Notes { want } => {
-            let (text, error) = core.hooks.notes(tab, chat, &want);
+            let (text, error) = core.hooks.notes(tab, by.chat, &want);
             Reply::Told { text, error }
         }
         AskKind::ReadChecklist => {
-            let (text, error) = core.hooks.read_checklist(tab, chat);
+            let (text, error) = core.hooks.read_checklist(tab, by.chat);
             Reply::Told { text, error }
         }
         AskKind::UpdateChecklist { changes } => {
-            let (text, error) = core.hooks.update_checklist(tab, chat, &changes);
+            let (text, error) = core.hooks.update_checklist(tab, by.chat, &changes);
             Reply::Told { text, error }
         }
         AskKind::ReadServices { service, lines } => {
@@ -129,8 +141,13 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             Reply::Told { text, error }
         }
         AskKind::AddService { call, wanted } => {
-            let (text, error) =
-                adding::ask(core, (tab, &ask.token, ask.chat), call, &wanted, &stream);
+            let (text, error) = adding::ask(
+                core,
+                (tab, &ask.token, ask.chat.clone()),
+                call,
+                &wanted,
+                &stream,
+            );
             Reply::Told { text, error }
         }
         AskKind::Cancel { call } => {
@@ -140,6 +157,9 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         // The helper leaves these tools out, but anything the chat starts has the token too.
         _ if !messages => Reply::Refused {
             reason: "messages between accounts are off in this tab".to_owned(),
+        },
+        _ if silent => Reply::Refused {
+            reason: SILENT.to_owned(),
         },
         AskKind::Listen {
             messaging,
@@ -162,14 +182,14 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             tabs: reachable(core, &ask.token),
         },
         AskKind::Send { call, to, message } => Reply::Outcome {
-            outcome: send(core, tab, &ask.token, call, &to, message),
+            outcome: send(core, by, call, &to, message, &stream),
         },
         AskKind::Wait { to, timeout_s } => {
-            let (text, error) = peek::wait(core, &ask.token, &to, timeout_s);
+            let (text, error) = peek::wait(core, by, &to, timeout_s);
             Reply::Told { text, error }
         }
         AskKind::Read { to } => {
-            let (text, error) = peek::read(core, &ask.token, &to);
+            let (text, error) = peek::read(core, by, &to);
             Reply::Told { text, error }
         }
         AskKind::Delivered { id, written } => {
@@ -300,6 +320,32 @@ pub(super) fn helper_gone(core: &Core, token: &str, run: &str) {
     core.changed();
 }
 
+/// Runs `left` once the program behind a request that still `waits` is gone; without a hello nothing else tells.
+pub(super) fn watch_caller(
+    core: &Arc<Core>,
+    stream: &link::Stream,
+    waits: impl Fn(&State) -> bool + Send + 'static,
+    left: impl FnOnce(&Core) + Send + 'static,
+) {
+    let peer = match link::Peer::of(stream) {
+        Ok(peer) => peer,
+        Err(e) => {
+            eprintln!("bridge: a caller's exit can't be watched: {e}");
+            return;
+        }
+    };
+    let core = Arc::downgrade(core);
+    let started = thread::Builder::new().spawn(move || {
+        peer.gone_while(|| core.upgrade().is_some_and(|core| waits(&core.state())));
+        if let Some(core) = core.upgrade() {
+            left(&core);
+        }
+    });
+    if started.is_err() {
+        eprintln!("bridge: no thread to watch a caller");
+    }
+}
+
 fn write_line(stream: &link::Stream, value: &impl serde::Serialize) -> io::Result<()> {
     let mut line = serde_json::to_vec(value)?;
     line.push(b'\n');
@@ -310,9 +356,10 @@ fn write_line(stream: &link::Stream, value: &impl serde::Serialize) -> io::Resul
 
 /// The linked tabs on other accounts, labelled with no lock held.
 fn reachable(core: &Core, token: &str) -> Vec<TabEntry> {
-    let tabs: Vec<(TabId, bool)> = {
+    let (tabs, antigravity): (Vec<(TabId, bool)>, bool) = {
         let state = core.state();
-        let Some(home) = state.links.get(token).map(|l| l.home.clone()) else {
+        let link = state.links.get(token);
+        let Some((home, antigravity)) = link.map(|l| (l.home.clone(), l.antigravity)) else {
             return Vec::new();
         };
         let mut tabs: Vec<_> = state
@@ -322,19 +369,38 @@ fn reachable(core: &Core, token: &str) -> Vec<TabEntry> {
             .map(|l| (l.tab, l.busy))
             .collect();
         tabs.sort_unstable();
-        tabs
+        (tabs, antigravity)
     };
     tabs.into_iter()
         .map(|(tab, busy)| TabEntry {
             id: tab.to_string(),
-            label: core.hooks.label(tab).text(),
+            label: core.hooks.label(tab).told(antigravity),
             busy,
         })
         .collect()
 }
 
+/// Takes an Antigravity chat's message out of the popup once the program that sent it is gone.
+fn caller_left(core: &Core, id: u64) {
+    let waiters = {
+        let mut state = core.state();
+        let gone = state.queue.take(id);
+        state.sender_left(gone.into_iter().collect())
+    };
+    if !waiters.is_empty() {
+        core.changed();
+    }
+}
+
 /// Queues the message for the popup and waits, as long as it takes, for the user's decision.
-fn send(core: &Core, from: TabId, token: &str, call: String, to: &str, message: String) -> Outcome {
+fn send(
+    core: &Arc<Core>,
+    by: Caller,
+    call: String,
+    to: &str,
+    message: String,
+    stream: &link::Stream,
+) -> Outcome {
     let refuse = |reason: String| Outcome::Failed { reason };
     if message.trim().is_empty() {
         return refuse("the message is empty.".to_owned());
@@ -359,13 +425,33 @@ fn send(core: &Core, from: TabId, token: &str, call: String, to: &str, message: 
         ));
     };
     let (tx, rx) = mpsc::sync_channel(1);
-    {
+    let (id, gemini) = {
         let mut state = core.state();
+        let Some(from) = state.links.get(by.token).map(|l| l.tab) else {
+            return Outcome::Cancelled;
+        };
         if state.early_cancels.remove(&(from, call.clone())) {
             return Outcome::Cancelled;
         }
-        let Some(sender) = state.links.get(token) else {
+        let Some(sender) = state.links.get(by.token) else {
             return Outcome::Cancelled;
+        };
+        let gemini = if sender.antigravity {
+            // Again under the lock, as the tab can go on or the switch be used while the ask is on its way.
+            if sender.is_left(by.chat) {
+                return Outcome::Cancelled;
+            }
+            if state.silent {
+                return refuse(SILENT.to_owned());
+            }
+            let Some(chat) = by.chat.or(sender.shows.as_deref()) else {
+                return refuse(
+                    "Cerberus doesn't know this chat yet. Try again in a moment.".to_owned(),
+                );
+            };
+            Some(chat.to_owned())
+        } else {
+            None
         };
         // A send can still be on its way when its helper's exit is seen.
         if run_of(&call).is_some_and(|run| sender.ended.iter().any(|r| r == run)) {
@@ -383,10 +469,17 @@ fn send(core: &Core, from: TabId, token: &str, call: String, to: &str, message: 
             ));
         }
         let run = run_of(&call).map(str::to_owned);
-        if let Some(sender) = state.links.get_mut(token) {
+        if let Some(sender) = state.links.get_mut(by.token) {
             sender.sender = run;
         }
-        state.queue.push(from, to, call, message, tx);
+        let from_gemini = gemini.is_some();
+        let id = state.queue.push_by(gemini, (from, to), call, message, tx);
+        (id, from_gemini)
+    };
+    // After it is queued, so a helper already gone is found there.
+    if gemini {
+        let waits = move |state: &State| state.queue.target(id).is_some();
+        watch_caller(core, stream, waits, move |core| caller_left(core, id));
     }
     core.changed();
     rx.recv().unwrap_or_else(|_| Outcome::Failed {

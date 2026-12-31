@@ -109,8 +109,10 @@ fn arm(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> Resu
     let from_pipe = state
         .by_tab(from)
         .and_then(|l| l.hello.as_ref())
-        .and_then(|h| h.pipe.clone())
-        .ok_or("the sending tab has no inbox address")?;
+        .and_then(|h| h.pipe.clone());
+    if from_pipe.is_none() && !state.runs_antigravity(from) {
+        return Err("the sending tab has no inbox address".to_owned());
+    }
     let target = state.by_tab(to).ok_or("the target tab is not linked")?;
     if !target.takes_inbox() {
         return Err("the target tab's inbox is not usable".to_owned());
@@ -135,7 +137,7 @@ fn arm(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> Resu
         listen,
         order: Order::Deliver {
             id,
-            from_pipe: Some(from_pipe),
+            from_pipe,
             from_name: from_name.to_owned(),
             body: body.to_owned(),
         },

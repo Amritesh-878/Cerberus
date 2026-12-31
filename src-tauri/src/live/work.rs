@@ -455,6 +455,7 @@ mod tests {
             at,
             tasks,
             reply: None,
+            chat: None,
         }
     }
 

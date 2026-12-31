@@ -24,6 +24,16 @@ A chat can also follow a tab on another account with two more tools. `wait_for_t
 
 Cerberus shows no popup for these two. Claude Code asks you before it uses them, the same way it asks for any other tool, and if you tell it not to ask again, it won't. The tab that was read shows **Read by** and the other tab's name for a few seconds.
 
+## From Gemini to Claude
+
+Gemini, in an [Antigravity tab](other-programs.md#notes-checklist-services-and-messages-in-an-antigravity-chat), can write to any Claude Code tab that takes messages. The popup is the same and says **Message from Gemini**. You approve, change or reject each message there.
+
+Claude is told that a Gemini chat wrote it, and answers in its own chat as usual. It can't write to Gemini. Instead, Gemini waits until Claude is done and reads the reply, with the same two tools as above.
+
+**What Gemini reads goes to Google.** So it can wait for a Claude chat and read it only after you approved a message from that Gemini chat to that Claude chat. From then on it can read each reply that Claude finishes there, also to something you asked yourself. It never gets a reply from before you approved its latest message.
+
+This ends when either tab goes on to another chat, for example with `/clear`, and when you switch messages off. It isn't saved, so it also ends when you close Cerberus. If you use `/clear` in the Antigravity tab while its message waits for you, the message goes away.
+
 ## Turn it off
 
-Switch off **Messages between accounts** in Settings. Tabs you open after that start without the message tools. They keep their [checklist](panel.md#keep-a-checklist) and can still use your [services](services.md#ask-claude).
+Switch off **Messages between accounts** in Settings. Tabs you open after that start without the message tools. An Antigravity tab that is open already can't write, wait or read from that moment on. They keep their [checklist](panel.md#keep-a-checklist) and can still use your [services](services.md#ask-claude).

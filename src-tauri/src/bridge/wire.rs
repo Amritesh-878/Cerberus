@@ -111,6 +111,7 @@ pub enum Order {
     #[serde(rename_all = "camelCase")]
     Deliver {
         id: u64,
+        /// The sender's inbox; `None` from an Antigravity chat, which has none.
         from_pipe: Option<String>,
         from_name: String,
         body: String,
@@ -148,7 +149,7 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TabEntry {
     pub id: String,
-    /// "account · project / tab".
+    /// "account · project / tab", without the account for an Antigravity chat.
     pub label: String,
     pub busy: bool,
 }
@@ -182,9 +183,24 @@ pub enum Outcome {
     Cancelled,
 }
 
+/// What a message's sender hears of the answer to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// It comes as a message of its own.
+    Comes,
+    /// An Antigravity chat has no inbox, so it looks for the answer itself.
+    Read,
+}
+
 impl Outcome {
     /// The sender's tool result, and whether it reads as an error.
-    pub fn tool_text(&self) -> (String, bool) {
+    pub fn tool_text(&self, answer: Answer) -> (String, bool) {
+        let reads = answer == Answer::Read;
+        let then = if reads {
+            " The answer doesn't come by itself: call wait_for_tab, then read_tab."
+        } else {
+            ""
+        };
         let with_edit = |head: String, edited: &Option<String>| match edited {
             Some(text) => {
                 format!("{head} The user edited it before sending; it now reads:\n{text}")
@@ -194,7 +210,11 @@ impl Outcome {
         match self {
             Self::Delivered { to, edited } => (
                 with_edit(
-                    format!("Delivered to {to}. A reply, if any, arrives as a new message."),
+                    if reads {
+                        format!("Delivered to {to}.{then}")
+                    } else {
+                        format!("Delivered to {to}. A reply, if any, arrives as a new message.")
+                    },
                     edited,
                 ),
                 false,
@@ -202,7 +222,7 @@ impl Outcome {
             Self::Prefilled { to, edited } => (
                 with_edit(
                     format!(
-                        "Approved and placed in the input box of {to}; it is sent when the user presses Enter there."
+                        "Approved and placed in the input box of {to}; it is sent when the user presses Enter there.{then}"
                     ),
                     edited,
                 ),
@@ -211,7 +231,7 @@ impl Outcome {
             Self::Unconfirmed { to, edited } => (
                 with_edit(
                     format!(
-                        "Written to the inbox of {to}, but that tab had not shown it after 5 seconds. It may still arrive there."
+                        "Written to the inbox of {to}, but that tab had not shown it after 5 seconds. It may still arrive there.{then}"
                     ),
                     edited,
                 ),
@@ -261,18 +281,18 @@ mod tests {
             to: to.clone(),
             edited: None,
         }
-        .tool_text();
+        .tool_text(Answer::Comes);
         let (after_edit, _) = Outcome::Delivered {
             to: to.clone(),
             edited: edited.clone(),
         }
-        .tool_text();
+        .tool_text(Answer::Comes);
         let (prefilled, _) = Outcome::Prefilled {
             to: to.clone(),
             edited,
         }
-        .tool_text();
-        let (rejected, is_error) = Outcome::Rejected { to }.tool_text();
+        .tool_text(Answer::Comes);
+        let (rejected, is_error) = Outcome::Rejected { to }.tool_text(Answer::Comes);
 
         assert!(delivered.starts_with("Delivered to Work · Plans / planner."));
         assert!(after_edit.ends_with("it now reads:\nshorter"));
