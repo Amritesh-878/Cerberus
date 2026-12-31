@@ -6,7 +6,7 @@ const MOST_ROWS = 20;
 const GREY = 8;
 
 /** The columns the cursor's pane may start at, outermost first: Antigravity's list of chats can stand to its left, and a draft can hold the same border. */
-function paneStarts(line: IBufferLine, cursor: number): number[] {
+export function paneStarts(line: IBufferLine, cursor: number): number[] {
   const starts = [0];
   for (let x = 0; x <= cursor; x++)
     if (line.getCell(x)?.getChars() === "│") starts.push(x + 2);

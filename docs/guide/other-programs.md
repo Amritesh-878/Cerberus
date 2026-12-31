@@ -16,7 +16,7 @@ You sign in to them inside their own tabs. Cerberus never signs in for you, and 
 | Start a task, and its handoff | Yes | No |
 | Find a chat | By title, or in Antigravity's own search | No |
 | Write to a Claude Code tab and read the answer | Yes | No |
-| Get messages from other tabs | No | No |
+| Get messages from other tabs | Yes | No |
 | A checklist and notes in the panel | Yes | No |
 | Gemini uses the checklist and your services | Yes | No |
 
@@ -53,7 +53,7 @@ The folder is saved in any case, and the chat gets it again each time it starts.
 
 ### Notes, checklist, services and messages in an Antigravity chat
 
-An Antigravity tab has [notes](panel.md#write-notes-for-a-chat) and a [checklist](panel.md#keep-a-checklist) like a Claude Code tab, and Gemini can read and change both. It can also see your project's [services](services.md#ask-claude), start, stop and restart them, and ask you for a new one. It can also [write to your Claude Code tabs](messages.md#from-gemini-to-claude) and read the answers, once you've approved the message.
+An Antigravity tab has [notes](panel.md#write-notes-for-a-chat) and a [checklist](panel.md#keep-a-checklist) like a Claude Code tab, and Gemini can read and change both. It can also see your project's [services](services.md#ask-claude), start, stop and restart them, and ask you for a new one. It can also [write to your Claude Code tabs](messages.md#from-gemini-to-claude) and read the answers, once you've approved the message, and [get messages](messages.md#to-gemini) from Claude and from Gemini in other tabs.
 
 Antigravity asks you before Gemini uses any of this. There are eleven tools, seven of them without messages, and it asks for each one. Choose to always allow a tool, and it stops asking for that one, also after a restart. A chat that is open in another tab at that moment still asks until you restart it. A new service and a message still need your **Approve** in Cerberus each time.
 
@@ -63,7 +63,7 @@ Gemini gets the notes by itself when you resume the chat, after a compaction and
 
 Antigravity doesn't say when it compacts a chat by itself. Cerberus sees it from how full the chat is, so Gemini can do one step before it has the notes again.
 
-For this, Cerberus starts `agy` with a small folder of its own beside yours. Gemini is told that the folder is there, but nothing of yours is in it. It needs Antigravity CLI 1.5.32 or newer. With an older one, and with an `agy` that you type in a shell tab, Gemini can't use the checklist, the services or messages, and **Type into chat** puts the notes in the chat's prompt for you to send.
+For this, Cerberus starts `agy` with a small folder of its own beside yours. Gemini is told that the folder is there, but nothing of yours is in it. It needs Antigravity CLI 1.5.32 or newer. Messages also need one that tells Cerberus which chat is asking. 1.6.6 does, and with one that doesn't, Gemini is told so when it tries. With an older one, and with an `agy` that you type in a shell tab, Gemini can't use the checklist, the services or messages, and **Type into chat** puts the notes in the chat's prompt for you to send.
 
 ### Files and background tasks in an Antigravity chat
 

@@ -8,9 +8,9 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-pub use unix::{Listener, Peer, Stream, connect, finish, name_for};
+pub use unix::{Listener, Peer, Stream, connect, finish, hears, name_for};
 #[cfg(windows)]
-pub use windows::{Listener, Peer, Stream, connect, finish, name_for};
+pub use windows::{Listener, Peer, Stream, connect, finish, hears, name_for};
 
 /// From the OS generator, since tab tokens and pipe names must not be guessable.
 pub fn random_hex(bytes: usize) -> io::Result<String> {
@@ -27,7 +27,10 @@ pub fn new_name() -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
+    use std::time::{Duration, Instant};
 
     use super::*;
 
@@ -51,6 +54,56 @@ mod tests {
         server.join().unwrap();
 
         assert_eq!(answer, "HELLO\n");
+    }
+
+    #[test]
+    fn a_word_is_heard_in_time_and_a_silent_or_closed_end_is_not_waited_for() {
+        let name = new_name().unwrap();
+        let mut listener = Listener::bind(&name).unwrap();
+        let mut heard = |says: &str, closes: bool, wait: Duration| {
+            let mut client = connect(&name).unwrap().unwrap();
+            let stream = listener.accept().unwrap().unwrap();
+            client.write_all(says.as_bytes()).unwrap();
+            let kept = (!closes).then_some(client);
+            let began = Instant::now();
+            let heard = hears(&stream, "took\n", wait);
+            drop(kept);
+            (heard, began.elapsed())
+        };
+        let (long, short) = (Duration::from_secs(20), Duration::from_millis(200));
+
+        // One that says it and ends at once, as a hook's helper does.
+        assert!(heard("took\n", true, long).0);
+        assert!(heard("took\n", false, long).0);
+        assert!(!heard("nope\n", false, long).0);
+        let (word, took) = heard("", true, long);
+        assert!(!word && took < long);
+        let (word, took) = heard("to", false, short);
+        assert!(!word && took >= short && took < long);
+    }
+
+    #[test]
+    fn who_watches_a_request_leaves_the_word_after_the_answer_unread() {
+        let name = new_name().unwrap();
+        let mut listener = Listener::bind(&name).unwrap();
+        for answered in [true, false] {
+            let mut client = connect(&name).unwrap().unwrap();
+            let stream = listener.accept().unwrap().unwrap();
+            let needed = Arc::new(AtomicBool::new(true));
+            let (peer, still) = (Peer::of(&stream).unwrap(), Arc::clone(&needed));
+            let watcher = thread::spawn(move || peer.gone_while(|| still.load(Ordering::SeqCst)));
+            if answered {
+                needed.store(false, Ordering::SeqCst);
+                client.write_all(b"took\n").unwrap();
+                assert!(hears(&stream, "took\n", Duration::from_secs(20)));
+            }
+            drop(client);
+            // A pipe is watched by its program, which here is the test itself.
+            if cfg!(windows) {
+                needed.store(false, Ordering::SeqCst);
+            }
+            watcher.join().unwrap();
+        }
     }
 
     #[test]

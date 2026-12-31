@@ -1,6 +1,8 @@
-//! Whether a message written to a tab's inbox showed up there, and the fallback that types it in.
+//! Whether a message given to a tab's chat showed up there, and the fallback that types it in.
 
 use crate::hidden::{self, Kind};
+use crate::pty::console_keys;
+use crate::saved::TabId;
 
 /// What Claude Code prints when a peer message arrives, with spaces removed.
 const ARRIVED: &str = "Messagefrom@";
@@ -16,22 +18,39 @@ enum Parse {
     StrEscape,
 }
 
-/// Reads a tab's terminal output for the line a peer message prints, across chunk boundaries.
+/// What opens the text an Antigravity chat gets, which `agy` prints as if the user had typed it. The mark is this message's alone, as earlier ones can be drawn again.
+pub fn to_gemini(mark: &str, tab: TabId) -> String {
+    format!("[Cerberus: message {mark} from tab \"{tab}\"")
+}
+
+/// Reads a tab's terminal output for the line an arriving message prints, across chunk boundaries.
 pub struct Sighting {
+    /// With its spaces removed.
+    line: String,
     parse: Parse,
     tail: String,
 }
 
 impl Default for Sighting {
     fn default() -> Self {
-        Self {
-            parse: Parse::Text,
-            tail: String::new(),
-        }
+        Self::of(ARRIVED)
     }
 }
 
 impl Sighting {
+    fn of(line: &str) -> Self {
+        Self {
+            line: line.split_whitespace().collect(),
+            parse: Parse::Text,
+            tail: String::new(),
+        }
+    }
+
+    /// Of the message with this mark in an Antigravity chat.
+    pub fn to_gemini(mark: &str, tab: TabId) -> Self {
+        Self::of(&to_gemini(mark, tab))
+    }
+
     /// True once the arrival line shows; whitespace is dropped, since the terminal may move the cursor instead of printing a space.
     pub fn feed(&mut self, bytes: &[u8]) -> bool {
         for &byte in bytes {
@@ -54,11 +73,11 @@ impl Sighting {
                 (Parse::StrEscape, b'\\') => Parse::Text,
                 (Parse::StrEscape, _) => Parse::Str,
             };
-            if self.tail.ends_with(ARRIVED) {
+            if self.tail.ends_with(&self.line) {
                 return true;
             }
-            if self.tail.len() > 4 * ARRIVED.len() {
-                self.tail.drain(..self.tail.len() - ARRIVED.len());
+            if self.tail.len() > 4 * self.line.len() {
+                self.tail.drain(..self.tail.len() - self.line.len());
             }
         }
         false
@@ -84,6 +103,16 @@ pub fn prefill(text: &str) -> String {
     format!("\x1b[200~{clean}\x1b[201~")
 }
 
+/// The same paste for an `agy`. Windows hands it a character that no key has, such as an arrow or an emoji, as keys held with Alt, which it drops, so there each goes as one whole key.
+pub fn prefill_agy(text: &str) -> String {
+    let paste = prefill(text);
+    if cfg!(windows) {
+        console_keys::whole(&paste)
+    } else {
+        paste
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +124,17 @@ mod tests {
         assert!(!sighting.feed(b"\x1b[38;2;1;2;3m\xe2\x80\xba Message\x1b[1Cfr"));
         assert!(!sighting.feed(b"\x1b]0;title\x07om "));
         assert!(sighting.feed(b"@work-planner: hi"));
+    }
+
+    #[test]
+    fn a_message_to_gemini_is_seen_by_its_own_tab_also_in_a_narrow_window() {
+        let shown = b"\x1b[1m> \x1b[0m[Cerberus: message\r\n  4f2a from tab\r\n  \"4\" (Claude";
+        assert!(Sighting::to_gemini("4f2a", 4).feed(shown));
+        assert!(!Sighting::to_gemini("4f2a", 5).feed(shown));
+        assert!(
+            !Sighting::to_gemini("4f2b", 4).feed(shown),
+            "an earlier one"
+        );
     }
 
     #[test]
@@ -111,5 +151,6 @@ mod tests {
 
         assert_eq!(typed, "\x1b[200~one\ntwo\nthree[201~\nfour\x1b[201~");
         assert!(!typed.contains('\r'));
+        assert!(!prefill_agy("one\rtwo\u{b7}\r").contains('\r'));
     }
 }

@@ -94,8 +94,19 @@ fn codex_searched() -> String {
     searched()
 }
 
+/// What stands between the program and the account in the name that a new tab gets.
+const BEFORE_ACCOUNT: &str = " \u{b7} ";
+
 /// Other AI CLIs a tab can run as a plain program, by id and label.
 const OTHER_CLIS: [(&str, &str); 2] = [("agy", "Antigravity CLI"), ("codex", "Codex CLI")];
+
+/// A tab's name without the account that a default one ends in. Any shell can stand before it and the account can be renamed or gone, so whatever follows the dot goes, unless it is the name of the tab's `task`.
+pub fn without_account<'a>(title: &'a str, task: Option<&str>) -> &'a str {
+    match title.split_once(BEFORE_ACCOUNT) {
+        Some((before, _)) if task != Some(before) => before,
+        _ => title,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -512,6 +523,31 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn a_default_name_loses_its_account_and_the_users_own_name_stays() {
+        for choice in Finder::from_env().choices() {
+            for account in ["Work", "a \u{b7} b", "removed account"] {
+                let title = format!("{} \u{b7} {account}", choice.label);
+                assert_eq!(without_account(&title, None), choice.label);
+            }
+            assert_eq!(without_account(&choice.label, None), choice.label);
+        }
+        for shell in ["ash", "mksh", "/opt/homebrew/bin/bash", "one of tomorrow"] {
+            let title = format!("{shell} \u{b7} Work");
+            assert_eq!(without_account(&title, None), shell);
+            assert_eq!(without_account(&title, Some("TASK-025")), shell);
+        }
+        for own in ["planner", "Work", ""] {
+            assert_eq!(without_account(own, None), own);
+        }
+    }
+
+    #[test]
+    fn a_task_tab_keeps_its_tasks_name() {
+        let title = "TASK-025 \u{b7} Start a task \u{b7} again";
+        assert_eq!(without_account(title, Some("TASK-025")), title);
+    }
 
     #[cfg(windows)]
     const CODEX_DIR: &str = r"C:\Users\u\AppData\Local\Programs\OpenAI\Codex\bin";

@@ -15,6 +15,8 @@ pub struct Pending<T> {
     pub text: String,
     /// The Antigravity chat that wrote it; `None` from a Claude chat or the user.
     pub gemini: Option<String>,
+    /// The Antigravity chat it is for; `None` for a Claude tab.
+    pub to_gemini: Option<String>,
     /// Told the outcome once the user decides.
     pub waiter: T,
 }
@@ -29,6 +31,8 @@ pub struct PendingView {
     pub text: String,
     /// Written by the tab's Antigravity chat, which can read the target's answers once this is approved.
     pub antigravity: bool,
+    /// For an Antigravity chat, so approving it sends its text to Google.
+    pub to_antigravity: bool,
 }
 
 /// The helper run a call id came from: helpers send `<run>:<id>`.
@@ -52,13 +56,13 @@ impl<T> Default for Queue<T> {
 
 impl<T> Queue<T> {
     pub fn push(&mut self, from: TabId, to: TabId, call: String, text: String, waiter: T) -> u64 {
-        self.push_by(None, (from, to), call, text, waiter)
+        self.push_by((None, None), (from, to), call, text, waiter)
     }
 
-    /// The same, for a message that the Antigravity chat `gemini` wrote.
+    /// The same, for a message that an Antigravity chat wrote or is to get.
     pub fn push_by(
         &mut self,
-        gemini: Option<String>,
+        (gemini, to_gemini): (Option<String>, Option<String>),
         (from, to): (TabId, TabId),
         call: String,
         text: String,
@@ -73,6 +77,7 @@ impl<T> Queue<T> {
             call,
             text,
             gemini,
+            to_gemini,
             waiter,
         });
         id
@@ -112,9 +117,15 @@ impl<T> Queue<T> {
         self.drop_where(|p| p.from == tab && p.gemini.as_deref().is_some_and(other))
     }
 
-    /// Takes out every message an Antigravity chat wrote.
+    /// Takes out what was for an Antigravity tab's chat before it went on to `now`.
+    pub fn drop_unreached(&mut self, tab: TabId, now: Option<&str>) -> Vec<Pending<T>> {
+        let other = |chat: &str| !now.is_some_and(|now| now.eq_ignore_ascii_case(chat));
+        self.drop_where(|p| p.to == tab && p.to_gemini.as_deref().is_some_and(other))
+    }
+
+    /// Takes out every message an Antigravity chat wrote or was to get.
     pub fn drop_gemini(&mut self) -> Vec<Pending<T>> {
-        self.drop_where(|p| p.gemini.is_some())
+        self.drop_where(|p| p.gemini.is_some() || p.to_gemini.is_some())
     }
 
     /// Takes out every message a tab's earlier helper runs sent, leaving run `run`'s and those sent to it.
@@ -136,6 +147,7 @@ impl<T> Queue<T> {
                 to: p.to,
                 text: p.text.clone(),
                 antigravity: p.gemini.is_some(),
+                to_antigravity: p.to_gemini.is_some(),
             })
             .collect()
     }

@@ -23,7 +23,7 @@ use crate::handover::{
     ContinueError, LAST_LOOK_WAIT, RunningTabs, continue_chat, move_to_folder, reopen_chat,
     take_chat,
 };
-use crate::live::agy::{Fill, Word};
+use crate::live::agy::{AgentState, Fill, Word};
 use crate::live::{HearAgy, Live};
 use crate::programs::{
     AGY_UPDATE, Finder, Kind, PathQuoting, ProgramChoice, kind_of, pick_shell, quoting_of,
@@ -641,7 +641,14 @@ impl agy_chat::Host for TabHost {
 
     fn tell_state(&self, state: TabState) {
         self.doing.state(state);
+        self.app
+            .state::<Bridge>()
+            .agy_works(self.tab, state.mid_turn());
         self.send(state);
+    }
+
+    fn tell_prompt(&self, now: AgentState) {
+        self.app.state::<Bridge>().agy_is(self.tab, now);
     }
 
     fn tell_commands(&self, running: u32) {

@@ -8,10 +8,14 @@ use std::time::{Duration, Instant};
 
 use crate::bridge::adding;
 use crate::bridge::check;
+use crate::bridge::gemini;
 use crate::bridge::inbox;
+use crate::bridge::news::{self, Sent};
 use crate::bridge::peek;
 use crate::bridge::queue::run_of;
-use crate::bridge::wire::{Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry};
+use crate::bridge::wire::{
+    Answer, Ask, AskKind, MOST_LINE, MOST_MESSAGE, Order, Outcome, Reply, TabEntry,
+};
 use crate::bridge::{Core, Hello, State, link};
 use crate::checklist::chat::LEFT;
 use crate::saved::TabId;
@@ -35,13 +39,20 @@ fn antigravity_may(ask: &AskKind) -> bool {
         | AskKind::List
         | AskKind::Send { .. }
         | AskKind::Wait { .. }
-        | AskKind::Read { .. } => true,
-        // They make a tab one that messages reach, and nothing can be delivered to an Antigravity chat yet.
+        | AskKind::Read { .. }
+        | AskKind::Step { .. }
+        | AskKind::Stopping { .. }
+        | AskKind::News => true,
+        // They are about Claude Code's inbox, which an `agy` has none of; its hooks bring its messages.
         AskKind::Listen { .. } | AskKind::Facts { .. } | AskKind::Delivered { .. } => false,
     }
 }
 
 pub(super) const SILENT: &str = "the user has switched off messages in Cerberus's settings.";
+pub(super) const UNKNOWN_CHAT: &str =
+    "Cerberus doesn't know that tab's chat yet. Try again in a moment.";
+/// Without the chat's name a program that another chat left running would write and read as the one on screen.
+const UNNAMED: &str = "this Antigravity doesn't tell Cerberus which chat is asking, so its chats can't use messages. Antigravity 1.6.6 does.";
 
 /// The chat that asks, by its tab's token.
 #[derive(Clone, Copy)]
@@ -154,12 +165,30 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
             cancel(core, tab, call);
             Reply::Ok
         }
+        AskKind::Step {
+            session,
+            moment,
+            first,
+        } if antigravity => {
+            let turn = (session, moment, first);
+            return gemini::step(core, (tab, &ask.token), &stream, turn);
+        }
+        AskKind::Stopping { session } if antigravity => Reply::Stopping {
+            goes_on: gemini::stopping(core, &ask.token, &session),
+        },
+        AskKind::Step { .. } | AskKind::Stopping { .. } => Reply::Refused {
+            reason: "only an Antigravity chat asks that".to_owned(),
+        },
+        AskKind::News => return news::answer(core, by, &stream),
         // The helper leaves these tools out, but anything the chat starts has the token too.
         _ if !messages => Reply::Refused {
             reason: "messages between accounts are off in this tab".to_owned(),
         },
         _ if silent => Reply::Refused {
             reason: SILENT.to_owned(),
+        },
+        _ if antigravity && by.chat.is_none() => Reply::Refused {
+            reason: UNNAMED.to_owned(),
         },
         AskKind::Listen {
             messaging,
@@ -181,9 +210,12 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         AskKind::List => Reply::Tabs {
             tabs: reachable(core, &ask.token),
         },
-        AskKind::Send { call, to, message } => Reply::Outcome {
-            outcome: send(core, by, call, &to, message, &stream),
-        },
+        AskKind::Send { call, to, message } => {
+            // Decided before the send, since the target can close while the user reads.
+            let answer = answer_to(core, antigravity, &to);
+            let sent = send(core, by, call, &to, message, &stream);
+            return news::sent(core, &stream, sent, answer);
+        }
         AskKind::Wait { to, timeout_s } => {
             let (text, error) = peek::wait(core, by, &to, timeout_s);
             Reply::Told { text, error }
@@ -346,7 +378,7 @@ pub(super) fn watch_caller(
     }
 }
 
-fn write_line(stream: &link::Stream, value: &impl serde::Serialize) -> io::Result<()> {
+pub(super) fn write_line(stream: &link::Stream, value: &impl serde::Serialize) -> io::Result<()> {
     let mut line = serde_json::to_vec(value)?;
     line.push(b'\n');
     let mut out = stream;
@@ -354,28 +386,46 @@ fn write_line(stream: &link::Stream, value: &impl serde::Serialize) -> io::Resul
     out.flush()
 }
 
-/// The linked tabs on other accounts, labelled with no lock held.
+/// How an answer can come: always as a message, and an Antigravity chat may read a Claude chat's reply too.
+fn answer_to(core: &Core, antigravity: bool, to: &str) -> Answer {
+    let to = to.trim().parse::<TabId>().ok();
+    if antigravity && !to.is_some_and(|to| core.state().runs_antigravity(to)) {
+        Answer::Read
+    } else {
+        Answer::Comes
+    }
+}
+
+/// The Claude tabs on other accounts and the Antigravity tabs, labelled with no lock held.
 fn reachable(core: &Core, token: &str) -> Vec<TabEntry> {
-    let (tabs, antigravity): (Vec<(TabId, bool)>, bool) = {
+    let (tabs, antigravity) = {
         let state = core.state();
-        let link = state.links.get(token);
-        let Some((home, antigravity)) = link.map(|l| (l.home.clone(), l.antigravity)) else {
+        let Some(by) = state.links.get(token) else {
             return Vec::new();
         };
-        let mut tabs: Vec<_> = state
+        let claude = state
             .links
             .values()
-            .filter(|l| l.hello.is_some() && l.home != home)
-            .map(|l| (l.tab, l.busy))
-            .collect();
+            .filter(|l| l.hello.is_some() && l.home != by.home)
+            .map(|l| (l.tab, l.busy, None));
+        let agy = state.links.values().filter(|l| l.antigravity);
+        let mut others: Vec<TabId> = agy.map(|l| l.tab).filter(|&tab| tab != by.tab).collect();
+        others.sort_unstable();
+        others.dedup();
+        let agy = others.into_iter().filter_map(|tab| {
+            let (_, link) = state.gemini(tab)?;
+            Some((tab, link.busy, Some(state.gemini_chat(tab).is_none())))
+        });
+        let mut tabs: Vec<_> = claude.chain(agy).collect();
         tabs.sort_unstable();
-        (tabs, antigravity)
+        (tabs, by.antigravity)
     };
     tabs.into_iter()
-        .map(|(tab, busy)| TabEntry {
+        .map(|(tab, busy, gemini)| TabEntry {
             id: tab.to_string(),
             label: core.hooks.label(tab).told(antigravity),
             busy,
+            new: gemini == Some(true),
         })
         .collect()
 }
@@ -400,8 +450,8 @@ fn send(
     to: &str,
     message: String,
     stream: &link::Stream,
-) -> Outcome {
-    let refuse = |reason: String| Outcome::Failed { reason };
+) -> Sent {
+    let refuse = |reason: String| Sent::from(Outcome::Failed { reason });
     if message.trim().is_empty() {
         return refuse("the message is empty.".to_owned());
     }
@@ -425,29 +475,27 @@ fn send(
         ));
     };
     let (tx, rx) = mpsc::sync_channel(1);
-    let (id, gemini) = {
+    let (id, gemini, writer) = {
         let mut state = core.state();
         let Some(from) = state.links.get(by.token).map(|l| l.tab) else {
-            return Outcome::Cancelled;
+            return Outcome::Cancelled.into();
         };
         if state.early_cancels.remove(&(from, call.clone())) {
-            return Outcome::Cancelled;
+            return Outcome::Cancelled.into();
         }
         let Some(sender) = state.links.get(by.token) else {
-            return Outcome::Cancelled;
+            return Outcome::Cancelled.into();
         };
         let gemini = if sender.antigravity {
             // Again under the lock, as the tab can go on or the switch be used while the ask is on its way.
             if sender.is_left(by.chat) {
-                return Outcome::Cancelled;
+                return Outcome::Cancelled.into();
             }
             if state.silent {
                 return refuse(SILENT.to_owned());
             }
-            let Some(chat) = by.chat.or(sender.shows.as_deref()) else {
-                return refuse(
-                    "Cerberus doesn't know this chat yet. Try again in a moment.".to_owned(),
-                );
+            let Some(chat) = by.chat else {
+                return refuse(UNNAMED.to_owned());
             };
             Some(chat.to_owned())
         } else {
@@ -455,26 +503,45 @@ fn send(
         };
         // A send can still be on its way when its helper's exit is seen.
         if run_of(&call).is_some_and(|run| sender.ended.iter().any(|r| r == run)) {
-            return Outcome::Cancelled;
+            return Outcome::Cancelled.into();
         }
-        let home = sender.home.clone();
-        let Some(target) = state.by_tab(to) else {
-            return refuse(format!(
-                "tab \"{to}\" is not a Claude tab Cerberus can reach. list_tabs shows the tabs you can reach."
-            ));
+        let writer = (from, gemini.clone().or_else(|| sender.shows.clone()));
+        let to_gemini = if state.gemini(to).is_some() {
+            if to == from {
+                return refuse(format!("tab \"{to}\" is this chat's own tab."));
+            }
+            let Some(chat) = state.gemini_chat(to) else {
+                return refuse(format!(
+                    "Gemini in tab \"{to}\" can't get messages yet: the user has to write to that chat first, and its answer has to be finished."
+                ));
+            };
+            Some(chat.to_owned())
+        } else {
+            let Some(target) = state.by_tab(to) else {
+                return refuse(format!(
+                    "tab \"{to}\" is not one Cerberus can reach. list_tabs shows the tabs you can reach."
+                ));
+            };
+            if sender.home == target.home {
+                return refuse(format!(
+                    "tab \"{to}\" is on this chat's own account; use SendMessage for chats on the same account."
+                ));
+            }
+            // Approving it lets Gemini read that chat's answers, so it has to be known which chat that is.
+            if gemini.is_some() && target.shows.is_none() {
+                return refuse(UNKNOWN_CHAT.to_owned());
+            }
+            None
         };
-        if home == target.home {
-            return refuse(format!(
-                "tab \"{to}\" is on this chat's own account; use SendMessage for chats on the same account."
-            ));
-        }
         let run = run_of(&call).map(str::to_owned);
         if let Some(sender) = state.links.get_mut(by.token) {
             sender.sender = run;
         }
         let from_gemini = gemini.is_some();
-        let id = state.queue.push_by(gemini, (from, to), call, message, tx);
-        (id, from_gemini)
+        let id = state
+            .queue
+            .push_by((gemini, to_gemini), (from, to), call, message, tx);
+        (id, from_gemini, writer)
     };
     // After it is queued, so a helper already gone is found there.
     if gemini {
@@ -482,7 +549,12 @@ fn send(
         watch_caller(core, stream, waits, move |core| caller_left(core, id));
     }
     core.changed();
-    rx.recv().unwrap_or_else(|_| Outcome::Failed {
+    let outcome = rx.recv().unwrap_or_else(|_| Outcome::Failed {
         reason: "Cerberus closed before the user decided.".to_owned(),
-    })
+    });
+    let to = core.hooks.label(to).told(gemini);
+    Sent {
+        outcome,
+        decided: Some((writer, to)),
+    }
 }

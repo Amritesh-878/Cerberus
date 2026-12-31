@@ -346,9 +346,10 @@ export function createHandoffSend(deps: {
           throw error;
         }
       },
-      typeIn: async (number: number): Promise<void> => {
-        await typeIn(number);
+      typeIn: async (number: number): Promise<Decided> => {
+        const decided = await typeIn(number);
         settle(number, true);
+        return decided;
       },
       discard: (number: number): Promise<void> => {
         // Never seen in the planner's chat, so it can be sent again.

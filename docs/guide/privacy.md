@@ -96,10 +96,11 @@ A request that waits for you is kept in memory only.
 
 ## What Gemini learns of your Claude chats
 
-With [messages](messages.md#from-gemini-to-claude) on, Gemini in an Antigravity tab can write to your Claude Code tabs. What it is told goes to Google, and `agy` keeps it in its chat history.
+With [messages](messages.md#from-gemini-to-claude) on, Gemini in an Antigravity tab can write to your Claude Code tabs, and they can write to it. What it is told goes to Google, and `agy` keeps it in its chat history.
 
-- **Without asking you in Cerberus:** the list of your open Claude Code tabs that take messages, in all projects: each one's number, the names of its project and tab, and whether it's busy. The account isn't named. Antigravity asks you first unless you've allowed that tool.
-- **Once you approve a message to a Claude chat:** each reply that this chat finishes after that, when Gemini looks, up to 64 KB of it. That ends when either tab goes on to another chat, when you switch messages off, and when you close Cerberus. Gemini also gets your changes to its message.
+- **Without asking you in Cerberus:** the list of your open Claude Code tabs that take messages, in all projects: each one's number, the names of its project and tab, and whether it's busy. It gets the same of your other Antigravity tabs, and it can wait for one of those and hear when it's done. Accounts aren't named: Cerberus leaves the account out of the name a tab gets by itself. A name you gave a project or a tab goes to Google as you wrote it, but if a tab's name has a ` · ` in it, only the part before that goes. A task's tab keeps its whole name. Antigravity asks you first unless you've allowed the tool.
+- **Once you approve a message to a Claude chat:** the latest reply that this chat has finished since then, whenever Gemini looks, up to 64 KB of it. That ends when either tab goes on to another chat, when you switch messages off, and when you close Cerberus. Gemini also gets your changes to its message.
+- **Once you approve a message to Gemini:** that message, with the tab's number and the names of the project and tab it's from. Cerberus doesn't name the account there.
 - **Never:** what you write in the Claude chat, and what Claude does between its replies, unless a reply repeats it.
 
 Programs that Gemini starts can use the tab's key to Cerberus too, with the same limits.
@@ -114,6 +115,8 @@ Programs that Gemini starts can use the tab's key to Cerberus too, with the same
 Cerberus starts each Claude tab with a small settings file of its own that adds the status line and hooks. Your own status line and hooks keep working beside it.
 
 You can switch off **Live cards** in Settings if you don't want that. Context, usage and written files then stop updating, and Claude Code tabs don't show their chat's name. The settings file then holds only the hooks that give a chat its notes.
+
+In an Antigravity tab, the status line and the hooks still run. Cerberus needs them to resume the chat, show if it's working, and give it its notes and messages. It keeps nothing of them for the cards then.
 
 ## Where it stores things
 

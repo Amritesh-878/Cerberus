@@ -42,6 +42,7 @@ import { attachLinks, type PickedLink } from "./links";
 import { endedScreen } from "./endedScreen";
 import { dropText } from "./fileDrop";
 import { agyInput, isBlankDraft } from "./agyInput";
+import { endsAtCursor } from "./agyPrompt";
 import { PROGRAM_MODES_OFF } from "./programModes";
 import { throttle } from "./throttle";
 import { agyAsksTrust, promptedFolder } from "./trustPrompt";
@@ -174,6 +175,8 @@ export function copySelection(term: Terminal): void {
 /** Sends one local command with Enter; only for `/add-dir`, never a prompt. */
 export interface Sender {
   empty: () => boolean;
+  /** The core typed text into the program by itself, so `empty` is over. */
+  filled: () => void;
   send: (command: string) => void;
   /** Milliseconds since something was last typed into the program, by the user or for them. */
   quiet: () => number;
@@ -181,6 +184,8 @@ export interface Sender {
   entered: () => number;
   /** What Antigravity shows in its input; see `agyInput`. */
   input: () => string | undefined;
+  /** Whether this text ends where the cursor stands. */
+  endsWith: (text: string) => boolean;
   /** Sends keys as they are, which `quiet` doesn't count but `empty` does. */
   keys: (keys: string) => void;
 }
@@ -550,12 +555,16 @@ export function TerminalView(props: {
     });
     const unsend = props.onSender?.({
       empty: () => !typed,
+      filled: () => {
+        typed = true;
+      },
       send: (command) => {
         session?.write(`${asPaste(command)}\r`);
       },
       quiet: () => Date.now() - lastTyped,
       entered: () => lastEnter,
       input: agyDraft,
+      endsWith: (text) => endsAtCursor(term.buffer.active, text),
       keys: (keys) => {
         typed = holdsText(typed, keys, kind);
         session?.write(keys);

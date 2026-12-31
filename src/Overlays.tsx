@@ -374,6 +374,7 @@ export function Overlays(props: { app: AppModel; profiles: Profiles }) {
           // The target, since a typed-in message waits there for Enter.
           tabs().select(to);
         }}
+        onLanded={app().messaging.onLanded}
         held={serviceShown()}
         next={
           <Show when={serviceAsked()} keyed>

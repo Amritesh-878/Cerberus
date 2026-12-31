@@ -97,9 +97,9 @@ fn deliver(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> 
     state.deliveries.remove(&armed.id);
     // Whichever of the tab's links it was set on; its helper may have gone meanwhile.
     for target in state.links.values_mut().filter(|l| l.tab == to) {
-        target.sighting = None;
+        target.sightings.clear();
     }
-    let still = state.links.values().any(|l| l.sighting.is_some());
+    let still = state.links.values().any(|l| !l.sightings.is_empty());
     core.watching.store(still, Ordering::Release);
     result
 }
@@ -128,7 +128,7 @@ fn arm(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> Resu
     state.deliveries.insert(id, (to, written_tx));
     let (seen_tx, seen) = mpsc::sync_channel(1);
     if let Some(target) = state.by_tab_mut(to) {
-        target.sighting = Some((Sighting::default(), seen_tx));
+        target.sightings = vec![(id, Sighting::default(), seen_tx)];
     }
     // Set before the order goes out, so output that arrives at once is still read.
     core.watching.store(true, Ordering::Release);

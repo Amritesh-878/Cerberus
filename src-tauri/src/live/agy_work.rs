@@ -207,6 +207,12 @@ fn called(result: &str) -> Option<String> {
 }
 
 impl Said {
+    /// The chat whose own turn this ends; a subagent's end is not it.
+    pub fn ends_turn_of(&self) -> Option<&str> {
+        let ends = self.by.is_none() && matches!(self.what, What::Stopped { .. });
+        ends.then_some(self.chat.as_str())
+    }
+
     /// Checked in the helper and again on the app's side, since anything holding the token could send a line.
     pub fn checked(self) -> Option<Self> {
         let chat = |id: &String| id_like(id) && is_session_id(id);
@@ -305,6 +311,13 @@ pub mod tests {
             &json!({ "fullyIdle": false, "terminationReason": "NO_TOOL_CALL" }),
         );
         assert_eq!(what(&stop), Some(What::Stopped { idle: false }));
+        let ends = |input: &str| {
+            let said = read(input.as_bytes(), 5).unwrap();
+            said.ends_turn_of().map(str::to_owned)
+        };
+        assert_eq!(ends(&stop).as_deref(), Some(CHAT));
+        assert_eq!(ends(&hook(SUB, "Stop", &json!({}))), None);
+        assert_eq!(ends(&hook(CHAT, "PreInvocation", &json!({}))), None);
         assert_eq!(what(&hook(CHAT, "SessionStart", &json!({}))), None);
     }
 

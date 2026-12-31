@@ -112,7 +112,7 @@ export function handoffCore(
         if (options.decided instanceof Error) throw options.decided;
         return options.decided ?? { how: "rejected" };
       }),
-      ...record("bridge_type_in", () => null),
+      ...record("bridge_type_in", () => ({ how: "prefilled", from: 1, to: 2 })),
       ...record("bridge_discard", () => null),
       agy_update: () => options.agyUpdate ?? null,
       ...record("plugin:dialog|open", () => options.pick ?? null),

@@ -10,6 +10,7 @@ import {
 import type { Account } from "./accounts";
 import { createAddDirQueue } from "./addDirQueue";
 import { createAgyAddDirs } from "./agyAddDir";
+import { answerAgyLooks } from "./agyPrompt";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
@@ -130,6 +131,7 @@ export function createAppModel() {
       tabById(id)?.launch.spec.dirs?.includes(folder) ?? false,
   });
   onCleanup(agyAddDirs.stop);
+  answerAgyLooks(inputs);
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 

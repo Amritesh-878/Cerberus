@@ -1,6 +1,7 @@
 mod accounts;
 mod agy;
 mod agy_chat;
+mod agy_prompt;
 mod agy_turn;
 mod agy_wrapper;
 mod bash;
@@ -127,6 +128,7 @@ pub fn run() {
         .manage(ChatFinder::default())
         .manage(wrapper::Wrapped::default())
         .manage(agy_chat::Shells::default())
+        .manage(agy_prompt::Looks::default())
         .manage(update::Found::default())
         .manage(work::Doings::default())
         .manage(quit::Quit::default())
@@ -297,6 +299,7 @@ pub fn run() {
             messages::bridge_decide,
             messages::bridge_decide_service,
             messages::bridge_discard,
+            agy_prompt::agy_looked,
             messages::bridge_type_in,
             open::launch::open_take,
             findchat::app::chat_find,

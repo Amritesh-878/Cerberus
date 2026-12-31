@@ -2,6 +2,7 @@
 mod batch;
 mod close;
 mod coalesce;
+pub mod console_keys;
 mod flow;
 
 use std::collections::HashMap;
@@ -155,6 +156,8 @@ struct Session {
     program: PathBuf,
     /// Counts what was typed or sent to it, so nothing new began in a shell while this stays.
     typed: AtomicU64,
+    /// Keys were written in the console's own form; see `console_keys`.
+    whole_keys: AtomicBool,
     owner: Option<Owner>,
     chat: Mutex<Chat>,
     started: Instant,
@@ -291,6 +294,7 @@ impl PtyManager {
             #[cfg(windows)]
             program: PathBuf::from(&request.program),
             typed: AtomicU64::new(0),
+            whole_keys: AtomicBool::new(false),
             owner: request.owner.clone(),
             chat: Mutex::new(chat.map_or(Chat::None, |chat| Chat::Runs(chat.clone()))),
             started,
@@ -386,6 +390,15 @@ impl PtyManager {
         }
         let mut writer = lock(&session.writer);
         let writer = writer.as_mut().ok_or(PtyError::NoSession(id))?;
+        // Under the writer's lock, so an Esc right behind such keys is changed too.
+        if cfg!(windows) && console_keys::is_in(data) {
+            session.whole_keys.store(true, Ordering::SeqCst);
+        }
+        let data = if session.whole_keys.load(Ordering::SeqCst) {
+            console_keys::after(data)
+        } else {
+            data
+        };
         writer.write_all(data)?;
         writer.flush()?;
         Ok(())

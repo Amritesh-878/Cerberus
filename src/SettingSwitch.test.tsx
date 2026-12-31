@@ -34,6 +34,16 @@ test("each switch is a short name over a one-line description, and says once whe
   ]);
 });
 
+test("the messages switch says that open Antigravity tabs hear it at once", async () => {
+  const root = await renderApp(() => SAVED);
+  openSettings(root);
+  await settle();
+
+  expect(root.querySelector(".messages-setting")?.textContent).toContain(
+    "after a change. Switching it off stops messages in open Antigravity tabs at once.",
+  );
+});
+
 test("a click anywhere on the row flips the switch", async () => {
   const saves: unknown[] = [];
   const root = await renderApp(() => SAVED, {

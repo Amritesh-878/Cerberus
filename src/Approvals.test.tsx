@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Approvals, type TabName } from "./Approvals";
 import { ARM_MS } from "./arming";
 import { armed, button, click, settle } from "./harness";
-import type { Decided, Decision, PendingMessage } from "./messaging";
+import type { Decided, Decision, Landed, PendingMessage } from "./messaging";
 
 let dispose: (() => void) | undefined;
 
@@ -37,11 +37,13 @@ const message = (id: number, text: string): PendingMessage => ({
   to: 6,
   text,
   antigravity: false,
+  toAntigravity: false,
 });
 
 function show(
   first: PendingMessage[],
   answer: Decided = { how: "delivered", from: 3, to: 6 },
+  instead: Decided | Error = { how: "prefilled", from: 3, to: 6 },
 ) {
   const decisions: [number, Decision][] = [];
   const approved: [number, number][] = [];
@@ -49,6 +51,7 @@ function show(
   const dropped: number[] = [];
   const [pending, setPending] = createSignal(first);
   const [senderGone, setSenderGone] = createSignal<number[]>([]);
+  let land: (landed: Landed) => void = () => undefined;
   const root = document.createElement("div");
   document.body.append(root);
   // The first message is on screen long enough at once; later ones wait for real.
@@ -58,6 +61,10 @@ function show(
       <Approvals
         pending={pending()}
         senderGone={senderGone()}
+        onLanded={(hear) => {
+          land = hear;
+          return () => undefined;
+        }}
         name={(tab) => NAMES[tab] ?? UNKNOWN}
         decide={(id, decision) => {
           decisions.push([id, decision]);
@@ -67,7 +74,9 @@ function show(
         }}
         typeIn={(id) => {
           typed.push(id);
-          return Promise.resolve();
+          return instead instanceof Error
+            ? Promise.reject(instead)
+            : Promise.resolve(instead);
         }}
         discard={(id) => {
           dropped.push(id);
@@ -87,7 +96,18 @@ function show(
       setPending((all) => all.filter((m) => m.id !== id));
     });
   };
-  return { root, decisions, approved, typed, dropped, setPending, senderLeft };
+  return {
+    root,
+    decisions,
+    approved,
+    typed,
+    dropped,
+    setPending,
+    senderLeft,
+    land: (landed: Landed) => {
+      land(landed);
+    },
+  };
 }
 
 function textBox(root: HTMLElement): HTMLTextAreaElement {
@@ -315,6 +335,71 @@ test("an inbox message that hasn't shown is typed in only when asked", async () 
   expect(said).toContain("If the first copy arrives too");
 });
 
+const unshown = { how: "unconfirmed", id: 1, from: 3, to: 6 } as const;
+
+test("an unshown message that can't be typed in any more loses its button, not its doubt", async () => {
+  const { root, land, dropped } = show([message(1, "hi")], unshown);
+  click(root, "Approve");
+  await settle();
+
+  land({ id: 1, decided: { how: "tooLate" } });
+
+  expect(root.querySelector(".approval")?.textContent).toContain(
+    "Given to work · beta / coder but not shown there. It may have arrived, but it can't be typed in any more.",
+  );
+  expect(root.textContent).not.toContain("Type it in instead");
+  // Whoever follows the message hears that the user is done with it.
+  click(root, "Close");
+  await settle();
+  expect(dropped).toEqual([1]);
+  expect(root.querySelector(".approval")).toBeNull();
+});
+
+test("a message that is too late before its approval is answered offers no button", async () => {
+  const { root, land } = show([message(1, "hi")], unshown);
+
+  click(root, "Approve");
+  land({ id: 1, decided: { how: "tooLate" } });
+  await settle();
+
+  expect(root.textContent).toContain("can't be typed in any more");
+  expect(root.textContent).not.toContain("Type it in instead");
+});
+
+test("typing in that is refused says why, and the button stays only while it can be tried again", async () => {
+  const refused = new Error("the target tab is closed.");
+  refused.toString = () => refused.message;
+  const { root, land } = show([message(1, "hi")], unshown, refused);
+  click(root, "Approve");
+  await settle();
+
+  click(root, "Type it in instead");
+  await settle();
+
+  expect(root.querySelector(".error")?.textContent).toBe(
+    "The target tab is closed.",
+  );
+  expect(root.textContent).toContain("Type it in instead");
+  land({ id: 1, decided: { how: "tooLate" } });
+  expect(root.textContent).not.toContain("Type it in instead");
+});
+
+test("one typed in instead that fails says that the first copy may have arrived", async () => {
+  const { root } = show([message(1, "hi")], unshown, {
+    how: "failed",
+    reason: "the target tab is closed.",
+  });
+  click(root, "Approve");
+  await settle();
+
+  click(root, "Type it in instead");
+  await settle();
+
+  expect(root.querySelector(".approval")?.textContent).toContain(
+    "closed. The first copy may have arrived.",
+  );
+});
+
 test("closing an unshown message's notice drops its kept text", async () => {
   const { root, typed, dropped } = show([message(1, "hi")], {
     how: "unconfirmed",
@@ -403,4 +488,124 @@ test("another message in the queue doesn't hold up the one on screen", async () 
   click(root, "Approve");
   await settle();
   expect(decisions).toEqual([[1, { kind: "approve", text: "hi" }]]);
+});
+
+const GEMINI = "Antigravity · beta / coder";
+const toGemini = { ...message(1, "hi"), toAntigravity: true };
+const waiting = (
+  why: "step" | "turn" | "question" | "draft" | "away",
+): Decided => ({
+  how: "waiting",
+  id: 1,
+  from: 3,
+  to: 6,
+  why,
+});
+
+test("a message to Gemini says where its text goes and who presses Enter", () => {
+  const { root } = show([toGemini]);
+
+  const said = root.querySelector(".approval")?.textContent ?? "";
+  expect(said).toContain("Message to Gemini");
+  expect(said).toContain("Antigravity beta / coder");
+  expect(said).toContain("goes to Google");
+  expect(said).toContain("you press Enter there");
+  expect(said).not.toContain("can read this Claude chat");
+});
+
+test("a message Gemini gets with its next step needs nothing, and one typed in later asks for Enter", async () => {
+  const { root, approved, land } = show([toGemini], waiting("step"));
+
+  click(root, "Approve");
+  await settle();
+  expect(approved).toEqual([[3, 6]]);
+  expect(root.querySelector(".approval")).toBeNull();
+
+  land({ id: 1, decided: { how: "prefilled", from: 3, to: 6 } });
+  expect(root.querySelector(".approval")?.textContent).toContain(
+    `Typed into ${GEMINI}. Press Enter there to send.`,
+  );
+});
+
+test("a question holds a message back until it lands", async () => {
+  const { root, land } = show([toGemini], waiting("question"));
+
+  click(root, "Approve");
+  await settle();
+  expect(root.querySelector(".approval")?.textContent).toContain(
+    `Waits until you answer the question in ${GEMINI}.`,
+  );
+
+  land({ id: 1, decided: { how: "delivered", from: 3, to: 6 } });
+  expect(root.querySelector(".approval")).toBeNull();
+});
+
+test.each([
+  [
+    "draft",
+    `Waits until you send or clear the text in the prompt of ${GEMINI}.`,
+  ],
+  ["away", `Waits until the prompt of ${GEMINI} is on screen again.`],
+] as const)(
+  "a prompt that isn't free (%s) holds a message back",
+  async (why, said) => {
+    const { root } = show([toGemini], waiting(why));
+
+    click(root, "Approve");
+    await settle();
+
+    expect(root.querySelector(".approval")?.textContent).toContain(said);
+    expect(root.textContent).not.toContain("Type it in");
+  },
+);
+
+test("a message that ended before its approval was answered says only how", async () => {
+  const { root, land } = show([toGemini], waiting("draft"));
+
+  click(root, "Approve");
+  land({ id: 1, decided: { how: "failed", reason: "the target tab closed" } });
+  await settle();
+  const said = root.querySelector(".approval")?.textContent;
+  expect(said).toContain("Not delivered: the target tab closed");
+});
+
+test("a message that waits for something else now says so, and only while it does", async () => {
+  const { root, land } = show([toGemini], waiting("step"));
+  const said = () => root.querySelector(".approval")?.textContent;
+
+  click(root, "Approve");
+  await settle();
+  expect(said()).toBeUndefined();
+
+  land({ id: 1, decided: waiting("question") });
+  expect(said()).toContain("Waits until you answer the question");
+  land({ id: 1, decided: waiting("draft") });
+  expect(said()).toContain("Waits until you send or clear the text");
+  expect(root.querySelectorAll(".approval")).toHaveLength(1);
+  land({ id: 1, decided: waiting("step") });
+  expect(said()).toBeUndefined();
+
+  land({ id: 1, decided: waiting("away") });
+  click(root, "Close");
+  await settle();
+  land({ id: 1, decided: { how: "prefilled", from: 3, to: 6 } });
+  expect(said()).toContain(`Typed into ${GEMINI}.`);
+});
+
+test("a message to Gemini that is typed in instead can wait for its prompt", async () => {
+  const { root, typed, land } = show([toGemini], unshown, waiting("turn"));
+  const said = () => root.querySelector(".approval")?.textContent;
+  click(root, "Approve");
+  await settle();
+
+  click(root, "Type it in instead");
+  await settle();
+
+  expect(typed).toEqual([1]);
+  expect(said()).toContain(
+    `Will be typed into ${GEMINI} once Gemini has finished.`,
+  );
+  expect(root.textContent).not.toContain("Type it in instead");
+  land({ id: 1, decided: { how: "prefilled", from: 3, to: 6 } });
+  expect(said()).toContain("Press Enter there to send. If the first copy");
 });

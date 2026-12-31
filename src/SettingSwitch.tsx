@@ -7,6 +7,8 @@ export function SettingSwitch(props: {
   description: string;
   /** Set for settings that reach only tabs started after a change. */
   newTabsOnly?: boolean;
+  /** What a change reaches at once all the same, as a sentence. */
+  exceptFor?: string;
   checked: boolean;
   onChange: (on: boolean) => void;
   /** Shown under the row, such as a save error. */
@@ -38,6 +40,7 @@ export function SettingSwitch(props: {
           <Show when={props.newTabsOnly}>
             <span class="setting-description" id={`${id}-new`}>
               Applies to tabs started after a change.
+              <Show when={props.exceptFor}> {props.exceptFor}</Show>
             </span>
           </Show>
         </span>

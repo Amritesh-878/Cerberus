@@ -61,7 +61,7 @@ fn a_request_names_its_tab_and_nothing_is_saved_before_the_click() {
     let asked = world.one_asked();
 
     assert_eq!(asked.tab, 5);
-    assert!(!asked.antigravity && !world.bridge.runs_antigravity(5));
+    assert!(!asked.antigravity && world.bridge.is_gemini(5) != Some(true));
     assert_eq!(asked.draft.command, COMMAND, "shown whole");
     assert!(!asked.draft.start_with_app && asked.draft.restart);
     assert!(!helper.answered_within(Duration::from_millis(300)));
@@ -190,7 +190,7 @@ fn a_request_goes_when_the_tab_leaves_the_antigravity_chat_that_made_it() {
     world.bridge.shows(5, Some("a"));
     helper.call_from(Some("a"), "add_service", &site());
     let asked = world.one_asked();
-    assert!(asked.antigravity && world.bridge.runs_antigravity(5));
+    assert!(asked.antigravity && world.bridge.is_gemini(5) == Some(true));
     world.bridge.shows(5, Some("a"));
     world.bridge.shows(4, Some("b"));
     assert_eq!(world.asked().len(), 1, "still the same chat");
@@ -483,5 +483,6 @@ fn nothing_watches_a_caller_once_its_request_is_decided() {
     while watchers() > before && started.elapsed() < Duration::from_secs(5) {
         thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(watchers(), before, "the helper still runs");
+    // Fewer when a wait for a hello was slow to end.
+    assert!(watchers() <= before, "the helper still runs");
 }
