@@ -631,9 +631,16 @@ impl agy_chat::Host for TabHost {
         // The card starts and ends empty, so neither chat's numbers stand for the other's.
         self.app.state::<Live>().chat_ended(self.tab);
         tell_notes(&self.app, self.tab, &chat, false);
+        let manager = self.app.state::<PtyManager>();
         match chat {
-            HandChat::Started { .. } => self.doing.chat_started(true),
-            HandChat::Ended { .. } => self.doing.chat_ended(),
+            HandChat::Started { .. } => {
+                self.doing.chat_started(true);
+                manager.agy_typed(self.tab, true);
+            }
+            HandChat::Ended { .. } => {
+                self.doing.chat_ended();
+                manager.agy_typed(self.tab, false);
+            }
             HandChat::Kept => {}
         }
         self.send(chat);
