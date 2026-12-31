@@ -341,13 +341,23 @@ fn tell(core: &Core, ends: Ends, own: Option<u64>) -> Option<Decided> {
             let news = earlier(&letter.to_name, &outcome, Answer::Comes);
             core.state().keep_news(&letter.from, news);
         }
+        let mut too_late = false;
         if unseen {
-            core.state().unseen.insert(id, Kept::Gemini(letter));
+            let mut state = core.state();
+            let shows = state.gemini(to).and_then(|(_, link)| link.shows.clone());
+            // The tab can have gone on since, and what was kept for the chat it left was dropped then.
+            too_late = state.silent || !letter.is_for(shows.as_deref());
+            if !too_late {
+                state.unseen.insert(id, Kept::Gemini(letter));
+            }
         }
         if own == Some(id) {
             mine = Some(decided);
         } else {
             core.hooks.landed(id, decided);
+        }
+        if too_late {
+            core.too_late(vec![id]);
         }
     }
     mine

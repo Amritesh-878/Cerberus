@@ -384,13 +384,14 @@ test("typing in that is refused says why, and the button stays only while it can
   expect(root.textContent).not.toContain("Type it in instead");
 });
 
-test("one typed in instead that fails says that the first copy may have arrived", async () => {
-  const { root } = show([message(1, "hi")], unshown, {
+test("one typed in instead that fails says that the first copy may have arrived, and opens no split", async () => {
+  const { root, approved } = show([message(1, "hi")], unshown, {
     how: "failed",
     reason: "the target tab is closed.",
   });
   click(root, "Approve");
   await settle();
+  const before = [...approved];
 
   click(root, "Type it in instead");
   await settle();
@@ -398,6 +399,7 @@ test("one typed in instead that fails says that the first copy may have arrived"
   expect(root.querySelector(".approval")?.textContent).toContain(
     "closed. The first copy may have arrived.",
   );
+  expect(approved).toEqual(before);
 });
 
 test("closing an unshown message's notice drops its kept text", async () => {

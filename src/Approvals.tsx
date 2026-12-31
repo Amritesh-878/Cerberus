@@ -284,7 +284,7 @@ export function Approvals(props: {
       .then(
         (decided) => {
           // Typed in counts as delivered, so it brings the split back if it was closed meanwhile.
-          props.onApproved(target.from, target.to);
+          if ("to" in decided) props.onApproved(target.from, target.to);
           if (decided.how === "waiting") {
             if (ended.delete(id)) return;
             underWay.set(id, where);
