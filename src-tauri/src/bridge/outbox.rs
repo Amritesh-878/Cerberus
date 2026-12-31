@@ -321,13 +321,22 @@ impl<L> Outbox<L> {
         }
     }
 
-    /// What the look found: the messages to type now as one text, or when to look again. No other way takes those, so the caller must type them and `end` them.
-    pub fn looked(&mut self, to: &str, found: Prompt, now: Instant) -> Result<Vec<u64>, Due> {
+    /// What the look at this chat's prompt found: the messages to type now as one text, or when to look again. No other way takes those, so the caller must type them and `end` them.
+    pub fn looked(
+        &mut self,
+        to: &str,
+        (chat, found): (Option<&str>, Prompt),
+        now: Instant,
+    ) -> Result<Vec<u64>, Due> {
         // A turn can have begun during the look.
         let due = self.due(to, now);
         let Some(gate) = self.gates.get_mut(to).filter(|_| due == Due::Look) else {
             return Err(due);
         };
+        // The tab can have gone on to another chat too, whose prompt nobody has looked at.
+        if chat.is_none_or(|chat| gate.shows_another(chat)) {
+            return Err(gate.later(LOOK_AGAIN, now));
+        }
         gate.held = match found {
             Prompt::Empty => None,
             Prompt::Draft => Some(Why::Draft),
@@ -548,7 +557,7 @@ mod tests {
         /// Types what is due now, and says when to look again.
         fn look(&mut self) -> Option<Duration> {
             let due = match self.outbox.due(TAB, self.now) {
-                Due::Look => self.outbox.looked(TAB, self.box_, self.now),
+                Due::Look => self.outbox.looked(TAB, (Some(CHAT), self.box_), self.now),
                 other => Err(other),
             };
             match due {
@@ -607,6 +616,25 @@ mod tests {
         run.is(Idle);
 
         assert_eq!(run.ended(), (vec![vec![1]], vec![]));
+    }
+
+    #[test]
+    fn a_look_at_one_chats_prompt_lets_nothing_be_typed_into_the_next_one() {
+        const NEXT: &str = "chat-b";
+        let mut run = Run::new();
+        run.put(1);
+        assert_eq!(run.outbox.due(TAB, run.now), Due::Look);
+
+        assert_eq!(run.outbox.chat_is(TAB, Some(NEXT)).len(), 1);
+        run.outbox.put(2, (TAB, NEXT), 10, "letter");
+        let stale = (Some(CHAT), Prompt::Empty);
+        let again = run.outbox.looked(TAB, stale, run.now);
+
+        assert_eq!(again, Err(Due::Later(LOOK_AGAIN)));
+        run.now += LOOK_AGAIN;
+        assert_eq!(run.outbox.due(TAB, run.now), Due::Look);
+        let own = (Some(NEXT), Prompt::Empty);
+        assert_eq!(run.outbox.looked(TAB, own, run.now), Ok(vec![2]));
     }
 
     #[test]
@@ -756,7 +784,7 @@ mod tests {
     fn a_second_one_is_not_typed_behind_one_that_is_still_being_drawn() {
         let mut run = Run::new();
         run.put(1);
-        let first = run.outbox.looked(TAB, Prompt::Empty, run.now);
+        let first = run.outbox.looked(TAB, (Some(CHAT), Prompt::Empty), run.now);
         assert_eq!(first, Ok(vec![1]));
         // The prompt still looks empty.
         run.put(2);
@@ -832,7 +860,7 @@ mod tests {
         run.put(1);
         assert_eq!(run.outbox.due(TAB, run.now), Due::Look);
         run.step(true);
-        let found = run.outbox.looked(TAB, Prompt::Empty, run.now);
+        let found = run.outbox.looked(TAB, (Some(CHAT), Prompt::Empty), run.now);
         assert_eq!(found, Err(Due::Nothing));
         assert_eq!(run.ended(), (vec![], vec![1]));
     }

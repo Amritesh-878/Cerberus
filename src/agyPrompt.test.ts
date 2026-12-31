@@ -32,7 +32,12 @@ afterEach(() => {
 });
 
 const senderOf = (its: Partial<Sender>) =>
-  ({ quiet: () => 5_000, endsWith: () => false, ...its }) as Sender;
+  ({
+    quiet: () => 5_000,
+    endsWith: () => false,
+    filled: () => undefined,
+    ...its,
+  }) as Sender;
 
 async function ask(
   its: Partial<Sender> | undefined,
@@ -97,6 +102,16 @@ test.each<[string, Partial<Sender>, string]>([
   ["not at all", { input: () => "" }, "unsure"],
 ])("typed text shows %s", async (_how, sender, found) => {
   expect(await ask(sender, `${HEAD}\nhi`)).toEqual([{ id: 7, found }]);
+});
+
+test("only a message the core typed makes the prompt count as filled", async () => {
+  const filled = vi.fn();
+  const sender = { input: () => "", filled };
+
+  await ask(sender, null);
+  expect(filled).not.toHaveBeenCalled();
+  await ask(sender, "hi");
+  expect(filled).toHaveBeenCalledOnce();
 });
 
 test("a text's end is found at the cursor, also wrapped over many rows", async () => {

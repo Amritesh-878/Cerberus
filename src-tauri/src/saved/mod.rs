@@ -748,11 +748,12 @@ impl Saved {
         let snapshot = lock(&live.snapshot);
         let tree = &snapshot.tree;
         let found = tree.tabs.iter().find(|t| t.id == tab)?;
+        let task = found.handoff.as_ref().map(|h| h.task_id.as_str());
         Some(Place {
             account: found.account,
             program: found.program.clone(),
             named: place_in(tree, found, &found.title),
-            unnamed: place_in(tree, found, without_account(&found.title)),
+            unnamed: place_in(tree, found, without_account(&found.title, task)),
         })
     }
 
@@ -1139,6 +1140,26 @@ pub(crate) mod tests {
             (Some(5), "site / tab 7", "git-bash")
         );
         assert_eq!(saved.place(99), None);
+    }
+
+    #[test]
+    fn a_tab_is_named_without_its_account_but_with_its_task() {
+        let dir = TestDir::new();
+        let saved = Saved::open(&dir.path().join("tree.db"), |_| {});
+        let mut tree = two_projects();
+        "TASK-025 \u{b7} Prices".clone_into(&mut tree.tabs[0].title);
+        tree.tabs[0].handoff = Some(TabHandoff {
+            task_id: "TASK-025".to_owned(),
+            file: "task-025.md".to_owned(),
+            since: 1,
+            state: HandoffState::Working,
+        });
+        "ash \u{b7} Before".clone_into(&mut tree.tabs[1].title);
+        saved.save(tree).unwrap();
+
+        let unnamed = |tab| saved.place(tab).unwrap().unnamed;
+        assert_eq!(unnamed(3), "app / TASK-025 \u{b7} Prices");
+        assert_eq!(unnamed(4), "app / ash");
     }
 
     #[test]

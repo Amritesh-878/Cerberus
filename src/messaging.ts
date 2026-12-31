@@ -66,7 +66,9 @@ export type Decided =
       why: "step" | "turn" | "question" | "draft" | "away" | null;
     }
   | { how: "rejected" }
-  | { how: "failed"; reason: string };
+  | { how: "failed"; reason: string }
+  /** An unconfirmed one can't be typed in any more; it may have arrived all the same. */
+  | { how: "tooLate" };
 
 /** What became of a message that was still on its way when it was approved, or what it waits for now. */
 export interface Landed {

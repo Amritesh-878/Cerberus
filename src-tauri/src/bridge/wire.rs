@@ -205,11 +205,11 @@ pub enum Outcome {
         to: String,
         edited: Option<String>,
     },
-    /// Approved, and not with the Antigravity chat yet.
+    /// Approved, and not with the Antigravity chat yet; `why` is `None` while that is just taking it.
     Waiting {
         to: String,
         edited: Option<String>,
-        why: Why,
+        why: Option<Why>,
     },
     Rejected {
         to: String,
@@ -290,17 +290,18 @@ impl Outcome {
                     format!(
                         "Approved, and {}. You hear what became of it with your next call of one of these tools; a reply arrives as a new message.",
                         match why {
-                            Why::Step => format!("Gemini in {to} gets it with its next step"),
-                            Why::Turn => format!(
+                            None => format!("it is on its way to {to}"),
+                            Some(Why::Step) => format!("Gemini in {to} gets it with its next step"),
+                            Some(Why::Turn) => format!(
                                 "it is typed into the input box of {to} once Gemini's turn is over"
                             ),
-                            Why::Question => format!(
+                            Some(Why::Question) => format!(
                                 "it waits until the user has answered Antigravity's question in {to}"
                             ),
-                            Why::Draft => format!(
+                            Some(Why::Draft) => format!(
                                 "it waits until the user has sent the text that stands in the input box of {to}"
                             ),
-                            Why::Away =>
+                            Some(Why::Away) =>
                                 format!("it waits until the input box of {to} is on screen again"),
                         }
                     ),

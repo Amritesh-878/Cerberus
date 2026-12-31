@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::bridge::{link, wire};
 use crate::live::agy;
@@ -54,6 +54,8 @@ impl Env {
 
 /// Never fails the status line or the hook: a problem only means the app misses this one update.
 pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env) {
+    // Antigravity counts its wait from here, so what comes before the notes are asked for counts too.
+    let began = Instant::now();
     let mode = args.first().map_or(notes::MODE, String::as_str);
     if !MODES.contains(&mode) {
         return;
@@ -77,7 +79,7 @@ pub fn run(args: &[String], stdin: impl Read, mut stdout: impl Write, env: &Env)
             let _ = send(env, Event::AgyWork(said));
         }
         let _ = if mode == agy_notes::MODE {
-            agy_notes::answer(&input, bridge, token, &mut stdout)
+            agy_notes::answer(&input, began, bridge, token, &mut stdout)
         } else {
             let answer = ends.map_or_else(
                 || agy_notes::NOTHING.to_owned(),

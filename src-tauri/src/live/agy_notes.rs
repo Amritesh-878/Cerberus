@@ -68,14 +68,14 @@ fn wanted(input: &[u8]) -> Option<AskKind> {
     })
 }
 
-/// Answers the hook before a call of the model: the chat's notes, and messages from other tabs as if the user had sent them.
+/// Answers the hook, which `began` then, before a call of the model: the chat's notes, and messages from other tabs as if the user had sent them.
 pub fn answer(
     input: &[u8],
+    began: Instant,
     bridge: Option<&str>,
     token: Option<&str>,
     mut out: impl Write,
 ) -> io::Result<()> {
-    let began = Instant::now();
     let ask = || {
         let app = Client {
             name: bridge?.to_owned(),
@@ -90,13 +90,11 @@ pub fn answer(
     let Some((notes, messages, app)) = ask() else {
         return say(&mut out, NOTHING);
     };
-    if !messages.is_empty() && began.elapsed() >= TOO_LATE {
-        return say(&mut out, NOTHING);
+    // The notes go all the same, as Cerberus takes them for told.
+    if messages.is_empty() || began.elapsed() >= TOO_LATE {
+        return say(&mut out, &steps(&notes, &[]));
     }
     say(&mut out, &steps(&notes, &messages))?;
-    if messages.is_empty() {
-        return Ok(());
-    }
     // Only now, so that a helper that ends before leaves them waiting in Cerberus.
     (&app).write_all(TOOK.as_bytes())
 }
@@ -200,7 +198,7 @@ mod tests {
         assert_eq!(ask(r#","rootConversationId":"b-2""#), None);
         assert_eq!(wanted(b"[]"), None);
         let mut out = Vec::new();
-        answer(b"[]", None, None, &mut out).unwrap();
+        answer(b"[]", Instant::now(), None, None, &mut out).unwrap();
         assert_eq!(out, b"{}");
     }
 

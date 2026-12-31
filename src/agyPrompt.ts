@@ -72,6 +72,8 @@ function stands(sender: Sender, typed: string): boolean {
 async function shows(sender: Sender | undefined, typed: string) {
   if (!sender) return false;
   claim(sender, "message", TYPES_MS);
+  // Also when it isn't seen, as it can show late; a line of its own under an empty prompt does no harm.
+  sender.filled();
   try {
     for (let ms = 0; ms < SHOWN_MS; ms += STEP_MS) {
       if (stands(sender, typed)) return true;

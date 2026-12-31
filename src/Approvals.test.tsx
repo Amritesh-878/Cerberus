@@ -43,7 +43,7 @@ const message = (id: number, text: string): PendingMessage => ({
 function show(
   first: PendingMessage[],
   answer: Decided = { how: "delivered", from: 3, to: 6 },
-  instead: Decided = { how: "prefilled", from: 3, to: 6 },
+  instead: Decided | Error = { how: "prefilled", from: 3, to: 6 },
 ) {
   const decisions: [number, Decision][] = [];
   const approved: [number, number][] = [];
@@ -74,7 +74,9 @@ function show(
         }}
         typeIn={(id) => {
           typed.push(id);
-          return Promise.resolve(instead);
+          return instead instanceof Error
+            ? Promise.reject(instead)
+            : Promise.resolve(instead);
         }}
         discard={(id) => {
           dropped.push(id);
@@ -333,6 +335,71 @@ test("an inbox message that hasn't shown is typed in only when asked", async () 
   expect(said).toContain("If the first copy arrives too");
 });
 
+const unshown = { how: "unconfirmed", id: 1, from: 3, to: 6 } as const;
+
+test("an unshown message that can't be typed in any more loses its button, not its doubt", async () => {
+  const { root, land, dropped } = show([message(1, "hi")], unshown);
+  click(root, "Approve");
+  await settle();
+
+  land({ id: 1, decided: { how: "tooLate" } });
+
+  expect(root.querySelector(".approval")?.textContent).toContain(
+    "Given to work · beta / coder but not shown there. It may have arrived, but it can't be typed in any more.",
+  );
+  expect(root.textContent).not.toContain("Type it in instead");
+  // Whoever follows the message hears that the user is done with it.
+  click(root, "Close");
+  await settle();
+  expect(dropped).toEqual([1]);
+  expect(root.querySelector(".approval")).toBeNull();
+});
+
+test("a message that is too late before its approval is answered offers no button", async () => {
+  const { root, land } = show([message(1, "hi")], unshown);
+
+  click(root, "Approve");
+  land({ id: 1, decided: { how: "tooLate" } });
+  await settle();
+
+  expect(root.textContent).toContain("can't be typed in any more");
+  expect(root.textContent).not.toContain("Type it in instead");
+});
+
+test("typing in that is refused says why, and the button stays only while it can be tried again", async () => {
+  const refused = new Error("the target tab is closed.");
+  refused.toString = () => refused.message;
+  const { root, land } = show([message(1, "hi")], unshown, refused);
+  click(root, "Approve");
+  await settle();
+
+  click(root, "Type it in instead");
+  await settle();
+
+  expect(root.querySelector(".error")?.textContent).toBe(
+    "The target tab is closed.",
+  );
+  expect(root.textContent).toContain("Type it in instead");
+  land({ id: 1, decided: { how: "tooLate" } });
+  expect(root.textContent).not.toContain("Type it in instead");
+});
+
+test("one typed in instead that fails says that the first copy may have arrived", async () => {
+  const { root } = show([message(1, "hi")], unshown, {
+    how: "failed",
+    reason: "the target tab is closed.",
+  });
+  click(root, "Approve");
+  await settle();
+
+  click(root, "Type it in instead");
+  await settle();
+
+  expect(root.querySelector(".approval")?.textContent).toContain(
+    "closed. The first copy may have arrived.",
+  );
+});
+
 test("closing an unshown message's notice drops its kept text", async () => {
   const { root, typed, dropped } = show([message(1, "hi")], {
     how: "unconfirmed",
@@ -526,7 +593,6 @@ test("a message that waits for something else now says so, and only while it doe
 });
 
 test("a message to Gemini that is typed in instead can wait for its prompt", async () => {
-  const unshown = { how: "unconfirmed", id: 1, from: 3, to: 6 } as const;
   const { root, typed, land } = show([toGemini], unshown, waiting("turn"));
   const said = () => root.querySelector(".approval")?.textContent;
   click(root, "Approve");

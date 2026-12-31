@@ -1185,6 +1185,8 @@ fn typing_it_in_instead_needs_the_chat_too() {
         result.unwrap_err().to_string().contains("chat has ended"),
         "no clear reason"
     );
+    // It can't be tried again, so the popup's button goes.
+    assert_eq!(*lock(&world.peeks.landed), [(77, Decided::TooLate)]);
 }
 
 #[test]
@@ -1201,6 +1203,10 @@ fn typing_it_in_instead_waits_until_the_chats_question_is_answered() {
     assert_eq!(
         held.unwrap_err().to_string(),
         "Answer the chat's question first."
+    );
+    assert!(
+        lock(&world.peeks.landed).is_empty(),
+        "it can be tried again"
     );
     lock(&world.peeks.asking).clear();
     world.bridge.type_in(77, |_, _| Ok(())).unwrap();

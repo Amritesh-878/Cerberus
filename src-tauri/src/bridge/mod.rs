@@ -243,6 +243,8 @@ pub enum Decided {
     Failed {
         reason: String,
     },
+    /// One that was `Unconfirmed` can't be typed in any more, and whether it arrived is still not known.
+    TooLate,
 }
 
 /// What a tab's `claude` gets so its helper can reach the bridge; the token names the tab.
@@ -273,8 +275,8 @@ struct TabLink {
     busy_at: Option<Instant>,
     /// When a message last landed in its inbox, which starts a turn a moment later.
     delivered_at: Option<Instant>,
-    /// What its output is watched for, and who hears when it shows.
-    sightings: Vec<(Sighting, SyncSender<()>)>,
+    /// What its output is watched for, by the number of the message or delivery, and who hears when it shows.
+    sightings: Vec<(u64, Sighting, SyncSender<()>)>,
     /// Helper runs that are gone, newest last.
     ended: VecDeque<String>,
     /// The helper run that last sent something, which can be before its hello.
@@ -432,6 +434,12 @@ impl State {
         (!self.silent).then_some((by.shown_since, of.shown_since))
     }
 
+    /// Drops the kept messages that can't be typed in any more; the popup is to hear of each.
+    fn drop_kept(&mut self, goes: impl Fn(&Kept) -> bool) -> Vec<u64> {
+        let gone = self.unseen.extract_if(|_, kept| goes(kept));
+        gone.map(|(id, _)| id).collect()
+    }
+
     /// A number that no earlier change had.
     fn next_change(&mut self) -> u64 {
         self.changes += 1;
@@ -522,6 +530,13 @@ impl Core {
         let snapshot = self.state().snapshot();
         self.hooks.changed(snapshot);
     }
+
+    /// Tells the popup of messages it can't have typed in any more.
+    fn too_late(&self, ids: Vec<u64>) {
+        for id in ids {
+            self.hooks.landed(id, Decided::TooLate);
+        }
+    }
 }
 
 /// The clock the live helper stamps a reply with.
@@ -585,7 +600,7 @@ impl Bridge {
     /// The tab's `agy` is on this chat now; `None` for one that another tab has.
     pub fn shows(&self, tab: TabId, chat: Option<&str>) {
         let Some(core) = &self.0 else { return };
-        let (asks, waiters, unreached, letters) = {
+        let (asks, waiters, unreached, letters, kept) = {
             let mut guard = core.state();
             let state = &mut *guard;
             let mut letters = Vec::new();
@@ -596,16 +611,17 @@ impl Bridge {
                     letters.extend(state.outbox.chat_is(token, chat));
                 }
             }
-            state.unseen.retain(|_, kept| match kept {
-                Kept::Gemini(letter) => letter.to != tab || letter.is_for(chat),
-                Kept::Claude { .. } => true,
+            let kept = state.drop_kept(|kept| match kept {
+                Kept::Gemini(letter) => letter.to == tab && !letter.is_for(chat),
+                Kept::Claude { .. } => false,
             });
             state.readers.reader_on(tab, chat);
             let left = state.queue.drop_left(tab, chat);
             let unreached = state.queue.drop_unreached(tab, chat);
             let asks = state.asks.chat_left(tab, chat);
-            (asks, state.sender_left(left), unreached, letters)
+            (asks, state.sender_left(left), unreached, letters, kept)
         };
+        core.too_late(kept);
         if asks || !waiters.is_empty() || !unreached.is_empty() {
             core.changed();
         }
@@ -633,7 +649,7 @@ impl Bridge {
     /// The switch in Settings. A Claude chat keeps the tools it started with; an Antigravity chat stops at once.
     pub fn messages(&self, on: bool) {
         let Some(core) = &self.0 else { return };
-        let (gone, letters) = {
+        let (gone, letters, kept) = {
             let mut state = core.state();
             state.silent = !on;
             if on {
@@ -644,10 +660,10 @@ impl Bridge {
             for link in state.links.values_mut() {
                 link.shown_since = change;
             }
-            let claude = |kept: &mut Kept| matches!(kept, Kept::Claude { .. });
-            state.unseen.retain(|_, kept| claude(kept));
-            (state.queue.drop_gemini(), state.outbox.clear())
+            let kept = state.drop_kept(|kept| matches!(kept, Kept::Gemini(_)));
+            (state.queue.drop_gemini(), state.outbox.clear(), kept)
         };
+        core.too_late(kept);
         gemini::drop_all(core, letters, serve::SILENT, SILENT_TOO_LATE);
         if gone.is_empty() {
             return;
@@ -729,7 +745,7 @@ impl Bridge {
     /// The tab's program ended: its messages, both ways, end with it.
     pub fn closed(&self, token: &str) {
         let Some(core) = &self.0 else { return };
-        let (sent, received, letters) = {
+        let (sent, received, letters, kept) = {
             let mut state = core.state();
             let Some(link) = state.links.remove(token) else {
                 return;
@@ -738,6 +754,7 @@ impl Bridge {
             state.asks.closed(token);
             // The tab runs again already, so only what its old run sent ends here.
             let again = state.links.values().any(|l| l.tab == link.tab);
+            let mut kept = Vec::new();
             let gone = if again {
                 let hello = link.hello.as_ref().map(|h| h.run.clone());
                 let mut runs: Vec<String> = hello.into_iter().chain(link.sender).collect();
@@ -747,13 +764,14 @@ impl Bridge {
                     .collect()
             } else {
                 state.early_cancels.retain(|(tab, _)| *tab != link.tab);
-                state.unseen.retain(|_, kept| kept.to() != link.tab);
+                kept = state.drop_kept(|kept| kept.to() == link.tab);
                 state.queue.drop_tab(link.tab)
             };
             let (sent, received): (Vec<_>, Vec<_>) =
                 gone.into_iter().partition(|p| p.from == link.tab);
-            (state.sender_left(sent), received, letters)
+            (state.sender_left(sent), received, letters, kept)
         };
+        core.too_late(kept);
         for waiter in sent {
             let _ = waiter.try_send(Outcome::Cancelled);
         }
@@ -809,7 +827,7 @@ impl Bridge {
         let Some(link) = state.links.get_mut(token) else {
             return;
         };
-        for (sighting, seen) in &mut link.sightings {
+        for (_, sighting, seen) in &mut link.sightings {
             if sighting.feed(bytes) {
                 let _ = seen.try_send(());
             }
@@ -841,13 +859,16 @@ impl Bridge {
             return Err(BridgeError::Asking);
         }
         let kept = core.state().unseen.remove(&id);
-        match kept.ok_or(BridgeError::NotKept)? {
-            Kept::Claude { from, to, body } => {
-                prefill_into(core, to, &body, type_into).map_err(BridgeError::NotTyped)?;
-                Ok(Decided::Prefilled { from, to })
-            }
+        let typed = match kept.ok_or(BridgeError::NotKept)? {
+            Kept::Claude { from, to, body } => prefill_into(core, to, &body, type_into)
+                .map(|()| Decided::Prefilled { from, to })
+                .map_err(BridgeError::NotTyped),
             Kept::Gemini(letter) => gemini::type_in(core, letter),
+        };
+        if typed.is_err() {
+            core.too_late(vec![id]);
         }
+        typed
     }
 
     /// The user closed the notice, so the text kept for typing it in goes.

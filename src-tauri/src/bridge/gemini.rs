@@ -172,17 +172,10 @@ pub(super) fn type_in(core: &Arc<Core>, letter: Letter) -> Result<Decided, Bridg
     Ok(tell(core, ends, Some(id)).unwrap_or_else(|| waits(core, id, (from, to))))
 }
 
-/// Answers the sender's call although its message still waits; what becomes of it is told with the chat's next call.
+/// Answers the sender's call although its message still waits or is being taken; what becomes of it is told with the chat's next call.
 fn let_go(core: &Arc<Core>, id: u64) {
     let mut state = core.state();
-    let Some(why) = state.outbox.why(id) else {
-        // A way has taken it, so its end is near.
-        if state.outbox.letter(id).is_some() {
-            drop(state);
-            later(core, HOLD, move |core| let_go(core, id));
-        }
-        return;
-    };
+    let why = state.outbox.why(id);
     let Some(letter) = state.outbox.letter_mut(id) else {
         return;
     };
@@ -207,7 +200,7 @@ fn later(core: &Arc<Core>, after: Duration, then: impl FnOnce(&Arc<Core>) + Send
 
 /// Types in what is due once the prompt is free for it, and looks again later when it isn't.
 fn settle(core: &Arc<Core>, token: &str) -> Ends {
-    let (tab, pty) = {
+    let (tab, pty, chat) = {
         let mut state = core.state();
         match state.outbox.due(token, Instant::now()) {
             Due::Nothing => return Vec::new(),
@@ -218,14 +211,15 @@ fn settle(core: &Arc<Core>, token: &str) -> Ends {
             }
             Due::Look => {}
         }
-        let Some((tab, pty)) = state.links.get(token).map(|l| (l.tab, l.pty)) else {
+        let Some(link) = state.links.get(token) else {
             return Vec::new();
         };
-        (tab, pty)
+        (link.tab, link.pty, link.shows.clone())
     };
     let found = core.hooks.prompt_of(tab);
     let (ids, text) = {
         let mut state = core.state();
+        let found = (chat.as_deref(), found);
         match state.outbox.looked(token, found, Instant::now()) {
             Ok(ids) => {
                 let letters = ids.iter().filter_map(|&id| state.outbox.letter(id));
@@ -419,14 +413,15 @@ pub(super) fn step(
         let (mut ids, mut messages, mut shown) = (Vec::new(), Vec::new(), Vec::new());
         for (id, letter) in handed {
             let (seen, shows) = mpsc::sync_channel(1);
-            sightings.push((Sighting::to_gemini(&letter.mark, letter.from.0), seen));
+            sightings.push((id, Sighting::to_gemini(&letter.mark, letter.from.0), seen));
             ids.push(id);
             messages.push(letter.body.clone());
             shown.push((id, shows));
         }
         // Watched before it is handed over, so a tab that shows it at once is still seen.
         if let Some(link) = state.links.get_mut(token).filter(|_| !ids.is_empty()) {
-            link.sightings = sightings;
+            // An earlier step may still look for its own.
+            link.sightings.extend(sightings);
             core.watching.store(true, Ordering::Release);
         }
         (ids, messages, shown)
@@ -437,8 +432,9 @@ pub(super) fn step(
         return link::finish(stream);
     }
     if answered.is_err() || !took(stream) {
+        // First, as the next step can take them once they are given back.
+        unwatch(core, token, &ids);
         let gone = core.state().outbox.given_back(&ids);
-        unwatch(core, token);
         left(core, Vec::new(), gone);
         look(core, token, Duration::ZERO);
         return answered;
@@ -450,7 +446,7 @@ pub(super) fn step(
         shows.recv_timeout(wait).is_ok()
     };
     let shown: Vec<_> = shown.iter().map(|(id, it)| (*id, seen(it))).collect();
-    unwatch(core, token);
+    unwatch(core, token, &ids);
     let ends = {
         let mut state = core.state();
         let end = |(id, seen)| {
@@ -463,10 +459,10 @@ pub(super) fn step(
     Ok(())
 }
 
-fn unwatch(core: &Core, token: &str) {
+fn unwatch(core: &Core, token: &str, ids: &[u64]) {
     let mut state = core.state();
     if let Some(link) = state.links.get_mut(token) {
-        link.sightings.clear();
+        link.sightings.retain(|(id, ..)| !ids.contains(id));
     }
     let still = state.links.values().any(|l| !l.sightings.is_empty());
     core.watching.store(still, Ordering::Release);

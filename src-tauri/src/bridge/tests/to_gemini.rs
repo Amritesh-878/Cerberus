@@ -4,6 +4,8 @@ use super::*;
 use crate::bridge::check::prefill_agy;
 use crate::bridge::mcp::Client;
 use crate::bridge::outbox::Why as Waits;
+use crate::bridge::serve::Caller;
+use crate::bridge::wire::{MOST_LINE, MOST_MESSAGE};
 use crate::checklist::notes::Moment;
 use crate::live::agy::AgentState::{self, Asking, Idle, Working};
 use crate::live::agy_work::tests::{CHAT, SUB, hook};
@@ -53,6 +55,10 @@ impl Agy {
     }
 
     fn run(&self, mode: &str, input: &str) -> String {
+        self.run_on(mode, input.as_bytes())
+    }
+
+    fn run_on(&self, mode: &str, input: impl Read) -> String {
         let var = |name: &str| {
             let found = self.ticket.env.iter().find(|(n, _)| *n == name);
             found.map(|(_, value)| value.clone())
@@ -65,7 +71,7 @@ impl Agy {
             bridge_token: var(TOKEN_VAR),
         };
         let mut out = Vec::new();
-        helper::run(&[mode.to_owned()], input.as_bytes(), &mut out, &env);
+        helper::run(&[mode.to_owned()], input, &mut out, &env);
         String::from_utf8(out).unwrap()
     }
 
@@ -353,6 +359,7 @@ fn nothing_is_typed_in_instead_once_the_chat_or_the_switch_has_changed() {
 
         end(&room);
 
+        assert_eq!(room.landed(), Decided::TooLate, "{what}");
         let refused = room.type_in(id).unwrap_err().to_string();
         assert!(refused.contains("can't be typed in any more"), "{what}");
         thread::sleep(Duration::from_millis(80));
@@ -416,7 +423,7 @@ fn a_program_that_never_says_it_took_a_message_holds_it_only_for_a_moment() {
 }
 
 #[test]
-fn a_helper_that_gets_its_answer_too_late_hands_nothing_on() {
+fn a_helper_that_gets_its_answer_too_late_hands_on_the_notes_alone() {
     let name = link::new_name().unwrap();
     let mut listener = link::Listener::bind(&name).unwrap();
     let slow = thread::spawn(move || {
@@ -427,7 +434,7 @@ fn a_helper_that_gets_its_answer_too_late_hands_nothing_on() {
         thread::sleep(Duration::from_millis(400));
         let messages = vec![HI.to_owned()];
         let reply = Reply::Step {
-            notes: String::new(),
+            notes: "a note".to_owned(),
             messages,
         };
         writeln!(&stream, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
@@ -436,10 +443,88 @@ fn a_helper_that_gets_its_answer_too_late_hands_nothing_on() {
     let input = hook(CHAT, "PreInvocation", &json!({ "invocationNum": 1 }));
     let mut out = Vec::new();
 
-    agy_notes::answer(input.as_bytes(), Some(&name), Some("t"), &mut out).unwrap();
+    agy_notes::answer(
+        input.as_bytes(),
+        Instant::now(),
+        Some(&name),
+        Some("t"),
+        &mut out,
+    )
+    .unwrap();
 
-    assert_eq!(out, b"{}");
+    let steps: Value = serde_json::from_slice(&out).unwrap();
+    let note = json!({ "systemMessage": { "systemMessage": "a note" } });
+    assert_eq!(steps, json!({ "injectSteps": [note] }));
     assert!(!slow.join().unwrap(), "it said that it took them");
+}
+
+/// Input that comes only after a while.
+struct Slow<'a>(&'a [u8]);
+
+impl Read for Slow<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        thread::sleep(Duration::from_millis(400));
+        self.0.read(buf)
+    }
+}
+
+#[test]
+fn a_helper_that_was_slow_before_it_asked_hands_no_message_on() {
+    let mut room = Room::new();
+    room.agy.step();
+    room.is(Working);
+    room.sent();
+    let input = hook(CHAT, "PreInvocation", &json!({ "invocationNum": 1 }));
+
+    let said = room.agy.run_on(agy_notes::MODE, Slow(input.as_bytes()));
+
+    assert!(!said.contains(HI), "{said}");
+    room.world
+        .until(|state| state.outbox.waits_for(&room.agy.ticket.token));
+    assert_eq!(room.agy.step().len(), 1);
+}
+
+#[test]
+fn a_sender_hears_in_time_of_a_message_that_is_just_being_taken() {
+    let mut room = Room::new();
+    room.agy.step();
+    room.is(Working);
+    room.sent();
+    let (_, open) = asks(&room, a_step());
+
+    let (told, refused) = room.told();
+
+    assert!(!refused && told.contains("it is on its way to"), "{told}");
+    drop(open);
+    room.world
+        .until(|state| state.outbox.waits_for(&room.agy.ticket.token));
+    let got = room.agy.step();
+    room.draws(&got[0]);
+    room.lands(&Decided::Delivered { from: 1, to: 5 });
+    assert!(room.list().0.contains("Your earlier message to"));
+}
+
+#[test]
+fn two_steps_in_a_row_each_look_for_their_own_message() {
+    let mut room = Room::new();
+    room.agy.step();
+    room.is(Working);
+    // Too much for one step.
+    for _ in 0..2 {
+        let id = room.send();
+        let text = "x".repeat(MOST_MESSAGE);
+        let approved = Decision::Approve { text };
+        room.world.bridge.decide(id, approved, no_typing).unwrap();
+    }
+    let (first, second) = (room.agy.step(), room.agy.step());
+    assert_eq!((first.len(), second.len()), (1, 1));
+
+    room.draws(&first[0]);
+    room.draws(&second[0]);
+
+    for _ in 0..2 {
+        assert_eq!(room.landed(), Decided::Delivered { from: 1, to: 5 });
+    }
 }
 
 #[test]
@@ -492,6 +577,48 @@ fn a_program_that_names_no_chat_takes_no_news_away() {
     assert!(matches!(reply, Reply::Told { text, .. } if text.is_empty()));
     assert_eq!(core.state().links[&token].news, ["a word"]);
     assert!(!room.list().0.contains("a word"), "nor another chat");
+}
+
+#[test]
+fn news_goes_only_to_the_chat_the_tab_is_on_when_it_is_taken() {
+    let room = Room::new();
+    let token = room.agy.ticket.token.clone();
+    let mut state = room.world.bridge.0.as_ref().unwrap().state();
+    state.keep_news(&(GEMINI, Some(CHAT.to_owned())), "a word".to_owned());
+    let mut take = |chat| {
+        let token = token.as_str();
+        state.take_news(Caller { token, chat }).1
+    };
+
+    // Let in while the tab was still on that chat.
+    assert!(take(Some(OTHER_CHAT)).is_empty());
+    assert_eq!(take(Some(CHAT)), ["a word"]);
+}
+
+#[test]
+fn much_news_comes_in_answers_that_each_fit_a_line() {
+    let room = Room::new();
+    let token = room.world.tabs[&1].ticket.token.as_str();
+    let mut state = room.world.bridge.0.as_ref().unwrap().state();
+    // Each takes twice as much once it is escaped.
+    let words: Vec<_> = (0..16)
+        .map(|n| format!("{n} {}", "\n".repeat(MOST_MESSAGE)))
+        .collect();
+    for word in &words {
+        state.keep_news(&(1, None), word.clone());
+    }
+
+    let mut got = Vec::new();
+    while got.len() < words.len() {
+        let (_, news) = state.take_news(Caller { token, chat: None });
+        assert!(!news.is_empty());
+        let text = news.join("\n");
+        let line = serde_json::to_vec(&Reply::Told { text, error: false }).unwrap();
+        assert!((line.len() as u64) < MOST_LINE, "{}", line.len());
+        got.extend(news);
+    }
+
+    assert!(got == words, "all of it, in order");
 }
 
 #[test]

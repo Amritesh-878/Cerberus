@@ -36,6 +36,7 @@ function chat() {
   };
   inputs.bindSender(TAB, {
     empty: () => true,
+    filled: () => undefined,
     send: () => undefined,
     quiet: () => Date.now() - quietSince,
     entered: () => enteredAt,

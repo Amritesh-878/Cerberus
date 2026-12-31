@@ -4,7 +4,7 @@ use std::io;
 use std::time::Duration;
 
 use crate::bridge::serve::{Caller, write_line};
-use crate::bridge::wire::{Answer, Outcome, Reply, TOOK};
+use crate::bridge::wire::{Answer, MOST_LINE, Outcome, Reply, TOOK};
 use crate::bridge::{Core, State, link};
 use crate::live::agy_notes::HOOK_WAIT_S;
 use crate::saved::TabId;
@@ -15,6 +15,9 @@ const TOOK_WAIT: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(HOOK_WAIT_S as u64 + 2)
 };
+
+/// The most one answer brings, as JSON, so that its line stays well under the pipe's limit; the rest comes with the next call.
+const MOST_NEWS: usize = MOST_LINE as usize / 2;
 
 /// The chat that wrote a message: its tab, and its id where that is known.
 pub(super) type Writer = (TabId, Option<String>);
@@ -62,21 +65,31 @@ impl State {
             }
         }
     }
+
+    /// Takes out what the chat that asks is to hear now, and whose it is.
+    pub(super) fn take_news(&mut self, by: Caller) -> (Writer, Vec<String>) {
+        // Any program its chat started could ask, so without a name it takes nothing away. The chat is compared here again, as the tab can go on while the ask is on its way.
+        let of = self.links.get_mut(by.token);
+        let Some(link) =
+            of.filter(|l| !l.antigravity || (by.chat.is_some() && !l.is_left(by.chat)))
+        else {
+            return ((0, None), Vec::new());
+        };
+        let mut size = 0;
+        let fits = link.news.iter().take_while(|word| {
+            size += serde_json::to_string(word).map_or(0, |json| json.len());
+            size <= MOST_NEWS
+        });
+        // One alone always fits a line.
+        let most = fits.count().max(1).min(link.news.len());
+        let news = link.news.drain(..most).collect();
+        ((link.tab, link.shows.clone()), news)
+    }
 }
 
 /// Answers `AskKind::News`.
 pub(super) fn answer(core: &Core, by: Caller, stream: &link::Stream) -> io::Result<()> {
-    let (writer, news) = {
-        let mut state = core.state();
-        match state.links.get_mut(by.token) {
-            // Any program its chat started could ask, so without a name it takes nothing away.
-            Some(link) if !link.antigravity || by.chat.is_some() => (
-                (link.tab, link.shows.clone()),
-                std::mem::take(&mut link.news),
-            ),
-            _ => ((0, None), Vec::new()),
-        }
-    };
+    let (writer, news) = core.state().take_news(by);
     let told = write_line(
         stream,
         &Reply::Told {

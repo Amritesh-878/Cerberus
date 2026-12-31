@@ -30,13 +30,13 @@ Gemini, in an [Antigravity tab](other-programs.md#notes-checklist-services-and-m
 
 Claude is told that a Gemini chat wrote it, and which tab to answer. Its answer is a message too, so it waits for your approval and then gets [to Gemini](#to-gemini). If Claude only answers in its own chat, Gemini can wait until it's done and read the reply, with the same two tools as above. For that, **Live cards** must have been on in Settings when the Claude tab started. If they were off, switch them on and restart the tab.
 
-**What Gemini reads goes to Google.** So it can wait for a Claude chat and read it only after you approved a message from that Gemini chat to that Claude chat. From then on it can read each reply that Claude finishes there, also to something you asked yourself. It never gets a reply from before you approved its latest message.
+**What Gemini reads goes to Google.** So it can wait for a Claude chat and read it only after you approved a message from that Gemini chat to that Claude chat. From then on it can read the latest reply that Claude has finished there, also to something you asked yourself. It never gets one from before you approved its latest message that was delivered. If a message couldn't be delivered, the permission from before counts again.
 
 This ends when either tab goes on to another chat, for example with `/clear`, and when you switch messages off. It isn't saved, so it also ends when you close Cerberus. If you use `/clear` in the Antigravity tab while its message waits for you, the message goes away.
 
 ## To Gemini
 
-A Claude chat can write to Gemini in an Antigravity tab, and so can Gemini in another one. The popup works the same way, and it says that what you approve goes to Google. Your account names are left out of the text.
+A Claude chat can write to Gemini in an Antigravity tab, and so can Gemini in another one. The popup works the same way, and it says that what you approve goes to Google. The line that Cerberus puts above the message names the tab it's from without your account. The message's own text goes as it is.
 
 Gemini gets messages once it has finished an answer in that tab since the tab started. Before that it has no tools to reply with, so in a new tab, or after a restart, write to it first. A chat that tries earlier is told so.
 
@@ -55,7 +55,7 @@ If what it waits for changes, the note in Cerberus changes too.
 
 Cerberus never presses Enter for you. If Gemini got a message and the tab doesn't show it, you can choose **Type it in instead**. It then goes into the same chat's prompt once that is free, and not into another chat. Clear it if the first copy shows up after all.
 
-If something ends a message on its way, such as `/clear`, `/resume`, a closed tab or messages switched off, you see that it wasn't delivered. The chat that wrote it is told too, with its next call if it isn't waiting any more.
+If something ends a message on its way, such as `/clear`, `/resume`, a closed tab or messages switched off, you see that it wasn't delivered. If Gemini was just taking the message, you see that it may have arrived. The chat that wrote it is told too, with its next call if it isn't waiting any more.
 
 The answer comes back as a message, and it waits for your approval too. Another chat can wait for the tab with `wait_for_tab`, but `read_tab` doesn't work there, because Antigravity doesn't tell Cerberus what Gemini says.
 

@@ -175,6 +175,8 @@ export function copySelection(term: Terminal): void {
 /** Sends one local command with Enter; only for `/add-dir`, never a prompt. */
 export interface Sender {
   empty: () => boolean;
+  /** The core typed text into the program by itself, so `empty` is over. */
+  filled: () => void;
   send: (command: string) => void;
   /** Milliseconds since something was last typed into the program, by the user or for them. */
   quiet: () => number;
@@ -553,6 +555,9 @@ export function TerminalView(props: {
     });
     const unsend = props.onSender?.({
       empty: () => !typed,
+      filled: () => {
+        typed = true;
+      },
       send: (command) => {
         session?.write(`${asPaste(command)}\r`);
       },

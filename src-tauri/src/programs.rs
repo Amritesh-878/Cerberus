@@ -94,33 +94,18 @@ fn codex_searched() -> String {
     searched()
 }
 
-const CLAUDE_LABEL: &str = "Claude Code";
-const POWERSHELL: &str = "PowerShell";
-const GIT_BASH: &str = "Git Bash";
 /// What stands between the program and the account in the name that a new tab gets.
 const BEFORE_ACCOUNT: &str = " \u{b7} ";
 
 /// Other AI CLIs a tab can run as a plain program, by id and label.
 const OTHER_CLIS: [(&str, &str); 2] = [("agy", "Antigravity CLI"), ("codex", "Codex CLI")];
 
-/// A tab's name without the account that a default one ends in, whatever that account is called now or was called when the tab got it. A name the user gave stays as it is.
-pub fn without_account(title: &str) -> &str {
-    let Some((program, _)) = title.split_once(BEFORE_ACCOUNT) else {
-        return title;
-    };
-    let mut others = OTHER_CLIS.iter().map(|(_, label)| *label);
-    let known = [CLAUDE_LABEL, POWERSHELL, GIT_BASH].contains(&program)
-        || others.any(|label| label == program)
-        || is_unix_shell(program);
-    if known { program } else { title }
-}
-
-/// Elsewhere a shell is labelled with its file name, or its path when two share that.
-fn is_unix_shell(label: &str) -> bool {
-    const NAMES: [&str; 11] = [
-        "zsh", "bash", "fish", "sh", "dash", "ksh", "csh", "tcsh", "nu", "pwsh", "xonsh",
-    ];
-    label.starts_with('/') || NAMES.contains(&label)
+/// A tab's name without the account that a default one ends in. Any shell can stand before it and the account can be renamed or gone, so whatever follows the dot goes, unless it is the name of the tab's `task`.
+pub fn without_account<'a>(title: &'a str, task: Option<&str>) -> &'a str {
+    match title.split_once(BEFORE_ACCOUNT) {
+        Some((before, _)) if task != Some(before) => before,
+        _ => title,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,7 +344,7 @@ impl Finder {
         let program = shown(self.find("claude"));
         let claude = ProgramChoice {
             id: "claude".to_owned(),
-            label: CLAUDE_LABEL.to_owned(),
+            label: "Claude Code".to_owned(),
             searched: program.is_none().then(searched),
             program,
             args: Vec::new(),
@@ -397,11 +382,11 @@ impl Finder {
         vec![
             shell(
                 "powershell",
-                POWERSHELL,
+                "PowerShell",
                 self.find("pwsh").or_else(|| self.find("powershell")),
                 &["-NoLogo"],
             ),
-            shell("git-bash", GIT_BASH, self.git_bash(), &["--login", "-i"]),
+            shell("git-bash", "Git Bash", self.git_bash(), &["--login", "-i"]),
         ]
     }
 
@@ -544,17 +529,24 @@ mod tests {
         for choice in Finder::from_env().choices() {
             for account in ["Work", "a \u{b7} b", "removed account"] {
                 let title = format!("{} \u{b7} {account}", choice.label);
-                assert_eq!(without_account(&title), choice.label);
+                assert_eq!(without_account(&title, None), choice.label);
             }
-            assert_eq!(without_account(&choice.label), choice.label);
+            assert_eq!(without_account(&choice.label, None), choice.label);
         }
-        for own in ["planner", "api \u{b7} Work", "Work", ""] {
-            assert_eq!(without_account(own), own);
+        for shell in ["ash", "mksh", "/opt/homebrew/bin/bash", "one of tomorrow"] {
+            let title = format!("{shell} \u{b7} Work");
+            assert_eq!(without_account(&title, None), shell);
+            assert_eq!(without_account(&title, Some("TASK-025")), shell);
         }
-        assert_eq!(
-            without_account("/opt/homebrew/bin/bash \u{b7} Work"),
-            "/opt/homebrew/bin/bash"
-        );
+        for own in ["planner", "Work", ""] {
+            assert_eq!(without_account(own, None), own);
+        }
+    }
+
+    #[test]
+    fn a_task_tab_keeps_its_tasks_name() {
+        let title = "TASK-025 \u{b7} Start a task \u{b7} again";
+        assert_eq!(without_account(title, Some("TASK-025")), title);
     }
 
     #[cfg(windows)]

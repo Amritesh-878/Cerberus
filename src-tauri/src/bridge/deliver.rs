@@ -128,7 +128,7 @@ fn arm(core: &Core, from: TabId, to: TabId, from_name: &str, body: &str) -> Resu
     state.deliveries.insert(id, (to, written_tx));
     let (seen_tx, seen) = mpsc::sync_channel(1);
     if let Some(target) = state.by_tab_mut(to) {
-        target.sightings = vec![(Sighting::default(), seen_tx)];
+        target.sightings = vec![(id, Sighting::default(), seen_tx)];
     }
     // Set before the order goes out, so output that arrives at once is still read.
     core.watching.store(true, Ordering::Release);

@@ -74,6 +74,21 @@ interface Notice {
   id: number;
   text: string;
   typeIn?: { where: string; from: number; to: number };
+  /** It can't be typed in any more. */
+  tooLate?: boolean;
+}
+
+/** What a message typed in instead has to say of its first copy once it ended so. */
+function ofFirst({ how }: Decided): string | undefined {
+  if (how === "prefilled")
+    return "If the first copy arrives too, clear the input box.";
+  return how === "failed" ? "The first copy may have arrived." : undefined;
+}
+
+/** An error of the core as a sentence of its own. */
+function sentence(error: unknown): string {
+  const text = String(error);
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The notice for what became of message `id` to `where`, or `undefined` when there is nothing to do. */
@@ -147,7 +162,18 @@ export function Approvals(props: {
   // Each held after its message left the queue, until the user closes it.
   const [notices, setNotices] = createSignal<Notice[]>([]);
   const notice = () => notices().at(0);
-  const say = (id: number, said: Notice | undefined) => {
+  // Those that can't be typed in any more, which can be told before their approval is answered.
+  const tooLate = new Set<number>();
+  const asOfNow = (notice: Notice): Notice =>
+    notice.typeIn && tooLate.has(notice.id)
+      ? {
+          ...notice,
+          text: `Given to ${notice.typeIn.where} but not shown there. It may have arrived, but it can't be typed in any more.`,
+          tooLate: true,
+        }
+      : notice;
+  const say = (id: number, next: Notice | undefined) => {
+    const said = next && asOfNow(next);
     setNotices((all) => {
       const at = all.findIndex((n) => n.id === id);
       if (at < 0) return said ? [...all, said] : all;
@@ -159,17 +185,21 @@ export function Approvals(props: {
   const ended = new Set<number>();
   // Those typed in instead, whose first copy may arrive too.
   const second = new Set<number>();
-  const ofSecond = (id: number, decided: Decided, said: Notice | undefined) =>
-    said && decided.how === "prefilled" && second.delete(id)
-      ? {
-          ...said,
-          text: `${said.text} If the first copy arrives too, clear the input box.`,
-        }
+  const ofSecond = (id: number, decided: Decided, said: Notice | undefined) => {
+    const first = ofFirst(decided);
+    return said && first && second.delete(id)
+      ? { ...said, text: `${said.text} ${first}` }
       : said;
+  };
   onMount(() => {
     const stop = props.onLanded?.(({ id, decided }) => {
       if (decided.how === "waiting") {
         say(id, noticeOf(id, whereOf(decided), decided, true));
+        return;
+      }
+      if (decided.how === "tooLate") {
+        tooLate.add(id);
+        setNotices((all) => all.map(asOfNow));
         return;
       }
       if (!underWay.has(id)) ended.add(id);
@@ -235,7 +265,7 @@ export function Approvals(props: {
           if (said) say(message.id, said);
         },
         (e: unknown) => {
-          setError(String(e));
+          setError(sentence(e));
         },
       )
       .finally(() => {
@@ -262,7 +292,7 @@ export function Approvals(props: {
           say(id, ofSecond(id, decided, noticeOf(id, where, decided, true)));
         },
         (e: unknown) => {
-          setError(String(e));
+          setError(sentence(e));
         },
       )
       .finally(() => {
@@ -371,7 +401,7 @@ export function Approvals(props: {
             <p class="error">{error()}</p>
           </Show>
           <Actions end>
-            <Show when={said().typeIn}>
+            <Show when={!said().tooLate && said().typeIn}>
               {(target) => (
                 <Button
                   disabled={busy()}
