@@ -133,7 +133,9 @@ export function createAppModel() {
   });
   onCleanup(agyAddDirs.stop);
   answerAgyLooks(inputs);
-  answerCoreTypes(inputs);
+  answerCoreTypes(inputs, (id) => {
+    addDirs.send(id);
+  });
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 

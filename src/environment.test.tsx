@@ -243,6 +243,7 @@ test("/add-dir never sends a message that the core typed into the chat", async (
 
   await emitEvent("core-types", { id: 9, tab: 3 });
   await settle();
+  await emitEvent("core-typed", { tab: 3, typed: true });
   await addFolder(root);
   emit(env.pty.spawned, 0, { state: "idle" });
   await settle();
@@ -254,6 +255,65 @@ test("/add-dir never sends a message that the core typed into the chat", async (
   emit(env.pty.spawned, 0, { state: "idle" });
   await settle();
   expect(env.writes).toEqual(["\r", SENT_PLANS]);
+});
+
+test("an Enter before the core's message is there doesn't let a folder send it", async () => {
+  const env = envCore([PLANS]);
+  const root = await renderApp(() => PROFILES, env.core);
+  await open(root, "planner");
+  await emitEvent("core-types", { id: 9, tab: 3 });
+  await settle();
+
+  typeKey(root, "Enter");
+  await addFolder(root);
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(env.writes, "it can come at any moment").toEqual(["\r"]);
+  await emitEvent("core-typed", { tab: 3, typed: true });
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(env.writes, "it is there").toEqual(["\r"]);
+
+  typeKey(root, "Enter");
+  emit(env.pty.spawned, 0, { state: "working" });
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await settle();
+  expect(env.writes).toEqual(["\r", "\r", SENT_PLANS]);
+});
+
+test("a message the core didn't type after all holds no folder back, but the user's own words do", async () => {
+  const env = envCore([PLANS, BETA]);
+  const root = await renderApp(() => PROFILES, env.core);
+  await open(root, "planner");
+  const notTyped = async (meanwhile?: string) => {
+    await emitEvent("core-types", { id: 9, tab: 3 });
+    await settle();
+    if (meanwhile) typeKey(root, meanwhile);
+    await emitEvent("core-typed", { tab: 3, typed: false });
+    await addFolder(root);
+    emit(env.pty.spawned, 0, { state: "idle" });
+    await settle();
+  };
+
+  await notTyped();
+  expect(env.writes).toEqual([SENT_PLANS]);
+  await notTyped("h");
+  expect(env.writes).toEqual([SENT_PLANS, "h"]);
+});
+
+test("a folder added while the core was about to type goes as soon as it didn't", async () => {
+  const env = envCore([PLANS]);
+  const root = await renderApp(() => PROFILES, env.core);
+  await open(root, "planner");
+  emit(env.pty.spawned, 0, { state: "idle" });
+  await emitEvent("core-types", { id: 9, tab: 3 });
+  await settle();
+  await addFolder(root);
+  expect(env.writes).toEqual([]);
+
+  await emitEvent("core-typed", { tab: 3, typed: false });
+  await settle();
+  expect(env.writes).toEqual([SENT_PLANS]);
 });
 
 test("the core may type only once an /add-dir under way is written", async () => {

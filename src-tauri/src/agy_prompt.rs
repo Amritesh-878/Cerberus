@@ -74,6 +74,18 @@ pub fn may_type(app: &AppHandle, tab: TabId) -> bool {
     ask(app, "core-types", (tab, None), LOOK_WAIT).is_some()
 }
 
+#[derive(Clone, Serialize)]
+struct Typed {
+    tab: TabId,
+    typed: bool,
+}
+
+/// Follows each `may_type`: whether the text is in the chat's input now, or the page needn't wait for it any more.
+pub fn done_typing(app: &AppHandle, tab: TabId, typed: bool) {
+    // Fails only once the window is gone, and then no page can send anything.
+    let _ = app.emit("core-typed", Typed { tab, typed });
+}
+
 /// The page's answer to an `agy-look` or a `core-types`.
 #[tauri::command(async)]
 pub fn agy_looked(looks: State<'_, Looks>, id: u64, found: Prompt) {

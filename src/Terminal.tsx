@@ -177,6 +177,10 @@ export interface Sender {
   empty: () => boolean;
   /** The core typed text into the program by itself, so `empty` is over. */
   filled: () => void;
+  /** The core is about to do so: `empty` is over until `coreTyped`, whatever the user presses. */
+  coreTypes: () => void;
+  /** It is done; `typed` says whether the text is there, until the user sends or clears it. */
+  coreTyped: (typed: boolean) => void;
   send: (command: string) => void;
   /** Once the program has everything sent to it so far. */
   written: () => Promise<void>;
@@ -526,6 +530,14 @@ export function TerminalView(props: {
 
     // Anything typed or pasted since the last Enter or Ctrl+C is still in Claude Code's input, so nothing may be sent over it.
     let typed = false;
+    // The same for what the core puts there, apart, as an Enter before it arrives doesn't send it.
+    let coreComing = 0;
+    let coreText = false;
+    /** After keys to the program, which can also send or clear what the core put there. */
+    const keysSent = (keys: string) => {
+      typed = holdsText(typed, keys, kind);
+      coreText &&= holdsText(true, keys, kind);
+    };
     // Antigravity draws spaces as a cursor move alone, so with the cursor back at the start only this tells them from an empty input.
     let onlySpaces = false;
     const agyDraft = () => {
@@ -556,9 +568,18 @@ export function TerminalView(props: {
       term.focus();
     });
     const unsend = props.onSender?.({
-      empty: () => !typed,
+      empty: () => !typed && !coreText && coreComing === 0,
       filled: () => {
         typed = true;
+      },
+      coreTypes: () => {
+        coreComing++;
+      },
+      coreTyped: (there) => {
+        // The program started again since, so the text went to the one before.
+        if (coreComing === 0) return;
+        coreComing--;
+        coreText ||= there;
       },
       send: (command) => {
         session?.write(`${asPaste(command)}\r`);
@@ -571,7 +592,7 @@ export function TerminalView(props: {
       input: agyDraft,
       endsWith: (text) => endsAtCursor(term.buffer.active, text),
       keys: (keys) => {
-        typed = holdsText(typed, keys, kind);
+        keysSent(keys);
         session?.write(keys);
       },
     });
@@ -587,6 +608,8 @@ export function TerminalView(props: {
           paused = pause;
           if (pause) return;
           typed = false;
+          coreComing = 0;
+          coreText = false;
           onlySpaces = false;
           down = false;
           term.write(PROGRAM_MODES_OFF);
@@ -603,7 +626,7 @@ export function TerminalView(props: {
           if (data === "\r") untrack(() => props.onRestart)?.();
           return;
         }
-        typed = holdsText(typed, data, kind);
+        keysSent(data);
         if (!isReport(data)) {
           // Read before the key moves the cursor, while the spaces still show.
           onlySpaces = movesCursor(data) && isBlankDraft(agyDraft());
