@@ -20,7 +20,7 @@ import {
 import { AccountTag } from "./AccountTag";
 import { Card, PanelTabs, Row } from "./Cards";
 import { ChecklistCard } from "./ChecklistCard";
-import type { Checklists } from "./checklist";
+import type { ChatCard, Checklists } from "./checklist";
 import {
   BranchIcon,
   CloseIcon,
@@ -76,6 +76,8 @@ import { type TabKind, type WorktreeActions, WorktreeList } from "./Worktrees";
 import { Button, IconButton } from "./ui/Button";
 import { Fold } from "./ui/Fold";
 import { Note } from "./ui/Form";
+
+const CHAT_CARDS: readonly ChatCard[] = ["checklist", "notes"];
 
 /** The value once loaded, so a card can show a note while loading or on an error. */
 function loadedValue<T>(loaded: Loaded<T>): T | undefined {
@@ -149,6 +151,7 @@ export function Panel(props: {
     return isAgy() && !props.lists.byHand(tab) ? "Gemini" : undefined;
   };
   const isClaude = () => props.tab?.launch.program === "claude";
+  const chatName = () => (isClaude() ? "Claude" : "Gemini");
   /** The cards that apply to the shown tab, wherever they are. */
   const cards = (): readonly PanelCard[] => [
     "environment",
@@ -167,15 +170,16 @@ export function Panel(props: {
   const listsTab = createMemo(() =>
     props.listed === "yes" ? props.tab?.id : undefined,
   );
-  const dot = () => {
+  const changedOnSession = () => {
     const tab = listsTab();
-    if (tab === undefined) return false;
-    const open = props.lists.items(tab).some((item) => !item.done);
-    const noted = props.lists.notes(tab).text.trim() !== "";
-    return (
-      (open && props.state.tabOf("checklist") === "session") ||
-      (noted && props.state.tabOf("notes") === "session")
+    if (tab === undefined) return undefined;
+    const cards = CHAT_CARDS.filter(
+      (card) =>
+        props.state.tabOf(card) === "session" &&
+        props.lists.changedByChat(tab, card),
     );
+    if (cards.length === 0) return undefined;
+    return `${chatName()} changed the ${cards.join(" and the ")}`;
   };
   const inPanel = {
     shown: split,
@@ -184,6 +188,13 @@ export function Panel(props: {
       !split() ||
       props.state.tabOf(card) === props.state.tab(),
   };
+  createEffect(() => {
+    const tab = listsTab();
+    if (tab === undefined) return;
+    for (const card of CHAT_CARDS)
+      if (inPanel.has(card) && props.lists.changedByChat(tab, card))
+        props.lists.seen(tab, card);
+  });
   const feed = createPanelFeed(
     target,
     () => props.links,
@@ -337,7 +348,7 @@ export function Panel(props: {
           <Show when={split() || isClaude() || isAgy()}>
             <div class="panel-top">
               <Show when={split()}>
-                <PanelTabBar state={props.state} dot={dot()} />
+                <PanelTabBar state={props.state} changed={changedOnSession()} />
               </Show>
               <Show when={isClaude() || isAgy()}>
                 <ContextCard
@@ -473,7 +484,7 @@ export function Panel(props: {
                     tab={tab}
                     lists={props.lists}
                     state={props.state}
-                    program={isClaude() ? "Claude" : "Gemini"}
+                    program={chatName()}
                     canType={props.canType}
                     onType={props.onType}
                   />

@@ -82,7 +82,11 @@ function checklistCore(
   const refused: CheckChange[] = [];
   let refuse: string | undefined;
   let held: Promise<void> | undefined;
-  const tell = async (next: CheckItem[], id = 3) => {
+  const tell = async (
+    next: CheckItem[],
+    id = 3,
+    byChat: "checklist" | "notes" | null = null,
+  ) => {
     if (id === 3) items = next;
     // The page keeps what it is sent, so each event is its own copy, as from the real core.
     await emitEvent("checklist", {
@@ -90,10 +94,11 @@ function checklistCore(
       list: id === 3 ? list : 1,
       items: structuredClone(next),
       notes: id === 3 ? { ...notes } : noted(""),
+      byChat,
     });
   };
   const byClaude = async (next: CheckItem[], id = 3) => {
-    await tell(next, id);
+    await tell(next, id, "checklist");
     await settle();
   };
   return {
@@ -105,14 +110,18 @@ function checklistCore(
     /** Claude rewrites the notes. */
     notesByClaude: async (text: string) => {
       notes = noted(text);
-      await byClaude(items);
+      await tell(items, 3, "notes");
+      await settle();
     },
     /** The tab moves on to another chat, as after `/clear` or `/resume`; `heard: false` is before the page knows. */
     otherChat: async (next: CheckItem[], heard = true, text = "") => {
       list += 1;
       items = next;
       notes = noted(text);
-      if (heard) await byClaude(next);
+      if (heard) {
+        await tell(next);
+        await settle();
+      }
     },
     refuse: (why: string | undefined) => {
       refuse = why;
@@ -1537,36 +1546,115 @@ test("the first word of a tab's core is no change of its empty notes", async () 
   expect(offered(root)).toBeUndefined();
 });
 
-test("with Project open, Session has a dot while the chat has notes or something left to do there", async () => {
-  const core = checklistCore([item(1, "one", true)]);
-  const root = await openList(core);
-  const dot = () => root.querySelector(".panel-dot");
-  click(root, "Project");
-  expect(dot()).toBeNull();
+const sessionTab = (root: HTMLElement) => {
+  const tab = root.querySelector<HTMLElement>('[data-panel-tab="session"]');
+  if (!tab) throw new Error("no Session tab");
+  return tab;
+};
 
-  await core.byClaude([item(1, "one")]);
-  expect(dot()).not.toBeNull();
+/** What the dot on Session says; `undefined` without one. */
+const dotSays = (root: HTMLElement) =>
+  sessionTab(root).querySelector(".panel-dot")?.getAttribute("aria-label") ??
+  undefined;
+
+test("Session has a dot from a change by Claude until it is opened, and none for what was there before", async () => {
+  const core = checklistCore([item(1, "one")], { notes: "- cents" });
+  const root = await openList(core);
+  click(root, "Project");
+  expect(dotSays(root), "open items and notes alone").toBeUndefined();
+  expect(sessionTab(root).title).toBe("What belongs to this chat (Alt+2)");
+
+  await core.byClaude([item(1, "one", true)]);
+  expect(dotSays(root)).toBe("Claude changed the checklist");
+  await core.notesByClaude("- euros");
+  const both = "Claude changed the checklist and the notes";
+  expect(dotSays(root)).toBe(both);
+  expect(sessionTab(root).title).toBe(`${both} (Alt+2)`);
+
+  sessionTab(root).click();
+  expect(dotSays(root)).toBeUndefined();
   await core.byClaude([]);
-  expect(dot()).toBeNull();
-  await core.notesByClaude("- cents");
-  expect(dot()).not.toBeNull();
+  click(root, "Project");
+  expect(dotSays(root), "seen, also what came meanwhile").toBeUndefined();
 });
 
-test("the dot on Session is told where it is pointed at, and goes while Session is open", async () => {
-  const root = await openList(checklistCore([item(1, "one")]));
-  const session = root.querySelector<HTMLElement>('[data-panel-tab="session"]');
-  const dot = () => session?.querySelector(".panel-dot");
-  expect(session?.getAttribute("aria-selected")).toBe("true");
-  expect(dot()).toBeNull();
-  expect(session?.title).toBe("What belongs to this chat (Alt+2)");
-
+test("showing a tab with Session open takes its dot away", async () => {
+  const core = checklistCore([]);
+  const root = await openList(core);
+  await open(root, "coder");
+  await core.byClaude([item(1, "one")]);
   click(root, "Project");
-  const says = "This chat has notes or open items";
-  expect(dot()?.getAttribute("aria-label")).toBe(says);
-  expect(session?.title).toBe(`${says} (Alt+2)`);
+  await open(root, "planner");
+  expect(dotSays(root)).toBe("Claude changed the checklist");
 
-  session?.click();
-  expect(dot()).toBeNull();
+  await open(root, "coder");
+  expect(dotSays(root), "another tab's").toBeUndefined();
+  sessionTab(root).click();
+  await open(root, "planner");
+  click(root, "Project");
+  expect(dotSays(root)).toBeUndefined();
+});
+
+test("the user's own changes set no dot, and neither does another chat or a list that comes back", async () => {
+  const core = checklistCore([item(1, "one")], { notes: "one" });
+  const root = await openNotes(core);
+  await addItem(root, "two");
+  await type(notes(root), "mine");
+  // Saved a moment after the last key, so the core's word on it comes with Project open.
+  click(root, "Project");
+  await saved();
+  expect(core.written).toEqual(["mine"]);
+  expect(dotSays(root)).toBeUndefined();
+
+  await core.byClaude([]);
+  expect(dotSays(root)).toBeDefined();
+  await core.otherChat([item(5, "five")], true, "- pounds");
+  expect(dotSays(root)).toBeUndefined();
+});
+
+test("Claude's rewrite over notes that were still being typed sets the dot, and the words stay", async () => {
+  const core = checklistCore([], { notes: "one" });
+  const root = await openNotes(core);
+  await type(notes(root), "mine");
+  core.refuse("This could not be saved.");
+  click(root, "Project");
+  await settle();
+  await core.notesByClaude("Claude's");
+  expect(dotSays(root)).toBe("Claude changed the notes");
+
+  sessionTab(root).click();
+  await settle();
+  expect(dotSays(root)).toBeUndefined();
+  expect(notes(root).value).toBe("mine");
+  expect(offered(root)).toBe("Claude's");
+});
+
+test("a card that was moved to Project sets no dot on Session", async () => {
+  const core = checklistCore([]);
+  const panel = { ...PROFILES.panel, moved: ["checklist" as const] };
+  const root = await renderApp(() => ({ ...PROFILES, panel }), core.core);
+  await open(root, "planner");
+  click(root, "Project");
+
+  await core.byClaude([item(1, "one")]);
+  expect(dotSays(root)).toBeUndefined();
+  await core.notesByClaude("- cents");
+  expect(dotSays(root)).toBe("Claude changed the notes");
+});
+
+test("Gemini's change is told as Gemini's", async () => {
+  const root = await renderApp(() => PROFILES, checklistCore([]).core);
+  await open(root, "gravity");
+  click(root, "Project");
+  await emitEvent("checklist", {
+    tab: 5,
+    list: 0,
+    items: [item(1, "one")],
+    notes: noted(""),
+    byChat: "checklist",
+  });
+  await settle();
+  expect(dotSays(root)).toBe("Gemini changed the checklist");
 });
 
 test("with checklists off the notes say so too", async () => {

@@ -20,6 +20,8 @@ pub struct World {
     gone: Mutex<HashSet<String>>,
     day: Mutex<Day>,
     told: Mutex<Vec<(TabId, Shown)>>,
+    /// Whose change each of those was.
+    by_chat: Mutex<Vec<Option<ByChat>>>,
 }
 
 impl World {
@@ -54,7 +56,8 @@ impl Host for Arc<World> {
         *self.day.lock().unwrap()
     }
 
-    fn changed(&self, tab: TabId, shown: &Shown) {
+    fn changed(&self, tab: TabId, shown: &Shown, by_chat: Option<ByChat>) {
+        self.by_chat.lock().unwrap().push(by_chat);
         self.told.lock().unwrap().push((tab, shown.clone()));
     }
 }

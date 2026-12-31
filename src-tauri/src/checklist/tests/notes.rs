@@ -485,3 +485,35 @@ fn notes_too_long_for_the_limit_are_refused_and_the_old_ones_stay() {
     assert!(failed && said.contains("Shorten them") && !said.contains("xx"));
     assert_eq!(text(&lists, 3), "short");
 }
+
+#[test]
+fn only_what_the_chat_changed_itself_is_told_as_its_own() {
+    let dir = TestDir::new();
+    let world = World::new();
+    let lists = start(&dir, &saved(&[3]), Arc::clone(&world));
+    let told = || std::mem::take(&mut *world.by_chat.lock().unwrap());
+    lists.follow(3, Some(CHAT));
+    told();
+
+    assert!(!lists.changed_by_chat(3, None, &adds("one")).1);
+    assert!(!lists.notes(3, None, &rewrite("- cents", None)).1);
+    assert_eq!(told(), [Some(ByChat::Checklist), Some(ByChat::Notes)]);
+
+    by_user(&lists, 3, &add("two")).unwrap();
+    write(&lists, 3, "- euros").unwrap();
+    lists.by_hand(3, true);
+    lists.follow(3, Some(OTHER));
+    lists.follow(3, Some(CHAT));
+    assert_eq!(told(), [None; 5]);
+
+    // Nothing is different after either.
+    lists.notes(3, None, &NotesAsk::Read);
+    let tick = Changes {
+        tick: vec![1],
+        ..Changes::default()
+    };
+    assert!(!lists.changed_by_chat(3, None, &tick).1);
+    assert_eq!(told(), [Some(ByChat::Checklist)]);
+    lists.changed_by_chat(3, None, &tick);
+    assert!(told().is_empty());
+}
