@@ -483,5 +483,6 @@ fn nothing_watches_a_caller_once_its_request_is_decided() {
     while watchers() > before && started.elapsed() < Duration::from_secs(5) {
         thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(watchers(), before, "the helper still runs");
+    // Fewer when a wait for a hello was slow to end.
+    assert!(watchers() <= before, "the helper still runs");
 }

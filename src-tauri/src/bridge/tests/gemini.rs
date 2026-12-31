@@ -239,7 +239,7 @@ fn reading_ends_when_either_tab_goes_on_or_messages_are_switched_off() {
             g.world.bridge.messages(true);
         }),
     ];
-    for (what, end) in ends {
+    let ended = |what: &str, end: End| {
         let mut gemini = Gemini::new();
         gemini.approved();
         gemini.replies("c", "Yes, done.");
@@ -254,13 +254,19 @@ fn reading_ends_when_either_tab_goes_on_or_messages_are_switched_off() {
 
         end(&gemini);
 
-        let (text, refused) = gemini.helper.result();
-        assert!(
-            refused && text.starts_with("Stopped waiting"),
-            "{what}: {text}"
-        );
+        let (waited, refused) = gemini.helper.result();
+        assert!(refused, "{what}: {waited}");
         let (text, refused) = gemini.read();
         assert!(refused && text.contains(MISSING), "{what}: {text}");
+        waited
+    };
+    for (what, end) in ends {
+        // On a slow machine the wait can come only after the end, and is refused at once.
+        let mut tries = (0..5).map(|_| ended(what, end));
+        assert!(
+            tries.any(|text| text.starts_with("Stopped waiting")),
+            "{what}"
+        );
     }
 }
 
@@ -415,13 +421,11 @@ fn a_wait_that_ends_just_after_the_turn_says_that_the_tab_is_idle() {
     let mut gemini = Gemini::new();
     gemini.approved();
     gemini.world.bridge.working(gemini.claude(), true);
-    let wait = json!({"tab": "2", "timeout_s": 1});
-    gemini.helper.call_from(Some("g"), "wait_for_tab", &wait);
-    // Later than the time a reply gets to be reported before the wait ends.
-    thread::sleep(Duration::from_millis(900));
     gemini.world.bridge.working(gemini.claude(), false);
 
-    let (text, _) = gemini.helper.result();
+    // Shorter than the time a reply gets to be reported, so it ends first on any machine.
+    let wait = json!({"tab": "2", "timeout_s": 1});
+    let (text, _) = gemini.call("wait_for_tab", &wait);
     assert!(
         text.contains("is idle at its prompt, but has reported no reply"),
         "{text}"

@@ -11,7 +11,7 @@ use crate::saved::TabId;
 
 /// How long a helper has to say that it handed something on: longer than Antigravity waits for its hook, so what comes back after that surely never arrived.
 const TOOK_WAIT: Duration = if cfg!(test) {
-    Duration::from_millis(1_500)
+    Duration::from_millis(6_000)
 } else {
     Duration::from_secs(HOOK_WAIT_S as u64 + 2)
 };

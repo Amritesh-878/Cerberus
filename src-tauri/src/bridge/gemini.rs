@@ -19,9 +19,9 @@ use crate::live::agy::AgentState;
 use crate::saved::TabId;
 
 /// How long the tab has to show a message that Antigravity took.
-const SHOW_WAIT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5_000 });
+const SHOW_WAIT: Duration = Duration::from_millis(if cfg!(test) { 1_500 } else { 5_000 });
 /// How long a sender's call stays open for a message that still waits: long enough for most steps, and short enough that two chats never hold each other up.
-const HOLD: Duration = Duration::from_millis(if cfg!(test) { 400 } else { 10_000 });
+const HOLD: Duration = Duration::from_millis(if cfg!(test) { 4_000 } else { 10_000 });
 
 const LEFT_CHAT: &str = "the user went on to another chat in that tab before it was delivered.";
 

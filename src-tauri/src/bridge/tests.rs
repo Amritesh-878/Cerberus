@@ -792,11 +792,11 @@ fn several_messages_wait_in_order() {
         .collect();
 
     assert_eq!(texts, ["first", "second"]);
-    let mut seen = Vec::new();
-    while let Ok(snapshot) = world.snapshots.try_recv() {
-        seen.push(snapshot.pending.len());
+    // The popup hears of them a moment after they are queued.
+    let mut told = 0;
+    while told < 2 {
+        told = world.snapshots.recv_timeout(WAIT).unwrap().pending.len();
     }
-    assert_eq!(seen.last(), Some(&2));
 }
 
 #[test]
@@ -1025,7 +1025,9 @@ fn a_turn_that_ends_before_the_message_shows_still_counts_as_finished() {
         .call("wait_for_tab", &json!({"tab": "2", "timeout_s": 60}));
 
     assert!(
-        world.helper(1).answered_within(Duration::from_millis(500)),
+        world
+            .helper(1)
+            .answered_within(Duration::from_millis(1_500)),
         "its turn already ended, so it is idle now"
     );
 }

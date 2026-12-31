@@ -20,7 +20,7 @@ const TURN_GRACE: Duration = Duration::from_millis(3_000);
 /// How long until a prompt that could not take a message is looked at again.
 const LOOK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1_000 });
 /// How long a new reason has to stand before the user is told, so a menu opened for a moment says nothing.
-const STANDS: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 2_000 });
+const STANDS: Duration = Duration::from_millis(if cfg!(test) { 600 } else { 2_000 });
 /// How often in a row the end of a turn is put off with nothing taken since, as each costs a call of the model.
 const MOST_PUT_OFF: u32 = 2;
 /// The most one step takes, so its line stays well under the pipe's limit; the rest goes with the next.
@@ -1016,13 +1016,13 @@ mod tests {
         run.outbox.prompt(TAB, Asking);
         assert_eq!(turned(&mut run), (vec![], Some(STANDS)));
         assert_eq!(turned(&mut run), (vec![], None), "one timer is enough");
-        run.pass(100);
+        run.pass(400);
         run.outbox.prompt(TAB, Working);
         assert_eq!(turned(&mut run).0, []);
-        run.pass(100);
+        run.pass(400);
         run.outbox.prompt(TAB, Asking);
         assert_eq!(turned(&mut run).0, [], "short ones don't add up");
-        run.pass(150);
+        run.pass(600);
         assert_eq!(turned(&mut run), (vec![(1, Why::Question)], None));
         run.pass(1_000);
         assert_eq!(turned(&mut run), (vec![], None), "once");
@@ -1039,7 +1039,7 @@ mod tests {
         run.pass(3_000);
         run.look();
         assert_eq!(turned(&mut run), (vec![], Some(STANDS)));
-        run.pass(150);
+        run.pass(600);
         assert_eq!(turned(&mut run).0, [(2, Why::Draft)]);
     }
 

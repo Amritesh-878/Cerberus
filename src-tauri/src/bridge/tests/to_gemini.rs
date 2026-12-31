@@ -8,6 +8,7 @@ use crate::bridge::serve::Caller;
 use crate::bridge::wire::{MOST_LINE, MOST_MESSAGE};
 use crate::checklist::notes::Moment;
 use crate::live::agy::AgentState::{self, Asking, Idle, Working};
+use crate::live::agy_notes::TOO_LATE;
 use crate::live::agy_work::tests::{CHAT, SUB, hook};
 use crate::live::{agy_notes, agy_work};
 
@@ -204,7 +205,7 @@ impl Room {
 
     /// The next word of a message that was still on its way when it was approved.
     fn landed(&self) -> Decided {
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + WAIT;
         while Instant::now() < end {
             if let Some((_, decided)) = lock(&self.world.peeks.landed).pop() {
                 return decided;
@@ -418,7 +419,11 @@ fn a_program_that_never_says_it_took_a_message_holds_it_only_for_a_moment() {
     assert_eq!(got.len(), 1);
     room.draws(&got[0]);
     room.lands(&Decided::Delivered { from: 1, to: 5 });
-    assert!((&open).write_all(b"took\n").is_err(), "too late to say it");
+    let end = Instant::now() + WAIT;
+    while (&open).write_all(b"took\n").is_ok() {
+        assert!(Instant::now() < end, "too late to say it");
+        thread::sleep(Duration::from_millis(10));
+    }
     assert!(room.agy.step().is_empty());
 }
 
@@ -430,8 +435,6 @@ fn a_helper_that_gets_its_answer_too_late_hands_on_the_notes_alone() {
         let stream = listener.accept().unwrap().unwrap();
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).unwrap();
-        // Longer than Antigravity would wait for the hook.
-        thread::sleep(Duration::from_millis(400));
         let messages = vec![HI.to_owned()];
         let reply = Reply::Step {
             notes: "a note".to_owned(),
@@ -445,7 +448,7 @@ fn a_helper_that_gets_its_answer_too_late_hands_on_the_notes_alone() {
 
     agy_notes::answer(
         input.as_bytes(),
-        Instant::now(),
+        Instant::now().checked_sub(TOO_LATE).unwrap(),
         Some(&name),
         Some("t"),
         &mut out,
@@ -458,12 +461,14 @@ fn a_helper_that_gets_its_answer_too_late_hands_on_the_notes_alone() {
     assert!(!slow.join().unwrap(), "it said that it took them");
 }
 
-/// Input that comes only after a while.
+/// Input that comes only when it is too late to hand a message on.
 struct Slow<'a>(&'a [u8]);
 
 impl Read for Slow<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        thread::sleep(Duration::from_millis(400));
+        if !self.0.is_empty() {
+            thread::sleep(TOO_LATE);
+        }
         self.0.read(buf)
     }
 }
@@ -536,6 +541,7 @@ fn what_a_cancelled_call_would_have_said_comes_with_the_next_one() {
     let id = room.world.waiting();
     room.approve(id);
     room.world.helper(1).cancel(call);
+    room.world.until(|state| state.early_cancels.len() == 1);
     room.is(Idle);
     room.lands(&Decided::Prefilled { from: 1, to: 5 });
     room.world
@@ -548,11 +554,18 @@ fn what_a_cancelled_call_would_have_said_comes_with_the_next_one() {
     let call = room.world.helper(1).call("wait_for_tab", &wait);
     thread::sleep(Duration::from_millis(100));
     room.world.helper(1).cancel(call);
-    thread::sleep(Duration::from_millis(100));
+    room.world.until(|state| state.early_cancels.len() == 2);
     room.world.bridge.working(&claude, false);
-    thread::sleep(Duration::from_millis(200));
 
-    let (told, _) = room.list();
+    // The wait that ends gives back what it would have brought a moment later.
+    let mut told = room.list().0;
+    for _ in 0..50 {
+        if told.contains("earlier message") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+        told = room.list().0;
+    }
     assert_eq!(
         told.matches("Your earlier message to A \u{b7} p / t5: Approved and placed")
             .count(),
@@ -727,7 +740,7 @@ fn the_user_is_told_when_a_message_waits_for_something_else() {
     room.is(Asking);
     thread::sleep(Duration::from_millis(30));
     room.is(Working);
-    thread::sleep(Duration::from_millis(400));
+    thread::sleep(Duration::from_millis(900));
     assert!(lock(&room.world.peeks.landed).is_empty());
 
     room.is(Asking);
@@ -736,7 +749,7 @@ fn the_user_is_told_when_a_message_waits_for_something_else() {
     lock(&room.world.peeks.prompt).0 = Prompt::Draft;
     room.is(Idle);
     assert_eq!(room.landed(), waits(Waits::Draft));
-    thread::sleep(Duration::from_millis(300));
+    thread::sleep(Duration::from_millis(900));
     assert!(lock(&room.world.peeks.landed).is_empty(), "once");
 
     lock(&room.world.peeks.prompt).0 = Prompt::Empty;
@@ -1018,15 +1031,16 @@ fn gemini_writes_to_gemini_but_not_to_itself() {
         None,
         None,
     );
-    let mut send = |tab: &str| {
+    let send = |helper: &mut Helper, tab: &str| {
         helper.call_from(
             Some(OTHER_CHAT),
             "send_to_tab",
             &json!({"tab": tab, "message": HI}),
         );
     };
-    send("6");
-    send("5");
+    send(&mut helper, "6");
+    assert!(helper.result().0.contains("own tab"));
+    send(&mut helper, "5");
     let id = room.world.waiting();
     let shown = &room.world.bridge.snapshot().pending[0];
     assert!(shown.to_antigravity && shown.antigravity);
@@ -1034,7 +1048,6 @@ fn gemini_writes_to_gemini_but_not_to_itself() {
     assert_eq!(room.approve(id), Decided::Prefilled { from: 6, to: 5 });
 
     assert!(room.typed()[0].contains("tab \"6\" (Gemini, p / t6), approved"));
-    assert!(helper.result().0.contains("own tab"));
     let (told, _) = helper.result();
     assert!(
         told.contains("A \u{b7} p / t5") && !told.contains("read_tab"),

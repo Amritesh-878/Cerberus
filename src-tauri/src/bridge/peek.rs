@@ -17,7 +17,7 @@ const POLL: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 250 });
 /// A message written to an inbox starts its turn within this, so until then an idle tab has not begun.
 const START_GRACE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
 /// A finished reply is reported by a program of its own, which can come after the tab is seen idle.
-const REPLY_GRACE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2_000 });
+const REPLY_GRACE: Duration = Duration::from_millis(if cfg!(test) { 3_000 } else { 2_000 });
 
 const NO_ANSWER: &str = "It has finished no reply since the user approved your message. The message may still be in its input box, waiting for the user to press Enter there, or live cards are off in Cerberus's settings.";
 

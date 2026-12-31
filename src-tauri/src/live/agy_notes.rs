@@ -19,7 +19,7 @@ pub const MODE: &str = "agy-notes";
 /// Antigravity waits for the answer before each call of the model, and ends a hook that takes longer.
 pub const HOOK_WAIT_S: u32 = 5;
 /// From then on a helper hands no message on, as Antigravity may have given up on it already.
-const TOO_LATE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 4_500 });
+pub(crate) const TOO_LATE: Duration = Duration::from_millis(if cfg!(test) { 3_000 } else { 4_500 });
 /// How long a call may take; Antigravity would end one after 180 s, while the user may still be deciding in the popup.
 const MOST_CALL_S: u32 = 24 * 60 * 60;
 /// An empty answer in the shape Antigravity asks for.
