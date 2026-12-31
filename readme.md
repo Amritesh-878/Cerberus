@@ -15,8 +15,8 @@ It's free and runs on Windows, with macOS and Linux previews.
 
 - **Several accounts at once.** Each tab runs on the account you pick. When one hits its limit, you
   can [move the chat](docs/guide/limits.md#move-a-chat-to-another-account) to another of yours.
-- **Messages between accounts.** A chat can [write to a chat](docs/guide/messages.md) on another
-  account. You read every message before it's sent.
+- **Messages between chats.** A chat can [write to a chat](docs/guide/messages.md) on another account,
+  and Claude and Gemini to each other. You read every message before it's sent.
 - **Plan in one chat, build in another.** [Start a task](docs/guide/tasks.md) opens a coder tab, in
   its own git worktree if you like, and brings its handoff back to the planner.
 - **Find a chat** by [what was said in it](docs/guide/search.md), across every account and folder.
@@ -35,8 +35,8 @@ It's free and runs on Windows, with macOS and Linux previews.
 - **[Antigravity CLI and Codex CLI](docs/guide/other-programs.md)** open in tabs too.
 
 Cerberus never sends a prompt for you: it types, and you press Enter. Three things go to a chat without
-that Enter. A message between accounts goes once you approve it. A folder you add to a running chat goes
-as `/add-dir`, which Claude Code handles itself. And a chat's own notes go along when Claude Code
+that Enter. A message between chats goes once you approve it. A folder you add to a running chat goes
+as `/add-dir`, which Claude Code and Antigravity handle themselves. And a chat's own notes go along when Claude Code
 compacts or resumes the chat, or with your next message after you changed them; they never start a turn.
 
 Cerberus never switches accounts by itself, and it isn't a way to share or pool subscriptions.
