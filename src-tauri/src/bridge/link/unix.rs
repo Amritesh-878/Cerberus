@@ -1,11 +1,15 @@
 use std::fs;
 use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub type Stream = UnixStream;
+
+/// How long until a request that still waits is looked at again, after its program said something out of turn.
+const LOOK_AGAIN: Duration = Duration::from_millis(250);
 
 /// In a folder only this user can enter, short enough for `sun_path`.
 pub fn name_for(id: &str) -> String {
@@ -69,6 +73,24 @@ pub fn finish(_stream: &UnixStream) -> io::Result<()> {
     Ok(())
 }
 
+/// Waits until there is something to read or the other end has closed, `None` for as long as that takes. A timeout of the socket itself is refused on macOS once the other end is gone.
+fn ready(stream: &UnixStream, wait: Option<Duration>) -> io::Result<bool> {
+    let mut asked = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // Rounded up, so that a last part of a millisecond is no busy loop.
+    let wait = wait.map_or(-1, |wait| {
+        i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
+    });
+    // SAFETY: `asked` is one valid pollfd for the length of the call, and `stream` keeps its descriptor open.
+    match unsafe { libc::poll(&raw mut asked, 1, wait) } {
+        -1 => Err(io::Error::last_os_error()),
+        found => Ok(found > 0),
+    }
+}
+
 /// Whether the client says this word within `wait`.
 pub fn hears(mut stream: &UnixStream, word: &str, wait: Duration) -> bool {
     let until = Instant::now() + wait;
@@ -76,11 +98,12 @@ pub fn hears(mut stream: &UnixStream, word: &str, wait: Duration) -> bool {
     let mut read = 0;
     while read < said.len() {
         let left = until.saturating_duration_since(Instant::now());
-        // The timeout of a socket can't be nothing.
-        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-            return false;
-        }
-        match stream.read(&mut said[read..]) {
+        let more = match ready(stream, Some(left)) {
+            Ok(true) => stream.read(&mut said[read..]),
+            Ok(false) => return false,
+            Err(e) => Err(e),
+        };
+        match more {
             Ok(0) => return false,
             Ok(more) => read += more,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -99,9 +122,29 @@ impl Peer {
         stream.try_clone().map(Self)
     }
 
-    /// The same as `gone`: a request's own socket closes once it is answered, so nothing else has to end the wait.
-    pub fn gone_while(self, _needed: impl Fn() -> bool) {
-        self.gone();
+    /// The same as `gone`, but what the other end says stays unread, as the one that answered the request waits for it. Then it ends once the request is no longer `needed`.
+    pub fn gone_while(self, needed: impl Fn() -> bool) {
+        let mut said = 0u8;
+        loop {
+            match ready(&self.0, None) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => return,
+                Ok(_) => {}
+            }
+            // SAFETY: the buffer is one valid byte, and the descriptor is open as long as `self`.
+            let more = unsafe {
+                libc::recv(
+                    self.0.as_raw_fd(),
+                    (&raw mut said).cast(),
+                    1,
+                    libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                )
+            };
+            if more == 0 || !needed() {
+                return;
+            }
+            std::thread::sleep(LOOK_AGAIN);
+        }
     }
 
     /// Blocks until the other end has closed, as it does when its process exits.

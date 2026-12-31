@@ -27,6 +27,8 @@ pub fn new_name() -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -78,6 +80,30 @@ mod tests {
         assert!(!word && took < long);
         let (word, took) = heard("to", false, short);
         assert!(!word && took >= short && took < long);
+    }
+
+    #[test]
+    fn who_watches_a_request_leaves_the_word_after_the_answer_unread() {
+        let name = new_name().unwrap();
+        let mut listener = Listener::bind(&name).unwrap();
+        for answered in [true, false] {
+            let mut client = connect(&name).unwrap().unwrap();
+            let stream = listener.accept().unwrap().unwrap();
+            let needed = Arc::new(AtomicBool::new(true));
+            let (peer, still) = (Peer::of(&stream).unwrap(), Arc::clone(&needed));
+            let watcher = thread::spawn(move || peer.gone_while(|| still.load(Ordering::SeqCst)));
+            if answered {
+                needed.store(false, Ordering::SeqCst);
+                client.write_all(b"took\n").unwrap();
+                assert!(hears(&stream, "took\n", Duration::from_secs(20)));
+            }
+            drop(client);
+            // A pipe is watched by its program, which here is the test itself.
+            if cfg!(windows) {
+                needed.store(false, Ordering::SeqCst);
+            }
+            watcher.join().unwrap();
+        }
     }
 
     #[test]

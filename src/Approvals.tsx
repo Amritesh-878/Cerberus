@@ -97,7 +97,10 @@ function noticeOf(
       return { id, text: `Not delivered: ${decided.reason}` };
     case "waiting":
       if (decided.why === "turn") {
-        return { id, text: `Typed into ${to} once Gemini has finished.` };
+        return {
+          id,
+          text: `Will be typed into ${to} once Gemini has finished.`,
+        };
       }
       if (decided.why === "question") {
         return { id, text: `Waits until you answer the question in ${to}.` };

@@ -536,7 +536,9 @@ test("a message to Gemini that is typed in instead can wait for its prompt", asy
   await settle();
 
   expect(typed).toEqual([1]);
-  expect(said()).toContain(`Typed into ${GEMINI} once Gemini has finished.`);
+  expect(said()).toContain(
+    `Will be typed into ${GEMINI} once Gemini has finished.`,
+  );
   expect(root.textContent).not.toContain("Type it in instead");
   land({ id: 1, decided: { how: "prefilled", from: 3, to: 6 } });
   expect(said()).toContain("Press Enter there to send. If the first copy");
