@@ -84,6 +84,12 @@ struct Peeks {
     going_on: Arc<Mutex<Option<String>>>,
     /// What was typed into which program after the user's decision was answered.
     typed: Typed,
+    /// The tabs whose page was told that something will be typed there, and whether it stays silent.
+    told_first: Arc<Mutex<(Vec<TabId>, bool)>>,
+    /// What each of those tabs' page was told after, and whether something was typed.
+    told_after: Arc<Mutex<Vec<(TabId, bool)>>>,
+    /// Happens as the page is told first.
+    on_told: Arc<Mutex<Option<Meanwhile>>>,
     landed: Arc<Mutex<Vec<(u64, Decided)>>>,
     /// What stands in Antigravity's prompt, and whether typed text shows there.
     prompt: Arc<Mutex<(Prompt, bool)>>,
@@ -109,6 +115,9 @@ impl Default for Peeks {
             asking: Arc::default(),
             going_on: Arc::default(),
             typed: Arc::default(),
+            told_first: Arc::default(),
+            told_after: Arc::default(),
+            on_told: Arc::default(),
             landed: Arc::default(),
             prompt: Arc::new(Mutex::new((Prompt::Empty, true))),
             on_reply: Arc::default(),
@@ -177,6 +186,20 @@ impl Hooks for TestHooks {
     fn type_into(&self, pty: SessionId, bytes: &[u8]) -> io::Result<()> {
         lock(&self.1.typed).push((pty, bytes.to_vec()));
         Ok(())
+    }
+
+    fn may_type(&self, tab: TabId) -> bool {
+        let meanwhile = lock(&self.1.on_told).take();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
+        let mut told = lock(&self.1.told_first);
+        told.0.push(tab);
+        !told.1
+    }
+
+    fn done_typing(&self, tab: TabId, typed: bool) {
+        lock(&self.1.told_after).push((tab, typed));
     }
 
     fn prompt_of(&self, _: TabId) -> Prompt {
@@ -709,6 +732,41 @@ fn an_older_version_is_typed_in_without_enter_and_the_tab_says_prefill_only() {
     assert!(world.tabs[&2].inbox.try_recv().is_err());
 }
 
+#[test]
+fn the_page_is_told_before_and_after_a_message_is_typed_into_a_claude_tab() {
+    for silent in [false, true] {
+        let mut world = World::new("2.1.316");
+        let told = Arc::clone(&world.peeks.told_first);
+        let after = Arc::clone(&world.peeks.told_after);
+        lock(&told).1 = silent;
+        world.helper(1).send_to_tab("2", "hello");
+        let id = world.waiting();
+        let typed = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&typed);
+
+        let decided = world.bridge.decide(
+            id,
+            Decision::Approve {
+                text: "hello".to_owned(),
+            },
+            move |_, _| {
+                assert!(lock(&after).is_empty(), "told before it is there");
+                lock(&into).push(lock(&told).0.clone());
+                Ok(())
+            },
+        );
+
+        if silent {
+            assert!(matches!(decided.unwrap(), Decided::Failed { .. }));
+            assert!(lock(&typed).is_empty());
+        } else {
+            assert_eq!(decided.unwrap(), Decided::Prefilled { from: 1, to: 2 });
+            assert_eq!(*lock(&typed), [[2]]);
+        }
+        assert_eq!(*lock(&world.peeks.told_after), [(2, !silent)]);
+    }
+}
+
 // macOS always types messages in, so inbox delivery is Windows only.
 #[cfg(windows)]
 #[test]
@@ -1189,6 +1247,46 @@ fn typing_it_in_instead_needs_the_chat_too() {
     );
     // It can't be tried again, so the popup's button goes.
     assert_eq!(*lock(&world.peeks.landed), [(77, Decided::TooLate)]);
+    assert_eq!(*lock(&world.peeks.told_after), [(tab, false)]);
+}
+
+#[test]
+fn typing_it_in_instead_can_be_tried_again_when_the_page_did_not_answer() {
+    let world = World::new("2.1.317");
+    let core = world.bridge.0.as_ref().unwrap();
+    core.state().unseen.insert(77, kept(2, "hello"));
+    lock(&world.peeks.told_first).1 = true;
+
+    let refused = world
+        .bridge
+        .type_in(77, |_, _| panic!("typed all the same"));
+
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("window didn't answer"), "{refused}");
+    assert!(lock(&world.peeks.landed).is_empty(), "the button stays");
+    lock(&world.peeks.told_first).1 = false;
+    assert_eq!(
+        world.bridge.type_in(77, |_, _| Ok(())).unwrap(),
+        Decided::Prefilled { from: 1, to: 2 }
+    );
+    assert_eq!(*lock(&world.peeks.told_after), [(2, false), (2, true)]);
+}
+
+#[test]
+fn a_notice_closed_while_the_page_is_asked_types_nothing() {
+    let world = World::new("2.1.317");
+    let core = world.bridge.0.as_ref().unwrap();
+    core.state().unseen.insert(77, kept(2, "hello"));
+    let bridge = world.bridge.clone();
+    *lock(&world.peeks.on_told) = Some(Box::new(move || bridge.discard(77)));
+
+    let gone = world
+        .bridge
+        .type_in(77, |_, _| panic!("typed all the same"));
+
+    assert!(matches!(gone, Err(super::BridgeError::NotKept)));
+    assert!(core.state().unseen.is_empty());
+    assert_eq!(*lock(&world.peeks.told_after), [(2, false)]);
 }
 
 #[test]
@@ -1801,6 +1899,14 @@ struct HeldHooks {
 
 impl Hooks for HeldHooks {
     fn type_into(&self, _: SessionId, _: &[u8]) -> io::Result<()> {
+        unreachable!("no test types")
+    }
+
+    fn may_type(&self, _: TabId) -> bool {
+        unreachable!("no test types")
+    }
+
+    fn done_typing(&self, _: TabId, _: bool) {
         unreachable!("no test types")
     }
 

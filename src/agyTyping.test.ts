@@ -37,7 +37,10 @@ function chat() {
   inputs.bindSender(TAB, {
     empty: () => true,
     filled: () => undefined,
+    coreTypes: () => undefined,
+    coreTyped: () => undefined,
     send: () => undefined,
+    written: () => Promise.resolve(),
     quiet: () => Date.now() - quietSince,
     entered: () => enteredAt,
     input: () => its.input,

@@ -1,4 +1,4 @@
-//! Asks the page what stands in the prompt of a tab's `agy`, as only its terminal knows what is on screen.
+//! Asks the page what stands in the prompt of a tab's `agy`, as only its terminal knows what is on screen, and tells it before a message is typed into a Claude tab.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, SyncSender};
@@ -40,7 +40,12 @@ impl Looks {
     }
 }
 
-fn ask(app: &AppHandle, tab: TabId, typed: Option<&str>, most: Duration) -> Option<Prompt> {
+fn ask(
+    app: &AppHandle,
+    event: &str,
+    (tab, typed): (TabId, Option<&str>),
+    most: Duration,
+) -> Option<Prompt> {
     let looks = app.state::<Looks>();
     let (answer, answered) = mpsc::sync_channel(1);
     let id = {
@@ -50,21 +55,38 @@ fn ask(app: &AppHandle, tab: TabId, typed: Option<&str>, most: Duration) -> Opti
         asked.open.insert(id, answer);
         id
     };
-    let sent = app.emit("agy-look", Look { id, tab, typed });
+    let sent = app.emit(event, Look { id, tab, typed });
     let found = sent.ok().and_then(|()| answered.recv_timeout(most).ok());
     looks.asked().open.remove(&id);
     found
 }
 
 pub fn prompt_of(app: &AppHandle, tab: TabId) -> Prompt {
-    ask(app, tab, None, LOOK_WAIT).unwrap_or(Prompt::Unsure)
+    ask(app, "agy-look", (tab, None), LOOK_WAIT).unwrap_or(Prompt::Unsure)
 }
 
 pub fn stands_in(app: &AppHandle, tab: TabId, text: &str) -> bool {
-    ask(app, tab, Some(text), SHOWN_WAIT) == Some(Prompt::Draft)
+    ask(app, "agy-look", (tab, Some(text)), SHOWN_WAIT) == Some(Prompt::Draft)
 }
 
-/// The page's answer to an `agy-look`.
+/// Tells the page that text is about to be typed into the tab's Claude chat, so that it sends no `/add-dir` with Enter over it; true once what it sent before is written.
+pub fn may_type(app: &AppHandle, tab: TabId) -> bool {
+    ask(app, "core-types", (tab, None), LOOK_WAIT).is_some()
+}
+
+#[derive(Clone, Serialize)]
+struct Typed {
+    tab: TabId,
+    typed: bool,
+}
+
+/// Follows each `may_type`: whether the text is in the chat's input now, or the page needn't wait for it any more.
+pub fn done_typing(app: &AppHandle, tab: TabId, typed: bool) {
+    // Fails only once the window is gone, and then no page can send anything.
+    let _ = app.emit("core-typed", Typed { tab, typed });
+}
+
+/// The page's answer to an `agy-look` or a `core-types`.
 #[tauri::command(async)]
 pub fn agy_looked(looks: State<'_, Looks>, id: u64, found: Prompt) {
     if let Some(answer) = looks.asked().open.remove(&id) {

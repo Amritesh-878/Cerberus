@@ -11,22 +11,19 @@ const TABS = [
   ["session", "Session", "sessionCards"],
 ] as const;
 
-const DOT_SAYS = "This chat has notes or open items";
-
 /** The panel's two tabs, each also where a card is dropped to move there. */
 export function PanelTabBar(props: {
   state: PanelState;
-  /** The Session tab holds notes or open items of the shown chat. */
-  dot: boolean;
+  /** What the shown chat changed on Session since the user last had it open, in words. */
+  changed: string | undefined;
 }) {
   const keys = useKeys();
-  // With Session open its cards say it themselves, and a dot there reads as something unread.
-  const dotted = (tab: PanelTab) =>
-    tab === "session" && props.dot && props.state.tab() !== tab;
+  const changedOn = (tab: PanelTab) =>
+    tab === "session" && props.state.tab() !== tab ? props.changed : undefined;
   const about = (tab: PanelTab) => {
     if (tab === "project")
       return "What holds for the project and your accounts";
-    return dotted(tab) ? DOT_SAYS : "What belongs to this chat";
+    return changedOn(tab) ?? "What belongs to this chat";
   };
   let bar: HTMLDivElement | undefined;
   const show = (tab: PanelTab, focus: boolean) => {
@@ -67,8 +64,10 @@ export function PanelTabBar(props: {
           >
             <span class="panel-tab-name">
               {name}
-              <Show when={dotted(tab)}>
-                <span class="panel-dot" role="img" aria-label={DOT_SAYS} />
+              <Show when={changedOn(tab)}>
+                {(says) => (
+                  <span class="panel-dot" role="img" aria-label={says()} />
+                )}
               </Show>
             </span>
           </Button>

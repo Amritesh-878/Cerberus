@@ -57,7 +57,7 @@ pub fn land(
         Reached::Unseen => Landed::Unseen,
         Reached::NotWritten(why) => {
             eprintln!("bridge: typing into tab {to} instead: {why}");
-            match prefill_into(core, to, body, type_into) {
+            match page_ready(core, to).and_then(|()| paste(core, to, body, type_into)) {
                 Ok(()) => Landed::Typed,
                 Err(reason) => Landed::Failed(reason),
             }
@@ -163,13 +163,33 @@ fn seen_within(seen: &Receiver<()>, wait: Duration) -> Reached {
     }
 }
 
-/// Types the message into the target chat's input box, never pressing Enter; a shell whose `claude` has gone gets nothing.
-pub fn prefill_into(
+/// Has the page hold back what it would send to the tab with Enter; `paste` has to follow, or `done_typing`.
+pub fn page_ready(core: &Core, to: TabId) -> Result<(), String> {
+    if core.hooks.may_type(to) {
+        return Ok(());
+    }
+    core.hooks.done_typing(to, false);
+    Err("Cerberus's window didn't answer, so nothing was typed.".to_owned())
+}
+
+/// Types the message into the target chat's input box after `page_ready`, never pressing Enter; a shell whose `claude` has gone gets nothing.
+pub fn paste(
     core: &Core,
     to: TabId,
     body: &str,
     type_into: impl Fn(SessionId, &[u8]) -> io::Result<()>,
 ) -> Result<(), String> {
+    let typed = input_of(core, to).map(|pty| {
+        type_into(pty, prefill(body).as_bytes())
+            .map_err(|e| format!("could not type into the target tab: {e}"))
+    });
+    // A write that failed can have left a part of it there, so that counts as typed.
+    core.hooks.done_typing(to, typed.is_ok());
+    typed?
+}
+
+/// The program of the target tab, while its chat can take text.
+fn input_of(core: &Core, to: TabId) -> Result<SessionId, String> {
     let pty = {
         let state = core.state();
         let mut links = state.links.values().filter(|l| l.tab == to).peekable();
@@ -186,6 +206,5 @@ pub fn prefill_into(
     if core.hooks.asks(to) {
         return Err(ANSWER_FIRST.to_owned());
     }
-    type_into(pty, prefill(body).as_bytes())
-        .map_err(|e| format!("could not type into the target tab: {e}"))
+    Ok(pty)
 }

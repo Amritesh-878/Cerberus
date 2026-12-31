@@ -44,7 +44,7 @@ What happens after you approve depends on what Gemini is doing:
 
 | Gemini is | The message |
 |---|---|
-| working | goes in with its next step, or at the end of the turn, which then goes on |
+| working | goes in with its next step, or a later one if other long messages go first, or at the end of the turn, which then goes on |
 | idle | is typed into its prompt. Read it there and press Enter to send it |
 | asking you something | waits until you've answered |
 | idle, with your own text in the prompt | waits until you've sent or cleared that text |

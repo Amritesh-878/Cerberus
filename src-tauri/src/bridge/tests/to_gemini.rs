@@ -369,6 +369,26 @@ fn nothing_is_typed_in_instead_once_the_chat_or_the_switch_has_changed() {
 }
 
 #[test]
+fn a_message_that_does_not_show_until_its_chat_is_left_is_not_kept() {
+    let mut room = Room::new();
+    room.agy.step();
+    room.is(Working);
+    let id = room.send();
+    room.approve(id);
+    assert_eq!(room.agy.step().len(), 1);
+
+    room.world.bridge.shows(GEMINI, Some(OTHER_CHAT));
+
+    room.world
+        .until(|_| lock(&room.world.peeks.landed).len() >= 2);
+    let ends = lock(&room.world.peeks.landed).clone();
+    let unseen = Decided::Unconfirmed { id, from: 1, to: 5 };
+    assert_eq!(ends, [(id, unseen), (id, Decided::TooLate)]);
+    room.world
+        .until(|state| state.unseen.is_empty() && state.outbox.letters().next().is_none());
+}
+
+#[test]
 fn one_typed_in_instead_goes_with_its_chat_too() {
     let mut room = Room::new();
     let id = room.unseen();

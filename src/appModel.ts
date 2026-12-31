@@ -21,6 +21,7 @@ import { createChecklists } from "./checklist";
 import { takeChat } from "./carry";
 import { createClosing } from "./closing";
 import type { Elsewhere } from "./chatSearch";
+import { answerCoreTypes } from "./coreTypes";
 import {
   applyEnvironment,
   dirsFull,
@@ -132,6 +133,9 @@ export function createAppModel() {
   });
   onCleanup(agyAddDirs.stop);
   answerAgyLooks(inputs);
+  answerCoreTypes(inputs, (id) => {
+    addDirs.send(id);
+  });
   // Each idle chat's clock, for the hint that its prompt cache has expired.
   const cacheHints = createCacheHints();
 

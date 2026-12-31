@@ -13,7 +13,7 @@ use crate::blocking::blocking;
 use crate::checklist::days::Day;
 use crate::checklist::import::OLD_FILE;
 use crate::checklist::list::Change;
-use crate::checklist::{ChecklistError, Checklists, Host, ListNo, Shown, Tabs, View};
+use crate::checklist::{ByChat, ChecklistError, Checklists, Host, ListNo, Shown, Tabs, View};
 use crate::saved::{Saved, TabId};
 use crate::sessions::{Cli, has_copy};
 
@@ -24,6 +24,8 @@ struct Changed<'a> {
     tab: TabId,
     #[serde(flatten)]
     shown: &'a Shown,
+    #[serde(rename = "byChat")]
+    by_chat: Option<ByChat>,
 }
 
 struct AppHost {
@@ -57,9 +59,16 @@ impl Host for AppHost {
         since.map_or(0, |d| Day::try_from(d.as_secs() / DAY_S).unwrap_or(0))
     }
 
-    fn changed(&self, tab: TabId, shown: &Shown) {
+    fn changed(&self, tab: TabId, shown: &Shown, by_chat: Option<ByChat>) {
         // Fails only once the window is gone, and then nobody is left to show it.
-        let _ = self.app.emit("checklist", Changed { tab, shown });
+        let _ = self.app.emit(
+            "checklist",
+            Changed {
+                tab,
+                shown,
+                by_chat,
+            },
+        );
     }
 }
 

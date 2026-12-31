@@ -54,13 +54,20 @@ struct Parcel<L> {
     letter: L,
 }
 
+struct Elsewhere {
+    chat: String,
+    first: bool,
+    keeps: bool,
+    at: Instant,
+}
+
 /// What is known of one `agy`.
 #[derive(Default)]
 struct Gate {
     /// The chat on screen, `None` while that isn't known.
     chat: Option<String>,
     /// The last step of a chat that is not on screen: one that the tab left, or the next one before the tab is seen on it.
-    elsewhere: Option<(String, bool, Instant)>,
+    elsewhere: Option<Elsewhere>,
     prompt: Option<AgentState>,
     /// A turn has begun in this process.
     begun: bool,
@@ -234,7 +241,12 @@ impl<L> Outbox<L> {
             return Vec::new();
         };
         if gate.shows_another(chat) {
-            gate.elsewhere = Some((chat.to_owned(), first, now));
+            gate.elsewhere = Some(Elsewhere {
+                chat: chat.to_owned(),
+                first,
+                keeps,
+                at: now,
+            });
             return Vec::new();
         }
         gate.stepped(first, now);
@@ -441,10 +453,11 @@ impl<L> Outbox<L> {
         if let Some(gate) = self.gates.get_mut(to) {
             gate.chat = chat.map(str::to_owned);
             // Its first step can come before the status line that names it.
-            if let Some((next, first, at)) = gate.elsewhere.take()
-                && chat.is_some_and(|chat| chat.eq_ignore_ascii_case(&next))
+            if let Some(step) = gate.elsewhere.take()
+                && chat.is_some_and(|chat| chat.eq_ignore_ascii_case(&step.chat))
             {
-                gate.stepped(first, at);
+                gate.stepped(step.first, step.at);
+                gate.keeps = step.keeps;
             }
         }
         let left = |p: &Parcel<L>| {
@@ -995,6 +1008,20 @@ mod tests {
         run.outbox.chat_is(TAB, Some("a-third"));
         run.outbox.prompt(TAB, Idle);
         assert!(!run.outbox.is_ready(TAB));
+    }
+
+    #[test]
+    fn a_first_step_before_the_tab_is_seen_on_its_chat_says_whether_the_next_keeps_messages() {
+        for keeps in [true, false] {
+            let mut run = Run::fresh();
+            run.outbox.chat_is(TAB, Some("the-one-before"));
+            let before = (TAB, "the-one-before");
+            run.outbox.step(before, true, !keeps, run.now);
+            run.outbox.step(HERE, true, keeps, run.now);
+            run.outbox.chat_is(TAB, Some(CHAT));
+            run.put(1);
+            assert_eq!(run.stop(), keeps);
+        }
     }
 
     #[test]

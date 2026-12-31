@@ -1,11 +1,13 @@
 ## Project Context
 
 **Cerberus**: a desktop terminal built around Claude Code (Windows, with macOS and Linux previews), made to replace Warp for its author. A sidebar tree holds projects; each project has a planner tab (auditor, task
-maker) with coder sub-tabs, and every tab is a folder, a Claude account and a session id, saved so
+maker) with coder sub-tabs, and every tab is a folder, a session id and, for Claude Code, an account, saved so
 no chat is ever lost. Each tab runs the official `claude` CLI in a pseudo-terminal under that
 account's `CLAUDE_CONFIG_DIR`; Cerberus's status line and hook helper (`cerberus-live`, DEC-004) report
-context, usage, written files and background tasks back to the app. Antigravity CLI and Codex CLI tabs run
-as plain programs, with no account, messages or live cards; Cerberus never reads their config or history.
+context, usage, written files and background tasks back to the app. Antigravity CLI tabs have live cards, a
+checklist, notes, services and messages too, through `agy`'s own status line, hooks and MCP server, but no
+account. Codex CLI tabs run as plain programs. Cerberus never reads the settings, sign-in or history files
+of either.
 No AI is built into the app itself. Requirements: `../Plans/brief.md`.
 
 Stack: Tauri 2, Rust (PTYs, sessions, accounts, persistence, the `cerberus-mcp` and `cerberus-live`
@@ -17,8 +19,8 @@ pnpm.
 
 - **Interactive use only.** The app may prefill a prompt but never sends one by itself: Anthropic's
   Consumer Terms bar automated access to subscription accounts (see `../Plans/project_state.md`).
-  One override (DEC-002, DEC-003): a message from a chat on one account to a chat on another is
-  delivered to the target's inbox only after the user approves that one message in Cerberus's
+  One override (DEC-002, DEC-003, DEC-007): a message from a chat on one account to a chat on another, or
+  between Claude and Gemini, is delivered only after the user approves that one message in Cerberus's
   popup. Nothing is ever sent without that click.
 - **Planning lives in the sibling repo `../Plans/`**, never in this one. Agent files and
   `coding_standards.md` say "plans/" and "templates/"; read them as `../Plans/` and

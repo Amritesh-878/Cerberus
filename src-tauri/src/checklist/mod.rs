@@ -102,6 +102,14 @@ impl From<Notes> for ShownNotes {
     }
 }
 
+/// Which of the two the chat itself changed, for the page to say so until the user has seen it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ByChat {
+    Checklist,
+    Notes,
+}
+
 /// What the page shows at its start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct View {
@@ -121,7 +129,8 @@ pub trait Host: Send + Sync + 'static {
     /// Whether the chat can be resumed on any account; yes when that can't be told.
     fn has_file(&self, chat: &str) -> bool;
     fn today(&self) -> Day;
-    fn changed(&self, tab: TabId, shown: &Shown);
+    /// `by_chat` is `None` for whatever the chat did not do itself.
+    fn changed(&self, tab: TabId, shown: &Shown, by_chat: Option<ByChat>);
 }
 
 /// The chat a tab is on, once that chat can be resumed.
@@ -430,7 +439,7 @@ impl Checklists {
         let tabs = state.follow(&*self.host, tab, chat);
         self.settle(&mut state);
         for tab in tabs {
-            self.host.changed(tab, &state.shown(tab));
+            self.host.changed(tab, &state.shown(tab), None);
         }
     }
 
@@ -460,7 +469,7 @@ impl Checklists {
         self.settle(&mut state);
         if holds(&state, &shows) != before {
             for tab in state.tabs_on(&shows) {
-                self.host.changed(tab, &state.shown(tab));
+                self.host.changed(tab, &state.shown(tab), None);
             }
         }
     }
@@ -476,6 +485,7 @@ impl Checklists {
         &self,
         state: &mut State,
         tab: TabId,
+        by_chat: Option<ByChat>,
         edit: impl FnOnce(&mut List) -> Result<(), ListError>,
     ) -> Result<Vec<Item>, ChecklistError> {
         let key = state.key(tab);
@@ -486,7 +496,7 @@ impl Checklists {
         if book.items(&key) != items {
             let mut all = book.clone();
             all.put(key.clone(), next);
-            self.save(state, &key, all)?;
+            self.save(state, &key, all, by_chat)?;
         }
         Ok(items)
     }
@@ -504,13 +514,19 @@ impl Checklists {
     }
 
     /// Writes the book with its change to `key`, and only then shows it.
-    fn save(&self, state: &mut State, key: &Key, all: Book) -> Result<(), ChecklistError> {
+    fn save(
+        &self,
+        state: &mut State,
+        key: &Key,
+        all: Book,
+        by_chat: Option<ByChat>,
+    ) -> Result<(), ChecklistError> {
         self.saved.in_db(|db| store::write(db, &state.disk, &all))?;
         state.disk.clone_from(&all);
         state.book = Ok(all);
         // Under the lock, so the page hears changes in the order they were made.
         for tab in state.tabs_on(key) {
-            self.host.changed(tab, &state.shown(tab));
+            self.host.changed(tab, &state.shown(tab), by_chat);
         }
         Ok(())
     }
@@ -520,8 +536,8 @@ impl Checklists {
         &self,
         state: &mut State,
         tab: TabId,
-        text: &str,
-        version: Option<&str>,
+        (text, version): (&str, Option<&str>),
+        by_chat: Option<ByChat>,
     ) -> Result<Notes, ChecklistError> {
         let key = state.key(tab);
         let book = self.book(state, tab)?;
@@ -542,7 +558,7 @@ impl Checklists {
         all.put_notes(key.clone(), next);
         // Read back, since blanks alone are not kept.
         let kept = all.notes(&key);
-        self.save(state, &key, all)?;
+        self.save(state, &key, all, by_chat)?;
         Ok(kept)
     }
 
@@ -558,7 +574,7 @@ impl Checklists {
         if state.book.is_ok() && state.shown(tab).list != list {
             return Err(ChecklistError::OtherChat);
         }
-        self.rewrite(&mut state, tab, text, Some(version))
+        self.rewrite(&mut state, tab, (text, Some(version)), None)
             .map(|notes| notes.version())
     }
 
@@ -601,7 +617,8 @@ impl Checklists {
         {
             return (notes::OTHER_CHAT.to_owned(), true);
         }
-        let done = self.rewrite(&mut state, tab, &rewrite.text, rewrite.version.as_deref());
+        let asked = (rewrite.text.as_str(), rewrite.version.as_deref());
+        let done = self.rewrite(&mut state, tab, asked, Some(ByChat::Notes));
         let (known, answer) = match done {
             Ok(notes) => (notes.version(), (notes::written(&notes), false)),
             Err(ChecklistError::OtherNotes) => {
@@ -644,7 +661,7 @@ impl Checklists {
             state.by_hand.remove(&tab)
         };
         if changed {
-            self.host.changed(tab, &state.shown(tab));
+            self.host.changed(tab, &state.shown(tab), None);
         }
     }
 
@@ -703,7 +720,7 @@ impl Checklists {
         if state.book.is_ok() && state.shown(tab).list != list {
             return Err(ChecklistError::OtherChat);
         }
-        self.change(&mut state, tab, |list| list.apply(change))
+        self.change(&mut state, tab, None, |list| list.apply(change))
             .map(|_| ())
     }
 
@@ -736,7 +753,7 @@ impl Checklists {
             Err(left) => return left,
         };
         let before = state.shown(tab).items;
-        let done = self.change(&mut state, tab, |list| {
+        let done = self.change(&mut state, tab, Some(ByChat::Checklist), |list| {
             changes.map_or(Ok(()), |changes| changes.apply(list))
         });
         let items = match done {

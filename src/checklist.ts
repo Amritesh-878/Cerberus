@@ -45,7 +45,12 @@ interface ShownList {
   notes?: Notes;
   /** The chat doesn't get the notes by itself, so the user types them in. */
   byHand?: boolean;
+  /** Which of the two the chat itself just changed. */
+  byChat?: ChatCard | null;
 }
+
+/** The cards that the chat can change too. */
+export type ChatCard = "checklist" | "notes";
 
 /** What is typed in one tab's checklist. It outlives the card, so a change under way ends in the fields it came from. */
 function createCheckDraft() {
@@ -164,8 +169,26 @@ export function createChecklists() {
       return next;
     });
   };
+  // What each tab's chat changed since the user last had that card on screen, as `tab card`.
+  const [news, updateNews] = createSignal<ReadonlySet<string>>(new Set());
+  const setNews = (tab: TabId, card: ChatCard, on: boolean) => {
+    updateNews((all) => {
+      const next = new Set(all);
+      const key = `${String(tab)} ${card}`;
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+  const forgetNews = (tab: TabId) => {
+    setNews(tab, "checklist", false);
+    setNews(tab, "notes", false);
+  };
   const put = (tab: TabId, shown: ShownList) => {
     const { list, items, notes = NO_NOTES, byHand = false } = shown;
+    // What the chat before had changed is no news about this one.
+    if (untrack(() => view.lists[tab]?.list ?? 0) !== list) forgetNews(tab);
+    if (shown.byChat) setNews(tab, shown.byChat, true);
     const chosen = untrack(labels).get(tab);
     // Dropped for good, so it doesn't hide items again when the label comes back.
     if (
@@ -257,6 +280,7 @@ export function createChecklists() {
       if (editor?.leftWords()) closedEditors.set(tab, editor);
       checkDrafts.delete(tab);
       notesEditors.delete(tab);
+      forgetNews(tab);
     },
     /** The closed tab is back as `tab`, and so are the notes it couldn't save. */
     cameBack: (closed: TabId, tab: TabId) => {
@@ -265,6 +289,13 @@ export function createChecklists() {
       if (words) notesEditor(tab).bringBack(words);
     },
     notes,
+    /** Whether the chat changed this card and it hasn't been on screen since. */
+    changedByChat: (tab: TabId, card: ChatCard): boolean =>
+      news().has(`${String(tab)} ${card}`),
+    /** It is on screen. */
+    seen: (tab: TabId, card: ChatCard) => {
+      setNews(tab, card, false);
+    },
     byHand: (tab: TabId): boolean => view.lists[tab]?.byHand === true,
     items: (tab: TabId): readonly CheckItem[] => view.lists[tab]?.items ?? [],
     /** Which list that is, for a change to name; 0 is a new tab's first. */

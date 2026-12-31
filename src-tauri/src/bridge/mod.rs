@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::bridge::adding::{AskedView, Asks};
 use crate::bridge::check::Sighting;
-use crate::bridge::deliver::{Landed, land, prefill_into};
+use crate::bridge::deliver::{Landed, land, page_ready, paste};
 use crate::bridge::gemini::Letter;
 use crate::bridge::news::{Writer, same_chat};
 use crate::bridge::outbox::{Outbox, Prompt, Why as Waits};
@@ -141,6 +141,10 @@ pub trait Hooks: Send + Sync + 'static {
     fn asks(&self, tab: TabId) -> bool;
     /// Types into a tab's program.
     fn type_into(&self, pty: SessionId, bytes: &[u8]) -> io::Result<()>;
+    /// Told before a message is typed into a Claude tab; false when the page, which can send a command there with Enter, doesn't answer.
+    fn may_type(&self, tab: TabId) -> bool;
+    /// Follows each `may_type`, whatever it said: whether anything was typed there.
+    fn done_typing(&self, tab: TabId, typed: bool);
     /// What a look at the prompt of a tab's `agy` finds.
     fn prompt_of(&self, tab: TabId) -> Prompt;
     /// Whether `text`, just typed there, shows in it within a few seconds.
@@ -858,9 +862,20 @@ impl Bridge {
         if claude.is_some_and(|to| core.hooks.asks(to)) {
             return Err(BridgeError::Asking);
         }
+        // Before the message is taken out, so one that the page only held up can be tried again.
+        if let Some(to) = claude {
+            page_ready(core, to).map_err(BridgeError::NotTyped)?;
+        }
         let kept = core.state().unseen.remove(&id);
-        let typed = match kept.ok_or(BridgeError::NotKept)? {
-            Kept::Claude { from, to, body } => prefill_into(core, to, &body, type_into)
+        let Some(kept) = kept else {
+            // Its tab closed meanwhile, or the user closed the notice.
+            if let Some(to) = claude {
+                core.hooks.done_typing(to, false);
+            }
+            return Err(BridgeError::NotKept);
+        };
+        let typed = match kept {
+            Kept::Claude { from, to, body } => paste(core, to, &body, type_into)
                 .map(|()| Decided::Prefilled { from, to })
                 .map_err(BridgeError::NotTyped),
             Kept::Gemini(letter) => gemini::type_in(core, letter),
