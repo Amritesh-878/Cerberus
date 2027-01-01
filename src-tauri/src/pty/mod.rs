@@ -493,12 +493,10 @@ impl PtyManager {
         }
     }
 
-    /// Notes that an `agy` typed in the tab's shell began or ended.
-    pub fn agy_typed(&self, tab: TabId, runs: bool) {
-        for session in lock(&self.sessions).values() {
-            if session.owner.as_ref().is_some_and(|o| o.tab == tab) {
-                session.agy.store(runs, Ordering::SeqCst);
-            }
+    /// Notes that an `agy` typed in this shell began or ended; by session, as the tab can have another program by then.
+    pub fn agy_typed(&self, id: SessionId, runs: bool) {
+        if let Ok(session) = self.session(id) {
+            session.agy.store(runs, Ordering::SeqCst);
         }
     }
 
@@ -1373,10 +1371,14 @@ for %%a in (%*) do echo ARG=[%%~a]
 
         let (shell, _shell_rx) = tab_shell(&manager, 5, false);
         assert!(!given_whole(shell));
-        manager.agy_typed(5, true);
+        manager.agy_typed(shell, true);
         assert!(given_whole(shell), "an agy typed in the shell");
-        manager.agy_typed(5, false);
+        manager.agy_typed(shell, false);
         assert!(!given_whole(shell), "its shell again");
+        let (next, _next_rx) = tab_shell(&manager, 5, false);
+        manager.agy_typed(next, true);
+        manager.agy_typed(shell, false);
+        assert!(given_whole(next), "the end of the one before comes late");
 
         let dir = TestDir::new();
         let named = dir.path().join("agy.exe");
