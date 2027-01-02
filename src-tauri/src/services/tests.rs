@@ -17,10 +17,12 @@ pub(super) type By = Arc<Mutex<Vec<(ServiceId, Did, TabId)>>>;
 pub(super) struct TestSink {
     pub(super) views: Arc<Mutex<Vec<View>>>,
     pub(super) by: By,
+    made_room: Arc<AtomicUsize>,
     pub(super) held: Option<Arc<Held>>,
 }
 
 /// Keeps the first start in its shell lookup until every other start has answered, then finds no shell.
+#[derive(Default)]
 pub(super) struct Held {
     others: usize,
     answered: AtomicUsize,
@@ -50,6 +52,10 @@ impl Sink for TestSink {
             Some(held) => held.wait(),
             None => test_shell(),
         }
+    }
+
+    fn end_closing(&self) {
+        self.made_room.fetch_add(1, Ordering::SeqCst);
     }
 
     fn by_chat(&self, service: ServiceId, did: Did, tab: TabId) {
@@ -447,6 +453,24 @@ fn every_saved_services_folder_is_known_unless_the_list_did_not_read_whole() {
     );
     assert_eq!(part, None);
     assert_eq!(list("not json"), None);
+}
+
+#[test]
+fn a_start_asked_for_first_ends_what_closed_tabs_still_shut_down() {
+    let dir = TestDir::new();
+    let made_room = Arc::new(AtomicUsize::new(0));
+    let sink = TestSink {
+        made_room: Arc::clone(&made_room),
+        held: Some(Arc::default()),
+        ..TestSink::default()
+    };
+    let services = Services::new(dir.path(), dir.path().to_path_buf(), sink);
+
+    let id = services.add(&draft("serve", false)).unwrap().services[0].id;
+    assert_eq!(made_room.load(Ordering::SeqCst), 0, "before any start");
+    services.start(id).unwrap();
+
+    assert_eq!(made_room.load(Ordering::SeqCst), 1);
 }
 
 /// Every shell is a file that no system can start.

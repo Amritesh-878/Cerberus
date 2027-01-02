@@ -8,28 +8,49 @@ use super::lock;
 /// Set once the program has really exited, so a close can wait for it.
 #[derive(Default)]
 pub struct Ended {
-    done: Mutex<bool>,
+    state: Mutex<State>,
     changed: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    done: bool,
+    /// Something waits for the program to be gone, so its close gives it no time beyond the first.
+    needed: bool,
 }
 
 impl Ended {
     pub fn set(&self) {
-        *lock(&self.done) = true;
+        lock(&self.state).done = true;
         self.changed.notify_all();
     }
 
     pub fn is_set(&self) -> bool {
-        *lock(&self.done)
+        lock(&self.state).done
+    }
+
+    pub fn need(&self) {
+        lock(&self.state).needed = true;
+        self.changed.notify_all();
     }
 
     /// Whether the program has exited, waiting up to `wait` for it.
     pub fn wait(&self, wait: Duration) -> bool {
-        let done = lock(&self.done);
-        let (done, _) = self
+        self.wait_while(wait, |state| !state.done)
+    }
+
+    /// The same, but gives up at once when something needs the program gone, now or during the wait.
+    #[cfg(any(windows, test))]
+    pub fn wait_unless_needed(&self, wait: Duration) -> bool {
+        self.wait_while(wait, |state| !state.done && !state.needed)
+    }
+
+    fn wait_while(&self, wait: Duration, go_on: impl Fn(&State) -> bool) -> bool {
+        let (state, _) = self
             .changed
-            .wait_timeout_while(done, wait, |done| !*done)
+            .wait_timeout_while(lock(&self.state), wait, |state| go_on(state))
             .unwrap_or_else(PoisonError::into_inner);
-        *done
+        state.done
     }
 }
 
@@ -104,41 +125,70 @@ fn still_running(pid: u32) -> bool {
 /// Ends what is left of a program's tree once closing its terminal did not: every process it started, then itself.
 #[cfg(windows)]
 pub fn stop_tree(pid: u32, since_ms: u64, root: impl FnOnce()) -> bool {
-    use crate::sessions::procs::descendants;
+    HeldTree::below(pid, since_ms).end(root)
+}
 
-    // Opened first, since a child whose parent is gone is found by no later walk; a held handle keeps its pid from reuse.
-    let (below, unknown): (Vec<_>, Vec<_>) = descendants(pid, since_ms)
-        .into_iter()
-        .map(|child| Held::open(child, since_ms))
-        .partition(Result::is_ok);
-    // Listed again with the handles open: a pid reused before its open has another parent and drops out here.
-    // A failed listing comes back empty, so what drops out is reported unconfirmed, never ended unverified.
-    let still = descendants(pid, since_ms);
-    let (below, unverified): (Vec<Held>, Vec<Held>) = below
-        .into_iter()
-        .flatten()
-        .partition(|child| still.contains(&child.pid));
-    root();
-    for child in &below {
-        child.terminate();
+/// What a program had started, held open so it is still found once the program itself is gone.
+#[cfg(windows)]
+pub struct HeldTree {
+    below: Vec<Held>,
+    unverified: Vec<Held>,
+    unknown: Vec<u32>,
+}
+
+#[cfg(windows)]
+impl HeldTree {
+    pub fn below(pid: u32, since_ms: u64) -> Self {
+        use crate::sessions::procs::descendants;
+
+        // Opened first, since a child whose parent is gone is found by no later walk; a held handle keeps its pid from reuse.
+        let (below, unknown): (Vec<_>, Vec<_>) = descendants(pid, since_ms)
+            .into_iter()
+            .map(|child| Held::open(child, since_ms))
+            .partition(Result::is_ok);
+        // Listed again with the handles open: a pid reused before its open has another parent and drops out here.
+        // A failed listing comes back empty, so what drops out is reported unconfirmed, never ended unverified.
+        let still = descendants(pid, since_ms);
+        let (below, unverified) = below
+            .into_iter()
+            .flatten()
+            .partition(|child: &Held| still.contains(&child.pid));
+        Self {
+            below,
+            unverified,
+            unknown: unknown
+                .into_iter()
+                .filter_map(Result::err)
+                .flatten()
+                .collect(),
+        }
     }
-    let deadline = std::time::Instant::now() + CHILDREN_WAIT;
-    let mut left: Vec<u32> = below
-        .iter()
-        .filter(|child| !child.wait_until(deadline))
-        .map(|child| child.pid)
-        .collect();
-    left.extend(unknown.into_iter().filter_map(Result::err).flatten());
-    left.extend(
-        unverified
+
+    /// Ends the program with `root`, then all it had started; true once they are gone.
+    pub fn end(self, root: impl FnOnce()) -> bool {
+        root();
+        for child in &self.below {
+            child.terminate();
+        }
+        let deadline = std::time::Instant::now() + CHILDREN_WAIT;
+        let mut left: Vec<u32> = self
+            .below
             .iter()
-            .filter(|child| !child.wait_until(std::time::Instant::now()))
-            .map(|child| child.pid),
-    );
-    if !left.is_empty() {
-        eprintln!("pty: a closed tab's program may have left these running: {left:?}");
+            .filter(|child| !child.wait_until(deadline))
+            .map(|child| child.pid)
+            .collect();
+        left.extend(self.unknown);
+        left.extend(
+            self.unverified
+                .iter()
+                .filter(|child| !child.wait_until(std::time::Instant::now()))
+                .map(|child| child.pid),
+        );
+        if !left.is_empty() {
+            eprintln!("pty: a closed tab's program may have left these running: {left:?}");
+        }
+        left.is_empty()
     }
-    left.is_empty()
 }
 
 /// How long the ended processes of a tree have, together, to be gone before the close reports them.
@@ -262,5 +312,23 @@ mod tests {
 
         assert!(!ended.wait(Duration::from_millis(30)));
         assert!(!ended.is_set());
+    }
+
+    #[test]
+    fn a_wait_ends_early_once_the_program_is_needed_gone_before_or_during_it() {
+        let ended = Arc::new(Ended::default());
+        let needer = Arc::clone(&ended);
+        let started = Instant::now();
+        let handle = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            needer.need();
+        });
+
+        assert!(!ended.wait_unless_needed(Duration::from_secs(10)));
+        assert!(!ended.wait_unless_needed(Duration::from_secs(10)));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        handle.join().unwrap();
+        ended.set();
+        assert!(ended.wait_unless_needed(Duration::ZERO));
     }
 }

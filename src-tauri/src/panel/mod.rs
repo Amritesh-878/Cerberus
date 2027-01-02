@@ -21,6 +21,7 @@ use crate::blocking::blocking;
 use crate::bridge::Bridge;
 use crate::live::Live;
 use crate::programs::Finder;
+use crate::pty::PtyManager;
 use crate::saved::{ProjectId, Saved, SavedTab, SavedTree, TabId};
 use crate::services::Services;
 
@@ -335,7 +336,12 @@ fn sweep_projects(app: &AppHandle, only: Option<ProjectId>) {
         .collect();
     let log = app.state::<CleanLog>();
     // Read at each step; without the saved tabs nothing can be shown to be out of use, so nothing goes.
-    let held = || held_folders(app).ok();
+    let held = || {
+        let held = held_folders(app).ok();
+        // Nobody waits for a sweep, so closed tabs' programs keep their time and it goes after them.
+        app.state::<PtyManager>().wait_closing();
+        held
+    };
     cleanup::sweep_all(&log, &git, &folders, |f| prs_of(app, &git, f), &held);
 }
 
@@ -388,7 +394,12 @@ pub async fn panel_remove_worktrees(
             })
             .collect();
         // Read again before each removal, so a tab opened meanwhile keeps its worktree.
-        let held = || held_folders(&app).ok();
+        let held = || {
+            let held = held_folders(&app).ok();
+            // One a closed tab left would keep the folder half removed.
+            app.state::<PtyManager>().end_closing();
+            held
+        };
         worktrees::remove(&git, &folder, &wanted, &prs, &held).ok_or(PanelError::NoWorktrees)
     })
     .await

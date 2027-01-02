@@ -10,6 +10,7 @@ use crate::blocking::blocking;
 use crate::bridge::Hooks;
 use crate::messages::AppHooks;
 use crate::programs::{Finder, ProgramChoice, pick_shell};
+use crate::pty::PtyManager;
 use crate::saved::TabId;
 use crate::services::chat::Did;
 use crate::services::store::{Draft, ServiceId, StoreError};
@@ -33,6 +34,10 @@ impl Sink for AppSink {
         };
         let id = wanted.filter(|id| installed(id)).or(setting.as_deref());
         pick_shell(choices.clone(), id)
+    }
+
+    fn end_closing(&self) {
+        self.0.state::<PtyManager>().end_closing();
     }
 
     fn by_chat(&self, service: ServiceId, did: Did, tab: TabId) {
