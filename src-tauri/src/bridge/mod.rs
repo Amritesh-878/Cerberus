@@ -299,6 +299,8 @@ struct TabLink {
     shows: Option<String>,
     /// An `agy` is at the prompt of the empty chat it started with, which has no id yet.
     empty: bool,
+    /// The chat that became of the empty one, by the hook before its first step, until the status line names it too.
+    began: Option<String>,
     /// Who wrote what was typed into the prompt of an `agy` and stands there until the chat's next turn begins.
     typed: Vec<Writer>,
     /// What the chat hears with its next call, of messages whose own calls did not hear it.
@@ -324,6 +326,12 @@ impl TabLink {
         }
         self.shows = chat.map(str::to_owned);
         self.empty = false;
+        self.began = None;
+    }
+
+    /// Whether the status line is still to name this chat, which has just begun.
+    fn is_beginning(&self, chat: Option<&str>) -> bool {
+        self.began.is_some() && same_chat(self.began.as_deref(), chat)
     }
 
     /// The Antigravity chat on screen, as far as it is known.
@@ -734,6 +742,7 @@ impl Bridge {
                 shown_since: 0,
                 shows: None,
                 empty: false,
+                began: None,
                 typed: Vec::new(),
                 news: Vec::new(),
             },

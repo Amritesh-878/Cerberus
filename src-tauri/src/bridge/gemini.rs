@@ -460,7 +460,9 @@ pub(super) fn step(
             && !link.shows_another(&session)
         {
             link.typed.clear();
-            link.empty = false;
+            if std::mem::take(&mut link.empty) {
+                link.began = Some(session.clone());
+            }
         }
         // What comes with this call would only be summarized away.
         let keeps = takes && !state.silent && moment != Moment::Compacting;

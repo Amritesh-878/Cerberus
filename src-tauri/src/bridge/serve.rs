@@ -25,6 +25,8 @@ const MOST_CONNECTIONS: usize = 256;
 /// How long a new helper waits for the one it replaces to be seen gone, as when Claude Code restarts its servers.
 const TAKEOVER_WAIT: Duration = Duration::from_secs(2);
 const TAKEOVER_POLL: Duration = Duration::from_millis(25);
+/// How long the status line has to name a chat whose first step a hook has told, which it does within half a second.
+const NAMED_WAIT: Duration = Duration::from_secs(2);
 
 /// What an Antigravity tab's token may ask for, every ask by name so that a new one has to be decided here.
 fn antigravity_may(ask: &AskKind) -> bool {
@@ -100,12 +102,26 @@ pub fn listen(core: &Arc<Core>) -> io::Result<()> {
     Ok(())
 }
 
+/// Waits for the name of a chat that began a moment ago, as its first tool call can come before that and would count as one of another chat.
+fn until_named(core: &Core, ask: &Ask) {
+    let until = Instant::now() + NAMED_WAIT;
+    let begins = || {
+        let state = core.state();
+        let link = state.links.get(&ask.token);
+        link.is_some_and(|l| l.is_beginning(ask.chat.as_deref()))
+    };
+    while begins() && Instant::now() < until {
+        thread::sleep(TAKEOVER_POLL);
+    }
+}
+
 fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
     let mut line = String::new();
     BufReader::new((&stream).take(MOST_LINE)).read_line(&mut line)?;
     // The reader's own error would quote the line, which can hold a message or an item.
     let ask: Ask =
         serde_json::from_str(&line).map_err(|_| io::Error::other("its line does not read"))?;
+    until_named(core, &ask);
     let link = {
         let state = core.state();
         state.links.get(&ask.token).map(|l| {

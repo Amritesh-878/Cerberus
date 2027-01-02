@@ -1037,6 +1037,25 @@ fn a_new_tab_gets_one_typed_into_its_empty_chat() {
 }
 
 #[test]
+fn a_first_call_before_the_status_line_names_the_new_chat_waits_for_that() {
+    let room = Room::empty();
+    let mut server = lists_tools(&room.agy);
+    server.lines.recv_timeout(WAIT).unwrap();
+    assert!(room.agy.step().is_empty());
+
+    server.call_from(Some(OTHER_CHAT), "list_tabs", &json!({}));
+    let (told, refused) = server.result();
+    assert!(refused && told.contains("another chat"), "{told}");
+
+    server.call_from(Some(CHAT), "list_tabs", &json!({}));
+    thread::sleep(Duration::from_millis(200));
+    assert!(server.lines.try_recv().is_err(), "no answer yet");
+    room.world.bridge.shows(GEMINI, Some(CHAT));
+    let (told, refused) = server.result();
+    assert!(!refused && told.contains("p / t1"), "{told}");
+}
+
+#[test]
 fn a_chat_opened_over_a_typed_message_has_neither_got_it_nor_may_be_read() {
     let mut room = Room::empty();
     room.sent();
