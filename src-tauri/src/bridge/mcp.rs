@@ -934,6 +934,19 @@ pub fn run(input: impl BufRead, output: impl Write + Send + 'static, env: Env) {
         match step(&message, offer) {
             Step::Reply(reply) => {
                 send(&out, &reply);
+                let lists = message.get("method").and_then(Value::as_str) == Some("tools/list");
+                if let Some(client) = client
+                    .clone()
+                    .filter(|_| lists && matches!(offer, Offer::Antigravity { messages: true }))
+                {
+                    thread::spawn(move || {
+                        if let Err(e) = client.ask(AskKind::Listed) {
+                            eprintln!(
+                                "cerberus helper: could not say that the tools are there: {e}"
+                            );
+                        }
+                    });
+                }
             }
             Step::Call {
                 id,

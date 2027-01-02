@@ -495,7 +495,7 @@ test("another message in the queue doesn't hold up the one on screen", async () 
 const GEMINI = "Antigravity · beta / coder";
 const toGemini = { ...message(1, "hi"), toAntigravity: true };
 const waiting = (
-  why: "step" | "turn" | "question" | "draft" | "away",
+  why: "step" | "turn" | "tools" | "question" | "draft" | "away",
 ): Decided => ({
   how: "waiting",
   id: 1,

@@ -42,6 +42,7 @@ fn antigravity_may(ask: &AskKind) -> bool {
         | AskKind::Read { .. }
         | AskKind::Step { .. }
         | AskKind::Stopping { .. }
+        | AskKind::Listed
         | AskKind::News => true,
         // They are about Claude Code's inbox, which an `agy` has none of; its hooks bring its messages.
         AskKind::Listen { .. } | AskKind::Facts { .. } | AskKind::Delivered { .. } => false,
@@ -176,7 +177,11 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         AskKind::Stopping { session } if antigravity => Reply::Stopping {
             goes_on: gemini::stopping(core, &ask.token, &session),
         },
-        AskKind::Step { .. } | AskKind::Stopping { .. } => Reply::Refused {
+        AskKind::Listed if antigravity => {
+            gemini::listed(core, &ask.token);
+            Reply::Ok
+        }
+        AskKind::Step { .. } | AskKind::Stopping { .. } | AskKind::Listed => Reply::Refused {
             reason: "only an Antigravity chat asks that".to_owned(),
         },
         AskKind::News => return news::answer(core, by, &stream),
@@ -511,9 +516,7 @@ fn send(
                 return refuse(format!("tab \"{to}\" is this chat's own tab."));
             }
             let Some(chat) = state.gemini_chat(to) else {
-                return refuse(format!(
-                    "Gemini in tab \"{to}\" can't get messages yet: the user has to write to that chat first, and its answer has to be finished."
-                ));
+                return refuse(gemini::no_tools(to));
             };
             Some(chat.to_owned())
         } else {

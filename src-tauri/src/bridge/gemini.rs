@@ -25,6 +25,13 @@ const HOLD: Duration = Duration::from_millis(if cfg!(test) { 4_000 } else { 10_0
 
 const LEFT_CHAT: &str = "the user went on to another chat in that tab before it was delivered.";
 
+/// Why a message can't go to a chat whose Gemini has no tools to answer with.
+pub(super) fn no_tools(tab: TabId) -> String {
+    format!(
+        "Gemini in tab \"{tab}\" can't get messages yet: the user has to write to that chat first, and its answer has to be finished."
+    )
+}
+
 /// An approved message, with what its two sides are told by.
 pub(super) struct Letter {
     pub id: u64,
@@ -69,12 +76,9 @@ impl State {
             .map(|(token, l)| (token.as_str(), l))
     }
 
-    /// The chat a message to the tab is for, once Gemini has its tools there.
+    /// The chat a message to the tab is for.
     pub(super) fn gemini_chat(&self, tab: TabId) -> Option<&str> {
-        let (token, link) = self.gemini(tab)?;
-        link.shows
-            .as_deref()
-            .filter(|_| self.outbox.is_ready(token))
+        self.gemini(tab)?.1.shows.as_deref()
     }
 }
 
@@ -209,6 +213,19 @@ fn settle(core: &Arc<Core>, token: &str) -> Ends {
                 look(core, token, after);
                 return Vec::new();
             }
+            Due::Load => {
+                drop(state);
+                load(core, token);
+                return Vec::new();
+            }
+            Due::NoTools => {
+                let failed = |letter: Letter| {
+                    let why = no_tools(letter.to);
+                    (letter, Fate::Failed(why))
+                };
+                let letters = state.outbox.without_tools(token).into_iter();
+                return letters.map(failed).collect();
+            }
             Due::Look => {}
         }
         let Some(link) = state.links.get(token) else {
@@ -264,6 +281,27 @@ fn settle(core: &Arc<Core>, token: &str) -> Ends {
             Some((letter, fate))
         })
         .collect()
+}
+
+/// Has the tools loaded on a thread of its own, as that takes the tab's page a few seconds.
+fn load(core: &Arc<Core>, token: &str) {
+    let token = token.to_owned();
+    later(core, Duration::ZERO, move |core| {
+        let Some(tab) = core.state().links.get(&token).map(|link| link.tab) else {
+            return;
+        };
+        let found = core.hooks.load_tools(tab);
+        let due = core.state().outbox.loaded(&token, found, Instant::now());
+        if let Due::Later(after) = due {
+            look(core, &token, after);
+        }
+    });
+}
+
+/// Antigravity asked for Gemini's tools, so what waits for them can go in.
+pub(super) fn listed(core: &Arc<Core>, token: &str) {
+    core.state().outbox.listed(token, Instant::now());
+    look(core, token, Duration::ZERO);
 }
 
 /// The same on a thread of its own, since what told of the change must not wait for the tab's input.

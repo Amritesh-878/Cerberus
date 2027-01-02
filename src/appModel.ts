@@ -11,6 +11,7 @@ import type { Account } from "./accounts";
 import { createAddDirQueue } from "./addDirQueue";
 import { createAgyAddDirs } from "./agyAddDir";
 import { answerAgyLooks } from "./agyPrompt";
+import { answerAgyLoads } from "./agyTools";
 import { createAppSetup } from "./appSetup";
 import { type LiveState, nextWaiting, reported } from "./board";
 import { createCacheHints } from "./cacheHint";
@@ -133,6 +134,7 @@ export function createAppModel() {
   });
   onCleanup(agyAddDirs.stop);
   answerAgyLooks(inputs);
+  answerAgyLoads(inputs);
   answerCoreTypes(inputs, (id) => {
     addDirs.send(id);
   });

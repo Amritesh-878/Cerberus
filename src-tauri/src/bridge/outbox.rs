@@ -5,6 +5,8 @@
 //! - the end of a turn is put off while one waits, so that the next step takes it;
 //! - an idle prompt has them typed in, once a look at the screen finds it there and empty.
 //!
+//! Gemini can only answer a message in a turn that has Antigravity's tools. Until a first turn they are not loaded, so for a chat that has had none Cerberus has them loaded first, which costs no call of the model.
+//!
 //! One that the user wants typed in after it did not show goes only the last way, as he may have to clear it again.
 //! While Antigravity asks the user something nothing is typed, as a paste would be lost and an Enter would approve.
 
@@ -21,6 +23,10 @@ const TURN_GRACE: Duration = Duration::from_millis(3_000);
 const LOOK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1_000 });
 /// How long a new reason has to stand before the user is told, so a menu opened for a moment says nothing.
 const STANDS: Duration = Duration::from_millis(if cfg!(test) { 600 } else { 2_000 });
+/// A turn that begins this soon after Antigravity asked for the tools may have been on its way before, and then goes without them.
+const LISTED_BEFORE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 3_000 });
+/// How long Antigravity has to ask for the tools; another server of the user's that starts slowly holds it up.
+const TOOLS_WAIT: Duration = Duration::from_millis(if cfg!(test) { 600 } else { 15_000 });
 /// How often in a row the end of a turn is put off with nothing taken since, as each costs a call of the model.
 const MOST_PUT_OFF: u32 = 2;
 /// The most one step takes, so its line stays well under the pipe's limit; the rest goes with the next.
@@ -71,8 +77,12 @@ struct Gate {
     prompt: Option<AgentState>,
     /// A turn has begun in this process.
     begun: bool,
-    /// That turn is over. Antigravity gives Gemini its tools only then, so before it could not answer.
+    /// Gemini has its tools in this turn or, while none runs, in the next one, so it can answer.
     ready: bool,
+    /// When Antigravity asked for the tools with no turn begun.
+    listed: Option<Instant>,
+    /// Since when it is being made to.
+    loading: Option<Instant>,
     /// The last step was one that keeps what it is given.
     keeps: bool,
     /// How often the end of the turn was put off since anything was taken.
@@ -99,19 +109,54 @@ impl Gate {
         shows.is_some_and(|it| it.eq_ignore_ascii_case(&parcel.chat))
     }
 
-    fn stepped(&mut self, first: bool, at: Instant) {
-        self.ready |= self.begun && first;
+    fn stepped(&mut self, first: bool, keeps: bool, at: Instant) {
+        if self.begun {
+            self.ready |= first;
+        } else {
+            // Its tools are fixed a moment before its first step.
+            let before = |listed| at.saturating_duration_since(listed) >= LISTED_BEFORE;
+            self.ready = self.listed.is_some_and(before);
+        }
         self.begun = true;
         self.quiet = Some(at + TURN_GRACE);
+        // A message it can't answer waits for the end of this turn.
+        self.keeps = keeps && self.ready;
+    }
+
+    /// What to do for a chat with no turn yet, whose tools are not loaded.
+    fn load(&mut self, now: Instant) -> Due {
+        match self.loading {
+            None => {
+                self.loading = Some(now);
+                Due::Load
+            }
+            Some(since) if now.saturating_duration_since(since) < TOOLS_WAIT => {
+                self.later(LOOK_AGAIN, now)
+            }
+            Some(_) => Due::NoTools,
+        }
     }
 
     fn why(&self, typed_only: bool) -> Why {
-        let taken = if typed_only { Why::Turn } else { Why::Step };
+        let taken = match (self.ready, self.begun) {
+            (false, false) => Why::Tools,
+            (true, _) if !typed_only => Why::Step,
+            _ => Why::Turn,
+        };
         match self.prompt {
             Some(AgentState::Asking) => Why::Question,
             Some(AgentState::Idle) => self.held.unwrap_or(taken),
             _ => taken,
         }
+    }
+
+    fn saw(&mut self, found: Prompt) {
+        self.held = match found {
+            Prompt::Empty => None,
+            Prompt::Draft => Some(Why::Draft),
+            Prompt::Away => Some(Why::Away),
+            Prompt::Unsure => self.held,
+        };
     }
 
     /// Only one look is ever on its way, however many events come meanwhile.
@@ -146,6 +191,8 @@ pub enum Why {
     Step,
     /// It is typed in once Gemini's turn is over.
     Turn,
+    /// Antigravity loads Gemini's tools first.
+    Tools,
     /// Antigravity asks the user something.
     Question,
     /// Text stands in the prompt.
@@ -158,6 +205,10 @@ pub enum Why {
 pub enum Due {
     /// Look at the prompt now, and say so with `looked`.
     Look,
+    /// Have Antigravity load the tools, and say what came of it with `loaded`.
+    Load,
+    /// They did not come, so `without_tools` has the messages that can't be answered.
+    NoTools,
     /// Look again after this.
     Later(Duration),
     Nothing,
@@ -193,6 +244,7 @@ impl<L> Outbox<L> {
         self.gates.insert(to.to_owned(), Gate::default());
     }
 
+    #[cfg(test)]
     pub fn is_ready(&self, to: &str) -> bool {
         self.gates.get(to).is_some_and(|gate| gate.ready)
     }
@@ -229,6 +281,36 @@ impl<L> Outbox<L> {
         gate.ready |= gate.begun && now == AgentState::Idle;
     }
 
+    /// Antigravity asked Cerberus's server for the tools it gives Gemini.
+    pub fn listed(&mut self, to: &str, now: Instant) {
+        // In a first turn it asks too, and that turn goes without them.
+        if let Some(gate) = self.gates.get_mut(to).filter(|gate| !gate.begun) {
+            gate.listed.get_or_insert(now);
+            gate.ready = true;
+        }
+    }
+
+    /// What came of `Due::Load`: `Empty` when it was done or can't be, anything else when the prompt was not free for it.
+    pub fn loaded(&mut self, to: &str, found: Prompt, now: Instant) -> Due {
+        let Some(gate) = self.gates.get_mut(to) else {
+            return Due::Nothing;
+        };
+        gate.saw(found);
+        if found != Prompt::Empty {
+            gate.loading = None;
+        }
+        gate.later(LOOK_AGAIN, now)
+    }
+
+    /// Takes out what waits for a chat whose tools did not come; the next message tries again.
+    pub fn without_tools(&mut self, to: &str) -> Vec<L> {
+        if let Some(gate) = self.gates.get_mut(to) {
+            gate.loading = None;
+        }
+        let gone = self.drop_where(|p| p.to == to && p.stage == Stage::Waiting);
+        gone.into_iter().map(|gone| gone.letter).collect()
+    }
+
     /// The model is about to be called for this chat, `first` in a turn; hands over what waits for it, unless the call would not keep it.
     pub fn step<'a>(
         &'a mut self,
@@ -249,9 +331,8 @@ impl<L> Outbox<L> {
             });
             return Vec::new();
         }
-        gate.stepped(first, now);
-        gate.keeps = keeps;
-        if !keeps {
+        gate.stepped(first, keeps, now);
+        if !gate.keeps {
             return Vec::new();
         }
         let mut size = 0;
@@ -329,6 +410,7 @@ impl<L> Outbox<L> {
         match gate.quiet.filter(|&quiet| quiet > now) {
             Some(quiet) => gate.later(quiet - now, now),
             None if typing => gate.later(LOOK_AGAIN, now),
+            None if !gate.ready => gate.load(now),
             None => Due::Look,
         }
     }
@@ -349,12 +431,7 @@ impl<L> Outbox<L> {
         if chat.is_none_or(|chat| gate.shows_another(chat)) {
             return Err(gate.later(LOOK_AGAIN, now));
         }
-        gate.held = match found {
-            Prompt::Empty => None,
-            Prompt::Draft => Some(Why::Draft),
-            Prompt::Away => Some(Why::Away),
-            Prompt::Unsure => gate.held,
-        };
+        gate.saw(found);
         if found != Prompt::Empty {
             return Err(gate.later(LOOK_AGAIN, now));
         }
@@ -456,8 +533,7 @@ impl<L> Outbox<L> {
             if let Some(step) = gate.elsewhere.take()
                 && chat.is_some_and(|chat| chat.eq_ignore_ascii_case(&step.chat))
             {
-                gate.stepped(step.first, step.at);
-                gate.keeps = step.keeps;
+                gate.stepped(step.first, step.keeps, step.at);
             }
         }
         let left = |p: &Parcel<L>| {
@@ -528,6 +604,9 @@ mod tests {
         box_: Prompt,
         typed: Vec<Vec<u64>>,
         taken: Vec<u64>,
+        /// How often the tools were to be loaded, and how many messages ended for want of them.
+        loads: u32,
+        dropped: usize,
     }
 
     impl Run {
@@ -551,6 +630,8 @@ mod tests {
                 box_: Prompt::Empty,
                 typed: Vec::new(),
                 taken: Vec::new(),
+                loads: 0,
+                dropped: 0,
             }
         }
 
@@ -585,6 +666,16 @@ mod tests {
                 Err(Due::Later(after)) => Some(after),
                 Err(Due::Nothing) => None,
                 Err(Due::Look) => panic!("a look says what it found"),
+                Err(Due::Load) => {
+                    self.loads += 1;
+                    let due = self.outbox.loaded(TAB, self.box_, self.now);
+                    assert!(matches!(due, Due::Later(_)));
+                    None
+                }
+                Err(Due::NoTools) => {
+                    self.dropped += self.outbox.without_tools(TAB).len();
+                    None
+                }
             }
         }
 
@@ -895,6 +986,96 @@ mod tests {
         run.outbox.closed(TAB);
         run.outbox.open(TAB);
         assert!(!run.outbox.is_ready(TAB));
+    }
+
+    #[test]
+    fn a_resumed_chat_has_its_tools_loaded_once_and_the_message_typed_when_they_are_there() {
+        let mut run = Run::fresh();
+        run.outbox.prompt(TAB, Idle);
+        run.look();
+        assert_eq!(run.loads, 0, "only once a message waits");
+        run.put(1);
+        for _ in 0..3 {
+            run.look();
+            run.pass(100);
+        }
+        assert_eq!((run.loads, run.typed.len()), (1, 0));
+        assert_eq!(run.outbox.why(1), Some(Why::Tools));
+
+        run.outbox.listed(TAB, run.now);
+        run.look();
+
+        assert_eq!((run.typed.as_slice(), run.dropped), (&[vec![1]][..], 0));
+        run.pass(200);
+        run.enter();
+        run.put(2);
+        assert_eq!(run.hand(false), [2], "that turn has the tools");
+    }
+
+    #[test]
+    fn a_prompt_that_is_not_free_has_no_tools_loaded_until_it_is() {
+        for (found, why) in [(Prompt::Draft, Why::Draft), (Prompt::Away, Why::Away)] {
+            let mut run = Run::fresh();
+            run.outbox.prompt(TAB, Idle);
+            run.put(1);
+            run.box_ = found;
+            for _ in 0..20 {
+                run.look();
+                run.pass(100);
+            }
+            assert_eq!((run.outbox.why(1), run.dropped), (Some(why), 0));
+            run.box_ = Prompt::Empty;
+            run.look();
+            assert_eq!(run.outbox.why(1), Some(Why::Tools));
+        }
+    }
+
+    #[test]
+    fn tools_that_never_come_end_the_message_and_the_next_one_tries_again() {
+        let mut run = Run::fresh();
+        run.outbox.prompt(TAB, Idle);
+        for round in 1..=2_u32 {
+            run.put(round.into());
+            run.look();
+            run.pass(590);
+            run.look();
+            assert_eq!(run.dropped, round as usize - 1);
+            run.pass(60);
+            run.look();
+            assert_eq!((run.loads, run.dropped), (round, round as usize));
+        }
+        assert!(run.typed.is_empty());
+    }
+
+    #[test]
+    fn a_turn_that_begins_as_the_tools_are_asked_for_goes_without_them_and_takes_nothing() {
+        for (ms, has_them) in [(0, false), (190, false), (200, true)] {
+            let mut run = Run::fresh();
+            run.outbox.prompt(TAB, Idle);
+            run.outbox.listed(TAB, run.now);
+            run.pass(ms);
+            run.put(1);
+            let handed = run.hand(true);
+            assert_eq!(handed.len(), usize::from(has_them), "{ms}");
+            if !has_them {
+                assert_eq!(run.outbox.why(1), Some(Why::Turn));
+                assert!(!run.stop(), "no call of the model is spent on it");
+                run.is(Idle);
+                assert_eq!((run.typed.len(), run.loads), (1, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_first_turn_that_asks_for_the_tools_itself_still_has_none() {
+        let mut run = Run::fresh();
+        run.step(true);
+        run.outbox.listed(TAB, run.now);
+        run.put(1);
+        run.pass(500);
+        assert!(run.hand(false).is_empty() && !run.stop());
+        run.is(Idle);
+        assert_eq!((run.typed.len(), run.loads), (1, 0));
     }
 
     #[test]

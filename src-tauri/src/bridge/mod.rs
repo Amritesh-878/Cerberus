@@ -147,6 +147,8 @@ pub trait Hooks: Send + Sync + 'static {
     fn done_typing(&self, tab: TabId, typed: bool);
     /// What a look at the prompt of a tab's `agy` finds.
     fn prompt_of(&self, tab: TabId) -> Prompt;
+    /// Has the tab's `agy` load Gemini's tools by opening and closing its list of MCP servers; `Empty` unless the prompt was not free for that.
+    fn load_tools(&self, tab: TabId) -> Prompt;
     /// Whether `text`, just typed there, shows in it within a few seconds.
     fn stands_in(&self, tab: TabId, text: &str) -> bool;
     /// What became of a message to an Antigravity chat after the user's decision was answered.

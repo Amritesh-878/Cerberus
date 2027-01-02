@@ -117,6 +117,12 @@ function noticeOf(
           text: `Will be typed into ${to} once Gemini has finished.`,
         };
       }
+      if (decided.why === "tools") {
+        return {
+          id,
+          text: `Will be typed into ${to} once Gemini has its tools there. Cerberus opens Antigravity's list of MCP servers for a moment.`,
+        };
+      }
       if (decided.why === "question") {
         return { id, text: `Waits until you answer the question in ${to}.` };
       }

@@ -93,6 +93,8 @@ struct Peeks {
     landed: Arc<Mutex<Vec<(u64, Decided)>>>,
     /// What stands in Antigravity's prompt, and whether typed text shows there.
     prompt: Arc<Mutex<(Prompt, bool)>>,
+    /// How often the tools were to be loaded; the prompt says what comes of it, as for a look.
+    loads: Arc<Mutex<u32>>,
     /// Happens as the next reply is looked up.
     on_reply: Arc<Mutex<Option<Meanwhile>>>,
 }
@@ -120,6 +122,7 @@ impl Default for Peeks {
             on_told: Arc::default(),
             landed: Arc::default(),
             prompt: Arc::new(Mutex::new((Prompt::Empty, true))),
+            loads: Arc::default(),
             on_reply: Arc::default(),
         }
     }
@@ -203,6 +206,11 @@ impl Hooks for TestHooks {
     }
 
     fn prompt_of(&self, _: TabId) -> Prompt {
+        lock(&self.1.prompt).0
+    }
+
+    fn load_tools(&self, _: TabId) -> Prompt {
+        *lock(&self.1.loads) += 1;
         lock(&self.1.prompt).0
     }
 
@@ -1912,6 +1920,10 @@ impl Hooks for HeldHooks {
 
     fn prompt_of(&self, _: TabId) -> Prompt {
         unreachable!("no test looks")
+    }
+
+    fn load_tools(&self, _: TabId) -> Prompt {
+        unreachable!("no test loads")
     }
 
     fn stands_in(&self, _: TabId, _: &str) -> bool {

@@ -116,6 +116,14 @@ impl Room {
         Self { world, agy }
     }
 
+    /// The same with a chat that was just resumed and has had no turn.
+    fn resumed() -> Self {
+        let world = World::new("2.1.317");
+        let agy = Agy::open(&world, GEMINI, CHAT);
+        world.bridge.agy_is(GEMINI, Idle);
+        Self { world, agy }
+    }
+
     fn is(&self, now: AgentState) {
         *lock(&self.world.peeks.asking) = if now == Asking {
             vec![GEMINI]
@@ -940,12 +948,13 @@ fn whatever_ends_its_way_is_told_once_and_nothing_arrives() {
 }
 
 #[test]
-fn a_chat_with_no_finished_turn_is_listed_as_new_and_gets_nothing() {
+fn a_tab_whose_chat_is_not_known_is_listed_as_new_and_gets_nothing() {
     let mut room = Room::new();
     let fresh = Agy::open(&room.world, 6, OTHER_CHAT);
-    for turn_runs in [false, true] {
-        if turn_runs {
-            fresh.step();
+    room.world.bridge.shows(6, None);
+    for idle in [false, true] {
+        if idle {
+            room.world.bridge.agy_is(6, Idle);
         }
         room.world.helper(1).call("list_tabs", &json!({}));
         let (tabs, _) = room.told();
@@ -961,10 +970,57 @@ fn a_chat_with_no_finished_turn_is_listed_as_new_and_gets_nothing() {
             "{told}"
         );
     }
-    fresh.stop();
-    room.world.bridge.agy_is(6, Idle);
+    room.world.bridge.shows(6, Some(OTHER_CHAT));
     room.world.helper(1).call("list_tabs", &json!({}));
     assert!(room.told().0.contains("p / t6 (idle)"));
+    assert!(fresh.step().is_empty());
+}
+
+#[test]
+fn a_resumed_chat_gets_one_before_its_first_turn_once_its_server_was_asked_for_the_tools() {
+    let mut room = Room::resumed();
+    let waits = room.sent();
+    assert!(
+        matches!(
+            waits,
+            Decided::Waiting {
+                why: Some(Waits::Tools),
+                ..
+            }
+        ),
+        "{waits:?}"
+    );
+    let loads = Arc::clone(&room.world.peeks.loads);
+    room.world.until(|_| *lock(&loads) == 1);
+    assert!(room.typed().is_empty());
+
+    let offer = Offer::Antigravity { messages: true };
+    let mut server = Helper::start_as(offer, &room.agy.ticket, None, None);
+    writeln!(
+        server.stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    )
+    .unwrap();
+
+    room.lands(&Decided::Prefilled { from: 1, to: 5 });
+    assert_eq!(room.typed(), [text_of(HI)]);
+    let (told, refused) = room.told();
+    assert!(!refused && told.contains("presses Enter there"), "{told}");
+    assert_eq!(*lock(&loads), 1);
+}
+
+#[test]
+fn a_resumed_chat_whose_tools_never_come_is_told_to_the_sender_as_before() {
+    let mut room = Room::resumed();
+    room.sent();
+    assert!(matches!(room.landed(), Decided::Failed { .. }));
+    let (told, refused) = room.told();
+    assert!(
+        refused && told.contains("has to write to that chat first"),
+        "{told}"
+    );
+    assert!(room.typed().is_empty());
 }
 
 #[test]

@@ -108,6 +108,8 @@ pub enum AskKind {
     Stopping {
         session: String,
     },
+    /// Antigravity asked this helper for its tools, so Gemini has them from its next turn on.
+    Listed,
     /// What became of the messages whose calls did not hear it; it is told again until the helper answers with `TOOK`.
     News,
     /// The answer to `Order::Deliver` with the same id.
@@ -294,6 +296,9 @@ impl Outcome {
                             Some(Why::Step) => format!("Gemini in {to} gets it with its next step"),
                             Some(Why::Turn) => format!(
                                 "it is typed into the input box of {to} once Gemini's turn is over"
+                            ),
+                            Some(Why::Tools) => format!(
+                                "it is typed into the input box of {to} once Gemini has its tools there"
                             ),
                             Some(Why::Question) => format!(
                                 "it waits until the user has answered Antigravity's question in {to}"

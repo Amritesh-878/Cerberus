@@ -95,6 +95,10 @@ impl Hooks for AppHooks {
         agy_prompt::prompt_of(&self.0, tab)
     }
 
+    fn load_tools(&self, tab: TabId) -> Prompt {
+        agy_prompt::load_tools(&self.0, tab)
+    }
+
     fn stands_in(&self, tab: TabId, text: &str) -> bool {
         agy_prompt::stands_in(&self.0, tab, text)
     }

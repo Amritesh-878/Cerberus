@@ -63,7 +63,7 @@ export type Decided =
       from: number;
       to: number;
       /** What an Antigravity chat has to do first; `null` once the message is under way. */
-      why: "step" | "turn" | "question" | "draft" | "away" | null;
+      why: "step" | "turn" | "tools" | "question" | "draft" | "away" | null;
     }
   | { how: "rejected" }
   | { how: "failed"; reason: string }

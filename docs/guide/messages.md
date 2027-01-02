@@ -38,7 +38,9 @@ This ends when either tab goes on to another chat, for example with `/clear`, an
 
 A Claude chat can write to Gemini in an Antigravity tab, and so can Gemini in another one. The popup works the same way, and it says that what you approve goes to Google. The line that Cerberus puts above the message names the tab it's from without your account. The message's own text goes as it is.
 
-Gemini gets messages once it has finished an answer in that tab since the tab started. Before that it has no tools to reply with, so in a new tab, or after a restart, write to it first. A chat that tries earlier is told so.
+Gemini needs its tools to reply, and Antigravity loads them only with your first message. So for a chat you've just resumed, once you've approved a message, Cerberus types `/mcp` into the empty prompt and presses Enter, which opens Antigravity's list of MCP servers for a moment and loads the tools. Nothing is sent to Gemini by that, and it costs no usage. Then the message is typed in as always. Keys you press while the list is open are lost. In a new tab, write to Gemini first. A chat that tries earlier is told so.
+
+If Gemini's tools don't come within 15 seconds, the message isn't delivered, and you and the chat that wrote it are told. An MCP server of your own that never answers can cause that, as Antigravity waits for it before it loads Cerberus's. `/mcp` shows it as "initializing". Turn it off there, or write to Gemini first.
 
 What happens after you approve depends on what Gemini is doing:
 
@@ -46,6 +48,8 @@ What happens after you approve depends on what Gemini is doing:
 |---|---|
 | working | goes in with its next step, or a later one if other long messages go first, or at the end of the turn, which then goes on |
 | idle | is typed into its prompt. Read it there and press Enter to send it |
+| idle in a chat you've just resumed | is typed in the same way, once Gemini has its tools |
+| in its first answer since the tab started | is typed into its prompt after that |
 | asking you something | waits until you've answered |
 | idle, with your own text in the prompt | waits until you've sent or cleared that text |
 | showing a menu or its list of chats | waits until its prompt is back |
@@ -53,7 +57,7 @@ What happens after you approve depends on what Gemini is doing:
 
 If what it waits for changes, the note in Cerberus changes too.
 
-Cerberus never presses Enter for you. If Gemini got a message and the tab doesn't show it, you can choose **Type it in instead**. It then goes into the same chat's prompt once that is free, and not into another chat. Clear it if the first copy shows up after all.
+Cerberus never sends a message for you: pressing Enter on it is always up to you. If Gemini got a message and the tab doesn't show it, you can choose **Type it in instead**. It then goes into the same chat's prompt once that is free, and not into another chat. Clear it if the first copy shows up after all.
 
 If something ends a message on its way, such as `/clear`, `/resume`, a closed tab or messages switched off, you see that it wasn't delivered. If Gemini was just taking the message, you see that it may have arrived. The chat that wrote it is told too, with its next call if it isn't waiting any more.
 

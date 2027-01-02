@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { IBuffer } from "@xterm/xterm";
 import { onCleanup, onMount } from "solid-js";
 
-import { claim, release } from "./agyClaims";
+import { claim, release, type Typist } from "./agyClaims";
 import { bare, holdsOnly, paneStarts } from "./agyInput";
 import type { ChatInputs } from "./chatInput";
 import type { Sender } from "./Terminal";
@@ -22,7 +22,7 @@ const MOST_ROWS = 20;
 const FOLDED = /\[Pasted text #\d+/;
 
 /** What a look at the prompt finds, as the core knows it. */
-type Found = "empty" | "draft" | "away" | "unsure";
+export type Found = "empty" | "draft" | "away" | "unsure";
 
 interface Look {
   id: number;
@@ -52,12 +52,17 @@ function endsIn(buffer: IBuffer, start: number, tail: string): boolean {
   return shown.endsWith(tail);
 }
 
-function find(sender: Sender | undefined): Found {
+/** An empty prompt is then kept for `by`, for `ms`. */
+export function find(
+  sender: Sender | undefined,
+  by: Typist,
+  ms: number,
+): Found {
   if (!sender || sender.quiet() < QUIET_MS) return "unsure";
   const input = sender.input();
   if (input === undefined) return "away";
   if (input !== "") return "draft";
-  return claim(sender, "message", TYPES_MS) ? "empty" : "unsure";
+  return claim(sender, by, ms) ? "empty" : "unsure";
 }
 
 function stands(sender: Sender, typed: string): boolean {
@@ -86,7 +91,7 @@ async function shows(sender: Sender | undefined, typed: string) {
 }
 
 async function answer(sender: Sender | undefined, { id, typed }: Look) {
-  let found = find(sender);
+  let found = find(sender, "message", TYPES_MS);
   if (typed !== null) found = (await shows(sender, typed)) ? "draft" : "unsure";
   await invoke("agy_looked", { id, found });
 }

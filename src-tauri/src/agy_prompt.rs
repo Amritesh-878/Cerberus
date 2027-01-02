@@ -16,6 +16,9 @@ const LOOK_WAIT: Duration = Duration::from_secs(2);
 /// The page looks for typed text for up to 3 seconds.
 const SHOWN_WAIT: Duration = Duration::from_secs(5);
 
+/// The page waits up to 3 seconds for the command to show, 3 for the list and 1 for its end.
+const LOAD_WAIT: Duration = Duration::from_secs(9);
+
 #[derive(Default)]
 struct Asked {
     next: u64,
@@ -69,6 +72,11 @@ pub fn stands_in(app: &AppHandle, tab: TabId, text: &str) -> bool {
     ask(app, "agy-look", (tab, Some(text)), SHOWN_WAIT) == Some(Prompt::Draft)
 }
 
+/// Without an answer the page may have typed the command, so it is not asked again at once.
+pub fn load_tools(app: &AppHandle, tab: TabId) -> Prompt {
+    ask(app, "agy-load", (tab, None), LOAD_WAIT).unwrap_or(Prompt::Empty)
+}
+
 /// Tells the page that text is about to be typed into the tab's Claude chat, so that it sends no `/add-dir` with Enter over it; true once what it sent before is written.
 pub fn may_type(app: &AppHandle, tab: TabId) -> bool {
     ask(app, "core-types", (tab, None), LOOK_WAIT).is_some()
@@ -86,7 +94,7 @@ pub fn done_typing(app: &AppHandle, tab: TabId, typed: bool) {
     let _ = app.emit("core-typed", Typed { tab, typed });
 }
 
-/// The page's answer to an `agy-look` or a `core-types`.
+/// The page's answer to an `agy-look`, an `agy-load` or a `core-types`.
 #[tauri::command(async)]
 pub fn agy_looked(looks: State<'_, Looks>, id: u64, found: Prompt) {
     if let Some(answer) = looks.asked().open.remove(&id) {
