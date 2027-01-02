@@ -36,7 +36,7 @@ use crate::bridge::deliver::{Landed, land, page_ready, paste};
 use crate::bridge::gemini::Letter;
 use crate::bridge::news::{Writer, same_chat};
 use crate::bridge::outbox::{Outbox, Prompt, Why as Waits};
-use crate::bridge::queue::{Pending, PendingView, Queue};
+use crate::bridge::queue::{ChatOf, Pending, PendingView, Queue};
 use crate::bridge::readers::{Place, Readers, Reading};
 use crate::bridge::wire::{MOST_MESSAGE, Outcome, Written};
 use crate::checklist::chat::Changes;
@@ -147,6 +147,8 @@ pub trait Hooks: Send + Sync + 'static {
     fn done_typing(&self, tab: TabId, typed: bool);
     /// What a look at the prompt of a tab's `agy` finds.
     fn prompt_of(&self, tab: TabId) -> Prompt;
+    /// Has the tab's `agy` load Gemini's tools by opening and closing its list of MCP servers; `Empty` unless the prompt was not free for that.
+    fn load_tools(&self, tab: TabId) -> Prompt;
     /// Whether `text`, just typed there, shows in it within a few seconds.
     fn stands_in(&self, tab: TabId, text: &str) -> bool;
     /// What became of a message to an Antigravity chat after the user's decision was answered.
@@ -295,6 +297,10 @@ struct TabLink {
     shown_since: u64,
     /// The chat the tab is on: by the status line of an `agy`, by the session file of a `claude`.
     shows: Option<String>,
+    /// An `agy` is at the prompt of the empty chat it started with, which has no id yet.
+    empty: bool,
+    /// The chat that became of the empty one, by the hook before its first step, until the status line names it too.
+    began: Option<String>,
     /// Who wrote what was typed into the prompt of an `agy` and stands there until the chat's next turn begins.
     typed: Vec<Writer>,
     /// What the chat hears with its next call, of messages whose own calls did not hear it.
@@ -319,6 +325,19 @@ impl TabLink {
             self.typed.clear();
         }
         self.shows = chat.map(str::to_owned);
+        self.empty = false;
+        self.began = None;
+    }
+
+    /// Whether the status line is still to name this chat, which has just begun.
+    fn is_beginning(&self, chat: Option<&str>) -> bool {
+        self.began.is_some() && same_chat(self.began.as_deref(), chat)
+    }
+
+    /// The Antigravity chat on screen, as far as it is known.
+    fn chat_now(&self) -> Option<ChatOf> {
+        let id = self.shows.clone().map(ChatOf::Id);
+        id.or_else(|| self.empty.then_some(ChatOf::Empty))
     }
 
     /// Whether the tab is known to be on another chat than this one.
@@ -601,6 +620,18 @@ impl Bridge {
         (newest.antigravity || newest.hello.is_some()).then_some(newest.antigravity)
     }
 
+    /// The tab's `agy` is at the prompt of a chat that is still empty, which ends with the next `shows`.
+    pub fn shows_empty(&self, tab: TabId) {
+        let Some(core) = &self.0 else { return };
+        let mut state = core.state();
+        let newest = state.gemini(tab).map(|(token, _)| token.to_owned());
+        let Some(token) = newest else { return };
+        if let Some(link) = state.links.get_mut(&token).filter(|l| l.shows.is_none()) {
+            link.empty = true;
+            state.outbox.chat_is_empty(&token);
+        }
+    }
+
     /// The tab's `agy` is on this chat now; `None` for one that another tab has.
     pub fn shows(&self, tab: TabId, chat: Option<&str>) {
         let Some(core) = &self.0 else { return };
@@ -615,8 +646,9 @@ impl Bridge {
                     letters.extend(state.outbox.chat_is(token, chat));
                 }
             }
+            let now = chat.map(|id| ChatOf::Id(id.to_owned()));
             let kept = state.drop_kept(|kept| match kept {
-                Kept::Gemini(letter) => letter.to == tab && !letter.is_for(chat),
+                Kept::Gemini(letter) => letter.to == tab && !letter.is_for(now.as_ref()),
                 Kept::Claude { .. } => false,
             });
             state.readers.reader_on(tab, chat);
@@ -709,6 +741,8 @@ impl Bridge {
                 antigravity: false,
                 shown_since: 0,
                 shows: None,
+                empty: false,
+                began: None,
                 typed: Vec::new(),
                 news: Vec::new(),
             },
@@ -978,8 +1012,8 @@ impl Bridge {
             let _ = pending.waiter.try_send(Outcome::Rejected { to });
             return Ok(Decided::Rejected);
         };
-        if pending.to_gemini.is_some() {
-            return Ok(gemini::approve(core, pending, &text));
+        if let Some(chat) = pending.to_gemini.clone() {
+            return Ok(gemini::approve(core, (pending, &chat), &text));
         }
         let edited = (text != pending.text).then(|| text.clone());
         let from_label = core.hooks.label(pending.from).text();

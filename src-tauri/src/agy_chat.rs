@@ -46,6 +46,8 @@ pub trait Host: Send + Sync + 'static {
     fn keep(&self, id: &str);
     /// The same for one typed in the tab's shell, in the folder `cwd`, which only now takes the place of the tab's last chat.
     fn keep_typed(&self, id: &str, cwd: Option<&str>);
+    /// The program is at the prompt of a new chat that has no id yet.
+    fn empty(&self);
     /// Lets go of the chat a typed `agy` ran.
     fn left(&self);
     /// The program is on a chat another tab runs, so no longer on the tab's own.
@@ -113,6 +115,8 @@ struct State {
     empty_since: Option<u64>,
     hold: CommandHold,
     resuming: bool,
+    /// Told that its chat is still empty.
+    empty: bool,
     stopped: bool,
 }
 
@@ -260,6 +264,11 @@ impl Follower {
     fn follow(&self, state: &mut State, report: &Report) {
         let Some(id) = &report.chat else {
             self.look_for_missing(state, report);
+            let none = state.chat.is_none() && !state.resuming && !state.away;
+            if none && report.state == Some(AgentState::Idle) && !state.empty {
+                state.empty = true;
+                self.host.empty();
+            }
             return;
         };
         state.resuming = false;
@@ -473,6 +482,9 @@ mod tests {
         fn keep_typed(&self, id: &str, cwd: Option<&str>) {
             self.note(format!("keep typed {} in {cwd:?}", &id[..1]));
         }
+        fn empty(&self) {
+            self.note("empty");
+        }
         fn left(&self) {
             self.note("left");
         }
@@ -562,6 +574,7 @@ mod tests {
         assert_eq!(
             fake.calls(),
             [
+                "empty",
                 "keep 1",
                 UP,
                 r#"{"agy":"up","title":"A fake title"}"#,
@@ -570,6 +583,22 @@ mod tests {
             ]
         );
         assert!(follower.has_chat());
+    }
+
+    #[test]
+    fn a_new_chat_is_told_empty_once_and_a_resumed_one_only_when_it_was_not_found() {
+        let (fake, follower) = follow(Start::Fresh);
+        follower.hear(&line(1, None, false));
+        assert!(fake.calls().is_empty(), "not at its prompt yet");
+        follower.hear(&line(2, None, true));
+        follower.hear(&line(3, None, true));
+        assert_eq!(fake.calls(), ["empty"]);
+
+        let (fake, follower) = follow(Start::Resumed);
+        follower.hear(&line(1, None, true));
+        assert!(fake.calls().is_empty(), "its id is still to come");
+        follower.hear(&line(1 + NOT_FOUND_AFTER_MS, None, true));
+        assert_eq!(fake.calls(), [r#"{"agy":"notFound"}"#, "empty"]);
     }
 
     #[test]
@@ -873,7 +902,7 @@ mod tests {
         );
         follower.hear(&line(11_000, None, true));
         follower.hear(&line(14_000, None, true));
-        assert_eq!(fake.calls(), [r#"{"agy":"notFound"}"#]);
+        assert_eq!(fake.calls(), [r#"{"agy":"notFound"}"#, "empty"]);
         assert!(!follower.has_chat());
 
         follower.hear(&line(15_000, Some(SECOND), false));

@@ -1,7 +1,7 @@
 import type { Sender } from "./Terminal";
 
-/** What Cerberus types into an Antigravity prompt by itself: a folder with Enter, or a message without. */
-type Typist = "folder" | "message";
+/** What Cerberus types into an Antigravity prompt by itself: a folder or the command that loads Gemini's tools with Enter, or a message without. */
+export type Typist = "folder" | "tools" | "message";
 
 interface Claim {
   by: Typist;
@@ -15,10 +15,10 @@ function claimed(sender: Sender): Claim | undefined {
   return now && now.until > Date.now() ? now : undefined;
 }
 
-/** Takes the prompt for `ms`; false while the other one has it, as Enter would send what that typed, or both would go in together. */
+/** Takes the prompt for `ms`; false while another one has it or the tools are being loaded already, as Enter would send what that typed, or both would go in together. */
 export function claim(sender: Sender, by: Typist, ms: number): boolean {
   const now = claimed(sender);
-  if (now && now.by !== by) return false;
+  if (now && (now.by !== by || by === "tools")) return false;
   claims.set(sender, { by, until: Date.now() + ms });
   return true;
 }

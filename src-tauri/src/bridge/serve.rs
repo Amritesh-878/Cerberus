@@ -25,6 +25,8 @@ const MOST_CONNECTIONS: usize = 256;
 /// How long a new helper waits for the one it replaces to be seen gone, as when Claude Code restarts its servers.
 const TAKEOVER_WAIT: Duration = Duration::from_secs(2);
 const TAKEOVER_POLL: Duration = Duration::from_millis(25);
+/// How long the status line has to name a chat whose first step a hook has told, which it does within half a second.
+const NAMED_WAIT: Duration = Duration::from_secs(2);
 
 /// What an Antigravity tab's token may ask for, every ask by name so that a new one has to be decided here.
 fn antigravity_may(ask: &AskKind) -> bool {
@@ -42,6 +44,7 @@ fn antigravity_may(ask: &AskKind) -> bool {
         | AskKind::Read { .. }
         | AskKind::Step { .. }
         | AskKind::Stopping { .. }
+        | AskKind::Listed
         | AskKind::News => true,
         // They are about Claude Code's inbox, which an `agy` has none of; its hooks bring its messages.
         AskKind::Listen { .. } | AskKind::Facts { .. } | AskKind::Delivered { .. } => false,
@@ -99,12 +102,26 @@ pub fn listen(core: &Arc<Core>) -> io::Result<()> {
     Ok(())
 }
 
+/// Waits for the name of a chat that began a moment ago, as its first tool call can come before that and would count as one of another chat.
+fn until_named(core: &Core, ask: &Ask) {
+    let until = Instant::now() + NAMED_WAIT;
+    let begins = || {
+        let state = core.state();
+        let link = state.links.get(&ask.token);
+        link.is_some_and(|l| l.is_beginning(ask.chat.as_deref()))
+    };
+    while begins() && Instant::now() < until {
+        thread::sleep(TAKEOVER_POLL);
+    }
+}
+
 fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
     let mut line = String::new();
     BufReader::new((&stream).take(MOST_LINE)).read_line(&mut line)?;
     // The reader's own error would quote the line, which can hold a message or an item.
     let ask: Ask =
         serde_json::from_str(&line).map_err(|_| io::Error::other("its line does not read"))?;
+    until_named(core, &ask);
     let link = {
         let state = core.state();
         state.links.get(&ask.token).map(|l| {
@@ -176,7 +193,11 @@ fn answer(core: &Arc<Core>, stream: link::Stream) -> io::Result<()> {
         AskKind::Stopping { session } if antigravity => Reply::Stopping {
             goes_on: gemini::stopping(core, &ask.token, &session),
         },
-        AskKind::Step { .. } | AskKind::Stopping { .. } => Reply::Refused {
+        AskKind::Listed if antigravity => {
+            gemini::listed(core, &ask.token);
+            Reply::Ok
+        }
+        AskKind::Step { .. } | AskKind::Stopping { .. } | AskKind::Listed => Reply::Refused {
             reason: "only an Antigravity chat asks that".to_owned(),
         },
         AskKind::News => return news::answer(core, by, &stream),
@@ -512,10 +533,10 @@ fn send(
             }
             let Some(chat) = state.gemini_chat(to) else {
                 return refuse(format!(
-                    "Gemini in tab \"{to}\" can't get messages yet: the user has to write to that chat first, and its answer has to be finished."
+                    "Cerberus doesn't know which chat tab \"{to}\" shows, so it can't get messages now. Try again in a moment, and tell the user if it stays so."
                 ));
             };
-            Some(chat.to_owned())
+            Some(chat)
         } else {
             let Some(target) = state.by_tab(to) else {
                 return refuse(format!(

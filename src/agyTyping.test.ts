@@ -44,6 +44,7 @@ function chat() {
     quiet: () => Date.now() - quietSince,
     entered: () => enteredAt,
     input: () => its.input,
+    screen: () => ({ rows: [], cursor: 0 }),
     endsWith: () => false,
     keys: (keys) => {
       writes.push(keys);
