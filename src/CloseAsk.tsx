@@ -1,6 +1,6 @@
 import { For, onMount, Show } from "solid-js";
 
-import { type Closing, servicesText, workText } from "./closing";
+import { type Closing, endsText, servicesText, workText } from "./closing";
 import type { TabId } from "./tree";
 import { Button } from "./ui/Button";
 import { Dialog, DialogActions } from "./ui/Dialog";
@@ -69,7 +69,7 @@ export function CloseAsk(props: {
                   {servicesText(props.asked.services)}
                 </p>
               </Show>
-              <p>{resumes() ? "Resuming" : "Closing"} ends what is running.</p>
+              <p>{endsText(props.asked.what.kind, work())}</p>
             </>
           )}
         </Show>

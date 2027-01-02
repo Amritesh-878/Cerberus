@@ -1,7 +1,7 @@
 import { emit as emitEvent } from "@tauri-apps/api/event";
 import { afterEach, expect, test } from "vitest";
 
-import { type TabWork, workSummary, workText } from "./closing";
+import { endsText, type TabWork, workSummary, workText } from "./closing";
 import {
   button,
   cleanup,
@@ -196,6 +196,7 @@ test("a shell with a command running asks, and one at its prompt closes at once"
 
   await closeRow(root, "server");
   expect(question()?.textContent).toContain("A command is still running.");
+  expect(question()?.textContent).toContain("Closing ends what is running.");
   click(root, "Keep open");
   await settle();
 
@@ -429,6 +430,21 @@ test("each thing under way is said, and what can't be seen is not called idle", 
     workSummary([PLANNER, GEMINI, SERVER, { ...PLANNER, chat: "working" }]),
   ).toBe(
     "1 chat still working, 1 chat waiting for your answer, 4 background tasks, 1 command in a shell tab",
+  );
+});
+
+test("only a closed shell's command is said to get time, and only on Windows", () => {
+  const ends = "Closing ends what is running.";
+  const time = `${ends} Programs get a few seconds to shut down.`;
+
+  expect(endsText("tab", [SERVER], "other")).toBe(time);
+  expect(endsText("project", [PLANNER, SERVER], "other")).toBe(time);
+  expect(endsText("tab", [PLANNER], "other")).toBe(ends);
+  expect(endsText("window", [SERVER], "other")).toBe(ends);
+  expect(endsText("tab", [SERVER], "mac")).toBe(ends);
+  expect(endsText("tab", [SERVER], "linux")).toBe(ends);
+  expect(endsText("resume", [SERVER], "other")).toBe(
+    "Resuming ends what is running.",
   );
 });
 
