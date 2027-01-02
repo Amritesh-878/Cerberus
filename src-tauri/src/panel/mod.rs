@@ -250,6 +250,14 @@ fn held_folders(app: &AppHandle) -> Result<Vec<Held>, PanelError> {
         .ok_or(PanelError::NoTabs)
 }
 
+/// The folders in use before or after `settle`, which can take seconds in which a tab opens or closes one.
+fn held_around(read: impl Fn() -> Option<Vec<Held>>, settle: impl FnOnce()) -> Option<Vec<Held>> {
+    let mut held = read()?;
+    settle();
+    held.extend(read()?);
+    Some(held)
+}
+
 /// The folder's repo and branch, and the GitHub repo its PRs are on; `None` when its push remote is missing or not GitHub.
 fn github_head(git: &Git, folder: &Path) -> Option<(Head, String)> {
     let head = git.head(folder)?;
@@ -336,12 +344,9 @@ fn sweep_projects(app: &AppHandle, only: Option<ProjectId>) {
         .collect();
     let log = app.state::<CleanLog>();
     // Read at each step; without the saved tabs nothing can be shown to be out of use, so nothing goes.
-    let held = || {
-        let held = held_folders(app).ok();
-        // Nobody waits for a sweep, so closed tabs' programs keep their time and it goes after them.
-        app.state::<PtyManager>().wait_closing();
-        held
-    };
+    // Nobody waits for a sweep, so closed tabs' programs keep their time and it goes after them.
+    let settle = || app.state::<PtyManager>().wait_closing();
+    let held = || held_around(|| held_folders(app).ok(), settle);
     cleanup::sweep_all(&log, &git, &folders, |f| prs_of(app, &git, f), &held);
 }
 
@@ -394,12 +399,9 @@ pub async fn panel_remove_worktrees(
             })
             .collect();
         // Read again before each removal, so a tab opened meanwhile keeps its worktree.
-        let held = || {
-            let held = held_folders(&app).ok();
-            // One a closed tab left would keep the folder half removed.
-            app.state::<PtyManager>().end_closing();
-            held
-        };
+        // A program that a closed tab left would keep the folder half removed.
+        let settle = || app.state::<PtyManager>().end_closing();
+        let held = || held_around(|| held_folders(&app).ok(), settle);
         worktrees::remove(&git, &folder, &wanted, &prs, &held).ok_or(PanelError::NoWorktrees)
     })
     .await
@@ -581,6 +583,22 @@ mod tests {
 
     use super::*;
     use crate::accounts::testdir::TestDir;
+
+    #[test]
+    fn a_folder_taken_or_left_during_the_wait_counts_as_in_use() {
+        let now = std::cell::Cell::new(Some("/p/left"));
+        let read = || {
+            let folders = vec![PathBuf::from(now.get()?)];
+            let by = Holder::Tab(4);
+            Some(vec![Held { by, folders }])
+        };
+
+        let held = held_around(read, || now.set(Some("/p/taken"))).unwrap();
+        let folders: Vec<_> = held.into_iter().flat_map(|held| held.folders).collect();
+        assert_eq!(folders, ["/p/left", "/p/taken"].map(PathBuf::from));
+
+        assert!(held_around(read, || now.set(None)).is_none());
+    }
 
     #[test]
     fn unread_services_leave_the_tabs_and_projects_that_were_read() {
