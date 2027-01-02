@@ -178,7 +178,7 @@ pub struct TabEntry {
     /// "account · project / tab", without the account of a Claude tab for an Antigravity chat.
     pub label: String,
     pub busy: bool,
-    /// An Antigravity chat that can't get messages yet.
+    /// An Antigravity tab whose chat is not known, so it can't get messages yet.
     #[serde(default)]
     pub new: bool,
 }

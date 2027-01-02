@@ -124,6 +124,17 @@ impl Room {
         Self { world, agy }
     }
 
+    /// The same with a new tab at the prompt of its empty chat.
+    fn empty() -> Self {
+        let world = World::new("2.1.317");
+        let ticket = world.bridge.register_antigravity(GEMINI, true).unwrap();
+        world.bridge.attach(&ticket.token, 100 + GEMINI);
+        world.bridge.shows_empty(GEMINI);
+        world.bridge.agy_is(GEMINI, Idle);
+        let agy = Agy { ticket, chat: CHAT };
+        Self { world, agy }
+    }
+
     fn is(&self, now: AgentState) {
         *lock(&self.world.peeks.asking) = if now == Asking {
             vec![GEMINI]
@@ -960,13 +971,13 @@ fn a_tab_whose_chat_is_not_known_is_listed_as_new_and_gets_nothing() {
         let (tabs, _) = room.told();
         assert!(tabs.contains("tab \"5\": A \u{b7} p / t5 (idle)"), "{tabs}");
         assert!(
-            tabs.contains("tab \"6\": B \u{b7} p / t6 (can't get messages until"),
+            tabs.contains("tab \"6\": B \u{b7} p / t6 (can't get messages yet)"),
             "{tabs}"
         );
         room.world.helper(1).send_to_tab("6", HI);
         let (told, refused) = room.told();
         assert!(
-            refused && told.contains("has to write to that chat first"),
+            refused && told.contains("doesn't know which chat tab \"6\" shows"),
             "{told}"
         );
     }
@@ -994,20 +1005,81 @@ fn a_resumed_chat_gets_one_before_its_first_turn_once_its_server_was_asked_for_t
     room.world.until(|_| *lock(&loads) == 1);
     assert!(room.typed().is_empty());
 
-    let offer = Offer::Antigravity { messages: true };
-    let mut server = Helper::start_as(offer, &room.agy.ticket, None, None);
-    writeln!(
-        server.stdin,
-        "{}",
-        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-    )
-    .unwrap();
+    let _server = lists_tools(&room.agy);
 
     room.lands(&Decided::Prefilled { from: 1, to: 5 });
     assert_eq!(room.typed(), [text_of(HI)]);
     let (told, refused) = room.told();
     assert!(!refused && told.contains("presses Enter there"), "{told}");
     assert_eq!(*lock(&loads), 1);
+}
+
+/// Antigravity asks Cerberus's server for its tools.
+fn lists_tools(agy: &Agy) -> Helper {
+    let offer = Offer::Antigravity { messages: true };
+    let mut server = Helper::start_as(offer, &agy.ticket, None, None);
+    let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    writeln!(server.stdin, "{ask}").unwrap();
+    server
+}
+
+#[test]
+fn a_new_tab_gets_one_typed_into_its_empty_chat() {
+    let mut room = Room::empty();
+    assert!(room.list().0.contains("p / t5 (idle)"));
+    room.sent();
+    let _server = lists_tools(&room.agy);
+
+    room.lands(&Decided::Prefilled { from: 1, to: 5 });
+
+    assert_eq!(room.typed(), [text_of(HI)]);
+    assert!(room.told().0.contains("presses Enter there"));
+}
+
+#[test]
+fn a_chat_opened_over_a_typed_message_has_neither_got_it_nor_may_be_read() {
+    let mut room = Room::empty();
+    room.sent();
+    let _server = lists_tools(&room.agy);
+    room.lands(&Decided::Prefilled { from: 1, to: 5 });
+    assert!(room.told().0.contains("presses Enter there"));
+
+    room.world.bridge.shows(GEMINI, Some(OTHER_CHAT));
+    thread::sleep(Duration::from_millis(100));
+
+    assert!(lock(&room.world.peeks.landed).is_empty());
+    let core = room.world.bridge.0.as_ref().unwrap();
+    assert!(core.state().gemini(GEMINI).unwrap().1.typed.is_empty());
+    let other = Agy {
+        chat: OTHER_CHAT,
+        ..room.agy
+    };
+    assert!(other.step().is_empty());
+    let world = &mut room.world;
+    world.helper(1).call("read_tab", &json!({ "tab": "5" }));
+    let (told, refused) = world.helper(1).result();
+    assert!(refused, "{told}");
+}
+
+#[test]
+fn a_message_for_an_empty_chat_ends_once_the_tab_has_a_chat_with_an_id() {
+    for approved in [false, true] {
+        let mut room = Room::empty();
+        let id = room.send();
+        if approved {
+            room.approve(id);
+        }
+
+        room.world.bridge.shows(GEMINI, Some(CHAT));
+
+        assert!(matches!(room.landed(), Decided::Failed { .. }));
+        let (told, refused) = room.told();
+        assert!(refused && told.contains("chat was still empty"), "{told}");
+        let _server = lists_tools(&room.agy);
+        room.is(Idle);
+        thread::sleep(Duration::from_millis(100));
+        assert!(room.typed().is_empty() && room.agy.step().is_empty());
+    }
 }
 
 #[test]

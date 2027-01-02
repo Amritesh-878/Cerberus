@@ -516,9 +516,11 @@ fn send(
                 return refuse(format!("tab \"{to}\" is this chat's own tab."));
             }
             let Some(chat) = state.gemini_chat(to) else {
-                return refuse(gemini::no_tools(to));
+                return refuse(format!(
+                    "Cerberus doesn't know which chat tab \"{to}\" shows, so it can't get messages now. Try again in a moment, and tell the user if it stays so."
+                ));
             };
-            Some(chat.to_owned())
+            Some(chat)
         } else {
             let Some(target) = state.by_tab(to) else {
                 return refuse(format!(

@@ -57,7 +57,7 @@ An Antigravity tab has [notes](panel.md#write-notes-for-a-chat) and a [checklist
 
 Antigravity asks you before Gemini uses any of this. There are eleven tools, seven of them without messages, and it asks for each one. Choose to always allow a tool, and it stops asking for that one, also after a restart. A chat that is open in another tab at that moment still asks until you restart it. A new service and a message still need your **Approve** in Cerberus each time.
 
-Gemini has these tools from your second message on, as Antigravity only loads them during the first. If a message from another tab is for a chat you've just resumed, Cerberus [has them loaded before that](messages.md#to-gemini).
+Gemini has these tools from your second message on, as Antigravity only loads them during the first. If a message from another tab comes before that, Cerberus [has them loaded before that](messages.md#to-gemini).
 
 Gemini gets the notes by itself when you resume the chat, after a compaction and once you've changed them. It sees the checklist only when it looks, so tell it to if your changes matter now.
 

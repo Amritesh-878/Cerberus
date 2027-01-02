@@ -6,6 +6,27 @@ use serde::Serialize;
 
 use crate::saved::TabId;
 
+/// The Antigravity chat a message is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatOf {
+    /// The empty one its tab started with, which has no id until the user sends something there.
+    Empty,
+    Id(String),
+}
+
+impl ChatOf {
+    pub fn is(&self, id: &str) -> bool {
+        matches!(self, Self::Id(own) if own.eq_ignore_ascii_case(id))
+    }
+
+    pub fn same(&self, other: &Self) -> bool {
+        match other {
+            Self::Empty => *self == Self::Empty,
+            Self::Id(id) => self.is(id),
+        }
+    }
+}
+
 pub struct Pending<T> {
     pub id: u64,
     pub from: TabId,
@@ -16,7 +37,7 @@ pub struct Pending<T> {
     /// The Antigravity chat that wrote it; `None` from a Claude chat or the user.
     pub gemini: Option<String>,
     /// The Antigravity chat it is for; `None` for a Claude tab.
-    pub to_gemini: Option<String>,
+    pub to_gemini: Option<ChatOf>,
     /// Told the outcome once the user decides.
     pub waiter: T,
 }
@@ -62,7 +83,7 @@ impl<T> Queue<T> {
     /// The same, for a message that an Antigravity chat wrote or is to get.
     pub fn push_by(
         &mut self,
-        (gemini, to_gemini): (Option<String>, Option<String>),
+        (gemini, to_gemini): (Option<String>, Option<ChatOf>),
         (from, to): (TabId, TabId),
         call: String,
         text: String,
@@ -119,8 +140,8 @@ impl<T> Queue<T> {
 
     /// Takes out what was for an Antigravity tab's chat before it went on to `now`.
     pub fn drop_unreached(&mut self, tab: TabId, now: Option<&str>) -> Vec<Pending<T>> {
-        let other = |chat: &str| !now.is_some_and(|now| now.eq_ignore_ascii_case(chat));
-        self.drop_where(|p| p.to == tab && p.to_gemini.as_deref().is_some_and(other))
+        let other = |chat: &ChatOf| !now.is_some_and(|now| chat.is(now));
+        self.drop_where(|p| p.to == tab && p.to_gemini.as_ref().is_some_and(other))
     }
 
     /// Takes out every message an Antigravity chat wrote or was to get.

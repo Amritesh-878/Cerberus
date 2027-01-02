@@ -610,6 +610,10 @@ impl agy_chat::Host for TabHost {
         self.send(HandChat::Kept);
     }
 
+    fn empty(&self) {
+        self.app.state::<Bridge>().shows_empty(self.tab);
+    }
+
     fn left(&self) {
         self.app.state::<PtyManager>().left(self.tab, Cli::Agy);
     }

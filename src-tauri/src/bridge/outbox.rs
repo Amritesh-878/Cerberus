@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::bridge::queue::ChatOf;
 use crate::live::agy::AgentState;
 
 /// An idle line within this of a step whose turn no hook has ended may be from before it.
@@ -48,7 +49,7 @@ struct Parcel<L> {
     /// The target tab's link.
     to: String,
     /// The chat it was approved for.
-    chat: String,
+    chat: ChatOf,
     size: usize,
     stage: Stage,
     /// Only ever typed into the prompt.
@@ -71,7 +72,7 @@ struct Elsewhere {
 #[derive(Default)]
 struct Gate {
     /// The chat on screen, `None` while that isn't known.
-    chat: Option<String>,
+    chat: Option<ChatOf>,
     /// The last step of a chat that is not on screen: one that the tab left, or the next one before the tab is seen on it.
     elsewhere: Option<Elsewhere>,
     prompt: Option<AgentState>,
@@ -99,14 +100,15 @@ struct Gate {
 
 impl Gate {
     fn shows_another(&self, chat: &str) -> bool {
-        let shows = self.chat.as_deref();
-        shows.is_some_and(|it| !it.eq_ignore_ascii_case(chat))
+        // The empty one gets its id with its first step.
+        let shows = self.chat.as_ref().filter(|it| **it != ChatOf::Empty);
+        shows.is_some_and(|it| !it.is(chat))
     }
 
     /// Whether it is for the chat on screen, so that no way takes it to another one.
     fn is_for<L>(&self, parcel: &Parcel<L>) -> bool {
-        let shows = self.chat.as_deref();
-        shows.is_some_and(|it| it.eq_ignore_ascii_case(&parcel.chat))
+        let shows = self.chat.as_ref();
+        shows.is_some_and(|it| it.same(&parcel.chat))
     }
 
     fn stepped(&mut self, first: bool, keeps: bool, at: Instant) {
@@ -118,6 +120,8 @@ impl Gate {
             self.ready = self.listed.is_some_and(before);
         }
         self.begun = true;
+        // It is empty no more, and the status line that names it is on its way.
+        self.chat.take_if(|it| *it == ChatOf::Empty);
         self.quiet = Some(at + TURN_GRACE);
         // A message it can't answer waits for the end of this turn.
         self.keeps = keeps && self.ready;
@@ -250,11 +254,11 @@ impl<L> Outbox<L> {
     }
 
     /// The user approved it; `due` says what happens next.
-    pub fn put(&mut self, id: u64, (to, chat): (&str, &str), size: usize, letter: L) {
+    pub fn put(&mut self, id: u64, (to, chat): (&str, &ChatOf), size: usize, letter: L) {
         self.parcels.push(Parcel {
             id,
             to: to.to_owned(),
-            chat: chat.to_owned(),
+            chat: chat.clone(),
             size,
             stage: Stage::Waiting,
             typed_only: false,
@@ -265,7 +269,7 @@ impl<L> Outbox<L> {
     }
 
     /// The same for one that did not show, which the user wants in the prompt: a step would send a second copy he can't stop.
-    pub fn put_typed(&mut self, id: u64, to: (&str, &str), size: usize, letter: L) {
+    pub fn put_typed(&mut self, id: u64, to: (&str, &ChatOf), size: usize, letter: L) {
         self.put(id, to, size, letter);
         if let Some(parcel) = self.parcels.last_mut() {
             parcel.typed_only = true;
@@ -419,7 +423,7 @@ impl<L> Outbox<L> {
     pub fn looked(
         &mut self,
         to: &str,
-        (chat, found): (Option<&str>, Prompt),
+        (chat, found): (Option<&ChatOf>, Prompt),
         now: Instant,
     ) -> Result<Vec<u64>, Due> {
         // A turn can have begun during the look.
@@ -428,7 +432,8 @@ impl<L> Outbox<L> {
             return Err(due);
         };
         // The tab can have gone on to another chat too, whose prompt nobody has looked at.
-        if chat.is_none_or(|chat| gate.shows_another(chat)) {
+        let same = |chat: &ChatOf| gate.chat.as_ref().is_none_or(|now| now.same(chat));
+        if !chat.is_some_and(same) {
             return Err(gate.later(LOOK_AGAIN, now));
         }
         gate.saw(found);
@@ -528,7 +533,7 @@ impl<L> Outbox<L> {
     /// The tab shows this chat now, `None` for one it can't be on. What a helper has under way still goes to the chat it was for.
     pub fn chat_is(&mut self, to: &str, chat: Option<&str>) -> Vec<L> {
         if let Some(gate) = self.gates.get_mut(to) {
-            gate.chat = chat.map(str::to_owned);
+            gate.chat = chat.map(|id| ChatOf::Id(id.to_owned()));
             // Its first step can come before the status line that names it.
             if let Some(step) = gate.elsewhere.take()
                 && chat.is_some_and(|chat| chat.eq_ignore_ascii_case(&step.chat))
@@ -537,13 +542,20 @@ impl<L> Outbox<L> {
             }
         }
         let left = |p: &Parcel<L>| {
-            let same = chat.is_some_and(|chat| p.chat.eq_ignore_ascii_case(chat));
+            let same = chat.is_some_and(|chat| p.chat.is(chat));
             p.to == to && p.stage == Stage::Waiting && !same
         };
         self.drop_where(left)
             .into_iter()
             .map(|g| g.letter)
             .collect()
+    }
+
+    /// The tab shows the empty chat it started with.
+    pub fn chat_is_empty(&mut self, to: &str) {
+        if let Some(gate) = self.gates.get_mut(to) {
+            gate.chat = Some(ChatOf::Empty);
+        }
     }
 
     /// The tab's `agy` has ended.
@@ -584,7 +596,7 @@ fn for_a_step<'a, L>(
     to: &'a str,
     chat: &'a str,
 ) -> impl Iterator<Item = &'a mut Parcel<L>> {
-    waiting(parcels, to).filter(move |p| !p.typed_only && p.chat.eq_ignore_ascii_case(chat))
+    waiting(parcels, to).filter(move |p| !p.typed_only && p.chat.is(chat))
 }
 
 #[cfg(test)]
@@ -596,9 +608,15 @@ mod tests {
     const CHAT: &str = "chat-a";
     const HERE: (&str, &str) = (TAB, CHAT);
 
+    fn of(chat: &str) -> ChatOf {
+        ChatOf::Id(chat.to_owned())
+    }
+
     /// One tab's outbox with a clock of its own, and what became of each message.
     struct Run {
         outbox: Outbox<&'static str>,
+        /// What the tab shows, and so what each new message is for.
+        chat: ChatOf,
         now: Instant,
         /// What stands in the prompt, as a look would find it.
         box_: Prompt,
@@ -626,6 +644,7 @@ mod tests {
             outbox.chat_is(TAB, Some(CHAT));
             Self {
                 outbox,
+                chat: of(CHAT),
                 now: Instant::now(),
                 box_: Prompt::Empty,
                 typed: Vec::new(),
@@ -640,7 +659,7 @@ mod tests {
         }
 
         fn put(&mut self, id: u64) {
-            self.outbox.put(id, HERE, 10, "letter");
+            self.outbox.put(id, (TAB, &self.chat), 10, "letter");
         }
 
         fn is(&mut self, state: AgentState) {
@@ -651,7 +670,9 @@ mod tests {
         /// Types what is due now, and says when to look again.
         fn look(&mut self) -> Option<Duration> {
             let due = match self.outbox.due(TAB, self.now) {
-                Due::Look => self.outbox.looked(TAB, (Some(CHAT), self.box_), self.now),
+                Due::Look => self
+                    .outbox
+                    .looked(TAB, (Some(&self.chat), self.box_), self.now),
                 other => Err(other),
             };
             match due {
@@ -730,14 +751,16 @@ mod tests {
         assert_eq!(run.outbox.due(TAB, run.now), Due::Look);
 
         assert_eq!(run.outbox.chat_is(TAB, Some(NEXT)).len(), 1);
-        run.outbox.put(2, (TAB, NEXT), 10, "letter");
-        let stale = (Some(CHAT), Prompt::Empty);
+        run.outbox.put(2, (TAB, &of(NEXT)), 10, "letter");
+        let was = of(CHAT);
+        let stale = (Some(&was), Prompt::Empty);
         let again = run.outbox.looked(TAB, stale, run.now);
 
         assert_eq!(again, Err(Due::Later(LOOK_AGAIN)));
         run.now += LOOK_AGAIN;
         assert_eq!(run.outbox.due(TAB, run.now), Due::Look);
-        let own = (Some(NEXT), Prompt::Empty);
+        let next = of(NEXT);
+        let own = (Some(&next), Prompt::Empty);
         assert_eq!(run.outbox.looked(TAB, own, run.now), Ok(vec![2]));
     }
 
@@ -888,7 +911,9 @@ mod tests {
     fn a_second_one_is_not_typed_behind_one_that_is_still_being_drawn() {
         let mut run = Run::new();
         run.put(1);
-        let first = run.outbox.looked(TAB, (Some(CHAT), Prompt::Empty), run.now);
+        let first = run
+            .outbox
+            .looked(TAB, (Some(&of(CHAT)), Prompt::Empty), run.now);
         assert_eq!(first, Ok(vec![1]));
         // The prompt still looks empty.
         run.put(2);
@@ -964,7 +989,9 @@ mod tests {
         run.put(1);
         assert_eq!(run.outbox.due(TAB, run.now), Due::Look);
         run.step(true);
-        let found = run.outbox.looked(TAB, (Some(CHAT), Prompt::Empty), run.now);
+        let found = run
+            .outbox
+            .looked(TAB, (Some(&of(CHAT)), Prompt::Empty), run.now);
         assert_eq!(found, Err(Due::Nothing));
         assert_eq!(run.ended(), (vec![], vec![1]));
     }
@@ -1064,6 +1091,52 @@ mod tests {
                 assert_eq!((run.typed.len(), run.loads), (1, 0));
             }
         }
+    }
+
+    /// A tab at the prompt of the empty chat it started with, with one message for that.
+    fn empty() -> Run {
+        let mut run = Run::fresh();
+        run.outbox.chat_is_empty(TAB);
+        run.chat = ChatOf::Empty;
+        run.outbox.prompt(TAB, Idle);
+        run.put(1);
+        run
+    }
+
+    #[test]
+    fn an_empty_chat_has_its_tools_loaded_and_the_message_typed() {
+        let mut run = empty();
+        run.look();
+        run.outbox.listed(TAB, run.now);
+        run.pass(100);
+        run.look();
+        assert_eq!((run.loads, run.typed), (1, vec![vec![1]]));
+    }
+
+    #[test]
+    fn what_was_for_the_empty_chat_goes_to_no_chat_with_an_id() {
+        // The user sends something first, and the hook or the status line is the first to say so.
+        for hook_first in [true, false] {
+            let mut run = empty();
+            run.outbox.listed(TAB, run.now);
+            run.pass(500);
+            if hook_first {
+                assert!(run.hand(true).is_empty() && !run.stop());
+                run.is(Idle);
+                assert!(run.typed.is_empty());
+            }
+            assert_eq!(run.outbox.chat_is(TAB, Some(CHAT)).len(), 1);
+            run.chat = of(CHAT);
+            run.is(Idle);
+            assert!(run.hand(true).is_empty() && run.typed.is_empty());
+        }
+        // A look from before the change is no reason to type into the chat that is there now.
+        let mut run = empty();
+        run.outbox.listed(TAB, run.now);
+        run.outbox.chat_is(TAB, Some(CHAT));
+        run.outbox.put(2, (TAB, &of(CHAT)), 10, "letter");
+        let stale = (Some(&ChatOf::Empty), Prompt::Empty);
+        assert!(run.outbox.looked(TAB, stale, run.now).is_err());
     }
 
     #[test]
@@ -1256,7 +1329,7 @@ mod tests {
         let mut run = Run::new();
         run.step(true);
         run.is(Working);
-        run.outbox.put_typed(1, HERE, 10, "letter");
+        run.outbox.put_typed(1, (TAB, &of(CHAT)), 10, "letter");
         run.put(2);
         assert_eq!(run.outbox.why(1), Some(Why::Turn));
         run.step(false);
@@ -1285,9 +1358,11 @@ mod tests {
     fn a_step_takes_no_more_than_fits_and_always_one() {
         let mut run = Run::new();
         for id in 1..=3 {
-            run.outbox.put(id, HERE, MOST_AT_ONCE / 2, "letter");
+            run.outbox
+                .put(id, (TAB, &of(CHAT)), MOST_AT_ONCE / 2, "letter");
         }
-        run.outbox.put(4, HERE, 2 * MOST_AT_ONCE, "letter");
+        run.outbox
+            .put(4, (TAB, &of(CHAT)), 2 * MOST_AT_ONCE, "letter");
         assert_eq!(run.hand(true), [1, 2]);
         assert_eq!(run.hand(false), [3]);
         assert_eq!(run.hand(false), [4]);

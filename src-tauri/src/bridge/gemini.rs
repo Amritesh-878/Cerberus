@@ -8,9 +8,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::bridge::check::{Sighting, prefill_agy, to_gemini};
-use crate::bridge::news::{Writer, earlier, same_chat, took};
+use crate::bridge::news::{Writer, earlier, took};
 use crate::bridge::outbox::{Due, Gone, Why};
-use crate::bridge::queue::Pending;
+use crate::bridge::queue::{ChatOf, Pending};
 use crate::bridge::serve::write_line;
 use crate::bridge::wire::{Answer, Outcome, Reply};
 use crate::bridge::{Bridge, BridgeError, Core, Decided, Kept, State, TabLink, link};
@@ -24,6 +24,13 @@ const SHOW_WAIT: Duration = Duration::from_millis(if cfg!(test) { 1_500 } else {
 const HOLD: Duration = Duration::from_millis(if cfg!(test) { 4_000 } else { 10_000 });
 
 const LEFT_CHAT: &str = "the user went on to another chat in that tab before it was delivered.";
+/// It is not told which of the two it was, as the status line doesn't say.
+const NO_LONGER_EMPTY: &str = "that tab's chat was still empty, and the user began it or opened another one before the message was typed in. Send it again if it should go to the chat that is there now.";
+
+fn why_left(chat: Option<&ChatOf>) -> String {
+    let empty = chat == Some(&ChatOf::Empty);
+    if empty { NO_LONGER_EMPTY } else { LEFT_CHAT }.to_owned()
+}
 
 /// Why a message can't go to a chat whose Gemini has no tools to answer with.
 pub(super) fn no_tools(tab: TabId) -> String {
@@ -39,7 +46,7 @@ pub(super) struct Letter {
     pub from: Writer,
     pub to: TabId,
     /// The only chat it is for.
-    chat: String,
+    chat: ChatOf,
     to_name: String,
     edited: Option<String>,
     /// Stands in the body, and tells it from every other message on the screen.
@@ -50,8 +57,8 @@ pub(super) struct Letter {
 }
 
 impl Letter {
-    pub fn is_for(&self, chat: Option<&str>) -> bool {
-        same_chat(Some(&self.chat), chat)
+    pub fn is_for(&self, chat: Option<&ChatOf>) -> bool {
+        chat.is_some_and(|chat| chat.same(&self.chat))
     }
 }
 
@@ -77,15 +84,15 @@ impl State {
     }
 
     /// The chat a message to the tab is for.
-    pub(super) fn gemini_chat(&self, tab: TabId) -> Option<&str> {
-        self.gemini(tab)?.1.shows.as_deref()
+    pub(super) fn gemini_chat(&self, tab: TabId) -> Option<ChatOf> {
+        self.gemini(tab)?.1.chat_now()
     }
 }
 
 /// Sends an approved message on its way; what isn't over at once is told to both sides later.
 pub(super) fn approve(
     core: &Arc<Core>,
-    pending: Pending<SyncSender<Outcome>>,
+    (pending, for_chat): (Pending<SyncSender<Outcome>>, &ChatOf),
     text: &str,
 ) -> Decided {
     let (from, to, id) = (pending.from, pending.to, pending.id);
@@ -112,7 +119,7 @@ pub(super) fn approve(
         id,
         from: (from, pending.gemini.or(by)),
         to,
-        chat: pending.to_gemini.clone().unwrap_or_default(),
+        chat: for_chat.clone(),
         to_name,
         edited: (text != pending.text).then(|| text.to_owned()),
         mark,
@@ -121,24 +128,23 @@ pub(super) fn approve(
     };
     let there = state
         .gemini(to)
-        .map(|(token, link)| (token.to_owned(), link.shows.clone()));
+        .map(|(token, link)| (token.to_owned(), link.chat_now()));
     // Both were so when it was sent, and what changed since has just not been told.
-    let ends = match (there, pending.to_gemini) {
-        (Some((token, shows)), Some(chat)) if same_chat(shows.as_deref(), Some(&chat)) => {
-            state
-                .outbox
-                .put(id, (&token, &chat), letter.body.len(), letter);
+    let ends = match there {
+        Some((token, now)) if letter.is_for(now.as_ref()) => {
+            let size = letter.body.len();
+            state.outbox.put(id, (&token, for_chat), size, letter);
             drop(state);
             settle(core, &token)
         }
-        (there, _) => {
+        there => {
             drop(state);
             let why = if there.is_some() {
-                LEFT_CHAT
+                why_left(Some(for_chat))
             } else {
-                "the target tab is closed."
+                "the target tab is closed.".to_owned()
             };
-            vec![(letter, Fate::Failed(why.to_owned()))]
+            vec![(letter, Fate::Failed(why))]
         }
     };
     if let Some(decided) = tell(core, ends, Some(id)) {
@@ -163,7 +169,7 @@ pub(super) fn type_in(core: &Arc<Core>, letter: Letter) -> Result<Decided, Bridg
         let mut state = core.state();
         let token = state
             .gemini(to)
-            .filter(|(_, l)| letter.is_for(l.shows.as_deref()))
+            .filter(|(_, l)| letter.is_for(l.chat_now().as_ref()))
             .map(|(token, _)| token.to_owned())
             .ok_or(BridgeError::NotKept)?;
         let chat = letter.chat.clone();
@@ -231,12 +237,12 @@ fn settle(core: &Arc<Core>, token: &str) -> Ends {
         let Some(link) = state.links.get(token) else {
             return Vec::new();
         };
-        (link.tab, link.pty, link.shows.clone())
+        (link.tab, link.pty, link.chat_now())
     };
     let found = core.hooks.prompt_of(tab);
     let (ids, text) = {
         let mut state = core.state();
-        let found = (chat.as_deref(), found);
+        let found = (chat.as_ref(), found);
         match state.outbox.looked(token, found, Instant::now()) {
             Ok(ids) => {
                 let letters = ids.iter().filter_map(|&id| state.outbox.letter(id));
@@ -266,7 +272,7 @@ fn settle(core: &Arc<Core>, token: &str) -> Ends {
     let stands = typed.is_ok() && core.hooks.stands_in(tab, &text);
     let mut state = core.state();
     let link = state.links.get_mut(token);
-    let shows = link.as_ref().and_then(|l| l.shows.clone());
+    let shows = link.as_ref().and_then(|l| l.chat_now());
     if !stands && let Some(link) = link {
         link.typed.clear();
     }
@@ -275,7 +281,7 @@ fn settle(core: &Arc<Core>, token: &str) -> Ends {
             let letter = state.outbox.end(id)?;
             let fate = match &typed {
                 Err(why) => Fate::Failed(why.clone()),
-                Ok(()) if stands && letter.is_for(shows.as_deref()) => Fate::Typed,
+                Ok(()) if stands && letter.is_for(shows.as_ref()) => Fate::Typed,
                 Ok(()) => Fate::Unseen,
             };
             Some((letter, fate))
@@ -382,9 +388,9 @@ fn tell(core: &Core, ends: Ends, own: Option<u64>) -> Option<Decided> {
         let mut too_late = false;
         if unseen {
             let mut state = core.state();
-            let shows = state.gemini(to).and_then(|(_, link)| link.shows.clone());
+            let shows = state.gemini_chat(to);
             // The tab can have gone on since, and what was kept for the chat it left was dropped then.
-            too_late = state.silent || !letter.is_for(shows.as_deref());
+            too_late = state.silent || !letter.is_for(shows.as_ref());
             if !too_late {
                 state.unseen.insert(id, Kept::Gemini(letter));
             }
@@ -416,13 +422,16 @@ pub(super) fn drop_all(core: &Core, gone: Vec<Gone<Letter>>, untouched: &str, to
 /// Ends what was for a chat its tab has left: `asked` still waited for the user, `letters` were approved.
 pub(super) fn left(core: &Core, asked: Vec<Pending<SyncSender<Outcome>>>, letters: Vec<Letter>) {
     for pending in asked {
-        let reason = LEFT_CHAT.to_owned();
+        let reason = why_left(pending.to_gemini.as_ref());
         let _ = pending.waiter.try_send(Outcome::Failed {
             reason: reason.clone(),
         });
         core.hooks.landed(pending.id, Decided::Failed { reason });
     }
-    let failed = |letter| (letter, Fate::Failed(LEFT_CHAT.to_owned()));
+    let failed = |letter: Letter| {
+        let why = why_left(Some(&letter.chat));
+        (letter, Fate::Failed(why))
+    };
     tell(core, letters.into_iter().map(failed).collect(), None);
 }
 
@@ -451,6 +460,7 @@ pub(super) fn step(
             && !link.shows_another(&session)
         {
             link.typed.clear();
+            link.empty = false;
         }
         // What comes with this call would only be summarized away.
         let keeps = takes && !state.silent && moment != Moment::Compacting;

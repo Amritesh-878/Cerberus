@@ -562,7 +562,7 @@ fn call_tool(
                     .iter()
                     .map(|t| {
                         let state = match (t.new, t.busy) {
-                            (true, _) => "can't get messages until the user has written to it",
+                            (true, _) => "can't get messages yet",
                             (_, true) => "busy",
                             _ => "idle",
                         };
