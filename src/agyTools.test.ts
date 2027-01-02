@@ -112,6 +112,7 @@ test.each<[string, (tab: ReturnType<typeof agy>) => void]>([
   ["unsure", ({ its }) => (its.state = "asking")],
   ["unsure", ({ sender }) => claim(sender, "folder", Infinity)],
   ["unsure", ({ sender }) => claim(sender, "message", 9_000)],
+  ["unsure", ({ sender }) => claim(sender, "tools", Infinity)],
 ])("nothing is typed into a prompt that is not free: %s", async (word, set) => {
   const tab = agy();
   set(tab);

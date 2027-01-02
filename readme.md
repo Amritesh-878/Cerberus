@@ -34,10 +34,11 @@ It's free and runs on Windows, with macOS and Linux previews.
   [reopens the one you just closed](docs/guide/tabs.md#bring-a-closed-tab-back).
 - **[Antigravity CLI and Codex CLI](docs/guide/other-programs.md)** open in tabs too.
 
-Cerberus never sends a prompt for you: it types, and you press Enter. Three things go to a chat without
-that Enter. A message between chats goes once you approve it. A folder you add to a running chat goes
-as `/add-dir`, which Claude Code and Antigravity handle themselves. And a chat's own notes go along when Claude Code
-compacts or resumes the chat, or with your next message after you changed them; they never start a turn.
+Cerberus never sends a prompt for you: it types, and you press Enter. Four things go to a chat without that Enter. A
+message between chats goes once you approve it. A folder you add to a running chat goes as `/add-dir`, which Claude
+Code and Antigravity handle themselves. `/mcp` goes to an Antigravity tab you haven't written in since it started, so
+that Gemini can answer a message you approved; it sends nothing to Gemini. And a chat's own notes go along when Claude Code compacts or
+resumes the chat, or with your next message after you changed them; they never start a turn.
 
 Cerberus never switches accounts by itself, and it isn't a way to share or pool subscriptions.
 

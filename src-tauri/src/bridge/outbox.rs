@@ -534,6 +534,8 @@ impl<L> Outbox<L> {
     pub fn chat_is(&mut self, to: &str, chat: Option<&str>) -> Vec<L> {
         if let Some(gate) = self.gates.get_mut(to) {
             gate.chat = chat.map(|id| ChatOf::Id(id.to_owned()));
+            // What it was for is dropped here, so the next message has its own time.
+            gate.loading = None;
             // Its first step can come before the status line that names it.
             if let Some(step) = gate.elsewhere.take()
                 && chat.is_some_and(|chat| chat.eq_ignore_ascii_case(&step.chat))
@@ -566,6 +568,9 @@ impl<L> Outbox<L> {
 
     /// Messages were switched off, or Cerberus closes.
     pub fn clear(&mut self) -> Vec<Gone<L>> {
+        for gate in self.gates.values_mut() {
+            gate.loading = None;
+        }
         self.drop_where(|_| true)
     }
 
@@ -1072,6 +1077,27 @@ mod tests {
             assert_eq!((run.loads, run.dropped), (round, round as usize));
         }
         assert!(run.typed.is_empty());
+    }
+
+    #[test]
+    fn a_message_after_a_dropped_one_has_its_own_time_for_the_tools() {
+        for switched_off in [false, true] {
+            let mut run = Run::fresh();
+            run.outbox.prompt(TAB, Idle);
+            run.put(1);
+            run.look();
+            let gone = if switched_off {
+                run.outbox.clear().len()
+            } else {
+                run.outbox.chat_is(TAB, Some("chat-b")).len()
+            };
+            assert_eq!(gone, 1);
+            run.outbox.chat_is(TAB, Some(CHAT));
+            run.pass(700);
+            run.put(2);
+            run.look();
+            assert_eq!((run.loads, run.dropped), (2, 0), "{switched_off}");
+        }
     }
 
     #[test]
