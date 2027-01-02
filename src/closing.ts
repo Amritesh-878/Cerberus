@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
+import { type Platform, PLATFORM } from "./keys";
 import type { Tabs } from "./tabsState";
 import type { ProjectId, TabId } from "./tree";
 
@@ -87,6 +88,22 @@ export function workText(work: TabWork): string {
   if (work.unseen)
     parts.push("Cerberus can't see whether it has background tasks.");
   return parts.join(" ");
+}
+
+/** What a yes does, for the question's last line. */
+export function endsText(
+  kind: ClosingWhat["kind"],
+  work: readonly TabWork[],
+  platform: Platform = PLATFORM,
+): string {
+  if (kind === "resume") return "Resuming ends what is running.";
+  const ends = "Closing ends what is running.";
+  // A quit needs everything gone, and on macOS and Linux a program that shuts down has no limit.
+  const slowly =
+    platform === "other" &&
+    kind !== "window" &&
+    work.some((one) => one.command || one.unchecked);
+  return slowly ? `${ends} Programs get a few seconds to shut down.` : ends;
 }
 
 /** The services that closing the window stops, in one sentence. */

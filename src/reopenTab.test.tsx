@@ -150,6 +150,35 @@ test("the last closed tab comes back as it was, in its place, then the one befor
   expect(activeTitle(root)).toBe("shell");
 });
 
+test("tabs and a project go at once and can come back while their programs still shut down", async () => {
+  const core = closing();
+  const ending: unknown[] = [];
+  const root = await core.start({
+    pty_kill: (args) => {
+      ending.push(field(args, "id"));
+      return new Promise(() => undefined);
+    },
+  });
+  await close(root, "shell");
+  expect(sidebarTitles(root)).toEqual([
+    "planner",
+    "  coder",
+    "  helper",
+    "site",
+  ]);
+
+  await reopen();
+  expect(core.of("tab_bring_back")).toEqual([{ closed: 6, tab: 8 }]);
+  expect(sidebarTitles(root)).toEqual(ALL);
+
+  await open(root, "planner");
+  await removeProject(root, "alpha");
+  expect(sidebarTitles(root)).toEqual(["site"]);
+  await close(root, "site");
+  expect(sidebarTitles(root)).toEqual([]);
+  expect(ending).toHaveLength(4);
+});
+
 test("it has a new id, and starts only once the core gave it its chat", async () => {
   const core = closing();
   const root = await core.start();

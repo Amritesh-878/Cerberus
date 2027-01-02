@@ -142,6 +142,9 @@ impl Inner {
         };
         let _landing = Landing(inner);
         inner.end(cut);
+        if !matches!(cause, Cause::Again(_)) {
+            inner.sink.end_closing();
+        }
         let request = match inner.request(&service) {
             Ok(request) => request,
             Err(problem) => {

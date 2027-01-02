@@ -1080,6 +1080,7 @@ pub async fn tab_move_folder(
     folder: String,
 ) -> Result<(), ContinueError> {
     blocking(move || {
+        app.state::<PtyManager>().needs_gone(tab);
         move_to_folder(
             &app.state::<Saved>(),
             &app.state::<Accounts>(),
@@ -1130,8 +1131,11 @@ pub async fn tab_chat_size(app: AppHandle, tab: TabId) -> Option<u64> {
 /// Waits for a stopped tab's shell and the `claude` started in it to end, so the tab can resume that chat as a Claude tab.
 #[tauri::command]
 pub async fn reopen_as_claude(app: AppHandle, tab: TabId) -> Result<(), ContinueError> {
-    blocking(move || reopen_chat(&app.state::<Saved>(), &app.state::<Arc<RunningTabs>>(), tab))
-        .await
+    blocking(move || {
+        app.state::<PtyManager>().needs_gone(tab);
+        reopen_chat(&app.state::<Saved>(), &app.state::<Arc<RunningTabs>>(), tab)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1490,6 +1494,7 @@ pub async fn continue_on_account(
     blocking(move || {
         let accounts = app.state::<Accounts>();
         let signed_in = |id| Ok(accounts.status(id)?.state == AuthState::LoggedIn);
+        app.state::<PtyManager>().needs_gone(tab);
         continue_chat(
             &app.state::<Saved>(),
             &accounts,

@@ -34,9 +34,22 @@ Drop files or folders onto a tab to type their paths at the cursor. Claude Code 
 
 ## Close a tab
 
-Closing a tab ends its program and whatever that program started. If a chat is still working or a command is running, Cerberus tells you what would end and asks first.
+Closing a tab closes its terminal, which tells everything running in it to end. The tab goes at once. If a chat is still working or a command is running, Cerberus tells you what would end and asks first.
 
 It can't see everything though. A few commands that run inside the shell itself go unnoticed, like `Start-Sleep` in PowerShell, or anything you start with `&` on a Mac or Linux. Codex CLI tabs don't report what they're doing, so they close without a question as well.
+
+### Let a program shut down
+
+A program running in a shell tab, like a database or a dev server, gets time to shut down in the background.
+
+On Windows that is about 5 seconds, as Windows itself ends a program then. Some programs get no warning there and stop at once, many Python ones for example. For those, press Ctrl+C and let them finish before you close the tab. The time drops to about 2 seconds when something needs the program gone: you quit or update Cerberus, bring the tab back, start a service or remove a worktree. If you start the same server in another tab right away, its port can still be in use for a moment.
+
+On macOS and Linux a program that shuts down goes on until it's done.
+
+A few programs can keep running after the tab is gone, so end them yourself first:
+
+- On macOS and Linux, one that ignores its terminal closing, such as one started with `nohup`. One started with `&` can stay too.
+- On Windows, one that runs outside the tab's terminal, such as one started with `Start-Process`.
 
 ### Bring a closed tab back
 

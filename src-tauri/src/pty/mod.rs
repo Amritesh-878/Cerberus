@@ -41,6 +41,8 @@ const UNACKED_HIGH: usize = 1024 * 1024;
 const UNACKED_LOW: usize = 256 * 1024;
 /// How long a closed tab's program has to exit by itself, as a terminal gives it, before its tree is ended.
 const HANG_UP_GRACE: Duration = Duration::from_secs(2);
+/// The same for what runs in a Windows shell tab with no chat; Windows tells its programs one after another and ends each after about 5 s.
+const SHELL_GRACE: Duration = Duration::from_secs(10);
 /// How long a TERM'd process group has before KILL.
 #[cfg(unix)]
 const TERM_GRACE: Duration = Duration::from_secs(2);
@@ -325,7 +327,7 @@ impl PtyManager {
             // The error reports this start; its waiter, if it runs, confirms the exit and takes the session out.
             session.quiet.store(true, Ordering::SeqCst);
             // Unconfirmed, it stays in the map, holding its tab and chat so neither starts twice.
-            close(&session);
+            close(&session, Need::Gone);
             return Err(PtyError::Thread(e));
         }
         Ok(id)
@@ -431,11 +433,28 @@ impl PtyManager {
         }
     }
 
-    /// Closes the program's terminal, gives it the time a terminal would, then ends its tree; returns once it is gone.
+    /// Closes the program's terminal, gives it time to shut down, then ends its tree; returns once it is gone.
     pub fn kill(&self, id: SessionId) {
         if let Ok(session) = self.session(id) {
-            close(&session);
+            close(&session, Need::Nothing);
         }
+    }
+
+    /// Something waits for the tab's programs, so their close, under way or to come, gives them no longer than a chat.
+    pub fn needs_gone(&self, tab: TabId) {
+        for session in self.of_tab(tab) {
+            session.ended.need();
+        }
+    }
+
+    /// Ends the programs of closed tabs that are still shutting down, so what starts or goes next never meets them.
+    pub fn end_closing(&self) {
+        close_together(self.closing(), Need::Gone);
+    }
+
+    /// Waits until they have ended, for work nobody waits for.
+    pub fn wait_closing(&self) {
+        close_together(self.closing(), Need::Nothing);
     }
 
     pub fn pid(&self, id: SessionId) -> Option<u32> {
@@ -589,12 +608,7 @@ impl PtyManager {
 
     /// Ends whatever the tab still runs, so it never has two programs on one chat; false if one outlived it.
     pub fn close_tab(&self, tab: TabId) -> bool {
-        let sessions: Vec<_> = lock(&self.sessions)
-            .values()
-            .filter(|session| session.owner.as_ref().is_some_and(|owner| owner.tab == tab))
-            .cloned()
-            .collect();
-        close_together(sessions)
+        close_together(self.of_tab(tab), Need::Gone)
     }
 
     /// Another tab whose program, running or still closing, has this chat: a Claude tab's own or one typed in a shell.
@@ -606,6 +620,22 @@ impl PtyManager {
             .filter_map(|session| session.owner.as_ref())
             .map(|owner| owner.tab)
             .find(|other| *other != tab)
+    }
+
+    fn of_tab(&self, tab: TabId) -> Vec<Arc<Session>> {
+        lock(&self.sessions)
+            .values()
+            .filter(|session| session.owner.as_ref().is_some_and(|owner| owner.tab == tab))
+            .cloned()
+            .collect()
+    }
+
+    fn closing(&self) -> Vec<Arc<Session>> {
+        lock(&self.sessions)
+            .values()
+            .filter(|session| session.closing.load(Ordering::SeqCst))
+            .cloned()
+            .collect()
     }
 
     fn starting(&self, tab: TabId) -> Arc<Mutex<()>> {
@@ -672,7 +702,7 @@ pub struct Open(Vec<Arc<Session>>);
 impl Open {
     /// Returns once all are gone; false if one outlived its close.
     pub fn close(self) -> bool {
-        close_together(self.0)
+        close_together(self.0, Need::Gone)
     }
 }
 
@@ -689,17 +719,24 @@ fn spawn_reason(said: &str) -> &str {
     said
 }
 
+/// Whether whoever closes a program needs it gone: then it never gets more than `HANG_UP_GRACE`, counted from its first close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Need {
+    Gone,
+    Nothing,
+}
+
 /// Closes each on its own thread, so one slow program does not hold the others; true once all have exited.
-fn close_together(sessions: Vec<Arc<Session>>) -> bool {
+fn close_together(sessions: Vec<Arc<Session>>, need: Need) -> bool {
     let mut gone = true;
     let closers: Vec<_> = sessions
         .into_iter()
         .filter_map(|session| {
             let spare = Arc::clone(&session);
-            match thread::Builder::new().spawn(move || close(&session)) {
+            match thread::Builder::new().spawn(move || close(&session, need)) {
                 Ok(closer) => Some(closer),
                 Err(_) => {
-                    gone &= close(&spare);
+                    gone &= close(&spare, need);
                     None
                 }
             }
@@ -724,17 +761,24 @@ fn release(session: &Session) {
 }
 
 /// Ends a program the way closing its terminal does, then its whole tree if it is still running; true once it has exited.
-fn close(session: &Session) -> bool {
+fn close(session: &Session, need: Need) -> bool {
     session.flow.close();
+    let grace = match need {
+        Need::Gone => {
+            session.ended.need();
+            HANG_UP_GRACE
+        }
+        Need::Nothing => SHELL_GRACE,
+    };
     if session.acting.swap(true, Ordering::SeqCst) {
         // Another close is ending it; this one only waits.
-        return session.ended.wait(session.boot + HANG_UP_GRACE + STOP_WAIT);
+        return session.ended.wait(session.boot + grace + STOP_WAIT);
     }
     // A program an earlier close could not end is ended by force again, with no second grace.
     let gone = if session.closing.swap(true, Ordering::SeqCst) {
         force(session)
     } else {
-        hang_up(session) || force(session)
+        hang_up(session) || finish(session)
     };
     session.acting.store(false, Ordering::SeqCst);
     gone
@@ -749,6 +793,39 @@ fn hang_up(session: &Session) -> bool {
     // Forced to end while starting, Claude Code counts a failed start, and after a few turns its full-screen view off.
     let booting = session.boot.saturating_sub(session.started.elapsed());
     session.ended.wait(HANG_UP_GRACE.max(booting))
+}
+
+/// Ends what outlived the hangup; a shell passes it on and is gone at once, and what ran in it ends in its own time.
+#[cfg(unix)]
+fn finish(session: &Session) -> bool {
+    force(session)
+}
+
+/// Ends what outlived the close event, after more time when a shell with no chat runs it and nothing needs it gone.
+#[cfg(windows)]
+fn finish(session: &Session) -> bool {
+    if !is_plain_shell(session) {
+        return force(session);
+    }
+    // Held from now, as a program that ends by itself leaves behind what never heard the close.
+    let tree = session
+        .pid
+        .map(|pid| close::HeldTree::below(pid, session.started_ms));
+    let gone = session
+        .ended
+        .wait_unless_needed(SHELL_GRACE.saturating_sub(HANG_UP_GRACE))
+        || force(session);
+    tree.is_none_or(|tree| tree.end(|| {})) && gone
+}
+
+/// Not one a chat runs in, which ends in time and holds its chat until then.
+#[cfg(windows)]
+fn is_plain_shell(session: &Session) -> bool {
+    let shell = session
+        .owner
+        .as_ref()
+        .is_some_and(|owner| owner.runs == Runs::Shell);
+    shell && !session.agy.load(Ordering::SeqCst) && matches!(*lock(&session.chat), Chat::None)
 }
 
 /// Ends the program's whole tree; true once the program has exited.
@@ -1679,6 +1756,7 @@ for %%a in (%*) do echo ARG=[%%~a]
 
         static MARK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
         static STUBBORN: AtomicBool = AtomicBool::new(false);
+        static SLOW: AtomicBool = AtomicBool::new(false);
         unsafe extern "system" fn on_close(event: u32) -> i32 {
             if event != CTRL_CLOSE_EVENT {
                 return 0;
@@ -1686,6 +1764,9 @@ for %%a in (%*) do echo ARG=[%%~a]
             if STUBBORN.load(Ordering::SeqCst) {
                 thread::sleep(Duration::from_secs(60));
                 return 1;
+            }
+            if SLOW.load(Ordering::SeqCst) {
+                thread::sleep(SLOW_CLOSE);
             }
             if let Some(mark) = MARK.get() {
                 let _ = std::fs::write(mark, "closed");
@@ -1696,12 +1777,13 @@ for %%a in (%*) do echo ARG=[%%~a]
             return;
         };
         STUBBORN.store(mode == "stubborn", Ordering::SeqCst);
+        SLOW.store(mode == "slow", Ordering::SeqCst);
         if let Some(mark) = std::env::var_os(CLOSE_MARK) {
             let _ = MARK.set(PathBuf::from(mark));
         }
         // SAFETY: registers a handler that only touches statics.
         unsafe { SetConsoleCtrlHandler(Some(on_close), 1) };
-        if mode == "stubborn" {
+        if mode != "graceful" {
             // Started with its own hidden console, like a chat's background shell, so the close never reaches it.
             let mut child = std::process::Command::new("cmd")
                 .args(["/c", "ping -n 120 127.0.0.1 >nul"])
@@ -1719,12 +1801,16 @@ for %%a in (%*) do echo ARG=[%%~a]
     const CLOSE_TEST: &str = "CERBERUS_CLOSE_TEST";
     #[cfg(windows)]
     const CLOSE_MARK: &str = "CERBERUS_CLOSE_MARK";
+    /// Longer than `HANG_UP_GRACE`, and shorter than the 5 s after which Windows itself ends a program.
+    #[cfg(windows)]
+    const SLOW_CLOSE: Duration = Duration::from_millis(3500);
 
     #[cfg(windows)]
     fn start_close_test(
         manager: &PtyManager,
         mode: &str,
         mark: &Path,
+        owner: Option<Owner>,
     ) -> (SessionId, Receiver<Event>, String) {
         let exe = std::env::current_exe().unwrap();
         let env = vec![
@@ -1732,7 +1818,7 @@ for %%a in (%*) do echo ARG=[%%~a]
             (CLOSE_MARK, mark.as_os_str().to_owned()),
         ];
         let args = ["--exact", "pty::tests::close_test_program", "--nocapture"];
-        let (id, rx) = start_as(manager, exe.to_str().unwrap(), &args, None, env);
+        let (id, rx) = start_as(manager, exe.to_str().unwrap(), &args, owner, env);
         let (text, exit) = collect(manager, id, &rx, |t| t.contains("close-test-ready"));
         assert!(
             exit.is_none() && text.contains("close-test-ready"),
@@ -1742,12 +1828,132 @@ for %%a in (%*) do echo ARG=[%%~a]
     }
 
     #[cfg(windows)]
+    fn child_in(text: &str) -> Option<u32> {
+        let rest = text.split("child-pid=").nth(1)?;
+        rest.split_whitespace().next()?.parse().ok()
+    }
+
+    /// Closes a shell tab whose program needs `SLOW_CLOSE` to shut down, with `during` once the close is under way.
+    #[cfg(windows)]
+    fn close_slowly(
+        name: &str,
+        before: impl FnOnce(&PtyManager, SessionId),
+        during: impl FnOnce(&PtyManager, u32),
+    ) -> (bool, Duration) {
+        let manager = PtyManager::default();
+        let mark =
+            std::env::temp_dir().join(format!("cerberus-slow-{name}-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&mark);
+        let owner = Owner {
+            tab: 6,
+            claude: false,
+            chat: None,
+            runs: Runs::Shell,
+        };
+        let (id, _rx, text) = start_close_test(&manager, "slow", &mark, Some(owner));
+        let child = child_in(&text).expect("no child pid");
+        let pid = manager.pid(id).unwrap();
+        before(&manager, id);
+        let closed = Instant::now();
+        let waited = thread::scope(|scope| {
+            let closing = scope.spawn(|| {
+                manager.kill(id);
+                closed.elapsed()
+            });
+            assert!(soon(|| !manager.is_open(id)));
+            during(&manager, pid);
+            closing.join().unwrap()
+        });
+        let left = [pid, child].map(crate::sessions::procs::is_running);
+        if left[1] {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &child.to_string()])
+                .output();
+        }
+        assert_eq!(left, [false, false], "{name}: something outlived the close");
+        let finished = std::fs::remove_file(&mark).is_ok();
+        (finished, waited)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_in_a_closed_shell_tab_shuts_down_in_its_own_time() {
+        let (finished, waited) = close_slowly(
+            "own-time",
+            |_, _| {},
+            |manager, pid| {
+                manager.wait_closing();
+                assert!(!crate::sessions::procs::is_running(pid));
+            },
+        );
+
+        assert!(finished, "ended by force after {waited:?}");
+        assert!(waited < SHELL_GRACE, "{waited:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn whatever_needs_a_closed_tabs_program_gone_ends_it_after_its_first_two_seconds() {
+        type Way = fn(&PtyManager);
+        let ways: [(&str, Way); 6] = [
+            ("back", |manager| assert!(manager.close_tab(6))),
+            ("restart", |manager| {
+                let (id, _rx) = tab_shell(manager, 6, false);
+                manager.kill(id);
+            }),
+            ("service-or-worktree", PtyManager::end_closing),
+            ("reload", |manager| assert!(manager.open_now().close())),
+            ("quit-or-update", PtyManager::kill_all),
+            // A move or a resume waits by itself.
+            ("move-or-resume", |manager| manager.needs_gone(6)),
+        ];
+        thread::scope(|scope| {
+            for (name, way) in ways {
+                scope.spawn(move || {
+                    let (finished, waited) = close_slowly(
+                        name,
+                        |_, _| {},
+                        |manager, pid| {
+                            way(manager);
+                            assert!(
+                                name == "move-or-resume"
+                                    || !crate::sessions::procs::is_running(pid),
+                                "{name}: met the old program"
+                            );
+                        },
+                    );
+                    assert!(!finished, "{name}: waited {waited:?} for it");
+                    assert!(waited >= HANG_UP_GRACE, "{name}: only {waited:?}");
+                });
+            }
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shell_tab_with_a_chat_in_it_closes_as_a_chats_tab_does() {
+        let claude = close_slowly(
+            "claude-typed",
+            |manager, id| manager.runs(id, Some("chat-a")),
+            |_, _| {},
+        );
+        let agy = close_slowly(
+            "agy-typed",
+            |manager, id| manager.agy_typed(id, true),
+            |_, _| {},
+        );
+
+        assert!(!claude.0, "waited {:?}", claude.1);
+        assert!(!agy.0, "waited {:?}", agy.1);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_closed_tab_gives_its_program_the_close_event_first() {
         let manager = PtyManager::default();
         let mark = std::env::temp_dir().join(format!("cerberus-close-{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&mark);
-        let (id, _rx, _) = start_close_test(&manager, "graceful", &mark);
+        let (id, _rx, _) = start_close_test(&manager, "graceful", &mark, None);
         let closed = Instant::now();
 
         manager.kill(id);
@@ -1768,13 +1974,8 @@ for %%a in (%*) do echo ARG=[%%~a]
         let manager = PtyManager::default();
         let mark =
             std::env::temp_dir().join(format!("cerberus-stubborn-{}.txt", std::process::id()));
-        let (id, _rx, text) = start_close_test(&manager, "stubborn", &mark);
-        let child: u32 = text
-            .split("child-pid=")
-            .nth(1)
-            .and_then(|rest| rest.split_whitespace().next())
-            .and_then(|pid| pid.parse().ok())
-            .expect("no child pid");
+        let (id, _rx, text) = start_close_test(&manager, "stubborn", &mark, None);
+        let child = child_in(&text).expect("no child pid");
         let pid = manager.pid(id).unwrap();
         let closed = Instant::now();
 
@@ -1823,11 +2024,7 @@ for %%a in (%*) do echo ARG=[%%~a]
         let started = Instant::now();
         let (id, rx) = start_as(&manager, exe.to_str().unwrap(), &args, owner, env);
         let (text, _) = collect(&manager, id, &rx, |t| t.contains("close-test-ready"));
-        let child = text
-            .split("child-pid=")
-            .nth(1)
-            .and_then(|rest| rest.split_whitespace().next())
-            .and_then(|pid| pid.parse::<u32>().ok());
+        let child = child_in(&text);
 
         manager.kill(id);
         let ended_after = started.elapsed();

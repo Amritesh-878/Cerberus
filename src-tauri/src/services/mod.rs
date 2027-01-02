@@ -39,6 +39,8 @@ pub trait Sink: Send + Sync + 'static {
     fn changed(&self, view: View);
     /// The shell to run in: the service's own pick if installed, else the Shell setting's.
     fn shell(&self, wanted: Option<&str>) -> Option<ProgramChoice>;
+    /// Before a start someone asked for: what closed tabs still shut down ends now, as it may hold the same port.
+    fn end_closing(&self) {}
     /// A tab's chat started or stopped it, so its row can say so.
     fn by_chat(&self, service: ServiceId, did: Did, tab: TabId);
 }
